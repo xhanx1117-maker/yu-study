@@ -1,7 +1,8 @@
 export const analysisPrompt='위 학습 기록을 날짜별로 관리하고 이전 기록과 비교하여 반복 오답, 취약 과목, 취약 테마 및 다음 복습 우선순위를 분석해 줘. 장기적인 학습 이력으로 활용할 수 있도록 정리해 줘.';
 export function examName(r){
   const exam=r.exam||'',grade=r.grade&&(/^\d$/.test(r.grade)?r.grade+'급':r.grade);
-  return [r.year,exam,grade&&!exam.includes(grade)?grade:'',r.rank,r.round,r.cohort&&(/기$/.test(r.cohort)?r.cohort:'제'+r.cohort+'기'),r.subject,r.form&&(/형$/.test(r.form)?r.form:r.form+'형')].filter(Boolean).join(' ')||r.title;
+  const round=r.round&&(/^\d+$/.test(r.round)?'제'+r.round+'회':r.round);
+  return [r.year,exam,grade&&!exam.includes(grade)?grade:'',r.rank,round,r.cohort&&(/기$/.test(r.cohort)?r.cohort:'제'+r.cohort+'기'),r.schedule,r.recruitmentYear&&r.recruitmentYear+'년 선발',r.subject,r.form&&(/형$/.test(r.form)?r.form:r.form+'형')].filter(Boolean).join(' ')||r.title;
 }
 const keyTheme=t=>t.id;
 export const mistakeType=r=>r.count>1?'반복':r.undatedCount?'판정 보류':'신규';
@@ -29,7 +30,9 @@ export function studyReport(rows,{from,to,subject=''}){
       name,summary:metrics(items),exams:[...grouped(items,'doc')].map(([doc,entries])=>({doc,title:entries[0].title,label:examName(entries[0]),entries}))
     }))
   }));
-  return {schemaVersion:1,reportId:['yu-study',1,from,to,subject||'전체'].join('/'),timeZone:'Asia/Seoul',from,to,subject:subject||'전체',summary:metrics(rows),days};
+  const subjectTotals=days.length===1?days[0].subjects.map(({name,summary})=>({name,summary})):
+    [...grouped(rows,'subject')].sort(([a],[b])=>a.localeCompare(b,'ko')).map(([name,entries])=>({name,summary:metrics(entries)}));
+  return {schemaVersion:1,reportId:['yu-study',1,from,to,subject||'전체'].join('/'),timeZone:'Asia/Seoul',from,to,subject:subject||'전체',summary:metrics(rows),subjectTotals,days};
 }
 const countLine=m=>'고유 오답 '+m.unique+'문항 · 발생 '+m.occurrences+'회 · 신규 '+m.new+'회 · 반복 '+m.repeated+'회'+(m.uncertain?' · 신규/반복 판정 보류 '+m.uncertain+'회':'');
 export function reportText(report,markdown=false,prompt=false){
@@ -60,6 +63,7 @@ export function reportText(report,markdown=false,prompt=false){
   const m=report.summary;
   lines.push('',title(2,'[전체 학습 기록]'),'- 오답 발생 시험지 '+m.wrongPapers+'개','- '+countLine(m),
     '- 풀이 완료 시험지 '+m.completedPapers+'개 · 오답 없는 완료 회차가 있는 시험지 '+m.cleanCompletedPapers+'개');
+  if(report.days.length>1)for(const item of report.subjectTotals)lines.push('- '+item.name+' 기간 합계 · '+countLine(item.summary));
   if(m.themes.length)lines.push('- 테마별 발생(등록 후 분류 포함) '+m.themes.map(t=>t.label+' '+t.count+'회').join(', '));
   if(hasLegacy)lines.push('이전 버전에서 이관한 기록의 테마와 숙지 상태는 이관 시점에 저장된 분류입니다.');
   if(prompt)lines.push('',analysisPrompt);
@@ -70,9 +74,9 @@ function csvCell(value){
   return '"'+s.replace(/"/g,'""')+'"';
 }
 export function reportCsv(report){
-  const lines=[['기록 ID','한국 날짜','발생 시각(UTC)','유형','과목','시험지 ID','시험지명','시험 연도','시험','급수','계급','회차','기수','책형','문항 ID','원문 번호','학습 회차','풀이 ID','신규/반복','발생 당시 누적','주 테마','보조 테마','숙지 상태','완료 회차 오답 수','현재 주 테마','현재 보조 테마','현재 숙지 상태','날짜 미상 동일 문항 이력 수','이전 정리로 완료 회차 불확실']];
+  const lines=[['기록 ID','한국 날짜','발생 시각(UTC)','유형','과목','시험지 ID','시험지명','시험 연도','시험','급수','계급','회차','기수','책형','문항 ID','원문 번호','학습 회차','풀이 ID','신규/반복','발생 당시 누적','주 테마','보조 테마','숙지 상태','완료 회차 오답 수','현재 주 테마','현재 보조 테마','현재 숙지 상태','날짜 미상 동일 문항 이력 수','이전 정리로 완료 회차 불확실','선발연도','채용 구분']];
   for(const d of report.days)for(const s of d.subjects)for(const exam of s.exams)for(const e of exam.entries)lines.push([
     e.id,e.day,e.time,e.kind==='solved'?'풀이 완료':'오답',e.subject,e.doc,e.title,e.year,e.exam,e.grade,e.rank,e.round,e.cohort,e.form,e.q,e.number,e.sessionNumber,e.session,
-    e.kind==='wrong'?mistakeType(e):'',e.count,e.kind==='wrong'?(e.primary?.label||'미분류'):'',e.secondary?.map(t=>t.label).join(' / '),e.status,e.wrongInSession,e.current?.primary?.label,e.current?.secondary.map(t=>t.label).join(' / '),e.current?.status,e.undatedCount,e.priorCleanup?'예':'']);
+    e.kind==='wrong'?mistakeType(e):'',e.count,e.kind==='wrong'?(e.primary?.label||'미분류'):'',e.secondary?.map(t=>t.label).join(' / '),e.status,e.wrongInSession,e.current?.primary?.label,e.current?.secondary.map(t=>t.label).join(' / '),e.current?.status,e.undatedCount,e.priorCleanup?'예':'',e.recruitmentYear,e.schedule]);
   return '\uFEFF'+lines.map(row=>row.map(csvCell).join(',')).join('\r\n');
 }

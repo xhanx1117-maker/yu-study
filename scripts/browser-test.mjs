@@ -88,7 +88,12 @@ assert.deepEqual(after.archive,before.archive);assert.equal(after.original,befor
 if(previous){
   await reopened.getByRole('button',{name:'오답노트',exact:true}).click();await reopened.locator('#study-log').click();
   await reopened.waitForFunction(()=>document.querySelector('#study-summary')?.textContent.includes('고유 오답 2문항'));
+  const overlay=await reopened.evaluate(()=>history.state);
   await reopened.locator('dialog form button').click();
+  // Closing a modal removes its history entry asynchronously. Reload only
+  // after this navigation commits, as it can otherwise abort the offline reload.
+  await reopened.waitForFunction(position=>!document.querySelector('dialog').open&&
+    history.state?.yu===position.yu&&history.state?.at===position.at-1,overlay);
 }
 // WebKit's offline emulation rejects even literal service-worker responses
 // (microsoft/playwright#42775). Stop the origin for both engines instead;

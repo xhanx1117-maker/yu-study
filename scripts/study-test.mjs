@@ -60,13 +60,37 @@ try{
   await page.locator('.study-entry button').first().click();await page.getByText('기록 취소',{exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('#study-summary')?.textContent.includes('기록이 없습니다'));
   await page.locator('dialog form button').click();await page.getByRole('button',{name:'설정',exact:true}).click();
+  await page.evaluate(async()=>{
+    const {transaction}=await import('/proof-src/db.js');
+    await transaction(['studyLog'],'readwrite',({studyLog})=>{
+      for(let i=0;i<513;i++)studyLog.add({id:'test-withdrawn-'+i,removed:true,edited:'2026-08-01T01:00:00.000Z'});
+    });
+  });
   const saved=page.waitForEvent('download');await page.locator('#backup').click();const file=await (await saved).path();
   const zip=await Zip.loadAsync(await fs.readFile(file)),archive=JSON.parse(await zip.file('archive.json').async('string'));
   assert.equal(archive.questions[0].memo,'보존');assert.ok(archive.studyLog.some(r=>r.removed));assert.ok(archive.studyLog.some(r=>r.kind==='solved'));
+  assert.equal(new Set(archive.studyLog.filter(r=>r.id.startsWith('test-withdrawn-')).map(r=>r.id)).size,513);
   const before=JSON.stringify(archive.studyLog);
   await page.evaluate(async()=>{const {transaction}=await import('/proof-src/db.js');await transaction(['studyLog'],'readwrite',({studyLog})=>studyLog.clear())});
   const chooser=page.waitForEvent('filechooser');await page.locator('#restore').click();await (await chooser).setFiles({name:'synthetic.zip',mimeType:'application/zip',buffer:await fs.readFile(file)});
   await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('복원했습니다')||document.querySelector('#notice')?.textContent.includes('복원 완료'));
   const restored=await page.evaluate(async()=>{const {transaction}=await import('/proof-src/db.js');return transaction(['studyLog'],'readonly',({studyLog},read,done)=>read(studyLog.getAll(),done))});
-  assert.deepEqual(restored,JSON.parse(before));console.log(engine+': legacy → indexed daily history, repeat/undo/cleanup, date correction, clipboard, 4 formats, ZIP round trip passed.');
+  assert.deepEqual(restored,JSON.parse(before));
+  const merged=await page.evaluate(async bytes=>{
+    const {queryStudy,correctStudy}=await import('/proof-src/study-query.js');
+    const {restore}=await import('/proof-src/backup.js');
+    const {state}=await import('/proof-src/db.js');
+    const cache={},load=()=>queryStudy('2026-07-31','2026-08-04','행정법',cache);
+    const old=await load(),moved=old.find(r=>r.kind==='wrong'&&r.session==='past'&&r.number===1);
+    const cancelled=old.find(r=>r.kind==='wrong'&&r.session==='past'&&r.number===2);
+    await correctStudy(moved,'2026-08-04');await correctStudy(cancelled,null);
+    const updated=await load();
+    const ok=await restore(new File([new Uint8Array(bytes)],'old.zip'),{merge:true});
+    const result=await load(),s=await state(),legacy=s.events.find(e=>e.session==='past'&&e.number===1);
+    return {ok,day:updated.find(r=>r.id===moved.id)?.day,kept:result.find(r=>r.id===moved.id)?.day,
+      cancelled:result.some(r=>r.id===cancelled.id),oldDate:legacy.registrationDate,date:legacy.date,
+      returnedToTrash:s.removedMistakes.some(b=>b.events.some(e=>e.session==='past'&&e.number===2)),memo:s.questions[0].memo};
+  },[...await fs.readFile(file)]);
+  assert.deepEqual(merged,{ok:true,day:'2026-08-04',kept:'2026-08-04',cancelled:false,oldDate:'2026-07-31T14:40:00Z',date:'2026-08-04T14:40:00.000Z',returnedToTrash:false,memo:'보존'});
+  console.log(engine+': indexed daily history, repeat/undo/cleanup, date correction, clipboard, 4 formats, multi-batch ZIP restore and older backup merge passed.');
 }finally{await context?.close();await new Promise(r=>server.close(r))}

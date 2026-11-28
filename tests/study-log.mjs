@@ -36,9 +36,18 @@ test('daily, subject, exam, unique and occurrence counts withstand repeat attemp
   const r=studyReport(rows,{from:'2026-11-28',to:'2026-11-29'});
   assert.equal(r.days.length,2);assert.equal(r.summary.occurrences,2);assert.equal(r.summary.new,1);assert.equal(r.summary.repeated,1);assert.equal(r.summary.unique,1);
   assert.equal(r.summary.cleanCompletedPapers,1);assert.equal(r.summary.themes[0].label,'미분류');
+  assert.equal(r.subjectTotals[0].summary.unique,1);assert.equal(r.subjectTotals[0].summary.repeated,1);
   assert.match(reportText(r),/기록된 오답 없음/);assert.doesNotMatch(reportText(r),/정답률|오답률|우선순위/);
   assert.match(reportText(r,true,true),/^# Yu: study/m);assert.match(reportText(r,true,true),/복습 우선순위/);
   assert.match(reportCsv(r),/"'=가상, ""시험"""/);assert.ok(reportCsv(r).startsWith('\uFEFF'));
+});
+
+test('daily exports share catalog identity for cohort, selection year and subject aliases',()=>{
+  const s=fixture();
+  Object.assign(s.documents[0],{exam:'경찰',subject:'행정학개론',year:'2025',filename:'가상_경찰간부후보생_제66기_2026년도선발.pdf'.normalize('NFD')});
+  const entries=legacyRows(s).filter(r=>r.day);
+  assert.deepEqual([entries[0].cohort,entries[0].year,entries[0].recruitmentYear,entries[0].subject],['66','2025','2026','행정학']);
+  assert.match(reportText(studyReport(entries,{from:'2026-11-28',to:'2026-11-29'})),/2025 경찰간부 제66기 2026년 선발 행정학/);
 });
 
 test('undated mistakes affect completion and confidence without appearing in daily exports',()=>{

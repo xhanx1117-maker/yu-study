@@ -12,7 +12,7 @@ async function portableMeta(s,studyLog){
   // generated regions are folded into their original detected field on export.
   const {documents,...rest}=s;
   const viewer={positions:await entries('reader:'),recent:await get('meta','library:recent')||[]};
-  const parts=[JSON.stringify({...rest,viewer,studyLog}).slice(0,-1),',"documents":['];
+  const parts=[JSON.stringify({...rest,viewer}).slice(0,-1),',"studyLog":[',studyLog,'],"documents":['];
   for(const [index,d] of documents.entries()){
     let doc=d;
     if(d.externalRegions){
@@ -26,7 +26,16 @@ async function portableMeta(s,studyLog){
 export async function backup(){
   return exclusive(async()=>{
     const snapshot=await transaction(['meta','studyLog'],'readonly',({meta,studyLog},read,done)=>{
-      const result={};read(meta.get('archive'),s=>{result.archive=s||initial()});read(studyLog.getAll(),rows=>{result.rows=rows});done(result);
+      const result={},chunks=[];
+      read(meta.get('archive'),s=>{result.archive=s||initial()});
+      function batch(range){
+        read(studyLog.getAll(range,256),rows=>{
+          if(rows.length)chunks.push(new Blob([chunks.length?',':'',JSON.stringify(rows).slice(1,-1)]));
+          if(rows.length===256)batch(IDBKeyRange.lowerBound(rows.at(-1).id,true));
+          else result.rows=new Blob(chunks);
+        });
+      }
+      batch();done(result);
     });
     const s=snapshot.archive,created=new Date().toISOString(),meta=await portableMeta(s,snapshot.rows),keys=[...new Set(s.documents.map(d=>d.hash))];
     const manifest={format:'yu-study',version:1,created,files:keys,metadataHash:await hash(meta)};

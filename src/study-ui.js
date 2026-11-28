@@ -9,6 +9,7 @@ const presets=['오늘','어제','최근 7일','최근 30일','이번 주','이�
 const clock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false});
 export function openStudyLog(refresh,archive){
   let lookup,queryKey;
+  const rangeCache={};
   let changed=false,request=0,rows=[],report=null,offset=0,copyTimer;
   const panel=modal('<h2>학습 기록 추출</h2><div class="study-fields"><label>학습 기간<select id="study-period">'+options(presets,'오늘')+
     '</select></label><label>과목<select id="study-subject">'+options(['전체',...subjects,'미분류'],'전체')+'</select></label></div>'+
@@ -17,7 +18,8 @@ export function openStudyLog(refresh,archive){
     '<div class="row"><button class="primary" id="study-copy" disabled>ChatGPT 제출용 기록 복사</button><label>파일 형식<select id="study-format">'+options(['텍스트','Markdown','JSON','CSV'],'텍스트')+
     '</select></label><button id="study-export" disabled>파일 저장</button></div><span id="study-feedback" role="status" aria-live="polite"></span>'+
     '<details id="study-history"><summary>날짜별 기록 확인 · 정정</summary><div id="study-list"></div><div class="row" id="study-pages"></div></details>'+
-    '<details id="study-preview"><summary>제출용 기록 미리보기</summary><textarea readonly aria-label="제출용 학습 기록"></textarea></details>');
+    '<details id="study-preview"><summary>제출용 기록 미리보기</summary><textarea readonly aria-label="제출용 학습 기록"></textarea></details>',
+    {isDirty:()=>[...panel.querySelectorAll('.study-correction input')].some(input=>input.value!==input.defaultValue)});
   const field=id=>panel.querySelector('#study-'+id);
   function setRange(){const range=periodRange(field('period').value);field('from').value=range[0];field('to').value=range[1]}
   function showPreview(){if(field('preview').open)field('preview').querySelector('textarea').value=report?reportText(report,false,field('prompt').checked):''}
@@ -39,7 +41,7 @@ export function openStudyLog(refresh,archive){
     if(!validDay(from)||!validDay(to)||from>to){field('summary').textContent='시작일과 종료일을 확인하세요.';return}
     field('summary').textContent='학습 기록을 읽는 중…';
     try{
-      const result=await queryStudy(from,to,subject==='전체'?'':subject);
+      const result=await queryStudy(from,to,subject==='전체'?'':subject,rangeCache);
       if(n!==request||!panel.closest('dialog[open]'))return;
       if(archive&&result.length){
         lookup??={questions:new Map(archive.questions.map(q=>[q.id,q])),themes:new Map(themes({schemaVersion:1,books:archive.books}).map(t=>[t.id,[t.number,t.title].filter(Boolean).join(' ')]))};
@@ -89,6 +91,10 @@ export function openStudyLog(refresh,archive){
     if(cancel&&!confirm(row.title+' · '+(row.kind==='wrong'?row.number+'번 오답':'풀이 완료')+' 기록을 취소할까요?'+(row.kind==='wrong'?' 해당 회차의 오답 표시도 해제됩니다.':'')))return;
     await correctStudy(row,date);changed=true;await load(true);feedback(cancel?'기록을 취소했습니다.':'학습 날짜를 정정했습니다.');
   });
-  $('#modal').addEventListener('close',()=>{request++;clearTimeout(copyTimer);if(changed)refresh?.()},{once:true});
+  $('#modal').addEventListener('close',()=>{
+    request++;rangeCache.range=null;archive=null;lookup=null;report=null;rows=[];
+    field('preview').querySelector('textarea').value='';clearTimeout(copyTimer);
+    if(changed)refresh?.();
+  },{once:true});
   setRange();return load();
 }

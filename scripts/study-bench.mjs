@@ -85,8 +85,10 @@ try{
       m.daily=await page.evaluate(async count=>{
         const {queryStudy}=await import('/proof-src/study-query.js');
         const {studyReport,reportText}=await import('/proof-src/study-report.js');
-        let forbidden=0;const proto=IDBTransaction.prototype,original=proto.objectStore;
-        proto.objectStore=function(name){if(name==='meta'||name==='files')forbidden++;return original.call(this,name)};
+        let forbidden=0,indexReads=0;
+        const originalGet=IDBObjectStore.prototype.get,originalAll=IDBIndex.prototype.getAll;
+        IDBObjectStore.prototype.get=function(key){if(this.name==='files'||(this.name==='meta'&&key==='archive'))forbidden++;return originalGet.apply(this,arguments)};
+        IDBIndex.prototype.getAll=function(){indexReads++;return originalAll.apply(this,arguments)};
         const out={},to=count===100?'2026-04-05':'2026-09-20',monthStart=count===100?'2026-03-07':'2026-08-22';
         try{
           for(const [key,from,subject] of [['oneDay',to,''],['monthSubject',monthStart,'행정법'],['monthAll',monthStart,'']]){
@@ -98,7 +100,18 @@ try{
             }
             out[key]={rows:rowCount,queryMedianMs:+measurements.map(x=>x[0]).sort((a,b)=>a-b)[2].toFixed(1),withTextMedianMs:+measurements.map(x=>x[1]).sort((a,b)=>a-b)[2].toFixed(1)};
           }
-        }finally{proto.objectStore=original}
+          const cache={},startReads=indexReads;
+          await queryStudy(monthStart,to,'',cache);
+          const timings=[];
+          for(let i=0;i<5;i++){
+            const start=performance.now(),rows=await queryStudy(monthStart,to,'행정법',cache);
+            if(rows.length!==out.monthSubject.rows)throw Error('Cached subject count differs');
+            timings.push(performance.now()-start);
+          }
+          const day=await queryStudy(to,to,'',cache);
+          if(day.length!==out.oneDay.rows||indexReads-startReads!==1)throw Error('Repeated range read');
+          out.cachedSubjectMedianMs=+timings.sort((a,b)=>a-b)[2].toFixed(1);
+        }finally{IDBObjectStore.prototype.get=originalGet;IDBIndex.prototype.getAll=originalAll}
         return {...out,originalArchiveReads:forbidden};
       },count);
       for(const key of ['oneDay','monthSubject','monthAll'])assert.ok(m.daily[key].rows>0);

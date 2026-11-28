@@ -54,6 +54,16 @@ try{
   assert.equal(offline.fromServiceWorker(),true);
   await page.getByRole('heading',{name:'학습 서재'}).waitFor();
   await page.getByRole('button',{name:'오답노트',exact:true}).click();
+  await page.locator('#study-log').click();
+  await page.waitForFunction(()=>document.querySelector('#study-summary')?.textContent.includes('고유 오답 1문항'));
+  await page.locator('#study-format').selectOption('JSON');
+  const daily=page.waitForEvent('download');await page.locator('#study-export').click();
+  const report=JSON.parse(await readFile(await (await daily).path(),'utf8'));
+  assert.equal(report.timeZone,'Asia/Seoul');assert.equal(report.summary.occurrences,1);
+  assert.equal(report.days[0].subjects[0].name,'영어');assert.equal(report.summary.completedPapers,1);
+  const overlay=await page.evaluate(()=>history.state.at);
+  await page.locator('#modal form button').click();
+  await page.waitForFunction(at=>history.state?.at===at-1,overlay);
   await page.locator('[data-subject="영어"]').click();
   await page.locator('#filters > summary').click();
   const search=page.locator('#f-search');await search.focus();
