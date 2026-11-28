@@ -33,6 +33,7 @@ try{
   async function nav(name){
     await page.locator('nav').getByRole('button',{name,exact:true}).click();
     await page.getByRole('heading',{name:name==='홈'?'학습 서재':name,exact:true}).waitFor();
+    await page.locator('main:not([aria-busy=true])').waitFor();
   }
   const click=id=>page.locator('#'+id).click(),heading=name=>page.getByRole('heading',{name,exact:true}).waitFor();
   const loaded=()=>page.waitForFunction(()=>document.querySelector('.paper canvas')?.width>350);
@@ -50,7 +51,24 @@ try{
   assert.deepEqual(await page.locator('[data-doc]').evaluateAll(bs=>bs.map(b=>b.dataset.doc)),['key']);
   await click('scope-back');await page.locator('[data-lib-sub=""][aria-pressed=true]').waitFor();
   assert.equal(await page.locator('[data-kind="정답지"]').getAttribute('aria-pressed'),'true');
-  await nav('자료실');await page.locator('[data-lib-sub="행정법"]').click();await page.locator('#query').fill('가상 행정법');
+  // Hold a real IndexedDB writer while returning to the same library route.
+  // The old heading and search box still exist until the fresh archive is ready.
+  await page.evaluate(async()=>{
+    const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('yu-study-archive');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+    const tx=db.transaction('meta','readwrite'),store=tx.objectStore('meta');
+    let held=true;
+    window.releaseLibraryRead=()=>{held=false};
+    tx.oncomplete=()=>db.close();
+    function hold(){store.get('test:pending-read').onsuccess=()=>{if(held)hold()}}
+    hold();
+  });
+  await page.locator('nav').getByRole('button',{name:'자료실',exact:true}).click();
+  const staleInteractive=await page.locator('#query').evaluate(el=>{el.focus();return document.activeElement===el});
+  if(staleInteractive)await page.locator('#query').fill('보존되어야 할 입력');
+  await page.evaluate(()=>{window.releaseLibraryRead();delete window.releaseLibraryRead});
+  await page.locator('[data-kind="문제지"][aria-pressed=true]').waitFor();
+  assert.equal(staleInteractive,false,'Stale library accepted input before remount; remaining value: '+await page.locator('#query').inputValue());
+  await page.locator('[data-lib-sub="행정법"]').click();await page.locator('#query').fill('가상 행정법');
   await page.waitForFunction(()=>document.querySelectorAll('[data-card]').length===1);
   await page.locator('[data-card="paper"] [data-open-material="paper"]').click();await loaded();
   await click('next');await page.waitForFunction(()=>document.querySelector('#pg').value==='2');await click('zoom');await page.waitForFunction(()=>document.querySelector('.paper').style.width==='150%');

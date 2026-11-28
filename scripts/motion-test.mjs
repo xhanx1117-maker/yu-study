@@ -46,8 +46,8 @@ try{
       const disabled=card.locator('button:disabled').first();await disabled.hover();assert.equal(await disabled.evaluate(transform),'none');
       await page.emulateMedia({reducedMotion:'reduce'});await nav.hover();assert.equal(await nav.evaluate(transform),'none');
       const next=page.getByRole('button',{name:'오답노트',exact:true});await next.click();
-      await page.locator('#study-log').click();await page.keyboard.press('Escape');
-      assert.equal(await page.locator('#modal').evaluate(d=>d.open),false);
+      await page.locator('#study-log').click();await page.locator('#modal[open]').waitFor();
+      await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.getElementById('modal').open);
     }finally{await desktop.close()}
   }
   const tablet=await start(true);

@@ -38,7 +38,15 @@ $('#brand-home').onclick=guard(()=>root('홈'));
 const uid=()=>crypto.randomUUID(),allThemes=s=>themes({schemaVersion:1,books:s.books});
 const header=(name,buttons='')=>'<div class="toolbar"><h1>'+name+'</h1><div class="row">'+buttons+'</div></div>';
 function empty(msg){return '<p class="empty">'+msg+'</p>'}
-async function show(name=section,id,number,position={}){const moved=name!==section||(id||null)!==(readerRoute?.id||null);section=name;readerRoute=id?{id,number,...position}:null;app.ondrop=app.ondragover=null;const turn=++revision;readerAbort?.abort();readerAbort=null;const closing=cleanup?.();cleanup=null;nav.querySelectorAll('button').forEach((b,i)=>{if(menus[i]===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});if(!app.firstChild)app.innerHTML='<p data-loading role="status">자료를 불러오는 중…</p>';const [s]=await Promise.all([state(),closing]);if(turn!==revision)return;const docs=s.documents.filter(d=>!d.deleted);
+async function show(name=section,id,number,position={}){
+ const turn=++revision;
+ // Keep the previous view visible while reading, but retire its controls as
+ // soon as their listeners are disposed. The navigation bar stays available.
+ app.inert=Boolean(app.firstChild);app.setAttribute('aria-busy','true');
+ try{await mountView(name,id,number,position,turn)}
+ finally{if(turn===revision){app.inert=false;app.removeAttribute('aria-busy')}}
+}
+async function mountView(name,id,number,position,turn){const moved=name!==section||(id||null)!==(readerRoute?.id||null);section=name;readerRoute=id?{id,number,...position}:null;app.ondrop=app.ondragover=null;readerAbort?.abort();readerAbort=null;const closing=cleanup?.();cleanup=null;nav.querySelectorAll('button').forEach((b,i)=>{if(menus[i]===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});if(!app.firstChild)app.innerHTML='<p data-loading role="status">자료를 불러오는 중…</p>';const [s]=await Promise.all([state(),closing]);if(turn!==revision)return;const docs=s.documents.filter(d=>!d.deleted);
  if(id){
    try{
      readerAbort=new AbortController();const end=await reader(id,()=>turn===revision,number,s,(next,anchor)=>show('자료실',next,number,{anchor,resume:true}),{...position,signal:readerAbort.signal,back:()=>router.back()||root('자료실')});
