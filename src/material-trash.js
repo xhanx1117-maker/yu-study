@@ -20,6 +20,7 @@ export function trashPlan(s,ids){
   for(const r of s.reviews)if(questions.has(r.q))questions.get(r.q).reviews++;
   for(const b of s.removedMistakes||[])for(const e of b.events)if(questions.has(e.q))questions.get(e.q).trash++;
   const held=new Set(s.documents.filter(d=>!removing.has(d.id)).map(d=>d.hash));
+  for(const paper of s.officialPapers||[])for(const key of bankHashes(paper))held.add(key);
   let bytes=0;for(const d of eligible)if(!held.has(d.hash)){bytes+=d.size||0;held.add(d.hash)}
   return {rows:[...stats.values()].sort((a,b)=>Number(paperIds.has(b.id))-Number(paperIds.has(a.id))),protectedCount:targets.length-eligible.length,bytes};
 }
@@ -30,3 +31,4 @@ export function removeSources(s,items){
   s.events=s.events.filter(e=>!qs.has(e.q));s.reviews=s.reviews.filter(r=>!qs.has(r.q));
   if(s.removedMistakes)s.removedMistakes=s.removedMistakes.map(b=>({...b,events:b.events.filter(e=>!qs.has(e.q))})).filter(b=>b.events.length);
 }
+import {bankHashes} from './official-model.js';

@@ -37,6 +37,9 @@ try{
   await page.locator('[data-n="1"]').click();
   await page.locator('#save').click();
   await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장했습니다'));
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#finish-grade').click();
+  await page.waitForFunction(()=>document.querySelector('#paper-score')?.textContent.includes('점') && !document.querySelector('#paper-score')?.textContent.includes('표시'));
   const registration=await page.evaluate(async()=>{
     const r=await navigator.serviceWorker.ready;
     return {scope:r.scope,script:r.active.scriptURL};

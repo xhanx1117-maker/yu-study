@@ -1,10 +1,11 @@
-import {completeSession} from './study-events.js';
+import {gradeSummary,saveGrade} from './paper-grading.js';
+import {editMark} from './grade-ui.js';
 import {state,get,change} from './db.js';
 import {materialKind,materialIndex,answerLabel} from './materials.js';
 import {companionButtons,chooseVariant} from './material-ui.js';
 import {readPosition,writePosition,readDraft,rememberDraft,mergeDraft,viewed} from './reader-memory.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
-import {record,stats} from './model.js';
+import {stats} from './model.js';
 import {regionRecord,protectedRegion} from './region-records.js';
 import {openPdf,paint,detect,textContent} from './pdf.js';
 import {$,esc,notice,guard,on,action,options} from './ui.js';
@@ -29,7 +30,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  const baseDoc=x=>automatic?{...x,detected:{...automatic,...x.detected}}:x;
  const focus=isPaper&&!context.resume&&(s.questions.find(q=>q.doc===id && q.number===questionNumber&&q.regions.length) || baseDoc(d).detected?.[questionNumber]);
  let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),zoom=[1,1.5,2].includes(position.zoom)?position.zoom:1,regionN=questionNumber||1,edit=false,busy=false,session=d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
- const app=$('#app');app.innerHTML='<div class="row">'+action('view-back','‹ 뒤로')+'</div><h1>'+esc(d.title)+'</h1><div class="row workspace-tabs">'+companionButtons(group,id,true)+'</div><div class="workspace"><div><div class="row">'+action('prev','이전')+'<label>페이지 <input id="pg" type="number" min="1" max="'+pdf.numPages+'" value="'+page+'"></label><span>/ '+pdf.numPages+'</span>'+action('next','다음')+action('zoom','확대')+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div><details class="box" open><summary>오답 등록</summary><label>풀이 회차 <select id="sessions"></select></label>'+action('newSession','새 회차')+'<div class="numbers"></div>'+action('save','선택 저장','primary')+'</details><details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
+ const app=$('#app');app.innerHTML='<div class="row">'+action('view-back','‹ 뒤로')+'</div><h1>'+esc(d.title)+'</h1><div class="row workspace-tabs">'+companionButtons(group,id,true)+'</div><div class="workspace"><div><div class="row">'+action('prev','이전')+'<label>페이지 <input id="pg" type="number" min="1" max="'+pdf.numPages+'" value="'+page+'"></label><span>/ '+pdf.numPages+'</span>'+action('next','다음')+action('zoom','확대')+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div><details class="box" open><summary>오답 등록</summary><label>풀이 회차 <select id="sessions"></select></label>'+action('newSession','새 회차')+'<div class="numbers"></div>'+action('save','오답만 저장','primary')+action('finish-grade','전체 채점 완료')+'<p id="paper-score" class="sub" role="status"></p><div class="row"><label>문항 번호<input id="mark-number" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('edit-mark','선지·채점 기록')+'</div>'+'</details><details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
  const paperStats=isPaper?studyStats(s).get(d.id):null;
  const sheet=app.querySelector('.sheet');let saveTimer,baseline=new Set(),restoreScroll=true,positionDirty=false;
  function persist(){
@@ -55,7 +56,8 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }
  const lifetime=new AbortController();
  async function saveDoc(fn){await change(v=>{fn(v.documents.find(x=>x.id===id),v)})}
- async function panel(v){v??=await state();if(!alive())return;const list=v.sessions.filter(a=>a.doc===id);$('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10))+'</option>').join('');baseline=new Set(v.events.filter(e=>e.session===session).map(e=>e.number));selected=mergeDraft(baseline,readDraft(id,session));const counts=stats(v),byNumber=new Map(v.questions.filter(q=>q.doc===id).map(q=>[q.number,q]));$('.numbers').innerHTML=Array.from({length:d.count},(_,i)=>{const n=i+1,q=byNumber.get(n),count=counts.get(id+'#'+n)||0;return '<button data-n="'+n+'" aria-pressed="'+selected.has(n)+'" class="'+(selected.has(n)?'selected':'')+'">'+String(n).padStart(2,'0')+'<small>'+(selected.has(n)?'✓ ':'')+(count?count+'회':'')+(q?.status==='숙지 완료'?' ✔':'')+'</small></button>'}).join('')}
+ let shownAttempt;
+ async function panel(v){v??=await state();if(!alive())return;const list=v.sessions.filter(a=>a.doc===id);$('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10))+'</option>').join('');shownAttempt=list.find(a=>a.id===session);const summary=gradeSummary(shownAttempt);$('#paper-score').textContent=summary?summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+' · '+summary.score+'점':'전체 채점을 완료하면 점수가 표시됩니다.';baseline=new Set(v.events.filter(e=>e.session===session).map(e=>e.number));selected=mergeDraft(baseline,readDraft(id,session));const counts=stats(v),byNumber=new Map(v.questions.filter(q=>q.doc===id).map(q=>[q.number,q]));$('.numbers').innerHTML=Array.from({length:d.count},(_,i)=>{const n=i+1,q=byNumber.get(n),count=counts.get(id+'#'+n)||0;return '<button data-n="'+n+'" aria-pressed="'+selected.has(n)+'" class="'+(selected.has(n)?'selected':'')+'">'+String(n).padStart(2,'0')+'<small>'+(selected.has(n)?'✓ ':'')+(count?count+'회':'')+(q?.status==='숙지 완료'?' ✔':'')+'</small></button>'}).join('')}
  function overlay(){if(!alive()||!isPaper)return;const p=$('.paper'),rs=detected[regionN]?.regions||[];p.querySelectorAll('.rect').forEach(x=>x.remove());for(const r of rs.filter(r=>r.page===page)){const el=document.createElement('i');el.className='rect';Object.assign(el.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});p.append(el)}$('#reginfo').textContent=regionN+'번 · 영역 '+rs.length+'개 · '+(detected[regionN]?.reviewed?'수동 지정':'검수 필요')}
  let rendering;
  async function draw(){
@@ -77,8 +79,26 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  async function go(n){sheet.scrollTo(0,0);page=Math.min(pdf.numPages,Math.max(1,Number(n)||1));await draw()}
  async function updateRegions(fn){await saveDoc((x,v)=>{const map=savedRegions(x,v),row=map[regionN]||automatic?.[regionN]&&structuredClone(automatic[regionN])||{regions:[]};fn(row.regions);map[regionN]={...row,reviewed:true,text:'',regions:row.regions};x.detected=map;const q=v.questions.find(q=>q.doc===id&&q.number===regionN);if(q)Object.assign(q,map[regionN]);detected={...automatic,...map}});overlay()}
  async function scan(){if(busy)return;busy=true;notice('문항 위치를 분석하고 있습니다.');try{const map=await detect(pdf,d.count,{signal:lifetime.signal});await saveDoc((x,v)=>{const rows=savedRegions(x,v);for(const [key,row] of Object.entries(map)){if(!protectedRegion(rows[key])){rows[key]=row;const q=v.questions.find(q=>q.doc===id&&q.number===+key);if(q)Object.assign(q,row)}}x.detected=rows;x.scanned=true;if(x.analysisState)x.analysisState=Object.keys(map).length?'done':'manual';detected=rows});overlay();if(alive())notice(Object.keys(map).length+'개 문항을 인식했습니다. 영역을 확인하세요.')}finally{busy=false}}
- if(isPaper)$('.numbers').onclick=e=>{const b=e.target.closest('[data-n]');if(!b)return;const n=+b.dataset.n;selected.has(n)?selected.delete(n):selected.add(n);b.classList.toggle('selected',selected.has(n));b.setAttribute('aria-pressed',selected.has(n));rememberDraft(id,session,selected,baseline);regionN=n;$('#rn').value=n;overlay()};
- on('save',async()=>{const draft=readDraft(id,session);await saveDoc((x,v)=>{const current=v.events.filter(e=>e.session===session).map(e=>e.number);record(v,x,session,[...mergeDraft(current,draft)]);const attempt=v.sessions.find(a=>a.id===session);completeSession(v,attempt,new Date().toISOString());for(const q of v.questions.filter(q=>q.doc===id)){const crop=regionRecord(baseDoc(x),q);if(crop!==q)Object.assign(q,crop)}});rememberDraft(id,session,new Set(),new Set());await panel();notice('오답을 저장했습니다.')});
+ if(isPaper)$('.numbers').onclick=e=>{const b=e.target.closest('[data-n]');if(!b)return;const n=+b.dataset.n;selected.has(n)?selected.delete(n):selected.add(n);b.classList.toggle('selected',selected.has(n));b.setAttribute('aria-pressed',selected.has(n));rememberDraft(id,session,selected,baseline);$('#mark-number').value=n;regionN=n;$('#rn').value=n;overlay()};
+ async function saveMarks(finish=false,edits={}){
+   const target=session, draft=readDraft(id,target), revision=shownAttempt?.grading?.revision||'';
+   await saveDoc((x,v)=>{
+     const current=v.events.filter(e=>e.session===target).map(e=>e.number);
+     saveGrade(v,x,target,mergeDraft(current,draft),{finish,edits,expected:revision});
+     for(const q of v.questions.filter(q=>q.doc===id)){const crop=regionRecord(baseDoc(x),q);if(crop!==q)Object.assign(q,crop)}
+   });
+   rememberDraft(id,target,new Set(),new Set());if(alive())await panel();
+ }
+ on('save',async()=>{await saveMarks();notice('오답을 저장했습니다.')});
+ on('finish-grade',async()=>{
+   if(!confirm('전체 '+d.count+'문항을 모두 풀고 채점했나요? 선택한 오답 '+selected.size+'개를 제외한 문항을 정답으로 확정합니다.'))return;
+   await saveMarks(true);notice('이번 회차 채점을 완료했습니다.');
+ });
+ on('edit-mark',()=>{
+   const n=Number($('#mark-number').value);if(!Number.isInteger(n)||n<1||n>d.count)throw Error('문항 번호를 확인하세요.');
+   const current=shownAttempt?.grading?.details?.[n]||{state:selected.has(n)?'오답':shownAttempt?.grading?.confirmed?'정답':'미채점',reason:'',choice:0,note:''};
+   editMark(n,current,value=>saveMarks(false,{[n]:value}));
+ });
  on('sessions',async e=>{session=e.target.value;await saveDoc(x=>{x.session=session});await panel()},'change');
  on('newSession',async()=>{session=crypto.randomUUID();await saveDoc((x,v)=>{v.sessions.push({id:session,doc:id,date:new Date().toISOString()});x.session=session});await panel()});
  on('prev',()=>go(page-1));on('next',()=>go(page+1));on('pg',e=>go(e.target.value),'change');on('zoom',async()=>{zoom=zoom===1?1.5:zoom===1.5?2:1;await draw()});on('original',()=>download(blob,d.title+'.pdf'));

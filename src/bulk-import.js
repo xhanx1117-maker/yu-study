@@ -207,7 +207,7 @@ export async function finishJob(job){
   return transaction(['meta','files'],'readwrite',({meta,files},read)=>read(meta.get(activeKey),live=>{
     if(live?.id!==job.id)return;
     read(meta.get('archive'),s=>{
-      const used=new Set((s?.documents||[]).map(d=>d.hash));
+      const used=new Set(archiveHashes(s||{documents:[]}));
       for(const row of rows){
         if(row.hash&&row.status==='ready'&&!used.has(row.hash))files.delete(row.hash);
         meta.delete(rowKey(job.id,row.i));
@@ -216,3 +216,4 @@ export async function finishJob(job){
     });
   }));
 }
+import {archiveHashes} from './official-model.js';

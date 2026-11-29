@@ -101,7 +101,7 @@ export function answerMatch(doc,documents){return materialIndex(documents).group
 export function studyStats(s){
   const result=new Map(),sessions=new Map(s.sessions.map(a=>[a.id,a])),questions=new Map(s.questions.map(q=>[q.id,q.doc]));
   function entry(id){if(!result.has(id))result.set(id,{wrong:new Set(),attempts:0,solved:new Set(),lastSolved:'',lastReview:''});return result.get(id)}
-  for(const e of s.events){const id=questions.get(e.q);if(!id)continue;const a=entry(id);a.wrong.add(e.q);a.attempts++;a.solved.add(e.session);if(e.date>a.lastSolved)a.lastSolved=e.date}
+  for(const e of s.events){const id=questions.get(e.q);if(!id)continue;const a=entry(id);a.wrong.add(e.q);a.attempts++}
   for(const session of sessions.values())if(session.solvedAt){const a=entry(session.doc);a.solved.add(session.id);if(session.solvedAt>a.lastSolved)a.lastSolved=session.solvedAt}
   for(const review of s.reviews){const id=questions.get(review.q);if(id&&review.date>entry(id).lastReview)entry(id).lastReview=review.date}
   return result;

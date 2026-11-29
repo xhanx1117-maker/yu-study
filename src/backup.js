@@ -4,6 +4,7 @@ import {get,change,hash,digestBytes,transaction,exclusive,entries} from './db.js
 import {validate,initial} from './model.js';
 import {attemptKey,reconcilePurged} from './notebook-model.js';
 import {openZip,makeZip} from './archive-zip.js';
+import {archiveHashes,checkQuestions,mergeCatalog} from './official-model.js';
 
 export function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
@@ -37,13 +38,13 @@ export async function backup(){
       }
       batch();done(result);
     });
-    const s=snapshot.archive,created=new Date().toISOString(),meta=await portableMeta(s,snapshot.rows),keys=[...new Set(s.documents.map(d=>d.hash))];
+    const s=snapshot.archive,created=new Date().toISOString(),meta=await portableMeta(s,snapshot.rows),keys=archiveHashes(s);
     const manifest={format:'yu-study',version:1,created,files:keys,metadataHash:await hash(meta)};
     async function* members(){
       yield {path:'archive.json',blob:meta};yield {path:'manifest.json',blob:new Blob([JSON.stringify(manifest)])};
       for(const k of keys){
         const blob=await get('files',k);
-        if(!blob||await hash(blob)!==k)throw Error('원본 PDF 무결성 오류');
+        if(!blob||await hash(blob)!==k)throw Error('백업 원본 무결성 오류');
         yield {path:'files/'+k,blob};
       }
     }
@@ -52,6 +53,7 @@ export async function backup(){
   });
 }
 function mergeRecords(existing,incoming){
+  if(incoming.officialPapers)existing.officialPapers=mergeCatalog(existing.officialPapers||[],incoming.officialPapers);
   const byHash=new Map(existing.documents.map(d=>[d.hash,d])),byId=new Map(existing.documents.map(d=>[d.id,d])),map=new Map();
   for(const d of incoming.documents){
     if(byId.has(d.id)&&byId.get(d.id).hash!==d.hash)throw Error('같은 자료 ID의 원본이 서로 달라 병합을 중단했습니다.');
@@ -90,7 +92,7 @@ export async function cleanRestoreStage(){
     if(job)return;
     const range=IDBKeyRange.bound(stage,stage+'\uffff');
     read(meta.getAllKeys(range),keys=>{if(!keys.length)return;read(meta.get('archive'),s=>{
-      const used=new Set((s?.documents||[]).map(d=>d.hash));
+      const used=new Set(archiveHashes(s||initial()));
       for(const key of keys){const hash=key.slice(stage.length);if(!used.has(hash))files.delete(hash);meta.delete(key)}
     })});
   }));
@@ -105,7 +107,8 @@ export async function restore(file,{merge=false}={}){
     const read=async key=>{if(!map.has(key))throw Error('전체 백업 파일이 아닙니다. PDF 묶음은 자료 가져오기에서 선택하세요.');return map.get(key).blob('application/octet-stream')};
     const manifest=JSON.parse(await (await read('manifest.json')).text()),meta=await read('archive.json');
     if(manifest.format!=='yu-study'||manifest.version!==1||await hash(meta)!==manifest.metadataHash)throw Error('백업 형식 또는 체크섬 오류');
-    const incoming=validate(JSON.parse(await meta.text())),keys=[...new Set(incoming.documents.map(d=>d.hash))],expected=new Set(manifest.files);
+    const incoming=validate(JSON.parse(await meta.text())),keys=archiveHashes(incoming),expected=new Set(manifest.files);
+    const questionAssets=new Map((incoming.officialPapers||[]).map(p=>[p.contentHash,p]));
     const viewer=incoming.viewer,studyRows=verifyStudyRows(incoming.studyLog);delete incoming.viewer;delete incoming.studyLog;
     if(!Array.isArray(manifest.files)||expected.size!==keys.length||manifest.files.length!==keys.length||keys.some(k=>!expected.has(k)))throw Error('파일 목록 불일치');
     if(!confirm('PDF '+incoming.documents.length+'건과 오답 이력 '+incoming.events.length+'건을 '+(merge?'기존 자료에 병합할까요? 같은 문항의 기존 메모와 테마를 유지합니다.':'복원하여 현재 자료를 교체할까요? 현재 자료를 유지하려면 취소하고 ‘백업 병합’을 선택하세요.')))return false;
@@ -116,9 +119,12 @@ export async function restore(file,{merge=false}={}){
     try{
       for(const k of keys){
         const blob=await read('files/'+k),bytes=await blob.arrayBuffer();
-        if(await digestBytes(bytes)!==k)throw Error('손상된 PDF');
+        if(await digestBytes(bytes)!==k)throw Error('손상된 백업 원본');
+        if(questionAssets.has(k)){
+          checkQuestions(questionAssets.get(k),JSON.parse(new TextDecoder().decode(bytes)));
+        }
         await transaction(['files','meta'],'readwrite',({files,meta},read)=>read(files.getKey(k),exists=>{
-          if(!exists){files.add(new Blob([bytes],{type:'application/pdf'}),k);meta.put(true,stage+k)}
+          if(!exists){files.add(new Blob([bytes],{type:questionAssets.has(k)?'application/json':'application/pdf'}),k);meta.put(true,stage+k)}
         }));
       }
       await transaction(['meta','files','studyLog'],'readwrite',({meta,files,studyLog},read)=>read(meta.get('archive'),raw=>{
@@ -128,7 +134,8 @@ export async function restore(file,{merge=false}={}){
         const next=merge?mergeRecords(current,incoming):reconcilePurged(incoming,current.purgedAttempts);
         if(!merge){
           const keep=new Set(keys);meta.delete('library:recent');for(const d of current.documents)meta.delete('reader:'+d.id);
-          for(const d of current.documents){if(!keep.has(d.hash))files.delete(d.hash);if(d.externalRegions)meta.delete(externalKey(d))}
+          for(const key of archiveHashes(current))if(!keep.has(key))files.delete(key);
+          for(const d of current.documents)if(d.externalRegions)meta.delete(externalKey(d));
         }
         if(viewer){
           const byHash=new Map(next.documents.map(d=>[d.hash,d.id])),remap=new Map(incoming.documents.map(d=>[d.id,byHash.get(d.hash)]));

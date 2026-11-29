@@ -35,7 +35,7 @@ export async function purgeDialog(ids,refresh){
             });
             function apply(staged){
               removeSources(s,safe);
-              const keep=new Set([...s.documents.map(d=>d.hash),...staged]);
+              const keep=new Set([...archiveHashes(s),...staged]);
               for(const row of safe){if(!keep.has(row.hash))files.delete(row.hash);meta.delete('auto-regions:'+row.id+':'+row.hash);meta.delete('reader:'+row.id)}
               if(safe.length){
                 const gone=new Set(safe.map(row=>row.id));
@@ -65,3 +65,4 @@ export async function purgeDialog(ids,refresh){
 }
 export async function pendingPurge(){return get('meta',journal)}
 export function cancelPending(id){return exclusive(()=>transaction(['meta'],'readwrite',({meta},read)=>read(meta.get(journal),current=>{if(current?.id===id)meta.delete(journal)})))}
+import {archiveHashes} from './official-model.js';
