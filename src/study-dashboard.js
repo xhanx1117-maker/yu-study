@@ -38,7 +38,7 @@ export async function mountHistory(app,s,hooks){
   for(const a of attempts)a.day=studyDay(a.date);
   attempts.sort((a,b)=>b.date.localeCompare(a.date));
   const logs=(s.outputLog||[]).map(e=>({...e,day:studyDay(e.at)}));
-  let subject='',range=rangeFor('7일',today),limit=30;
+  let subject='',period='7일',range=rangeFor(period,today),limit=30;
   app.innerHTML='<div class="toolbar"><h1>학습 기록</h1><button id="history-export">기간별 기록 추출</button></div>'+
     rangeControls('history','7일')+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+v+'" aria-pressed="'+(!v)+'">'+(v||'전체')+'</button>').join('')+'</div><div id="history-stats"></div>'+
     '<div class="home-paths"><button id="history-weak">'+icon('weak')+'AI 약점 진단</button><button id="history-mock">'+icon('mock')+'실전 동형 모의고사</button></div>'+
@@ -51,10 +51,10 @@ export async function mountHistory(app,s,hooks){
     $('#history-attempts').innerHTML=list.slice(0,limit).map(a=>'<div><strong>'+esc(a.title)+'</strong><span>'+esc(a.day+' · '+a.score)+'</span></div>').join('')||'<p class="empty">이 기간에 저장한 풀이 회차가 없습니다.</p>';
     $('#history-more').hidden=limit>=list.length;
   }
-  bindRange(app,'history','7일',(p,r)=>{range=r;limit=30;draw()});
+  bindRange(app,'history',period,(p,r)=>{period=p;range=r;limit=30;draw()});
   app.querySelectorAll('[data-h-sub]').forEach(b=>b.onclick=()=>{subject=b.dataset.hSub;app.querySelectorAll('[data-h-sub]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));limit=30;draw()});
   $('#history-weak').onclick=()=>hooks.go('취약 영역');$('#history-mock').onclick=()=>hooks.go('실전 모의고사');
-  $('#history-export').onclick=guard(()=>openStudyLog(hooks.refresh,s));$('#history-more').onclick=()=>{limit+=30;draw()};draw();
+  $('#history-export').onclick=guard(()=>openStudyLog(hooks.refresh,s,{subject,period,range}));$('#history-more').onclick=()=>{limit+=30;draw()};draw();
 }
 
 export function mountReview(app,s,index,hooks,mode){

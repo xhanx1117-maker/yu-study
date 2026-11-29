@@ -78,6 +78,12 @@ try{
     await page.locator('#edit-mark').click();await page.locator('#mark-reason').waitFor();await shot('grading');await close();
     await nav(2);await page.getByRole('heading',{name:'오답노트',exact:true}).waitFor();await shot('notebook');
     await nav(3);await page.locator('#history-export').waitFor();await shot('history');
+    await page.locator('[data-h-sub="행정법"]').click();await page.locator('#history-more-period').selectOption('직접 지정');
+    const historyDates=page.locator('#history-dates input');await historyDates.first().fill('2025-01-02');await historyDates.last().fill('2025-01-29');
+    await page.locator('#history-dates button').click();await page.locator('#history-export').click();
+    assert.equal(await page.locator('#study-period').inputValue(),'직접 날짜 지정');assert.equal(await page.locator('#study-subject').inputValue(),'행정법');
+    assert.equal(await page.locator('#study-from').inputValue(),'2025-01-02');assert.equal(await page.locator('#study-to').inputValue(),'2025-01-29');
+    await close();
     await home('home-weak');await page.getByRole('heading',{name:'다시 풀어 확인한 문항'}).waitFor();await page.locator('#diag-stats').getByText('60%',{exact:true}).waitFor();await shot('weakness');
     await page.locator('[data-subject="영어"]').click();assert.match(await page.locator('#diag-stats').innerText(),/0회/);
     await page.locator('[data-subject="행정학"]').click();await page.locator('#diag-more-period').selectOption('오늘');

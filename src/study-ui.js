@@ -8,12 +8,13 @@ import {download} from './backup.js';
 
 const presets=['오늘','어제','최근 7일','최근 30일','이번 주','이번 달','3개월','6개월','전체','직접 날짜 지정'];
 const clock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false});
-export function openStudyLog(refresh,archive,compact=false){
+export function openStudyLog(refresh,archive,{compact=false,period='오늘',subject='전체',range}={}){
+  const selectedPeriod=({'7일':'최근 7일','30일':'최근 30일','직접 지정':'직접 날짜 지정'})[period]||period;
   let lookup,queryKey;
   const rangeCache={};
   let changed=false,request=0,rows=[],report=null,offset=0,copyTimer;
-  const panel=modal('<h2>학습 기록 추출</h2><div class="study-fields"><label>학습 기간<select id="study-period">'+options(presets,'오늘')+
-    '</select></label><label>과목<select id="study-subject">'+options(['전체',...subjects,'미분류'],'전체')+'</select></label></div>'+
+  const panel=modal('<h2>학습 기록 추출</h2><div class="study-fields"><label>학습 기간<select id="study-period">'+options(presets,selectedPeriod)+
+    '</select></label><label>과목<select id="study-subject">'+options(['전체',...subjects,'미분류'],subject||'전체')+'</select></label></div>'+
     '<div class="study-fields" id="study-dates" hidden><label>시작일<input type="date" id="study-from"></label><label>종료일<input type="date" id="study-to"></label></div>'+
     '<p id="study-summary" role="status"></p><label>기록 구성<select id="study-layout"><option value="full">전체 학습 기록</option><option value="wrong">오답 한 줄 기록</option></select></label><label class="pick-row"><input id="study-prompt" type="checkbox">분석 요청 문구 포함</label>'+
     '<div class="row"><button class="primary" id="study-copy" disabled>ChatGPT 제출용 기록 복사</button><label>파일 형식<select id="study-format">'+options(['텍스트','Markdown','JSON','CSV'],'텍스트')+
@@ -99,5 +100,9 @@ export function openStudyLog(refresh,archive,compact=false){
     field('preview').querySelector('textarea').value='';clearTimeout(copyTimer);
     if(changed)refresh?.();
   },{once:true});
-  setRange();return load();
+  if(range){
+    field('from').value=range[0]||'0001-01-01';field('to').value=range[1];
+    field('dates').hidden=selectedPeriod!=='직접 날짜 지정';
+  }else setRange();
+  return load();
 }
