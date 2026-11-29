@@ -24,7 +24,7 @@ export function notebookIndex(archive, {searchable=false}={}) {
   const rows = [];
   for (const question of archive.questions) {
     const events = histories.get(question.id), doc = docs.get(question.doc);
-    if (!events?.length || !doc) continue;
+    if (!events?.length || !doc || doc.deleted) continue;
     const linked = [...new Set([question.theme, ...question.secondary])].map(id => themeMap.get(id))
       .filter(t => t && t.subject === doc.subject);
     const latest = events.reduce((date, event) => (event.date || '') > date ? event.date : date, '');

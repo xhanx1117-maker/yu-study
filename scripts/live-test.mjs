@@ -111,8 +111,13 @@ try{
   await page.locator('[data-kind="문제지"]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-doc]').length===2);
   await page.getByRole('button',{name:'설정',exact:true}).click();
   assert.equal(await page.locator('main > footer').textContent(),'Made by Yuchan.');
+  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-weak').click();
+  await page.locator('[data-subject="영어"]').click();await page.locator('[data-period="전체"]').click();
+  assert.match(await page.locator('#diag-stats').innerText(),/1회/);
+  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
+  await page.locator('[data-mock-sub="all"]').click();assert.equal(await page.locator('#mock-sub').inputValue(),'all');
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({version,url,status:response.status(),registration,manifest,verified:['native PDF picker','local PDF storage','question extraction','wrong-answer record','offline reload','offline notebook rendering','subject tab','offline native Korean composition and committed search','offline detail backdrop tap','offline workbook preview','offline nested ZIP import, deduplication and question analysis','offline material role tabs and settings footer']}));
+  console.log(JSON.stringify({version,url,status:response.status(),registration,manifest,verified:['native PDF picker','local PDF storage','question extraction','wrong-answer record','offline reload','offline notebook rendering','subject tab','offline native Korean composition and committed search','offline detail backdrop tap','offline workbook preview','offline nested ZIP import, deduplication and question analysis','offline material role tabs and settings footer','subject-period diagnosis and four-subject mock configuration']}));
 }finally{
   await browser?.close();
   clearTimeout(deadline);

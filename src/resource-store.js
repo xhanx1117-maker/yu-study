@@ -20,12 +20,13 @@ export async function fillSummaries(papers,map,active=()=>true){
     await transaction(['meta'],'readwrite',({meta})=>{for(const item of batch)if(!item.unreadable)meta.put(item,summaryPrefix+item.hash)});
   }
 }
-export async function verifyOrders(s,{scan=false,active=()=>true,progress=()=>{}}={}){
+export async function verifyOrders(s,{scan=false,ids,active=()=>true,progress=()=>{}}={}){
   const resources=await resourcesFor(s);
   const docs=new Map(s.documents.map(d=>[d.id,d]));
   let found=0,checked=0,unreadable=0;
   for(const [id,hold] of resources.holds){
     if(!active())break;
+    if(ids&&!ids.has(id))continue;
     const d=docs.get(id);
     let texts={...(d.externalRegions?await get('meta','auto-regions:'+d.id+':'+d.hash):{}),...d.detected};
     if(!Object.keys(texts).length&&scan){

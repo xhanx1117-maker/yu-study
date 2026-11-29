@@ -1,5 +1,6 @@
 import {materialKind} from './materials.js';
 import {change} from './db.js';
+import {logOutput} from './output-log.js';
 import {download} from './backup.js';
 import {$,esc,on,modal,notice,markModalSaved} from './ui.js';
 import {orders} from './notebook-model.js';
@@ -86,9 +87,17 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result').innerHTML='<div class="row"><button id="proof-prev">이전 쪽</button><span id="proof-page"></span><button id="proof-next">다음 쪽</button></div>'+
         '<div id="proof-canvas" class="proof"></div><div class="row"><button id="pdfsave" class="primary">PDF 파일 저장</button><button id="pdfshare">공유</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>';
-      $('#pdfpreview').href=url;on('pdfsave',()=>download(file,file.name));on('pdfshare',async()=>{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else download(file,file.name)});
+      const log=async()=>{
+        if(!saveSettings)return;
+        const {resourcesFor}=await import('./resource-store.js'),r=await resourcesFor(archive),docs=new Map(archive.documents.map(d=>[d.id,d]));
+        const ids=book.questionOrder.flatMap(q=>{const p=r.paperFor(docs.get(q.doc));return [q.doc+'#'+q.number,...(p?[p.id+'-Q'+q.number]:[])]});
+        await logOutput('문제지',book.questionOrder.length,subjects,ids);
+      };
+      $('#pdfpreview').href=url;on('pdfsave',async()=>{download(file,file.name);await log()});on('pdfshare',async()=>{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else download(file,file.name);await log()});
       if(saveSettings){
-        $('#proof-result .row:last-child',section).insertAdjacentHTML('beforeend','<button id="proof-keep">재출력·채점용으로 보관</button>');
+        $('#proof-result .row:last-child',section).insertAdjacentHTML('beforeend','<button id="proof-keep">재출력·채점용으로 보관</button><button id="proof-key">정답표 PDF</button><button id="proof-notes">해설 요약 PDF</button>');
+        const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder},new Map(archive.documents.map(d=>[d.id,d])),type)};
+        on('proof-key',()=>extra('정답표'));on('proof-notes',()=>extra('문항별 해설'));
         on('proof-keep',async()=>{
           const button=$('#proof-keep',section);button.disabled=true;
           try{

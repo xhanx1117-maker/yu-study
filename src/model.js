@@ -2,6 +2,7 @@ import {recordAdded,recordWithdrawn} from './study-events.js';
 import {checkCatalog} from './official-model.js';
 import {checkWorksheets} from './worksheet-model.js';
 import {checkNotes} from './study-exchange.js';
+import {validateOutputs} from './output-log.js';
 import {validateTags} from './topic-model.js';
 import {currentProfile} from './project-context.js';
 export const subjects=[...currentProfile().subjects];
@@ -11,9 +12,14 @@ export function themes(seed){
  const seen=new Set(),rows=[];
  function id(node){if(!node||typeof node.id!=='string'||!node.id||seen.has(node.id)||typeof node.title!=='string')throw Error('목차 ID 또는 이름이 잘못되었습니다.');seen.add(node.id)}
  for(const book of seed.books){id(book);if(!subjects.includes(book.subject))throw Error('과목을 확인하세요.');
- function add(nodes,path,enabled=true,ancestry={}){for(const t of nodes||[]){id(t);rows.push({...t,book:book.id,subject:book.subject,...ancestry,path:[book.title,...path].join(' › '),enabled:enabled&&t.classificationEnabled!==false})}}
+ function sequence(items,childNumber){
+   const value=t=>{const m=String(t.number??'').normalize('NFKC').match(/\d+/);return m?Number(m[0]):childNumber?.(t)??Infinity};
+   return [...(items||[])].sort((a,b)=>{const x=value(a),y=value(b);return x===y?0:x-y});
+ }
+ const firstTheme=ch=>Math.min(...(ch.themes||[]).map(t=>Number(String(t.number||'').match(/\d+/)?.[0])||Infinity));
+ function add(nodes,path,enabled=true,ancestry={}){for(const t of sequence(nodes)){id(t);rows.push({...t,book:book.id,subject:book.subject,...ancestry,path:[book.title,...path].join(' › '),enabled:enabled&&t.classificationEnabled!==false})}}
  add(book.themes,[]);add(book.referenceSections,['수시참고'],false);
- for(const part of book.parts||[]){id(part);for(const ch of part.chapters||[]){id(ch);add(ch.themes,[part.title,ch.title],true,{partId:part.id,partTitle:part.title,chapterId:ch.id,chapterTitle:ch.title})}}
+ for(const part of sequence(book.parts,p=>Math.min(...(p.chapters||[]).map(firstTheme)))){id(part);for(const ch of sequence(part.chapters,firstTheme)){id(ch);add(ch.themes,[part.title,ch.title],true,{partId:part.id,partTitle:part.title,chapterId:ch.id,chapterTitle:ch.title})}}
  }return rows
 }
 export function record(s,doc,session,numbers){
@@ -41,6 +47,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
  if(s.officialPapers!==undefined)checkCatalog(s.officialPapers);
  if(s.studyNotes!==undefined)checkNotes(s.studyNotes);
  if(s.bankTags!==undefined)validateTags(s);
+ if(s.outputLog!==undefined)validateOutputs(s.outputLog);
  for(const k of ['documents','questions','events','sessions','reviews','books']){if(!Array.isArray(s[k])||new Set(s[k].map(x=>x.id)).size!==s[k].length||s[k].some(x=>!x.id))throw Error('백업 ID 오류')}
  if(!Array.isArray(s.examTypes)||s.examTypes.some(x=>typeof x!=='string'))throw Error('시험 종류 오류');
  const ts=new Set(themes({schemaVersion:1,books:s.books}).map(t=>t.id));

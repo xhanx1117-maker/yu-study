@@ -56,6 +56,7 @@ export function classifyExam(path,{heading='',sample='',tailSample='',pages=0,sc
     if(/문제(?:지)?[·+&와및_-]*해설|해설(?:수록|포함|판)|문제풀이집/.test(flat))return mixedType;
     if(/해설(?:지|집|서)?|해설강의|풀이집|solutions?|commentary/i.test(flat))return '해설지';
     if(/정답(?:지|표|안|가안|키)?|가답안|답안(?:지|표)|answer[_-]*key/i.test(flat))return '정답지';
+    if(/오답노트|정오표|시험총평|출제총평|출제경향|보충자료|추가자료|참고자료|학습가이드|정리노트|요약(?:서|집|자료)|supplement(?:ary)?|errata/i.test(flat))return '추가자료';
     if(/문제지|문제책|시험지|question[_-]*paper/i.test(flat))return '기출문제지';
     return '';
   };
@@ -72,13 +73,19 @@ export function classifyExam(path,{heading='',sample='',tailSample='',pages=0,sc
   const subject=combined?'통합':resolve('subjects','과목')||'미분류';
   let exam=resolve('exams','시험');const grade=resolve('grades','급수'),year=resolve('years','연도');
   if((exam==='국가직'||exam==='지방직')&&grade)exam+=' '+grade;
+  const multiForms=[];
+  if(isAnswer||type==='해설지')for(const name of [title,heading.slice(0,250)]){
+    const explicit=name.match(/(?:책형|형별|책자형별)\s*[:：]?\s*([가나다라마바사아자차카타파하A-Z](?:\s*[,·/ㆍ&]\s*[가나다라마바사아자차카타파하A-Z])+)|(?:^|[\s_([])([가나다라마바사아자차카타파하A-Z](?:\s*[,·/ㆍ&]\s*[가나다라마바사아자차카타파하A-Z])+)\s*(?:책형|형|책)/i);
+    if(explicit)multiForms.push(...(explicit[1]||explicit[2]).toUpperCase().split(/\s*[,·/ㆍ&]\s*/));
+  }
+  const forms=unique(multiForms);
   const form=resolve('form','책형'),round=resolve('round','회차'),date=resolve('date','시행일'),agency=resolve('agency','기관');
   if(parts[0].answer&&parts[1].explicitPaper&&!parts[1].answer || parts[1].answer&&parts[0].explicitPaper&&!parts[0].answer)reasons.push('문제지·정답지 불일치');
   if(!exam||!year||subject==='미분류')reasons.push('분류 정보 부족');
   const context=sitting(title+' '+heading+' '+normalized.split('/').slice(0,-1).join(' '));
   if(scanned)reasons.push('텍스트 없는 PDF');
   const recruitmentYear=resolve('recruitmentYear','선발연도'),rank=resolve('rank','계급');
-  return {title,filename,subject,exam,grade,year,form,round,date,agency,recruitmentYear,rank,cohort:context.cohort,schedule:context.schedule,type,typeEvidence:!!(hasNotes||evidence.length||folder),combined,authority:isAnswer?(/비공식|강사|복원/.test(names.join(' '))?'비공식':/공식|인사혁신처|국방부|법원행정처|국회사무처/.test(names.join(' '))?'공식':''):'',
+  return {title,filename,subject,exam,grade,year,form,...(forms.length>1?{forms}:{}),round,date,agency,recruitmentYear,rank,cohort:context.cohort,schedule:context.schedule,type,typeEvidence:!!(hasNotes||evidence.length||folder),combined,authority:isAnswer?(/비공식|강사|복원/.test(names.join(' '))?'비공식':/공식|인사혁신처|국방부|법원행정처|국회사무처/.test(names.join(' '))?'공식':''):'',
     answerSubjects:combined?possible:[],answerEdition:isAnswer?resolve('edition','정답 판본'):'',pages,
     count:explicitCount||20,countKnown:!!explicitCount,signature:fingerprint(sample),reviewReasons:unique(reasons)};
 }

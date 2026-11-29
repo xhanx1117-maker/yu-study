@@ -103,7 +103,14 @@ function withoutPassages(region,passages){
 export async function prepareWorkbook(archive,rows,filters,input,signal,progress,readFile=key=>get('files',key)){
   const options=printSettings(input),seen=new Set(),originalPages=new Map(),partsByDoc=new Map();
   const docs=new Map(archive.documents.map(d=>[d.id,d]));
-  let unique=rows.filter(row=>materialKind(row.doc)==='문제지'&&!seen.has(row.id)&&seen.add(row.id));
+  const resources=archive.officialPapers?.length?await (await import('./resource-store.js')).resourcesFor(archive):null;
+  const tags=new Map((archive.bankTags||[]).map(t=>[t.id,t]));
+  let unique=rows.filter(row=>{
+    if(materialKind(row.doc)!=='문제지')return false;
+    const p=resources?.paperFor(row.doc),official=p&&p.id+'-Q'+row.question.number;
+    const key=official?row.doc.subject+'|'+(tags.get(official)?.group||official):row.id;
+    if(seen.has(key))return false;seen.add(key);return true;
+  });
   const repaired=new Map();
   if(options.mode!=='original'){
     const groups=new Map();

@@ -158,6 +158,20 @@ jobs:
           YU_BROWSER: /usr/bin/google-chrome
           YU_PREVIOUS_VERSION: 0.7.1
           YU_PREVIOUS_DIST: deployed-v071/dist
+      - uses: actions/checkout@v4
+        with:
+          ref: ab80b655d0bba3c1d210929882f23d09b8cf52fe
+          path: deployed-v080
+      - name: Upgrade v0.8.0 with existing PDFs, notebook history and offline reader
+        run: |
+          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v080/node_modules
+          npm --prefix deployed-v080 run build
+          node scripts/browser-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/browser-test.mjs
+        env:
+          YU_BROWSER: /usr/bin/google-chrome
+          YU_PREVIOUS_VERSION: 0.8.0
+          YU_PREVIOUS_DIST: deployed-v080/dist
   performance:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -167,6 +181,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts && npm run build
+      - name: Measure six diagnostic windows on 120000 graded answers
+        run: node scripts/diagnosis-bench.mjs
       - name: Verify 30000 structured questions, 6000 notes and 3000 stored worksheets
         run: node scripts/resources-bench.mjs
       - name: Measure daily history, route memory and interaction frames for up to 3000 papers

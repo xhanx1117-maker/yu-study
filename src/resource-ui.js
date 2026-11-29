@@ -1,5 +1,6 @@
 import {esc,modal,guard,notice} from './ui.js';
 import {state,get} from './db.js';
+import {logOutput} from './output-log.js';
 import {download} from './backup.js';
 import {themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
@@ -25,8 +26,8 @@ export function resourceButtons(d,index,counts,group){
   return out.join('');
 }
 
-async function printEntries(title,entries){
-  const {handout}=await import('./handout.js');const file=await handout(title,entries);download(file,file.name);
+async function printEntries(title,entries,type,count,subject){
+  const {handout}=await import('./handout.js');const file=await handout(title,entries);download(file,file.name);await logOutput(type,count,[subject]);
 }
 function lastGradeText(attempt,number){
   if(!attempt)return '';
@@ -76,7 +77,7 @@ export async function showResource(d,mode,open,initial=0){
       body.innerHTML='<p class="sub">공개 정답 '+c.final+' · 가답안 '+c.preliminary+' · 검토 필요 '+c.review+' · 미확보 '+(available.length-c.final-c.preliminary-c.review)+'</p><div class="answer-grid">'+available.map(n=>{
         const q=byNum.get(n);return '<button data-number="'+n+'"><small>'+n+'번</small><strong>'+esc(q?.answer||'—')+'</strong><span>'+esc(q?.status||'미확보')+'</span></button>';
       }).join('')+'</div><div class="row"><button id="res-print">정답표 A4 PDF</button>'+(p.answerHash?'<button id="res-original">공식 정답 원본 PDF</button>':'')+'</div>';
-      body.querySelector('#res-print').onclick=guard(()=>printEntries(title+' '+(form||'')+' 정답표',[{heading:caption,lines:['출처 · 인사혁신처 공개 데이터',...available.map(n=>{const q=byNum.get(n);return n+'번　'+(q?.answer||'—')+'　'+(q?.status||'미확보')+(q?.source?' · '+q.source:'')})]}]));
+      body.querySelector('#res-print').onclick=guard(()=>printEntries(title+' '+(form||'')+' 정답표',[{heading:caption,lines:['출처 · 인사혁신처 공개 데이터',...available.map(n=>{const q=byNum.get(n);return n+'번　'+(q?.answer||'—')+'　'+(q?.status||'미확보')+(q?.source?' · '+q.source:'')})]}],'정답표',available.length,d.subject));
       const original=body.querySelector('#res-original');if(original)original.onclick=guard(async()=>{const blob=await get('files',p.answerHash);if(!blob)throw Error('원본 파일을 확인해 주세요.');download(blob,title+' 공식 정답.pdf')});
     }else{
       const q=byNum.get(number),items=[...(notes.get(number)?.values()||[])];
@@ -98,7 +99,7 @@ export async function showResource(d,mode,open,initial=0){
       if(print)print.onclick=guard(()=>{
         const entries=[...notes].sort(([a],[b])=>a-b).flatMap(([n,items])=>
           [...items.values()].map(item=>({heading:n+'번 · '+item.title,lines:noteLines(item,byNum.get(n),latestGrade(n))})));
-        return printEntries(title+' '+(form||'')+' 문항별 해설',entries);
+        return printEntries(title+' '+(form||'')+' 문항별 해설',entries,'문항별 해설',notes.size,d.subject);
       });
       for(const button of body.querySelectorAll('[data-note-card]'))button.onclick=guard(async()=>{
         const note=items[Number(button.dataset.noteCard)],{openNoteEditor}=await import('./exchange-ui.js');

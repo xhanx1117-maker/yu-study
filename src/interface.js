@@ -15,13 +15,13 @@ const icons={
 };
 export const icon=(name,size=20)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[name]+'"/></svg>';
 const key='yu-study:appearance';
-export function appearance(){try{return localStorage.getItem(key)||'system'}catch{return 'system'}}
+export function appearance(){try{return localStorage.getItem(key)||'dark'}catch{return 'dark'}}
 export function useAppearance(mode,persist=true){
   if(!['light','dark','system'].includes(mode))mode='system';
   if(persist)try{localStorage.setItem(key,mode)}catch{}
   document.documentElement.dataset.appearance=mode;
   const dark=mode==='dark'||mode==='system'&&matchMedia('(prefers-color-scheme:dark)').matches;
-  document.querySelector('meta[name="theme-color"]').content=dark?'#15191f':'#f6f7f9';
+  document.querySelector('meta[name="theme-color"]').content=dark?'#101012':'#f6f5f8';
 }
 export function startAppearance(){
   useAppearance(appearance(),false);

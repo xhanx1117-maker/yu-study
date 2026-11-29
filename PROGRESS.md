@@ -1,5 +1,9 @@
 # Yu: study 개발 및 검증 기록
 
+## v0.9.0
+
+차콜·라벤더 홈, 마이페이지, 기간별 학습 기록, 과목별 AI 약점 진단과 실전 동형 모의고사를 연결했다. 기본 진단은 30일이다. 진단 기준은 PROJECT_SPEC, 재현 가능한 가상 자료 검사는 tests/diagnosis.mjs와 scripts/resource-ui-test.mjs, 집계 성능 측정은 scripts/diagnosis-bench.mjs에 있다. 기존 호스팅 경로와 IndexedDB 버전을 유지한다. Google Drive 실제 계정 연결에는 사용자의 웹 OAuth 클라이언트 ID가 필요하다.
+
 ## v0.8.0 2차 개편
 
 - 자료실과 문제은행의 책형, 정답표, 문항 단위 해설을 통합했다. 기존 ID를 보존하고 파일·문항·공식 ID가 불일치하면 검사 사유를 보여준다.

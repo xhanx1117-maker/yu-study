@@ -133,8 +133,13 @@ try{
   }
   assert.equal((await single('2024_국가직9급_행정학.pdf','single')).type,'문제·해설 혼합');
   const manual=await single('2023_국가직9급_행정법.pdf','manual',true);assert.equal(manual.type,'정답지');assert.equal(manual.title,'직접 수정한 정답표');
-  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);await ctx.setOffline(true);await page.reload();
+  await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+  const controlled=await page.reload();assert.equal(controlled.fromServiceWorker(),true);
+  const stopped=new Promise(resolve=>server.close(resolve));server.closeAllConnections();await stopped;
+  await assert.rejects(fetch(page.url()));
+  if(!tablet&&process.platform!=='win32')await ctx.setOffline(true);
+  const restarted=await page.reload();assert.equal(restarted.fromServiceWorker(),true);
   await nav('자료실');await page.locator('[data-card="paper"] [data-open-material="key"]').click();await heading(key.title);await loaded();
   await switchDoc('paper',paper.title);assert.equal(await page.locator('#pg').inputValue(),'2');assert.equal(await page.locator('.paper').evaluate(el=>el.style.width),'150%');
   assert.deepEqual(errors,[]);console.log('PASS '+(tablet?'WebKit':'Chromium')+' companion roles, matching, selected draft, scroll/zoom, detail return, edge/vertical gesture, mixed ZIP, protected source, purge interruption and offline restart.');
-}finally{await ctx.close();server.close()}
+}finally{await ctx.close();if(server.listening)server.close()}

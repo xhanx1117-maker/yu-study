@@ -90,7 +90,15 @@ export async function importMenu({refresh,restore,manual},initialFiles){
   async function analyseSaved(retry=false){
     progressView('저장 완료 · 문항 영역 분석');changed=true;
     const done=await analyse(job,control,(doc,i,total,page,pages)=>paint('문항 분석 '+(i+1)+' / '+total,doc.title,i,total,page?'PDF '+page+' / '+pages+'쪽':''),{retry});
-    if(done){job.phase='done';await saveJob(job)}
+    if(done){
+      job.phase='done';await saveJob(job);
+      const s=await state();
+      if(s.officialPapers?.length&&job.options.link){
+        const {verifyOrders}=await import('./resource-store.js');
+        const ids=new Set(s.documents.filter(d=>d.importId===job.id).map(d=>d.id));
+        await verifyOrders(s,{ids,active:()=>!control.pause,progress:(i,n)=>paint('책형·선지 순서 대조','',i,n)});
+      }
+    }
   }
   async function commit(){
     await running(async()=>{

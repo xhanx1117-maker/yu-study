@@ -14,7 +14,7 @@ export function lawContext(law){
   return {atExam:law.atExam||'',current:law.current||'',checkedAt:law.checkedAt||'',status:law.status};
 }
 
-export function buildRequest(sources,kind) {
+export function buildRequest(sources,kind,context) {
   if(!sources.length||!Object.hasOwn(resultTypes,kind))throw Error('분석할 문항을 선택하세요.');
   const guide={format:'yu-study-response',version:1,items:[{kind,questionIds:[sources[0].id],title:'제목',body:'내용',
     ...(kind==='explanation'?{answer:'',options:[{number:1,ox:'O',reason:'선지 판단 근거'}]}:{}),
@@ -23,9 +23,11 @@ export function buildRequest(sources,kind) {
   return ['다음 종이 학습 기록을 바탕으로 '+resultTypes[kind]+'를 작성해 주세요.',
     '제공된 문항 ID를 그대로 사용하고 공식 정답·가답안·GPT 해설을 구분해 주세요. 선택한 답이나 이유가 없으면 오답 원인을 단정하지 마세요.',
     '해설에는 선지별 O/X/유보와 근거를 모두 기록하고 법령·판례는 확인 가능한 출처와 기준일을 넣어 주세요. 필요한 원문·그림이 없으면 그 사실을 밝혀 주세요.',
+    ...(kind==='diagnosis'?['과목·단원·테마·세부 개념별로 근거 문항 번호를 붙여 주세요. 직접 기록한 선택·이유와 가능한 가설을 구분하고, 반복 함정, 헷갈리는 개념 비교, 시험장에서의 판단 기준, 복습 우선순위와 마지막 점검표를 적어 주세요.']:[]),
+    ...(kind==='explanation'?['사용자가 표시한 선지와 공식 정답이 모두 있으면 서로 비교해 주세요.']:[]),
     '신규·변형 문항의 body에는 정답을 숨긴 문제 본문만 넣고 variant에 신규 또는 기출 변형, solution에 정답 근거, optionReasons에 선지 순서대로 판단 근거를 쓰세요.',
     '결과는 아래 형식의 JSON으로 반환해 주세요. sources는 출처 문자열 배열이고 asOf는 확인한 날짜(YYYY-MM-DD) 또는 빈 문자열입니다.',
-    JSON.stringify(guide),JSON.stringify({format:'yu-study-request',version:1,kind,questions:sources})].join('\n\n');
+    JSON.stringify(guide),JSON.stringify({format:'yu-study-request',version:1,kind,...(context?{scope:context}:{}),questions:sources})].join('\n\n');
 }
 
 export function parseResponse(raw,sources){

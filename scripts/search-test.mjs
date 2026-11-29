@@ -170,10 +170,12 @@ try{
     return {scope:r.scope,start:new URL(manifest.start_url,href).href,display:manifest.display};
   });
   assert.equal(registration.start,origin+'/yu-study/');assert.equal(registration.display,'standalone');
-  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+  const controlled=await page.reload();assert.equal(controlled.fromServiceWorker(),true);
   const stopped=new Promise(resolve=>server.close(resolve));server.closeAllConnections();await stopped;
-  if(!tablet)await context.setOffline(true);
-  const response=await page.goto(registration.start);assert.equal(response.fromServiceWorker(),true);
+  await assert.rejects(fetch(registration.start));
+  if(!tablet&&process.platform!=='win32')await context.setOffline(true);
+  const response=await page.reload();assert.equal(response.fromServiceWorker(),true);
   await nav('오답노트');await open('#filters');await compose(query,['ㄷ','두','두 줄']);await waitCount('[data-q]',1);
   assert.equal(await page.locator('[data-q]').getAttribute('data-q'),'d0#1');
   assert.deepEqual(errors,[]);

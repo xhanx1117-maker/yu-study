@@ -106,8 +106,15 @@ export function materialIndex(documents){
         const b=ids.get(d.id),mismatch=conflict(a,b);
         const difference=mismatch||(count(p)&&count(d)&&count(p)!==count(d)?'문항 수 불일치':'');
         if(difference){excluded.set(difference,(excluded.get(difference)||0)+1);continue}
+        let incomplete=missingDimension(a,b);
+        // Some official supplements name the year, sitting and booklet but omit the day.
+        if(incomplete==='시행일 대조 필요'&&a.date&&!b.date&&!d.combined&&d.subject===p.subject&&a.grade&&a.grade===b.grade&&a.forms.length&&a.forms.some(v=>b.forms.includes(v))&&
+          dimensions.filter(k=>k!=='date').every(k=>a[k]===b[k])&&!conflict({...a,date:''},{...b,date:''})){
+          const peers=new Set(times.flatMap(t=>papers.get(scope(a.subject,a.exam,t,a.forms[0]||''))||[]));
+          if(![...peers].some(other=>other.id!==p.id&&!conflict({...a,date:''},{...ids.get(other.id),date:''})))incomplete='';
+        }
         const reason=d.fileMissing?'기기에서 PDF 원본을 찾을 수 없음':d.manifestHeld?'수집 목록에서 수동 검증 지정':d.autoLink===false?'자료 자동 연결 해제':!a.exam||!a.year?'시험 식별 정보 부족':
-          missingDimension(a,b)||(kind==='정답지'||a.forms.length||b.forms.length)&&(!a.forms.length||!b.forms.length)&&'책형 대조 필요'||
+          incomplete||(kind==='정답지'||a.forms.length||b.forms.length)&&(!a.forms.length||!b.forms.length)&&'책형 대조 필요'||
           blocking(d)||blocking(p)||(ambiguousPeer()?'같은 시험의 문제지 판본 여러 개':'');
         candidate(d,reason||'과목·시험·판본 일치',!d.fileMissing&&d.autoLink!==false);
         if(!reason)exact.push(d);

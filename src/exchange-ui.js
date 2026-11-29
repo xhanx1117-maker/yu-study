@@ -32,18 +32,19 @@ export async function notebookSources(s,rows){
   return result;
 }
 
-export async function openExchange(sources,defaultKind='explanation',response=''){
+export async function openExchange(sources,defaultKind='explanation',response='',context){
   if(!sources.length)return notice('문항을 먼저 선택하세요.');
   const panel=modal('<h2>ChatGPT 학습 자료</h2><p class="sub">선택한 '+sources.length+'문항</p><label>요청 종류<select id="exchange-kind">'+
     Object.entries(resultTypes).map(([k,v])=>'<option value="'+k+'" '+(k===defaultKind?'selected':'')+'>'+v+'</option>').join('')+
     '</select></label><details><summary>전달할 내용 확인</summary><textarea id="exchange-request" readonly></textarea></details>'+
-    '<div class="row"><button class="primary" id="exchange-copy">요청문 복사</button><button id="exchange-share">공유</button></div>'+
+    '<div class="row"><button class="primary" id="exchange-copy">요청문 복사</button><button id="exchange-share">공유</button><button id="exchange-file">요청문 저장</button><a class="btn" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT 열기 ↗</a></div>'+
     '<label>ChatGPT 응답 JSON<textarea id="exchange-input" placeholder="응답을 붙여넣으세요"></textarea></label>'+
     '<div class="row"><button id="exchange-preview">내용 검토</button><button id="exchange-save" disabled>검토한 결과 저장</button></div>'+
-    '<div id="exchange-status" role="status"></div><div id="exchange-preview-list"></div><div id="exchange-existing"></div>',{protectEdits:true});
+    '<div id="exchange-status" role="status"></div><div id="exchange-preview-list"></div><div id="exchange-existing"></div>',{isDirty:()=>Boolean(panel.querySelector('#exchange-input')?.value.trim())});
   const field=id=>$('#exchange-'+id,panel),kind=field('kind'),request=field('request'),input=field('input'),status=field('status');
-  const reset=()=>{request.value=buildRequest(sources,kind.value)};reset();kind.onchange=reset;
-  field('copy').onclick=guard(async()=>{await navigator.clipboard.writeText(request.value);status.textContent='요청문을 복사했습니다.'});
+  const reset=()=>{request.value=buildRequest(sources,kind.value,context)};reset();kind.onchange=reset;
+  field('copy').onclick=guard(async()=>{try{await navigator.clipboard.writeText(request.value);status.textContent='요청문을 복사했습니다.'}catch{request.closest('details').open=true;request.focus();request.select();status.textContent='선택된 요청문을 복사하세요.'}});
+  field('file').onclick=guard(async()=>{const {download}=await import('./backup.js');download(new Blob([request.value],{type:'text/plain;charset=utf-8'}),'Yu-study-ChatGPT-'+resultTypes[kind.value]+'.txt')});
   field('share').hidden=!navigator.share;
   field('share').onclick=guard(async()=>{try{await navigator.share({text:request.value})}catch(e){if(e.name!=='AbortError')throw e}});
   let preview=null;

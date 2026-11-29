@@ -4,9 +4,9 @@ export function contentKey(p,q){
   return p.subject+'|'+(q.group?'group:'+q.group:'text:'+q.parts.join('|').normalize('NFKC').replace(/\s+/g,''));
 }
 
-export function attemptEvidence(s){
+export function attemptEvidence(s,resources){
   const done=new Set(),printed=new Set(),now=Date.now(),documents=new Map(s.documents.map(d=>[d.id,d]));
-  const mark=(set,doc,n)=>{const d=documents.get(doc);if(d?.officialPaperId)set.add(d.officialPaperId+'-Q'+n)};
+  const mark=(set,doc,n)=>{const d=documents.get(doc);const p=d&&!d.deleted&&(resources?.paperFor(d)?.id||d.officialPaperId);if(d&&!d.deleted)set.add(doc+'#'+n);if(p)set.add(p+'-Q'+n)};
   for(const event of s.events){const i=event.q.lastIndexOf('#');if(i>0)mark(done,event.q.slice(0,i),event.number)}
   for(const a of s.sessions){
     const grade=a.grading;if(!grade)continue;
@@ -17,21 +17,24 @@ export function attemptEvidence(s){
     if(now-Date.parse(sheet.created)<=30*86400000)mark(printed,r.doc,r.number);
     if(sheet.attempts.some(a=>a.confirmed||a.wrong.includes(i+1)))mark(done,r.doc,r.number);
   }
+  for(const e of s.outputLog||[])if(now-Date.parse(e.at)<=30*86400000)for(const id of e.questions||[])printed.add(id);
   return {done,printed};
 }
 
 export async function selectMock(s,filters,read,progress=()=>{},random=Math.random){
   const {subjects,exam,from,to,per,unseen,excludePrinted,query}=filters;
   if(!Number.isInteger(per)||per<1||per>50||!subjects.length||from>to)throw Error('과목별 문항 수와 연도 범위를 확인하세요.');
-  const evidence=attemptEvidence(s),blocked=new Set(),candidates=new Map(),trend=new Map(),seenTrend=new Set();
-  const docs=new Map(s.documents.map(d=>[d.hash,d])),papers=(s.officialPapers||[]);
-  const wanted=p=>subjects.includes(p.subject)&&(!exam||p.exam===exam)&&p.year>=from&&p.year<=to&&p.pdfHash;
+  const evidence=attemptEvidence(s,filters.resources),blocked=new Set(),candidates=new Map(),trend=new Map(),seenTrend=new Set();
+  const docs=new Map();for(const d of s.documents){if(!docs.has(d.hash))docs.set(d.hash,[]);docs.get(d.hash).push(d)}
+  const papers=s.officialPapers||[];
+  const wanted=p=>subjects.includes(p.subject)&&(!exam||p.exam===exam)&&(!filters.examFamily||p.exam?.includes(filters.examFamily))&&p.year>=from&&p.year<=to&&p.pdfHash;
   const norm=v=>v.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'');
   const needle=norm(query||''),tagFor=tagIndex(s);
   const knownPapers=new Set([...evidence.done,...evidence.printed].map(id=>id.slice(0,id.lastIndexOf('-Q'))));
   const examined=papers.filter(p=>wanted(p)||knownPapers.has(p.id));
   for(const [i,p] of examined.entries()){
-    progress(i+1,examined.length);const rows=await read(p),d=docs.get(p.pdfHash),candidate=wanted(p)&&(!d||!d.deleted&&(!d.officialPaperId||d.officialPaperId===p.id));
+    progress(i+1,examined.length);const rows=await read(p),local=docs.get(p.pdfHash)||[],d=filters.resources?.originalFor(p)||local.find(v=>v.officialPaperId===p.id);
+    const candidate=wanted(p)&&!d?.deleted&&!local.some(v=>!v.officialPaperId&&v.deleted&&!d);
     for(const q of rows){
       const key=contentKey(p,q);
       const tag=tagFor(p,q);
@@ -42,10 +45,10 @@ export async function selectMock(s,filters,read,progress=()=>{},random=Math.rand
         g.total++;if(choices){g.withChoices++;g.choiceCount+=choices}if(stem){g.withStem++;g.stemLength+=[...stem].length}
         if(tag?.theme||tag?.concept){g.classified++;const k=tag.theme||tag.concept;g.topics.set(k,(g.topics.get(k)||0)+1)}
       }
-      if(unseen&&evidence.done.has(q.id)||excludePrinted&&evidence.printed.has(q.id))blocked.add(key);
+      if(filters.excludeIds?.has(q.id)||unseen&&evidence.done.has(q.id)||excludePrinted&&evidence.printed.has(q.id))blocked.add(key);
       if(!candidate||q.status!=='공개 정답')continue;
       const t=tag;
-      if(filters.theme&&filters.theme!==t?.theme||filters.difficulty&&filters.difficulty!==t?.difficulty||
+      if(filters.concept&&filters.concept!==t?.concept||filters.weakTopics&&!filters.weakTopics.has(t?.theme)&&!filters.weakTopics.has(t?.concept)||filters.theme&&filters.theme!==t?.theme||filters.difficulty&&filters.difficulty!==t?.difficulty||
         needle&&!norm(q.parts.join(' ')+' '+(t?.concept||'')).includes(needle))continue;
       const old=candidates.get(key);
       if(!old||d?.officialPaperId===p.id&&!old.local)candidates.set(key,{p,number:q.number,id:q.id,key,topic:t?.theme||t?.concept||'',local:d?.officialPaperId===p.id,rank:random()});

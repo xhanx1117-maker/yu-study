@@ -43,15 +43,18 @@ export function recoveryEvidence(s,rows,resources){
     if(!a.year||a.year!==b.year||!a.exam||!b.exam)return false;
     return ['exam','grade','cohort','schedule','round'].some(k=>a[k]&&b[k]&&a[k]!==b[k]);
   }
-  const later=new Map();
+  const later=new Map(),latest=new Map();
+  const canonical=(d,n)=>{const p=resources.paperFor(d),id=p?p.id+'-Q'+n:d.id+'#'+n;return d.subject+'|'+(tags.get(id)?.group||id)};
+  function remember(key,date,correct){const prior=latest.get(key);if(!prior||date>=prior.date)latest.set(key,{date,correct})}
   function evidence(d,n,date,correct){
     if(!d||d.deleted||!date)return;
     const p=resources.paperFor(d),exam=sittingFor(d);
+    remember(canonical(d,n),date,correct);
     if(!p&&(!d.exam||!d.year))return;
     for(const key of keys(d,n)){
       if(!later.has(key))later.set(key,new Map());
-      const group=later.get(key),question=p?p.id+'-Q'+n:d.id+'#'+n,prior=group.get(question);
-      if(!prior||prior.date<=date)group.set(question,{exam,date,correct});
+      const group=later.get(key),question=canonical(d,n),prior=group.get(question);
+      if(!prior||prior.date<=date)group.set(question,{question,exam,date,correct});
     }
   }
   for(const a of s.sessions)if(a.grading?.confirmed){
@@ -62,12 +65,11 @@ export function recoveryEvidence(s,rows,resources){
     const wrong=new Set(a.wrong);w.refs.forEach((r,i)=>evidence(docs.get(r.doc),r.number,a.updated,!wrong.has(i+1)));
   }
   let same=0,transfer=0;
-  const latest=new Map();
-  for(const r of s.reviews)if(r.outcome&&(!latest.has(r.q)||latest.get(r.q).date<=r.date))latest.set(r.q,r);
+  for(const r of s.reviews){const q=questions.get(r.q),d=q&&docs.get(q.doc);if(d&&!d.deleted&&r.outcome)remember(canonical(d,q.number),r.date,r.outcome==='정답')}
   for(const row of rows){
-    const r=latest.get(row.id);if(r?.outcome==='정답'&&r.date>row.latest)same++;
+    const key=canonical(row.doc,row.question.number),r=latest.get(key);if(r?.correct&&r.date>row.latest)same++;
     const d=row.doc,p=resources.paperFor(d),exam=sittingFor(d);
-    if((p||d.year&&d.exam)&&keys(d,row.question.number).some(key=>[...(later.get(key)?.values()||[])].some(v=>v.correct&&v.date>row.latest&&different(v.exam,exam))))transfer++;
+    if((p||d.year&&d.exam)&&keys(d,row.question.number).some(topic=>[...(later.get(topic)?.values()||[])].some(v=>v.question!==key&&v.correct&&v.date>row.latest&&different(v.exam,exam))))transfer++;
   }
   return {same,transfer,total:rows.length};
 }

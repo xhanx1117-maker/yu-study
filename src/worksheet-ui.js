@@ -3,6 +3,10 @@ import {download} from './backup.js';
 import {$,esc,modal,guard,notice,markModalSaved} from './ui.js';
 import {bankQuestions} from './official-bank.js';
 import {keepWorksheet,markWorksheet} from './worksheet-model.js';
+import {materialIndex,answerLabel} from './materials.js';
+import {answerLines} from './answer-lines.js';
+import {resourcesFor} from './resource-store.js';
+import {logOutput} from './output-log.js';
 import {studyDay} from './study-events.js';
 
 export async function storeWorksheet(title,file,refs){
@@ -19,32 +23,42 @@ export function listWorksheets(app,s,refresh){
   app.querySelectorAll('[data-sheet]').forEach(b=>b.onclick=guard(()=>openSheet(list[Number(b.dataset.sheet)].id,refresh)));
 }
 
-async function companion(s,sheet,docs,type){
-  const papers=new Map((s.officialPapers||[]).map(p=>[p.id,p])),cache=new Map(),qs=new Map(s.questions.map(q=>[q.id,q]));
-  const notes=new Map();
-  for(const note of s.studyNotes||[])if(!note.hiddenAt&&note.kind==='explanation')
-    for(const id of note.questionIds){if(!notes.has(id))notes.set(id,[]);notes.get(id).push(note)}
+export async function companion(s,sheet,docs,type){
+  const resources=await resourcesFor(s),cache=new Map(),keys=new Map(),links=materialIndex(s.documents),qs=new Map(s.questions.map(q=>[q.id,q]));
   const entries=[];
   for(const [i,r] of sheet.refs.entries()){
-    const d=docs.get(r.doc),q=qs.get(r.doc+'#'+r.number),p=papers.get(d?.officialPaperId);
+    const d=docs.get(r.doc);if(!d)throw Error('문항의 원본 자료를 찾을 수 없습니다.');
+    const p=resources.paperFor(d);
     if(p&&!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p)).map(q=>[q.number,q])));
     const official=cache.get(p?.id)?.get(r.number),lines=[];
-    const created=d?.generatedItem;
-    if(type==='정답표')lines.push(created?'ChatGPT '+created.variant+' · 사용자 검토 정답 '+created.answer+'번':official?[official.status,official.answer||'미확보',official.source,...official.warnings].filter(Boolean).join(' · '):'공식 정답 미확보');
+    const created=d?.generatedItem,group=links.groupFor(d.id),question=qs.get(d.id+'#'+r.number);
+    const key=group?.answers[0];
+    if(type==='정답표'&&!official?.answer&&!created&&key&&!key.combined&&(key.forms?.length||0)<2&&key.subject===d.subject){
+      const cacheKey=key.hash+'|'+d.count;
+      if(!keys.has(cacheKey)){
+        const file=await get('files',key.hash);
+        try{keys.set(cacheKey,file?await answerLines(file,d.count):new Map())}catch{keys.set(cacheKey,new Map())}
+      }
+      const answer=keys.get(cacheKey).get(r.number);
+      if(answer)lines.push(answer+'번 · '+answerLabel(key)+' · '+key.title);
+    }
+    if(type==='정답표'){if(!lines.length)lines.push(created?'ChatGPT '+created.variant+' · 사용자 검토 정답 '+created.answer+'번':official?[official.status,official.answer||'미확보',official.source,...official.warnings].filter(Boolean).join(' · '):key?'연결 정답 원본 확인 · '+key.title+' · 원문 '+r.number+'번':'공식 정답 미확보');}
     else{
       if(created)lines.push('ChatGPT '+created.variant+' · 사용자 검토 완료',created.solution,...created.optionReasons.map((r,i)=>(i+1)+'번 근거 · '+r),...created.sources,...(created.asOf?['기준일 '+created.asOf]:[]));
-      if(q?.solution?.text)lines.push('사용자 저장 해설 · '+q.solution.text);
-      const selected=new Set([...(notes.get(r.doc+'#'+r.number)||[]),...(notes.get(official?.id)||[])]);
-      for(const n of selected){
-        lines.push('ChatGPT · '+(n.verified?'사용자 검토 완료':'검토 필요')+' · '+n.body);
+      for(const n of resources.notesFor(d).get(r.number)?.values()||[]){
+        lines.push((n.origin||'사용자')+' · '+(n.verified?'사용자 검토 완료':n.origin==='ChatGPT'?'검토 필요':'저장 해설')+' · '+n.body);
+        if(n.law)lines.push('시험 당시 · '+(n.law.atExam||'미기록'),'현행 근거 · '+(n.law.current||'미확인')+' · '+n.law.status);
         for(const o of n.options||[])lines.push(o.number+'번 '+o.ox+' · '+o.reason);
         if(n.asOf)lines.push('기준일 '+n.asOf);lines.push(...(n.sources||[]));
       }
+      const source=question?.solution?.doc&&docs.get(question.solution.doc);
+      if(source)lines.push('연결한 해설 원본 · '+source.title+' · '+question.solution.page+'쪽');
+      else if(!lines.length&&group?.solutions.length)lines.push('연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번');
       if(!lines.length)lines.push('저장한 문항 해설 없음');
     }
     entries.push({heading:(i+1)+'번 · '+d.title+' · 원문 '+r.number+'번',lines});
   }
-  const {handout}=await import('./handout.js');const file=await handout(sheet.title+' — '+type,entries);download(file,file.name);
+  const {handout}=await import('./handout.js');const file=await handout(sheet.title+' — '+type,entries);download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject));
 }
 
 async function openSheet(id,refresh,selectedId){
@@ -63,7 +77,7 @@ async function openSheet(id,refresh,selectedId){
     const n=Number(b.dataset.serial);if(wrong.has(n))wrong.delete(n);else wrong.add(n);
     b.setAttribute('aria-pressed',String(wrong.has(n)));
   });
-  $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf')});
+  $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject))});
   $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
   $('#sheet-notes',panel).onclick=guard(()=>companion(s,sheet,docs,'문항별 해설'));
   const save=async finish=>{

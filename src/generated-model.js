@@ -7,7 +7,7 @@ export function reviewGenerated(n){
   if(n.subjects.includes('행정법')&&(!n.asOf||!n.sources?.length))return '행정법 문항은 확인한 법령·판례 출처와 기준일이 필요합니다.';
   return '';
 }
-export function selectGenerated(s,{subjects,per,unseen,excludePrinted,query='',difficulty='',theme=''},random=Math.random){
+export function selectGenerated(s,{subjects,per,unseen,excludePrinted,query='',difficulty='',theme='',weakTopics,examFamily},random=Math.random){
   const docs=new Map(s.documents.map(d=>[d.id,d])),known=new Map(s.documents.filter(d=>d.generatedItem).map(d=>[d.generatedItem.noteId,d]));
   const attempted=new Set(),recent=new Set();
   for(const a of s.sessions)if(a.grading?.confirmed||a.grading?.wrong?.length||Object.values(a.grading?.details||{}).some(v=>['정답','오답'].includes(v.state)))attempted.add(docs.get(a.doc)?.generatedItem?.noteId);
@@ -22,6 +22,8 @@ export function selectGenerated(s,{subjects,per,unseen,excludePrinted,query='',d
     if(n.hiddenAt||!n.verified||reviewGenerated(n)||known.get(n.id)?.deleted||unseen&&attempted.has(n.id)||excludePrinted&&recent.has(n.id))continue;
     const subject=n.subjects[0];if(!subjects.includes(subject))continue;
     const refs=[...(n.officialIds||[]),...n.questionIds],tags=refs.map(id=>topics.get(id)).filter(Boolean);
+    if(weakTopics&&!tags.some(t=>weakTopics.has(t.theme)||weakTopics.has(t.concept))&&!refs.some(id=>weakTopics.has(qs.get(id)?.theme)))continue;
+    if(examFamily&&!tags.some(t=>(s.officialPapers||[]).some(p=>p.id===t.paperId&&p.exam.includes(examFamily))))continue;
     if(difficulty&&!tags.some(t=>t.difficulty===difficulty)||theme&&!refs.some(id=>qs.get(id)?.theme===theme)&&!tags.some(t=>t.theme===theme))continue;
     if(query&&!clean([n.title,n.body,...n.choices,...tags.map(t=>t.concept)].join(' ')).includes(clean(query)))continue;
     const key=subject+'|'+clean([n.body,...n.choices].join('|'));

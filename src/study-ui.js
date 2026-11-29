@@ -2,27 +2,30 @@ import {$,esc,guard,modal,options} from './ui.js';
 import {subjects,themes} from './model.js';
 import {periodRange,validDay} from './study-events.js';
 import {queryStudy,correctStudy} from './study-query.js';
-import {studyReport,reportText,reportCsv,occurrenceLabel} from './study-report.js';
+import {studyReport,reportText,wrongText,reportCsv,occurrenceLabel} from './study-report.js';
+import {rangeFor} from './diagnosis-model.js';
 import {download} from './backup.js';
 
-const presets=['오늘','어제','최근 7일','최근 30일','이번 주','이번 달','직접 날짜 지정'];
+const presets=['오늘','어제','최근 7일','최근 30일','이번 주','이번 달','3개월','6개월','전체','직접 날짜 지정'];
 const clock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false});
-export function openStudyLog(refresh,archive){
+export function openStudyLog(refresh,archive,compact=false){
   let lookup,queryKey;
   const rangeCache={};
   let changed=false,request=0,rows=[],report=null,offset=0,copyTimer;
   const panel=modal('<h2>학습 기록 추출</h2><div class="study-fields"><label>학습 기간<select id="study-period">'+options(presets,'오늘')+
     '</select></label><label>과목<select id="study-subject">'+options(['전체',...subjects,'미분류'],'전체')+'</select></label></div>'+
     '<div class="study-fields" id="study-dates" hidden><label>시작일<input type="date" id="study-from"></label><label>종료일<input type="date" id="study-to"></label></div>'+
-    '<p id="study-summary" role="status"></p><label class="pick-row"><input id="study-prompt" type="checkbox">분석 요청 문구 포함</label>'+
+    '<p id="study-summary" role="status"></p><label>기록 구성<select id="study-layout"><option value="full">전체 학습 기록</option><option value="wrong">오답 한 줄 기록</option></select></label><label class="pick-row"><input id="study-prompt" type="checkbox">분석 요청 문구 포함</label>'+
     '<div class="row"><button class="primary" id="study-copy" disabled>ChatGPT 제출용 기록 복사</button><label>파일 형식<select id="study-format">'+options(['텍스트','Markdown','JSON','CSV'],'텍스트')+
     '</select></label><button id="study-export" disabled>파일 저장</button></div><span id="study-feedback" role="status" aria-live="polite"></span>'+
     '<details id="study-history"><summary>날짜별 기록 확인 · 정정</summary><div id="study-list"></div><div class="row" id="study-pages"></div></details>'+
     '<details id="study-preview"><summary>제출용 기록 미리보기</summary><textarea readonly aria-label="제출용 학습 기록"></textarea></details>',
     {isDirty:()=>[...panel.querySelectorAll('.study-correction input')].some(input=>input.value!==input.defaultValue)});
   const field=id=>panel.querySelector('#study-'+id);
-  function setRange(){const range=periodRange(field('period').value);field('from').value=range[0];field('to').value=range[1]}
-  function showPreview(){if(field('preview').open)field('preview').querySelector('textarea').value=report?reportText(report,false,field('prompt').checked):''}
+  field('layout').value=compact?'wrong':'full';
+  const asText=(md=false)=>field('layout').value==='wrong'?wrongText(report,field('prompt').checked):reportText(report,md,field('prompt').checked);
+  function setRange(){const p=field('period').value,range=['3개월','6개월','전체'].includes(p)?rangeFor(p):periodRange(p);field('from').value=range[0]||'0001-01-01';field('to').value=range[1]}
+  function showPreview(){if(field('preview').open)field('preview').querySelector('textarea').value=report?asText():''}
   function drawHistory(){
     if(!field('history').open)return;
     const items=rows.slice(offset,offset+24);
@@ -62,10 +65,10 @@ export function openStudyLog(refresh,archive){
     field(name).oninput=field(name).onchange=()=>load();
   }
   field('subject').onchange=()=>load();
-  field('prompt').onchange=field('preview').ontoggle=showPreview;field('history').ontoggle=drawHistory;
+  field('layout').onchange=()=>{if(field('layout').value==='wrong'&&!['텍스트','Markdown'].includes(field('format').value))field('format').value='텍스트';showPreview()};field('format').onchange=()=>{if(!['텍스트','Markdown'].includes(field('format').value)){field('layout').value='full';showPreview()}};field('prompt').onchange=field('preview').ontoggle=showPreview;field('history').ontoggle=drawHistory;
   field('pages').onclick=e=>{const b=e.target.closest('[data-turn]');if(b){offset+=Number(b.dataset.turn)*24;drawHistory()}};
   field('copy').onclick=guard(async()=>{
-    const text=reportText(report,false,field('prompt').checked);
+    const text=asText();
     try{await navigator.clipboard.writeText(text);feedback('학습 기록을 복사했습니다.')}
     catch{
       field('preview').open=true;const area=field('preview').querySelector('textarea');area.value=text;area.focus();area.select();area.setSelectionRange(0,text.length);
@@ -73,9 +76,9 @@ export function openStudyLog(refresh,archive){
     }
   });
   field('export').onclick=()=>{
-    const format=field('format').value,prompt=field('prompt').checked;
+    const format=field('format').value;
     const [body,ext,mime]=format==='JSON'?[JSON.stringify(report,null,2),'json','application/json']:format==='CSV'?[reportCsv(report),'csv','text/csv']:
-      [reportText(report,format==='Markdown',prompt),format==='Markdown'?'md':'txt',format==='Markdown'?'text/markdown':'text/plain'];
+      [asText(format==='Markdown'),format==='Markdown'?'md':'txt',format==='Markdown'?'text/markdown':'text/plain'];
     download(new Blob([body],{type:mime+';charset=utf-8'}),'Yu-study-학습기록-'+report.from+'_'+report.to+'.'+ext);
   };
   field('list').onclick=guard(async e=>{

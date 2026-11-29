@@ -69,6 +69,22 @@ export function reportText(report,markdown=false,prompt=false){
   if(prompt)lines.push('',analysisPrompt);
   return lines.join('\n');
 }
+export function wrongText(report,prompt=false){
+  const lines=['Yu: study · 오답 기록'];
+  for(const day of report.days){
+    const daily=[];
+    for(const sub of day.subjects)for(const paper of sub.exams)for(const e of paper.entries){
+      if(e.kind!=='wrong')continue;
+      const name=examName({...e,subject:''})||e.title;
+      const theme=e.current?.primary?.label||e.primary?.label||'미분류';
+      daily.push([sub.name,name+' '+e.number+'번',e.current?.status||e.status||'미복습',theme==='미분류'?theme:'테마 '+theme,e.sessionNumber+'회차'].join(' / '));
+    }
+    if(daily.length)lines.push('',day.day,...daily);
+  }
+  if(lines.length===1)lines.push('선택한 기간에 기록한 오답이 없습니다.');
+  if(prompt)lines.push('',analysisPrompt);
+  return lines.join('\n');
+}
 function csvCell(value){
   let s=String(value??'');if(/^[\s]*[=+@\-\t\r]/.test(s))s="'"+s;
   return '"'+s.replace(/"/g,'""')+'"';
