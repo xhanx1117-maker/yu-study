@@ -29,7 +29,7 @@ try{
       const d={id:'paper-old',session:'session-1',hash:p.pdfHash,title:p.title,subject:p.subject,exam:'국가직',grade:'9급',year:p.year,form:p.form,count:5,scanned:true,type:'기출문제지',created:old,filename:'가상 연습.pdf'};
       s.documents.push(d);s.officialPapers=[p];s.sessions.push({id:d.session,doc:d.id,date:old});
       s.books.push({id:'book',title:'정책과 조직',subject:p.subject,themes:[{id:'policy',title:'정책평가',number:'01'}]});
-      saveGrade(s,d,d.session,[2,3],{finish:true});for(const q of s.questions)q.theme='policy';
+      saveGrade(s,d,d.session,[2,3],{finish:true,edits:{2:{state:'오답',choice:3,reason:'시간 부족',note:''}}});for(const q of s.questions)q.theme='policy';
       for(const ev of s.events)ev.date=old;
       s.targetExam={name:'일반행정 연습 일정',day:studyDay(new Date(Date.now()+38*86400000))};
       s.studyNotes=[{id:'note-2',revision:'note-2',parents:[],created:at,updated:at,kind:'explanation',origin:'사용자',verified:true,questionIds:[p.id+'-Q2'],officialIds:[p.id+'-Q2'],subjects:[p.subject],title:'정책효과와 비교 조건',body:'두 시점의 측정 기준을 먼저 맞추고, 같은 기간에 결과에 영향을 준 외부 변화를 확인합니다.',sources:['사용자가 작성한 연습 자료'],options:[{number:1,ox:'O',reason:'같은 기준으로 측정했는지 확인합니다.'},{number:2,ox:'X',reason:'측정값이 있어야 변화를 비교할 수 있습니다.'},{number:3,ox:'X',reason:'환경 변화가 결과에 영향을 줄 수 있습니다.'},{number:4,ox:'X',reason:'정책의 시행과 측정 시점을 대조합니다.'}],asOf:studyDay(new Date())},
@@ -58,6 +58,17 @@ try{
     if(width===820){const dl=await saved(page,'#res-print');assert.ok((await PDFDocument.load(await readFile(await dl.path()))).getPageCount()>0)}
     await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);await shot('explanations');
     if(width===820){
+      await page.evaluate(()=>{
+        window.printedLines=[];
+        const paint=CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText=function(value,...args){
+          window.printedLines.push(value);return paint.call(this,value,...args);
+        };
+      });
+      const pdf=await saved(page,'#res-print');
+      assert.ok((await PDFDocument.load(await readFile(await pdf.path()))).getPageCount()>0);
+      const printed=await page.evaluate(()=>window.printedLines.join('\n'));
+      for(const line of ['공개 정답 · 1','내가 고른 3번','시간 부족','사용자 · 검토 완료','비교 조건을 확인한다.','환경 변화가 결과에 영향을 줄 수 있습니다.'])assert.ok(printed.includes(line),line);
       await page.locator('#res-related').click();await page.locator('#res-related-list').getByText(/찾지 못했습니다/).waitFor();
       await page.locator('[data-note-card]').first().click();await page.locator('#note-title').fill('연습 진단 카드');await page.locator('#note-save').click();
       await page.locator('#res-number').waitFor();
