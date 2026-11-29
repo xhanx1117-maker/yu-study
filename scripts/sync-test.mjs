@@ -5,11 +5,11 @@ const require=createRequire(import.meta.url),{chromium,webkit}=require('playwrig
 const {readFile}=await import('node:fs/promises');
 const server=testServer({sourceModules:true});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const home='http://127.0.0.1:'+server.address().port+'/yu-study/',engine=process.env.YU_TEST_ENGINE==='webkit'?webkit:chromium;
-const browser=await engine.launch({headless:true,...(engine===chromium?{executablePath:process.env.YU_BROWSER}:{})});
+const launch={headless:true,...(engine===chromium?{executablePath:process.env.YU_BROWSER}:{})};
 const remote=new Map(),contexts=[],errors=[];let originals=0;
 const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PUT,OPTIONS','access-control-allow-headers':'*','access-control-expose-headers':'Location,Range'};
 async function device(){
-  const context=await browser.newContext({serviceWorkers:'block',acceptDownloads:true,viewport:{width:390,height:844}});contexts.push(context);
+  const context=await engine.launchPersistentContext('',{...launch,serviceWorkers:'block',acceptDownloads:true,viewport:{width:390,height:844}});contexts.push(context);
   await context.route('https://accounts.google.com/gsi/client',r=>r.fulfill({contentType:'application/javascript',body:
     "window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>o.callback({access_token:'fixture-only',expires_in:3600})}),hasGrantedAllScopes:()=>true}}}"}));
   await context.route('https://www.googleapis.com/**',async r=>{
@@ -85,4 +85,4 @@ try{
   await settings(c,'projects');await c.locator('.project-list .row').filter({hasText:'9급 일반행정'}).getByRole('button',{name:'열기'}).click();
   await c.getByRole('heading',{name:'학습 서재'}).waitFor();assert.equal((await snapshot(c)).docs,2);
   assert.deepEqual(errors,[]);console.log('PASS: file inventory, differential/records-only exchange, missing sources, duplicate replay, divergent edits, OAuth UI + simulated Drive REST on three isolated devices, project isolation');
-}finally{await Promise.all(contexts.map(c=>c.close()));await browser.close();server.close()}
+}finally{await Promise.all(contexts.map(c=>c.close()));server.close()}
