@@ -1,4 +1,5 @@
-import {identity,conflict} from './exam-identity.js';
+import {identity,conflict,labeledExamYears} from './exam-identity.js';
+import {themes} from './model.js';
 import {materialKind} from './materials.js';
 import {regionRecord} from './region-records.js';
 import {attemptEvidence} from './mock-model.js';
@@ -10,11 +11,11 @@ const unique=values=>[...new Set(values.filter(Boolean))];
 const yearOf=value=>/^\d{4}$/.test(String(value||''))?String(value):'';
 export function yearInfo(paper,doc){
   const sources=[doc,paper].filter(Boolean);
-  const dates=unique(sources.map(s=>s.date||s.examDate).filter(validDay).map(d=>d.slice(0,4)));
-  const known=unique([...dates,...sources.map(s=>yearOf(s.heldYear))]);
-  const held=known.length===1?known[0]:'',listed=yearOf(paper?.year)||yearOf(doc?.year);
-  return {examYear:held||listed,held,listed,
-    recruitment:unique(sources.map(s=>identity(s).recruitmentYear)).join(' / ')};
+  const dates=unique(sources.flatMap(s=>[s.date,s.examDate]).filter(validDay).map(d=>d.slice(0,4)));
+  const known=unique([...dates,...sources.flatMap(s=>[yearOf(s.heldYear),...labeledExamYears([s.filename,s.title].join(' '))])]);
+  const held=known.length===1&&!sources.some(s=>s.heldYearConflict)?known[0]:'',listed=yearOf(paper?.year)||yearOf(doc?.year);
+  const recruitment=unique(sources.map(s=>yearOf(identity(s).recruitmentYear)));
+  return {examYear:held||listed,held,listed,recruitment:recruitment.length===1?recruitment[0]:''};
 }
 export function collectionFilters(subject='행정법'){
   return {subject,book:'',themeIds:[],from:'',to:'',yearBasis:'examYear',exams:[],source:'all',query:'',
@@ -42,7 +43,8 @@ function contentSignature(q,text,subject){
   return JSON.stringify([subject,normalized(stripNumber(stem)),...choices.map(normalized)]);
 }
 const fileUsable=(keys,d)=>Boolean(d?.hash&&(keys?keys.has(d.hash):!d.fileMissing));
-export async function collectionIndex(s,subject,{resources,files,readBank,readRegions,links,progress=()=>{},signal}){
+export async function collectionIndex(s,subject,{resources,files,readBank,readRegions,links,catalog,progress=()=>{},signal}){
+  const knownThemes=new Set((catalog||themes({schemaVersion:1,books:s.books})).filter(t=>t.subject===subject&&t.enabled!==false).map(t=>t.id));
   const docs=s.documents.filter(d=>!d.deleted&&!d.generatedItem&&d.subject===subject&&materialKind(d)==='문제지'&&d.type!=='모의고사');
   const sets=new Map(),questions=new Map(s.questions.map(q=>[q.id,q]));
   const topics=new Map((s.bankTags||[]).map(t=>[t.id,t]));
@@ -96,21 +98,21 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
         if(number>d.count)continue;
         const id=d.id+'#'+number,local=questions.get(id),record=regionRecord(stored.get(d.id),local||{number});
         ids.push(id);
-        for(const t of [local?.theme,...(local?.secondary||[])])if(t)themeIds.add(t);
+        for(const t of [local?.theme,...(local?.secondary||[])])if(knownThemes.has(t))themeIds.add(t);else if(t)review=true;
         const body=local?.text||record.text||stored.get(d.id).detected[number]?.text||'';
         if(body.length>text.length)text=body;
         const weight=(fileUsable(files,d)?10:0)+(record.regions?.length?3:0)+(record.reviewed===true?1:0)+(d.id===first?.id?0.1:0);
         if(weight>best){best=weight;chosen=d;chosenQ=local;chosenRecord=record}
         if(local?.classificationNeedsReview)review=true;
       }
-      for(const t of [tag?.theme,...(tag?.secondary||[])])if(t)themeIds.add(t);
+      for(const t of [tag?.theme,...(tag?.secondary||[])])if(knownThemes.has(t))themeIds.add(t);else if(t)review=true;
       const bankPdf=Boolean(p?.pdfHash&&(!files||files.has(p.pdfHash))),localPdf=fileUsable(files,chosen);
       const crop=localPdf&&chosenRecord?.regions?.length;
       const body=q?.parts.some(Boolean)?q.parts.join(' '):text;
       const plain=normalized(body),localText=q&&text?normalized(text):'';
       const signature=contentSignature(q,text,subject);
       const row={id:officialId||(first.id+'#'+number),paper:p,doc:chosen,number,subject,exam:meta.exam||'',title:meta.title,
-        form:meta.form||first?.form||'',round:meta.round||first?.round||first?.schedule||'',years:sourceYears,
+        form:meta.form||first?.form||first?.forms?.join('·')||'',round:meta.round||first?.round||first?.schedule||'',years:sourceYears,
         bank:Boolean(p),library:Boolean(chosen),text:body,excerpt:q?.parts[1]||text,searchText:localText&&!plain.includes(localText)?plain+' '+localText:plain,
         sourceIds:ids,themeIds:[...themeIds],concept:tag?.concept||'',detail:q,signature,
         ready:!localPdf&&!bankPdf?'missing':crop?'ready':'region',
@@ -135,7 +137,8 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
 export function filterCollection(index,f,catalog){
   const allowed=new Set(catalog.filter(t=>t.subject===f.subject&&t.enabled!==false&&(!f.book||f.book===t.book)).map(t=>t.id));
   const selected=new Set(f.themeIds),exams=new Set(f.exams),needle=normalized(f.query);
-  const matches=[],unclassified=[],pending=[],signatures=new Set();
+  const matches=[],unclassified=[],pending=[],signatures=new Map();
+  const printQuality=r=>(r.ready==='ready'?4:r.ready==='region'?2:0)+(r.answer==='공개 정답'?1:0);
   let unknownYear=0,collapsed=0;
   for(const r of index.rows){
     if(r.subject!==f.subject||f.source==='bank'&&!r.bank||f.source==='library'&&!r.library||exams.size&&!exams.has(r.exam)||
@@ -147,8 +150,12 @@ export function filterCollection(index,f,catalog){
     if((selected.size||f.book)&&!r.themeIds.some(id=>allowed.has(id)&&(!selected.size||selected.has(id))))continue;
     if(r.ready!=='ready')pending.push(r);
     if(f.collapse&&r.signature){
-      if(signatures.has(r.signature)){collapsed++;continue}
-      signatures.add(r.signature);
+      const pos=signatures.get(r.signature);
+      if(pos!==undefined){
+        if(printQuality(r)>printQuality(matches[pos]))matches[pos]=r;
+        collapsed++;continue;
+      }
+      signatures.set(r.signature,matches.length);
     }
     matches.push(r);
   }

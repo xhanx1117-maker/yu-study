@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {themeFixture} from '../scripts/theme-fixture.mjs';
 import {themes,validate} from '../src/model.js';
+import {classifyExam} from '../src/exam-catalog.js';
 import {resourceIndex} from '../src/study-resources.js';
 import {collectionIndex,collectionFilters,filterCollection,yearInfo,sortCollection,sampleCollection,sourceRef,volumeRanges} from '../src/collection-model.js';
 import {keepPreset,mergeCollections,validateCollections} from '../src/collection-archive.js';
@@ -33,9 +34,15 @@ test('the same local PDF with incomplete metadata shares a source, distinct date
   assert.equal((await build()).rows.length,index.rows.length);
   copy.documents.push({...original,id:'new-sitting',year:'2018',title:'다른 연도 가상 기출'});
   assert.equal((await build()).rows.length,index.rows.length+25);
+  copy.questions.find(q=>q.doc===original.id&&q.number===2).theme='admin-1';
+  const cross=(await build()).rows.find(r=>r.doc?.id===original.id&&r.number===2);
+  assert.deepEqual(cross.themeIds,[]);assert.equal(cross.review,true);
 });
 test('cross-sitting repetition is opt-in to merge; shared prompts retain distinct choices',()=>{
   const collapsed=find({collapse:true});
+  const available=find().matches[0],absent={...available,id:'missing-copy',ready:'missing'};
+  const combined=filterCollection({rows:[absent,available]},{...f,collapse:true},catalog);
+  assert.equal(combined.matches[0].id,available.id);assert.equal(combined.collapsed,1);
   assert.equal(collapsed.collapsed,4);assert.equal(collapsed.matches.length,71);
   assert.equal(collapsed.matches.filter(r=>r.number===1).length,1);
   assert.equal(collapsed.matches.filter(r=>r.number===2).length,1);
@@ -44,6 +51,10 @@ test('cross-sitting repetition is opt-in to merge; shared prompts retain distinc
 test('date evidence and unclassified reasons stay separate from study dates',()=>{
   assert.equal(find({yearBasis:'held'}).unknownYear,78);
   assert.deepEqual(yearInfo(null,{year:'2027',date:'2026-11-07',recruitmentYear:'2027'}),{held:'2026',examYear:'2026',listed:'2027',recruitment:'2027'});
+  const declared=classifyExam('행정법_선발연도2027.pdf',{heading:'국가직 9급 시행연도: 2026 문제지'});
+  assert.equal(yearInfo(null,declared).held,'2026');assert.equal(yearInfo(null,declared).recruitment,'2027');
+  assert.equal(yearInfo(null,{year:'2027',filename:'행정법_시행연도2026.pdf'}).held,'2026');
+  assert.equal(yearInfo(null,{year:'2027',heldYear:'2026',date:'2025-11-03'}).held,'');
   assert.equal(yearInfo(null,{year:'2027'}).held,'');assert.equal(yearInfo(null,{year:'2027'}).examYear,'2027');
   assert.deepEqual(catalog.filter(t=>t.subject==='행정학').map(t=>[t.id,t.partId,t.chapterId]),[
     ['admin-1','part-1','ch-1'],['admin-2','part-1','ch-1'],['admin-3','part-1','ch-2']]);

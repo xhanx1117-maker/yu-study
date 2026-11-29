@@ -10,6 +10,10 @@ export function booklet(value){
   const s=compact(value).replace(/^(?:책형|책자형별|형별)/,'').replace(/(?:책형|형|책)$/,'');
   return /^[가나다라마바사아자차카타파하A-Z0-9]{1,2}$/.test(s)?s:'';
 }
+export function labeledExamYears(text){
+  const value=String(text||'').normalize('NFKC').replace(/\s+/g,'');
+  return [...new Set([...value.matchAll(/(?:시행|시험)연도[:_-]*((?:19|20)\d{2})(?!\d)/g)].map(m=>m[1]))];
+}
 export function sitting(text){
   const raw=String(text??'').normalize('NFKC'),s=compact(raw);
   const slot=raw.match(/(?:^|[\s_(/-])(추가|(?:제\s*)?\d{1,2}차|(?:1[0-2]|[1-9])월)(?=$|[\s_)./-])/);

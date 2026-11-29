@@ -9,7 +9,9 @@ export function yearCaption(row){
   return [v.held?'시행 '+v.held:'시행연도 미확인',v.listed&&v.listed!==v.held?'자료 표기 '+v.listed:'',v.recruitment?'선발 '+v.recruitment:''].filter(Boolean).join(' · ');
 }
 export function sourceCaption(row){
-  return [row.title,row.round,row.form?row.form+'책형':'책형 미기록','원문 '+row.number+'번'].filter(Boolean).join(' · ');
+  const name=row.title||row.exam,exam=row.exam&&!name?.replace(/\s+/g,'').includes(row.exam.replace(/\s+/g,''))?row.exam:'';
+  const form=row.form?row.form.replace(/(?:책형|형)$/,'')+'책형':'책형 미기록';
+  return [name,exam,row.round,form,'원문 '+row.number+'번'].filter(Boolean).join(' · ');
 }
 export function previewQuestion(s,r,themeMap,openReader){
   const q=r.detail,area=modal('<h2>'+esc(sourceCaption(r))+'</h2><p class="quiet">'+esc(yearCaption(r))+'</p><p>'+esc(r.themeIds.map(id=>themeMap.get(id)).filter(Boolean).map(t=>[t.number,t.title].join(' ')).join(' · ')||'테마 미분류')+'</p>'+
