@@ -6,6 +6,9 @@ import {attemptKey,reconcilePurged} from './notebook-model.js';
 import {openZip,makeZip} from './archive-zip.js';
 import {archiveHashes,checkQuestions,mergeCatalog} from './official-model.js';
 import {mergeWorksheets} from './worksheet-model.js';
+import {mergeTags} from './topic-model.js';
+import {projectId,currentProfile} from './project-context.js';
+import {mergeEdits,mergeBooks,versioned} from './replica.js';
 
 export function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
@@ -25,7 +28,7 @@ async function portableMeta(s,studyLog){
   }
   parts.push(']}');return new Blob(parts,{type:'application/json'});
 }
-export async function backup(){
+export async function transferPackage({known=null,recordsOnly=false}={}){
   return exclusive(async()=>{
     const snapshot=await transaction(['meta','studyLog'],'readonly',({meta,studyLog},read,done)=>{
       const result={},chunks=[];
@@ -40,21 +43,36 @@ export async function backup(){
       batch();done(result);
     });
     const s=snapshot.archive,created=new Date().toISOString(),meta=await portableMeta(s,snapshot.rows),keys=archiveHashes(s);
-    const manifest={format:'yu-study',version:1,created,files:keys,metadataHash:await hash(meta)};
+    const partial=recordsOnly||known!==null,included=recordsOnly?[]:known?keys.filter(key=>!known.has(key)):keys;
+    const manifest={format:partial?'yu-study-delta':'yu-study',version:1,project:projectId,profile:currentProfile(),created,files:keys,metadataHash:await hash(meta),...(partial?{included}:{})};
     async function* members(){
       yield {path:'archive.json',blob:meta};yield {path:'manifest.json',blob:new Blob([JSON.stringify(manifest)])};
-      for(const k of keys){
+      for(const k of included){
         const blob=await get('files',k);
         if(!blob||await hash(blob)!==k)throw Error('백업 원본 무결성 오류');
         yield {path:'files/'+k,blob};
       }
     }
-    download(await makeZip(members()),'Yu-study-backup-'+created.slice(0,10)+'.zip');
-    await change(current=>{current.lastBackup=created});
+    return {blob:await makeZip(members()),manifest,included:included.length};
   });
 }
-function mergeRecords(existing,incoming){
+export async function backup(){
+  const {blob,manifest}=await transferPackage();
+  download(blob,'Yu-study-backup-'+manifest.created.slice(0,10)+'.zip');
+  await change(current=>{current.lastBackup=manifest.created});
+}
+export async function inventory(){
+  const keys=await transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done));
+  return {format:'yu-study-inventory',version:1,project:projectId,hashes:keys.filter(k=>typeof k==='string'&&/^[0-9a-f]{64}$/.test(k))};
+}
+export function checkInventory(raw){
+  if(raw?.format!=='yu-study-inventory'||raw.version!==1||raw.project!==projectId||!Array.isArray(raw.hashes)||raw.hashes.some(k=>typeof k!=='string'||!/^[0-9a-f]{64}$/.test(k)))throw Error('현재 프로젝트에서 만든 받는 기기의 파일 목록을 선택하세요.');
+  return new Set(raw.hashes);
+}
+function mergeRecords(existing,incoming,choices){
+  mergeEdits(existing,incoming,'archive','프로젝트',choices);
   if(incoming.officialPapers)existing.officialPapers=mergeCatalog(existing.officialPapers||[],incoming.officialPapers);
+  if(incoming.bankTags)existing.bankTags=mergeTags(existing.bankTags||[],incoming.bankTags,choices);
   const byHash=new Map(existing.documents.map(d=>[d.hash,d])),byId=new Map(existing.documents.map(d=>[d.id,d])),map=new Map();
   for(const d of incoming.documents){
     if(byId.has(d.id)&&byId.get(d.id).hash!==d.hash)throw Error('같은 자료 ID의 원본이 서로 달라 병합을 중단했습니다.');
@@ -68,13 +86,12 @@ function mergeRecords(existing,incoming){
   }
   const qmap=new Map(incoming.questions.map(q=>[q.id,map.get(q.doc)+'#'+q.number]));
   const remapQ=id=>{const i=id.lastIndexOf('#');return qmap.get(id)||(i>0&&map.has(id.slice(0,i))?map.get(id.slice(0,i))+id.slice(i):id)};
-  if(incoming.worksheets)existing.worksheets=mergeWorksheets(existing.worksheets||[],incoming.worksheets,map);
+  if(incoming.worksheets)existing.worksheets=mergeWorksheets(existing.worksheets||[],incoming.worksheets,map,choices);
   if(incoming.studyNotes){
     const notes=new Map((existing.studyNotes||[]).map(n=>[n.id,n]));
     for(const n of incoming.studyNotes){
       const previous=notes.get(n.id);
-      if(!previous||n.revision===previous.revision||n.parents?.includes(previous.revision))notes.set(n.id,{...n,questionIds:n.questionIds.map(remapQ)});
-      else if(!previous.parents?.includes(n.revision))throw Error('두 기기에서 같은 개념노트를 각각 수정했습니다. 병합 전 두 백업을 보관하고 내용을 확인하세요.');
+      notes.set(n.id,versioned(previous,{...n,questionIds:n.questionIds.map(remapQ)},'개념노트 '+n.title,choices));
     }
     existing.studyNotes=[...notes.values()];
   }
@@ -82,22 +99,30 @@ function mergeRecords(existing,incoming){
   const priorActive=new Set(existing.events.map(attemptKey));
   function add(target,values){const ids=new Set(target.map(a=>a.id));for(const item of values)if(!ids.has(item.id)){ids.add(item.id);target.push(item)}}
   function mapEvent(e){return {...e,q:qmap.get(e.q)||e.q}}
-  add(existing.documents,incoming.documents.filter(d=>!byHash.has(d.hash)).map(d=>({...d,answerId:map.get(d.answerId)||d.answerId,
-    ...(Array.isArray(d.answerIds)?{answerIds:d.answerIds.map(id=>map.get(id)||id)}:{}),
-    ...(Array.isArray(d.solutionIds)?{solutionIds:d.solutionIds.map(id=>map.get(id)||id)}:{})})));
+  for(const d of incoming.documents){
+    const mapped={...d};
+    if(d.answerId)mapped.answerId=map.get(d.answerId)||d.answerId;
+    for(const k of ['answerIds','solutionIds'])if(Array.isArray(d[k]))mapped[k]=d[k].map(id=>map.get(id)||id);
+    const prev=byHash.get(d.hash);
+    if(prev)mergeEdits(prev,mapped,'documents',prev.title||'자료',choices);else existing.documents.push(mapped);
+  }
   const sessions=new Map(existing.sessions.map(a=>[a.id,a]));
   for(const a of incoming.sessions){
     const prior=sessions.get(a.id);
     if(prior&&prior.doc!==map.get(a.doc))throw Error('풀이 회차 ID가 충돌해 병합을 중단했습니다.');
     if(!prior||!a.grading)continue;
     const grade=prior.grading,next=a.grading;
-    if(!grade||grade.revision===next.revision||next.parents?.includes(grade.revision)){
-      prior.grading=next;if(a.solvedAt)prior.solvedAt=a.solvedAt;
-    }else if(!grade.parents?.includes(next.revision))throw Error('두 기기에서 같은 풀이 회차를 각각 수정했습니다. 각 기기 백업을 보관한 뒤 채점 결과를 확인하세요.');
+    prior.grading=versioned(grade,next,'시험지 채점 '+(byId.get(prior.doc)?.title||prior.doc),choices);
+    if(prior.grading.confirmed&&a.solvedAt)prior.solvedAt=a.solvedAt;
   }
   add(existing.sessions,incoming.sessions.map(a=>({...a,doc:map.get(a.doc)})));
-  add(existing.questions,incoming.questions.map(q=>({...q,id:qmap.get(q.id),doc:map.get(q.doc),...(q.solution?{solution:{...q.solution,doc:map.get(q.solution.doc)||q.solution.doc}}:{})})));
-  add(existing.books,incoming.books);
+  const localQuestions=new Map(existing.questions.map(q=>[q.id,q]));
+  for(const q of incoming.questions){
+    const mapped={...q,id:qmap.get(q.id),doc:map.get(q.doc),...(q.solution?{solution:{...q.solution,doc:map.get(q.solution.doc)||q.solution.doc}}:{})};
+    const prev=localQuestions.get(mapped.id);
+    if(prev)mergeEdits(prev,mapped,'questions',(byId.get(prev.doc)?.title||'시험지')+' '+q.number+'번',choices);else existing.questions.push(mapped);
+  }
+  existing.books=mergeBooks(existing.books,incoming.books);
   add(existing.reviews,incoming.reviews.map(r=>({...r,q:qmap.get(r.q)})));
   add(existing.events,incoming.events.map(mapEvent).filter(e=>!priorTrash.has(attemptKey(e))));
   const activeGrades=new Map(existing.sessions.filter(a=>a.grading).map(a=>[a.id,new Set(a.grading.wrong)]));
@@ -119,6 +144,27 @@ function mergeRecords(existing,incoming){
     const events=b.events.map(mapEvent).filter(e=>!known.has(attemptKey(e))&&!priorActive.has(attemptKey(e)));
     if(events.length){events.forEach(e=>known.add(attemptKey(e)));const same=batches.find(x=>x.id===b.id);if(same)same.events.push(...events);else batches.push({...b,events})}
   }
+  if(incoming.mistakeChanges||existing.mistakeChanges){
+    const changes=existing.mistakeChanges??={},events=new Map();
+    for(const e of [...existing.events,...incoming.events.map(mapEvent),...batches.flatMap(b=>b.events),...(incoming.removedMistakes||[]).flatMap(b=>b.events.map(mapEvent))])events.set(attemptKey(e),e);
+    for(const [key,item] of Object.entries(incoming.mistakeChanges||{})){
+      const [id,q,instance]=JSON.parse(key),mapped=JSON.stringify([id,remapQ(q),instance]),a=changes[mapped];
+      changes[mapped]=a?.state==='purged'?a:item.state==='purged'?item:versioned(a,item,'오답 휴지통 '+(events.get(mapped)?.number||'')+'번',choices);
+    }
+    existing.events=existing.events.filter(e=>!changes[attemptKey(e)]||changes[attemptKey(e)].state==='active');
+    const active=new Set(existing.events.map(e=>e.id));
+    for(const batch of batches)batch.events=batch.events.filter(e=>!changes[attemptKey(e)]||changes[attemptKey(e)].state==='trash'&&changes[attemptKey(e)].batch===batch.id);
+    const held=new Set(batches.flatMap(b=>b.events.map(attemptKey))),byBatch=new Map(batches.map(b=>[b.id,b]));
+    for(const [key,c] of Object.entries(changes)){
+      const e=events.get(key);if(!e)continue;
+      if(c.state==='active'&&!active.has(e.id)&&(!activeGrades.has(e.session)||activeGrades.get(e.session).has(e.number))){existing.events.push(e);active.add(e.id)}
+      if(c.state==='trash'&&!held.has(key)){
+        let b=byBatch.get(c.batch);if(!b){b={id:c.batch,date:c.date,events:[]};batches.push(b);byBatch.set(b.id,b)}
+        b.events.push(e);held.add(key);
+      }
+    }
+    existing.removedMistakes=batches.filter(b=>b.events.length);
+  }
   existing.examTypes=[...new Set([...existing.examTypes,...incoming.examTypes])];
   existing.inventoryMarks={...incoming.inventoryMarks,...existing.inventoryMarks};
   const purged=(incoming.purgedAttempts||[]).map(raw=>{try{const [id,q,instance]=JSON.parse(raw);return JSON.stringify([id,qmap.get(q)||q,instance])}catch{return raw}});
@@ -136,7 +182,7 @@ export async function cleanRestoreStage(){
   }));
 }
 const activeJobKey='bulk:active';
-export async function restore(file,{merge=false}={}){
+export async function restore(file,{merge=false,fetchMissing=null,expectedMetadata=null,choices=null,interactive=true,onProgress=()=>{}}={}){
   return exclusive(async()=>{
     if(await get('meta',activeJobKey))throw Error('자료 가져오기 화면에서 현재 작업을 마친 후 백업을 복원하세요.');
     await cleanRestoreStage();
@@ -144,19 +190,30 @@ export async function restore(file,{merge=false}={}){
     if(map.size!==members.length)throw Error('중복된 백업 경로가 있습니다.');
     const read=async key=>{if(!map.has(key))throw Error('전체 백업 파일이 아닙니다. PDF 묶음은 자료 가져오기에서 선택하세요.');return map.get(key).blob('application/octet-stream')};
     const manifest=JSON.parse(await (await read('manifest.json')).text()),meta=await read('archive.json');
-    if(manifest.format!=='yu-study'||manifest.version!==1||await hash(meta)!==manifest.metadataHash)throw Error('백업 형식 또는 체크섬 오류');
+    const delta=manifest.format==='yu-study-delta';
+    if(expectedMetadata&&(!delta||manifest.metadataHash!==expectedMetadata))throw Error('Drive 학습 기록 체크섬이 일치하지 않습니다.');
+    if((!delta&&manifest.format!=='yu-study')||manifest.version!==1||await hash(meta)!==manifest.metadataHash)throw Error('백업 형식 또는 체크섬 오류');
+    if(delta&&!merge)throw Error('변경분 ZIP은 설정의 ‘백업 병합’으로 여세요.');
+    if((manifest.project||'default')!==projectId)throw Error('다른 학습 프로젝트의 백업입니다. 먼저 해당 프로젝트로 전환하세요.');
     const incoming=validate(JSON.parse(await meta.text())),keys=archiveHashes(incoming),expected=new Set(manifest.files);
     const questionAssets=new Map((incoming.officialPapers||[]).map(p=>[p.contentHash,p]));
     const viewer=incoming.viewer,studyRows=verifyStudyRows(incoming.studyLog);delete incoming.viewer;delete incoming.studyLog;
     if(!Array.isArray(manifest.files)||expected.size!==keys.length||manifest.files.length!==keys.length||keys.some(k=>!expected.has(k)))throw Error('파일 목록 불일치');
-    if(!confirm('PDF '+incoming.documents.length+'건과 오답 이력 '+incoming.events.length+'건을 '+(merge?'기존 자료에 병합할까요? 같은 문항의 기존 메모와 테마를 유지합니다.':'복원하여 현재 자료를 교체할까요? 현재 자료를 유지하려면 취소하고 ‘백업 병합’을 선택하세요.')))return false;
+    const supplied=new Set(delta?manifest.included:keys);
+    if(delta&&(!Array.isArray(manifest.included)||supplied.size!==manifest.included.length)||[...supplied].some(k=>!expected.has(k)||!map.has('files/'+k))||map.size!==supplied.size+2)throw Error('동봉된 파일 목록이 ZIP 내용과 다릅니다.');
+    const local=delta?new Set((await inventory()).hashes):new Set(),missing=keys.filter(k=>!supplied.has(k)&&!local.has(k));
+    if(missing.length&&!fetchMissing)throw Error('받는 기기에 원본 파일 '+missing.length+'개가 더 필요합니다. 이 기기의 파일 목록으로 변경분 ZIP을 다시 만드세요.');
+    if(interactive&&!confirm('PDF '+incoming.documents.length+'건과 오답 이력 '+incoming.events.length+'건을 '+(merge?'기존 자료에 병합할까요?':'복원하여 현재 자료를 교체할까요? 현재 자료를 유지하려면 취소하고 ‘백업 병합’을 선택하세요.')))return false;
+    if(!interactive&&!merge)throw Error('전체 교체 복원에는 확인이 필요합니다.');
     const before=await transaction(['meta'],'readonly',({meta},read,done)=>{
       const snapshot={};read(meta.get('archive'),s=>{snapshot.archive=JSON.stringify(s||initial())});
       read(meta.get(revisionKey),revision=>{snapshot.revision=revision});done(snapshot);
     });
     try{
-      for(const k of keys){
-        const blob=await read('files/'+k),bytes=await blob.arrayBuffer();
+      const needed=keys.filter(k=>!local.has(k));
+      for(const [index,k] of needed.entries()){
+        onProgress(index+1,needed.length);
+        const blob=supplied.has(k)?await read('files/'+k):await fetchMissing(k),bytes=await blob.arrayBuffer();
         if(await digestBytes(bytes)!==k)throw Error('손상된 백업 원본');
         if(questionAssets.has(k)){
           checkQuestions(questionAssets.get(k),JSON.parse(new TextDecoder().decode(bytes)));
@@ -169,8 +226,9 @@ export async function restore(file,{merge=false}={}){
         const current=raw||initial();
         read(meta.get(revisionKey),revision=>{if(revision!==before.revision)throw Error('복원 중 학습 기록이 변경되었습니다. 다시 시도해 주세요.')});
         if(JSON.stringify(current)!==before.archive)throw Error('복원 중 다른 창에서 자료가 바뀌었습니다. 다시 시도해 주세요.');
-        const next=merge?mergeRecords(current,incoming):reconcilePurged(incoming,current.purgedAttempts);
+        const next=merge?mergeRecords(current,incoming,choices):reconcilePurged(incoming,current.purgedAttempts);
         if(!merge){
+          meta.delete('drive:sync-state');
           const keep=new Set(keys);meta.delete('library:recent');for(const d of current.documents)meta.delete('reader:'+d.id);
           for(const key of archiveHashes(current))if(!keep.has(key))files.delete(key);
           for(const d of current.documents)if(d.externalRegions)meta.delete(externalKey(d));

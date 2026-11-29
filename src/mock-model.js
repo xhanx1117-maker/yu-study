@@ -1,3 +1,4 @@
+import {tagIndex} from './topic-model.js';
 // A booklet question can occur in another form under a different number.
 export function contentKey(p,q){
   return p.subject+'|'+(q.group?'group:'+q.group:'text:'+q.parts.join('|').normalize('NFKC').replace(/\s+/g,''));
@@ -26,7 +27,7 @@ export async function selectMock(s,filters,read,progress=()=>{},random=Math.rand
   const docs=new Map(s.documents.map(d=>[d.hash,d])),papers=(s.officialPapers||[]);
   const wanted=p=>subjects.includes(p.subject)&&(!exam||p.exam===exam)&&p.year>=from&&p.year<=to&&p.pdfHash;
   const norm=v=>v.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'');
-  const needle=norm(query||'');
+  const needle=norm(query||''),tagFor=tagIndex(s);
   const knownPapers=new Set([...evidence.done,...evidence.printed].map(id=>id.slice(0,id.lastIndexOf('-Q'))));
   const examined=papers.filter(p=>wanted(p)||knownPapers.has(p.id));
   for(const [i,p] of examined.entries()){
@@ -34,7 +35,10 @@ export async function selectMock(s,filters,read,progress=()=>{},random=Math.rand
     for(const q of rows){
       const key=contentKey(p,q);
       if(unseen&&evidence.done.has(q.id)||excludePrinted&&evidence.printed.has(q.id))blocked.add(key);
-      if(!candidate||q.status!=='공개 정답'||needle&&!norm(q.parts.join(' ')).includes(needle))continue;
+      if(!candidate||q.status!=='공개 정답')continue;
+      const t=tagFor(p,q);
+      if(filters.theme&&filters.theme!==t?.theme||filters.difficulty&&filters.difficulty!==t?.difficulty||
+        needle&&!norm(q.parts.join(' ')+' '+(t?.concept||'')).includes(needle))continue;
       const old=candidates.get(key);
       if(!old||d?.officialPaperId===p.id&&!old.local)candidates.set(key,{p,number:q.number,id:q.id,key,local:d?.officialPaperId===p.id,rank:random()});
     }

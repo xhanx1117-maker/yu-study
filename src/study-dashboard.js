@@ -7,6 +7,7 @@ import {openPrint} from './print-ui.js';
 import {change} from './db.js';
 import {record} from './model.js';
 import {openStudyLog} from './study-ui.js';
+import {coverage} from './topic-model.js';
 
 const metric=(value,label)=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>';
 export function homeOverview(s,rows,log){
@@ -56,6 +57,20 @@ export function mountReview(app,s,index,hooks,mode){
       const {openExchange,notebookSources}=await import('./exchange-ui.js');
       await openExchange(await notebookSources(s,groups[Number(b.dataset.diagnose)].rows),'diagnosis');
     }));
+    const stats=coverage(s,index);
+    app.insertAdjacentHTML('beforeend','<h2>개념별 학습 범위</h2><label>표시할 범위<select id="coverage-filter"><option value="all">전체</option><option value="unseen">풀이 근거 없음</option><option value="light">전체 채점 3문항 미만</option><option value="exam">기출에 분류한 개념</option></select></label><div id="coverage-list"></div><button id="coverage-more" hidden>더 보기</button>');
+    let limit=16;
+    function drawCoverage(){
+      const mode=$('#coverage-filter').value;
+      const shown=stats.filter(g=>mode==='all'||mode==='unseen'&&!g.answered.size||mode==='light'&&g.tested<3||mode==='exam'&&g.sources.size);
+      $('#coverage-more').hidden=shown.length<=limit;
+      $('#coverage-list').innerHTML=shown.slice(0,limit).map(g=>'<details class="box"><summary>'+esc(g.subject+' · '+g.label)+' · '+(g.tested?'전체 채점 '+g.tested+'건':g.answered.size?'부분 기록만 있음':'풀이 근거 없음')+'</summary>'+
+        '<p>전체 채점 회차의 정답률 · '+(g.tested?Math.round(100*g.correct/g.tested)+'% ('+g.correct+'/'+g.tested+')':'분모 미확보')+'</p><p>최근 7일 오답 '+g.recent7+'회 · 30일 '+g.recent30+'회 · 누적 '+g.wrong+'회</p>'+
+        '<p>다시 맞힌 복습 '+g.reviewCorrect+' / '+g.reviews+'회 · 마지막 기록 '+esc(studyDay(g.last)||'없음')+'</p>'+
+        '<p>직접 분류한 공식 기출 '+g.sources.size+'문항 · '+g.editions.size+'개 시험'+(g.years.size?' · '+[...g.years].sort((a,b)=>b[0].localeCompare(a[0])).map(([y,ids])=>y+'년 '+ids.size+'회').join(', '):'')+'</p>'+
+        (g.reasons.size?'<p>직접 기록한 오답 원인 · '+[...g.reasons].map(([r,n])=>esc(r)+' '+n+'회').join(', ')+'</p>':'')+'</details>').join('')||'<p class="empty">교재 목차를 가져오거나 공식 문항에 테마·개념을 지정하면 학습 범위를 볼 수 있습니다.</p>';
+    }
+    $('#coverage-filter').onchange=()=>{limit=16;drawCoverage()};$('#coverage-more').onclick=()=>{limit+=16;drawCoverage()};drawCoverage();
     return;
   }
   app.innerHTML='<h1>'+esc(mode)+'</h1><div class="bank-filters"><label>대상<select id="review-kind"><option value="due">오늘·밀린 복습</option><option value="week">앞으로 7일 · 밀린 복습 포함</option><option value="repeated">반복 오답</option><option value="all">미숙지 전체</option></select></label>'+
@@ -78,7 +93,8 @@ export function mountReview(app,s,index,hooks,mode){
     await change(v=>{
       const q=v.questions.find(q=>q.id===row.id),d=v.documents.find(d=>d.id===row.doc.id&&!d.deleted);
       if(!q||!d)throw Error('문항이 변경되었습니다. 다시 열어 주세요.');
-      if(v.reviews.some(r=>r.q===q.id&&r.outcome&&r.date>=(s.reviews.filter(r=>r.q===q.id&&r.outcome).map(r=>r.date).sort().at(-1)||'')&&!s.reviews.some(old=>old.id===r.id)))throw Error('다른 창에서 복습 결과가 바뀌었습니다.');
+      const last=items=>items.filter(r=>r.q===q.id&&r.outcome).map(r=>r.date+'|'+r.id).sort().at(-1);
+      if(last(v.reviews)!==last(s.reviews))throw Error('다른 창에서 복습 결과가 바뀌었습니다.');
       v.reviews.push({id:crypto.randomUUID(),q:q.id,date:when,outcome});
       if(outcome==='오답'){
         const session=crypto.randomUUID();v.sessions.push({id:session,doc:d.id,date:when,kind:'review'});

@@ -106,6 +106,8 @@ jobs:
         run: |
           node scripts/paper-study-test.mjs
           YU_TEST_ENGINE=webkit node scripts/paper-study-test.mjs
+          node scripts/sync-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/sync-test.mjs
           node scripts/study-test.mjs
           YU_TEST_ENGINE=webkit node scripts/study-test.mjs
           node scripts/motion-test.mjs

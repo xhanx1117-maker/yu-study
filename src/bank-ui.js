@@ -1,8 +1,9 @@
 import {$,esc,guard,modal,notice} from './ui.js';
-import {get} from './db.js';
+import {get,state,change} from './db.js';
 import {download} from './backup.js';
 import {bankQuestions,importBank,registerBankPaper} from './official-bank.js';
-import {subjects} from './model.js';
+import {subjects,themes} from './model.js';
+import {topicLevels} from './topic-model.js';
 import {searchKey} from './search.js';
 
 function questionView(q) {
@@ -22,11 +23,28 @@ async function showPaper(p,openReader,initialNumber) {
     (p.pdfHash?'<button id="bank-read" class="primary">시험지 열기·채점</button><button id="bank-pdf">원본 PDF 저장</button>':'<span>원본 문제지 PDF 미확보</span>')+
     (p.answerHash?'<button id="bank-answer">최종 정답표 PDF 저장</button>':'')+
     '</div><label>문항 번호<select id="bank-number">'+rows.map(q=>'<option value="'+q.number+'">'+q.number+'번</option>').join('')+
-    '</select></label><div id="bank-question"></div><button id="bank-explain">이 문항의 해설·개념카드</button><p class="sub">출처 · 인사혁신처 공무원 기출문제 데이터셋</p>');
+    '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항의 해설·개념카드</button><button id="bank-classify">테마·개념 분류</button></div><p class="sub">출처 · 인사혁신처 공무원 기출문제 데이터셋</p>');
   const select=$('#bank-number',dialog);
   select.value=String(initialNumber||rows[0].number);
   const draw=()=>{$('#bank-question',dialog).innerHTML=questionView(rows.find(q=>q.number===Number(select.value)))};
   select.onchange=draw;draw();
+  $('#bank-classify',dialog).onclick=guard(async()=>{
+    const q=rows.find(q=>q.number===Number(select.value)),s=await state(),old=s.bankTags?.find(t=>t.id===q.id);
+    const catalog=themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled&&t.subject===p.subject);
+    const panel=modal('<h2>'+esc(p.subject)+' '+q.number+'번 분류</h2><label>교재 테마<select id="bank-theme"><option value="">미분류</option>'+
+      catalog.map(t=>'<option value="'+esc(t.id)+'" '+(t.id===old?.theme?'selected':'')+'>'+esc([t.path,t.number,t.title].filter(Boolean).join(' · '))+'</option>').join('')+'</select></label>'+
+      '<label>세부 개념<input maxlength="100" id="bank-concept" value="'+esc(old?.concept||'')+'" placeholder="예: 행정행위의 공정력"></label>'+
+      '<label>내가 평가한 난이도<select id="bank-level"><option value="">미평가</option>'+topicLevels.map(v=>'<option '+(v===old?.difficulty?'selected':'')+'>'+v+'</option>').join('')+'</select></label><button id="bank-tag-save">분류 저장</button>',{protectEdits:true});
+    $('#bank-tag-save',panel).onclick=guard(async()=>{
+      const theme=$('#bank-theme',panel).value,concept=$('#bank-concept',panel).value.trim(),difficulty=$('#bank-level',panel).value;
+      await change(a=>{const list=a.bankTags??=[],previous=list.find(t=>t.id===q.id);
+        if(previous?.revision!==old?.revision)throw Error('다른 창에서 문항 분류가 변경되었습니다.');
+        const t={id:q.id,paperId:p.id,number:q.number,subject:p.subject,group:q.group,theme,concept,difficulty,
+          revision:crypto.randomUUID(),parents:old?[...(old.parents||[]),old.revision]:[]};
+        if(previous)Object.assign(previous,t);else list.push(t);
+      });await showPaper(p,openReader,q.number);notice('문항 분류를 저장했습니다.');
+    });
+  });
   $('#bank-explain',dialog).onclick=guard(async()=>{
     const question=rows.find(q=>q.number===Number(select.value));
     const {openExchange,officialSource}=await import('./exchange-ui.js');

@@ -117,7 +117,12 @@ async function runRestore(merge=false){
   const [file]=await pick('.zip');if(!file)return;
   const panel=modal('<h2>전체 백업 '+(merge?'병합':'복원')+'</h2><p role="status">백업의 무결성을 확인하고 있습니다.</p>');
   panel.setAttribute('aria-busy','true');
-  try{if(await restore(file,{merge})){await show();notice('복원했습니다.')}}finally{if(panel.isConnected)$('#modal').close()}
+  try{
+    const {resolveMerges}=await import('./sync-ui.js');
+    if(await resolveMerges(choices=>restore(file,{merge,choices,interactive:choices.size===0,onProgress:(i,n)=>{
+      const line=panel.querySelector('[role=status]');if(line)line.textContent='원본 확인 · '+i+' / '+n;
+    }}))){await show();notice('복원했습니다.')}
+  }finally{if(panel.isConnected)$('#modal').close()}
 }
 async function openImport(files){
   const {importMenu}=await import('./bulk-ui.js');
@@ -238,7 +243,7 @@ function extraFields(d,s,stat){
  (kind==='정답지'?'<label>정답 판본<select id="answer-edition"><option value="">미확인</option>'+options(['최종','잠정'],d.answerEdition)+'</select></label><label>출처<select id="answer-authority"><option value="">미확인</option>'+options(['공식','비공식'],d.authority)+'</select></label><label><input id="doc-combined" type="checkbox" '+(d.combined?'checked':'')+'> 통합 정답지</label>'+val('doc-forms','적용 책형 (쉼표로 구분)',d.forms?.join(', '))+'<div class="row">'+subjects.map(sub=>'<label><input type="checkbox" data-cover="'+sub+'" '+(d.answerSubjects?.includes(sub)?'checked':'')+'> '+sub+'</label>').join('')+'</div>':'')+
  '</details>'+(kind==='문제지'?'<details class="box"><summary>정답지·해설지 연결</summary><div id="doc-links"></div></details>':'');
 }
-async function settings(s,active){const ts=allThemes(s),space=await navigator.storage?.estimate?.();if(!active())return;app.innerHTML='<div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>설정</h1></div>'+'<p class="sub">기기 저장 · v0.7.0</p>'+'<h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary>'+ts.filter(t=>t.book===b.id).map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join('')+'</details>').join('')+'<h2>전체 백업 및 복원</h2><p>최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p><p class="sub">사이트 데이터 삭제나 저장 공간 정리에 대비해 PDF가 포함된 ZIP을 파일 앱에 보관하세요.</p><div class="row">'+action('backup','전체 백업 저장','primary')+action('restore','백업 복원')+action('merge-restore','백업 병합')+action('persist','영속 저장 요청')+'</div><p>사용 중인 공간 · '+(space?Math.round(space.usage/1048576)+' MB':'확인 불가')+'</p>';
+async function settings(s,active){const ts=allThemes(s),space=await navigator.storage?.estimate?.();if(!active())return;app.innerHTML='<div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>설정</h1></div>'+'<p class="sub">기기 저장 · v0.7.1</p>'+'<h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary>'+ts.filter(t=>t.book===b.id).map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join('')+'</details>').join('')+'<h2>전체 백업 및 복원</h2><p>최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p><p class="sub">사이트 데이터 삭제나 저장 공간 정리에 대비해 PDF가 포함된 ZIP을 파일 앱에 보관하세요.</p><div class="row">'+action('backup','전체 백업 저장','primary')+action('restore','백업 복원')+action('merge-restore','백업 병합')+action('persist','영속 저장 요청')+'</div><p>사용 중인 공간 · '+(space?Math.round(space.usage/1048576)+' MB':'확인 불가')+'</p>';
  app.insertAdjacentHTML('beforeend','<details class="box" data-settings-panel="target"><summary>목표 시험 D-day</summary><label>시험 이름<input id="target-name" maxlength="80" value="'+esc(s.targetExam?.name||'2027 일반행정 9급')+'"></label><label>시험일<input id="target-day" type="date" value="'+esc(s.targetExam?.day||'')+'"></label>'+action('target-save','목표 시험 저장')+'</details>');
  on('target-save',async()=>{const name=$('#target-name').value.trim(),day=$('#target-day').value;if(day&&(!name||!validDay(day)))throw Error('시험 이름과 날짜를 확인하세요.');await change(v=>{v.targetExam=day?{name,day}:null});notice('목표 시험을 저장했습니다.')});
  on('seed',async()=>{const [f]=await pick('.json');if(!f)return;const seed=JSON.parse(await f.text());themes(seed);await change(v=>{const books=[...v.books];for(const b of seed.books){const i=books.findIndex(x=>x.id===b.id);if(i<0)books.push(b);else books[i]=b}const rows=themes({schemaVersion:1,books});for(const q of v.questions)if([q.theme,...q.secondary].filter(Boolean).some(id=>!rows.some(t=>t.id===id&&t.enabled&&t.subject===v.documents.find(d=>d.id===q.doc)?.subject)))throw Error('기존 오답 테마 연결을 유지해야 합니다.');v.books=books});await show();notice('목차를 가져왔습니다.')});
@@ -249,6 +254,8 @@ async function settings(s,active){const ts=allThemes(s),space=await navigator.st
    try{await backup();await show();notice('백업 ZIP을 생성했습니다.')}finally{if(panel.isConnected)$('#modal').close()}
  });on('restore',()=>runRestore());on('merge-restore',()=>runRestore(true));on('persist',async()=>notice(await navigator.storage?.persist?.()?'영속 저장이 허용되었습니다.':'이 환경에서 영속 저장이 허용되지 않았습니다.'));
  const {storageTools}=await import('./storage-ui.js');if(!active())return;storageTools(app,s);
+ const [{syncTools},{projectTools}]=await Promise.all([import('./sync-ui.js'),import('./project-ui.js')]);if(!active())return;
+ await syncTools(app,()=>runRestore(true));if(!active())return;projectTools(app,s);
  const backButton=$('#settings-back');
  backButton.onclick=()=>{if(!router.back())root('설정')};
  for(const panel of app.querySelectorAll('details[data-settings-panel]')){

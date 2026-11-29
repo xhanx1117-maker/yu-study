@@ -70,3 +70,5 @@
   }
   @media(min-width:760px) {.workspace {grid-template-columns:minmax(0,1fr) minmax(218px,29%)}}
 }
+.merge-value{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;font:inherit;line-height:1.5}
+.project-list>.row{padding:.4rem 0;gap:.55rem}.project-list>.row>span{margin-right:auto}

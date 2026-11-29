@@ -2,7 +2,9 @@ import {recordAdded,recordWithdrawn} from './study-events.js';
 import {checkCatalog} from './official-model.js';
 import {checkWorksheets} from './worksheet-model.js';
 import {checkNotes} from './study-exchange.js';
-export const subjects=['국어','영어','행정법','행정학'];
+import {validateTags} from './topic-model.js';
+import {currentProfile} from './project-context.js';
+export const subjects=[...currentProfile().subjects];
 export function initial(){return {version:1,documents:[],questions:[],events:[],reviews:[],sessions:[],books:[],examTypes:['국가직 9급','지방직 9급','국가직 7급','지방직 7급','서울시','기타'],lastBackup:null}}
 export function themes(seed){
  if(seed.schemaVersion!==1||!Array.isArray(seed.books))throw Error('목차 형식을 확인하세요.');
@@ -24,7 +26,8 @@ export function record(s,doc,session,numbers){
    existing.add(e.q);return true;
  });
  for(const number of selected){const id=doc.id+'#'+number;
- let q=questions.get(id);if(!q){q={id,doc:doc.id,number,regions:[],theme:null,secondary:[],status:'미복습',memo:''};s.questions.push(q)}
+ let q=questions.get(id);if(!q){const tag=doc.officialPaperId&&s.bankTags?.find(t=>t.id===doc.officialPaperId+'-Q'+number);
+ q={id,doc:doc.id,number,regions:[],theme:tag?.theme||null,secondary:[],status:'미복습',memo:''};s.questions.push(q)}
  if(!existing.has(id)){const event={id:session+'#'+number,q:id,session,number,date,instance:crypto.randomUUID()};s.events.push(event);if(q.status==='숙지 완료')q.status='복습 필요';recordAdded(s,event)}
  }}
 export function stats(s){const count=new Map();for(const e of s.events)count.set(e.q,(count.get(e.q)||0)+1);return count}
@@ -37,6 +40,7 @@ export function classify(s,data){if(data?.version!==1||!Array.isArray(data.resul
 export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 백업 버전');
  if(s.officialPapers!==undefined)checkCatalog(s.officialPapers);
  if(s.studyNotes!==undefined)checkNotes(s.studyNotes);
+ if(s.bankTags!==undefined)validateTags(s);
  for(const k of ['documents','questions','events','sessions','reviews','books']){if(!Array.isArray(s[k])||new Set(s[k].map(x=>x.id)).size!==s[k].length||s[k].some(x=>!x.id))throw Error('백업 ID 오류')}
  if(!Array.isArray(s.examTypes)||s.examTypes.some(x=>typeof x!=='string'))throw Error('시험 종류 오류');
  const ts=new Set(themes({schemaVersion:1,books:s.books}).map(t=>t.id));
@@ -53,6 +57,13 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
  for(const e of s.events)if(!q(e.q)||sessions.get(e.session)!==q(e.q).doc)throw Error('오답 연결 오류');
  for(const r of s.reviews)if(!q(r.q))throw Error('복습 연결 오류');
  if(s.purgedAttempts!==undefined&&(!Array.isArray(s.purgedAttempts)||s.purgedAttempts.some(k=>typeof k!=='string')))throw Error('영구 삭제 이력 형식 오류');
+ if(s.mistakeChanges!==undefined){
+   if(!s.mistakeChanges||typeof s.mistakeChanges!=='object'||Array.isArray(s.mistakeChanges))throw Error('오답 휴지통 병합 이력 형식 오류');
+   for(const [k,v] of Object.entries(s.mistakeChanges)){
+     const id=JSON.parse(k);
+     if(!Array.isArray(id)||id.length!==3||id.some(x=>typeof x!=='string')||!v||!['active','trash','purged'].includes(v.state)||typeof v.revision!=='string'||!Array.isArray(v.parents)||typeof v.batch!=='string'||!Number.isFinite(Date.parse(v.date)))throw Error('오답 휴지통 변경 이력 오류');
+   }
+ }
  if(s.removedMistakes!==undefined){
    if(!Array.isArray(s.removedMistakes))throw Error('오답 휴지통 형식 오류');
    for(const batch of s.removedMistakes){

@@ -1,7 +1,9 @@
 import {initial,validate} from './model.js';
 import {upgradeStudy,flushStudy,revisionKey} from './study-store.js';
+import {databaseName} from './project-context.js';
+import {captureEdits,markEdits} from './replica.js';
 const opening=new Promise((resolve,reject)=>{
-  const r=indexedDB.open('yu-study-archive',2);
+  const r=indexedDB.open(databaseName,2);
   const status=message=>window.dispatchEvent(new CustomEvent('yu-storage-progress',{detail:message}));
   r.onblocked=()=>status('다른 Yu: study 창을 닫으면 학습 기록 업데이트를 계속합니다.');
   r.onupgradeneeded=()=>{
@@ -39,7 +41,8 @@ export async function exclusive(work){
 export function change(fn,files=[],replace=false){
   return transaction(['meta','files','studyLog'],'readwrite',({meta,files:blobs,studyLog},read)=>{
     read(meta.get('archive'),raw=>{
-      const s=raw||initial(),v=fn(s)||s;
+      const s=raw||initial(),before=captureEdits(s),v=fn(s)||s;
+      if(!replace)markEdits(v,before);
       if(replace){validate(v);blobs.clear()}
       for(const [key,file] of files)blobs.put(file,key);
       if(flushStudy(studyLog,s,read))meta.put(crypto.randomUUID(),revisionKey);

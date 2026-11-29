@@ -148,13 +148,19 @@ export function removeEvents(archive, expected) {
   if(!removed.length) return;
   const keys=new Set(removed.map(e=>e.id));
   archive.events=archive.events.filter(e=>!keys.has(e.id));
-  (archive.removedMistakes ||= []).unshift({id:crypto.randomUUID(),date:new Date().toISOString(),events:removed});
+  const batch={id:crypto.randomUUID(),date:new Date().toISOString(),events:removed};
+  (archive.removedMistakes ||= []).unshift(batch);
+  for(const e of removed)trashChange(archive,e,'trash',batch.id,batch.date);
 }
 
 // A session can be unmarked and marked again. Only the removed occurrence is
 // suppressed when an older archive is brought back to this device.
 export function attemptKey(event){
   return JSON.stringify([event.id,event.q,event.instance||event.registrationDate||event.date||'']);
+}
+function trashChange(s,event,state,batch,date){
+  const versions=s.mistakeChanges??={},key=attemptKey(event),old=versions[key];
+  versions[key]={state,batch,date,revision:crypto.randomUUID(),parents:old?[...(old.parents||[]),old.revision]:[]};
 }
 export function trashEntries(archive){
   return (archive.removedMistakes||[]).flatMap(batch=>batch.events.map(event=>({
@@ -175,8 +181,9 @@ export function changeTrash(archive,expected,operation){
   const selected=new Set(expected),entries=trashEntries(archive).filter(row=>selected.has(row.key));
   if(entries.length!==selected.size)throw Error('휴지통 내용이 바뀌었습니다. 다시 열어 확인하세요.');
   const active=new Set(archive.events.map(e=>e.id)),purged=new Set(archive.purgedAttempts||[]);
-  for(const {event} of entries){
+  for(const {event,batch,date} of entries){
     const key=attemptKey(event);
+    trashChange(archive,event,operation==='purge'?'purged':'active',batch,date);
     if(operation==='purge')purged.add(key);
     else if(!purged.has(key)&&!active.has(event.id)){archive.events.push(event);active.add(event.id)}
   }

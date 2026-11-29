@@ -1,4 +1,5 @@
 import {record} from './model.js';
+import {versioned} from './replica.js';
 
 const digest=/^[a-f0-9]{64}$/;
 const invalid=()=>{throw Error('저장한 문제지의 문항 번호와 원본 연결을 확인하세요.')};
@@ -26,7 +27,7 @@ export function checkWorksheets(sheets,docs) {
   }
 }
 
-export function mergeWorksheets(existing,incoming,docs){
+export function mergeWorksheets(existing,incoming,docs,choices){
   const byId=new Map(existing.map(w=>[w.id,w]));
   for(const source of incoming){
     const refs=source.refs.map(r=>({...r,doc:docs.get(r.doc)||r.doc})),sheet=byId.get(source.id);
@@ -35,8 +36,7 @@ export function mergeWorksheets(existing,incoming,docs){
     const tries=new Map(sheet.attempts.map(a=>[a.id,a]));
     for(const attempt of source.attempts){
       const prior=tries.get(attempt.id);
-      if(!prior||attempt.revision===prior.revision||attempt.parents?.includes(prior.revision))tries.set(attempt.id,attempt);
-      else if(!prior.parents?.includes(attempt.revision))throw Error('두 기기에서 같은 문제지 회차를 각각 수정했습니다. 각 기기의 백업을 보관한 뒤 회차를 확인하세요.');
+      tries.set(attempt.id,versioned(prior,attempt,'맞춤 문제지 채점 '+sheet.title,choices));
     }
     sheet.attempts=[...tries.values()];
   }

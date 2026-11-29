@@ -3,7 +3,7 @@ import {get} from './db.js';
 import {openPdf,detect} from './pdf.js';
 import {needsRepair,regionRecord} from './region-records.js';
 import {sortRows} from './notebook-model.js';
-import {A4,MM,planWorkbook,printSettings} from './workbook-layout.js';
+import {sheetSize,MM,planWorkbook,printSettings} from './workbook-layout.js';
 import {regionVersion} from './exam-regions.js';
 import {loadPrintFont,printFont} from './print-font.js';
 
@@ -224,8 +224,8 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
         if(n>pdf.numPages)throw Error(docs.get(docId).title+'의 '+n+'쪽을 확인하세요.');
         const page=await pdf.getPage(n);let pixels;
         const view=page.getViewport({scale:1});
-        const sheetScale=Math.min(1,A4.width/view.width,A4.height/view.height)*options.scale/100;
-        const printHeight=A4.height-2*options.margin*MM-25;
+        const sheet=sheetSize(options.orientation),sheetScale=Math.min(1,sheet.width/view.width,sheet.height/view.height)*options.scale/100;
+        const printHeight=sheet.height-2*options.margin*MM-25;
         if(parts.some(p=>!p.wholePage&&(!p.measured||p.region.h*view.height*sheetScale>printHeight))){
           const canvas=await renderArea(page,fullPage,1.35,signal,1200000);
           try{pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)}finally{canvas.width=canvas.height=1}

@@ -1,10 +1,11 @@
 // All layout coordinates are PDF points measured from the top-left of an A4 sheet.
 export const MM = 72 / 25.4;
 export const A4 = {width:210*MM,height:297*MM};
+export const sheetSize=orientation=>orientation==='landscape'?{width:A4.height,height:A4.width}:A4;
 export const labelLineHeight=size=>size+4;
 const captionBodyGap=5;
 export const layouts = {auto:'원본 기반 자동',two:'시험지형 2단',one:'시험지형 1단',original:'원본 페이지',individual:'문항별 개별 페이지'};
-export const defaults = {mode:'two',scale:100,margin:5,gap:3,divider:true,source:true,number:true,serial:false,
+export const defaults = {mode:'two',orientation:'portrait',scale:100,margin:5,gap:3,divider:true,source:true,number:true,serial:false,
   theme:false,bookPage:false,count:false,memo:false,answers:false,sections:false,order:'current'};
 export function printSettings(input={}) {
   const result={...defaults};
@@ -12,6 +13,7 @@ export function printSettings(input={}) {
     if(typeof result[key]==='boolean' && typeof input?.[key]==='boolean')result[key]=input[key];
   }
   if(Object.hasOwn(layouts,input?.mode))result.mode=input.mode;
+  if(input?.orientation==='landscape')result.orientation='landscape';
   if(['current','recent','year','theme','repeated'].includes(input?.order))result.order=input.order;
   for(const [key,min,max] of [['scale',50,150],['margin',5,24],['gap',1,15]]){
     const value=Number(input?.[key]);
@@ -20,7 +22,7 @@ export function printSettings(input={}) {
   // v0.3 stored the untouched defaults after every preview. Only that exact
   // combination changes to the new default; retain every customized preference.
   if(input?.mode==='auto' && input.settingsVersion===undefined && input.scale===100 && input.margin===8 && input.gap===4 &&
-      Object.keys(defaults).filter(k=>!['mode','scale','margin','gap'].includes(k)).every(k=>input[k]===defaults[k])){
+      Object.keys(defaults).filter(k=>!['mode','scale','margin','gap','orientation'].includes(k)).every(k=>input[k]===defaults[k])){
     result.mode=defaults.mode;result.margin=defaults.margin;result.gap=defaults.gap;
   }
   return result;
@@ -41,8 +43,8 @@ export function wrapLines(text,width,measure,size) {
 
 export function planWorkbook(items, input, measure=(text,size)=>[...text].length*size*.78){
   const options=printSettings(input), margin=options.margin*MM,gap=options.gap*MM,gutter=3*MM;
-  const footer={baseline:A4.height-margin,size:8};
-  const top=margin+22,bottom=footer.baseline-footer.size-8,full=A4.width-2*margin,colWidth=(full-gutter)/2;
+  const sheet=sheetSize(options.orientation),footer={baseline:sheet.height-margin,size:8};
+  const top=margin+22,bottom=footer.baseline-footer.size-8,full=sheet.width-2*margin,colWidth=(full-gutter)/2;
   const requested=options.scale/100, pages=[];
   let page, band, ends, column;
   function newPage(){
@@ -86,7 +88,7 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
     // Scale the source sheet to the target paper first. A B4 half-column is
     // consequently still a half-column on A4. View zoom and raster DPI never enter here.
     const paperScale=p=>p.pageWidth && p.pageHeight
-      ? Math.min(1,A4.width/p.pageWidth,A4.height/p.pageHeight) : 1;
+      ? Math.min(1,sheet.width/p.pageWidth,sheet.height/p.pageHeight) : 1;
     const normalized=p=>paperScale(p)*requested;
     const wide=['one','individual','original'].includes(options.mode)||item.full ||
       item.parts.some(p=>(options.mode==='auto'&&p.oneColumn) ||
@@ -153,5 +155,5 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
     const rule=sheet.dividers.at(-1),last=sheet.placements.at(-1);
     if(rule && last && rule.end>=last.y-.01 && !last.wide)rule.end=bottom;
   }
-  return {pages:pages.filter(p=>p.placements.length),margin,top,bottom,gutter,footer,width:A4.width,height:A4.height};
+  return {pages:pages.filter(p=>p.placements.length),margin,top,bottom,gutter,footer,width:sheet.width,height:sheet.height};
 }

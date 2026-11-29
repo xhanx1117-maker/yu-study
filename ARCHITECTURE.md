@@ -12,3 +12,11 @@
 | backup.js, material-trash.js | 복원·병합·영구 삭제 시 자료실과 공식 문제은행이 공유하는 파일을 보호한다. |
 
 공식 자료는 개인 기기에 전달하는 별도 ZIP이다. 배포 번들이나 서비스 워커 캐시에 원문을 넣지 않는다.
+
+## 파일 전송과 Drive
+
+`transferPackage`는 메타데이터와 학습 로그를 같은 시점에 읽는다. 전체 백업과 변경분 ZIP은 같은 검증·복원 경로를 쓴다. 변경분은 수신 기기의 파일 해시를 대조한 뒤 부족한 원본만 전송한다. 원본 누락이나 동시 수정이 발생하면 불완전한 병합을 적용하지 않는다.
+
+`drive-api`는 Google Identity Services의 토큰 모델과 Drive v3의 appDataFolder를 사용한다. 토큰은 현재 탭 메모리에 보관한다. 5 MiB를 넘는 파일은 서버가 확인한 위치에서 4 MiB씩 전송한다. 장기 오프라인 사용 뒤에는 계정을 다시 연결한다. `drive-sync`는 먼저 다른 기기의 기록을 병합하고 해시별 새 원본을 올린 다음 새 기록 묶음을 게시한다. 동시 전송에서 Drive에 동일한 바이트가 중복될 수 있으나 수신 측에서는 같은 해시를 한 번 반영한다. 과거 메타데이터 묶음을 자동 삭제하지 않는다.
+
+Google 공식 문서: https://developers.google.com/workspace/drive/api/guides/appdata · https://developers.google.com/identity/oauth2/web/guides/use-token-model · https://developers.google.com/workspace/drive/api/guides/manage-uploads
