@@ -85,5 +85,26 @@ try{
   await page.waitForFunction(()=>document.querySelector('#paper-score')?.textContent.includes('50점'));
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-workbook').click();await page.locator('[data-sheet]').click();
   await page.locator('#sheet-score').getByText(/50점/).waitFor();
-  assert.deepEqual(errors,[]);console.log('PASS: three viewports, booklet import/retry, partial and complete grading, JSON explanations, note PDF, reconstructed paper, serial grading, answer key and backup restore.');
+  await page.getByRole('button',{name:'닫기',exact:true}).click();
+  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-bank').click();
+  await page.locator('[data-bank-row]').first().click();await page.locator('#bank-explain').click();
+  const generated={kind:'mockQuestion',variant:'기출 변형',questionIds:['PRB-1234567890ABCDEF-Q1'],title:'검토할 창작 문항',body:'가상 사례의 선택지를 고르세요.',
+    choices:['예시 가','예시 나'],answer:'1',solution:'별도 정답 근거',optionReasons:['가의 이유','나의 이유']};
+  await page.locator('#exchange-input').fill(JSON.stringify({format:'yu-study-response',version:1,items:[generated]}));
+  await page.locator('#exchange-preview').click();await page.locator('#exchange-save').click();await page.locator('#exchange-status').getByText(/1개 저장/).waitFor();
+  await page.getByRole('button',{name:'닫기',exact:true}).click();await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-notes').click();
+  const note=page.locator('#note-list details').filter({hasText:'검토할 창작 문항'});await note.locator('summary').click();await note.getByRole('button',{name:'수정·검토'}).click();
+  await page.locator('#note-verified').check();await page.locator('#note-save').click();
+  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
+  await page.locator('#mock-sub').selectOption('행정학');await page.locator('#mock-n').fill('2');await page.locator('#mock-kind').selectOption('mixed');await page.locator('#mock-mix').fill('1');
+  await page.locator('#mock-form summary').click();await page.locator('#mock-unseen').uncheck();await page.locator('#mock-recent').uncheck();await page.locator('#mock-form button').click();
+  await page.locator('#mock-status').getByText(/2 \/ 2문항/).waitFor();await page.locator('#mock-print').click();
+  await page.locator('.print-more summary').click();await page.locator('#print-orientation').selectOption('landscape');await page.locator('#make-proof').click();await page.locator('#proof-keep').click();
+  await page.getByText('보관됨 · 맞춤 문제지에서 채점').waitFor();
+  const audit=await page.evaluate(async()=>{const {state,get}=await import('/proof-src/db.js'),s=await state(),w=s.worksheets.find(x=>x.title.includes('혼합')),g=s.documents.find(d=>d.generatedItem);
+    const {openPdf}=await import('/proof-src/pdf.js'),pdf=await openPdf(await get('files',w.hash));try{const box=(await pdf.getPage(1)).getViewport({scale:1});
+      return {refs:w.refs.length,answer:g.generatedItem.answer,body:g.detected[1].text,subject:g.subject,landscape:box.width>box.height};
+    }finally{await pdf.destroy()}});
+  assert.deepEqual([audit.refs,audit.answer,audit.subject,audit.landscape],[2,'1','행정학',true]);assert.doesNotMatch(audit.body,/별도 정답 근거|가의 이유/);
+  assert.deepEqual(errors,[]);console.log('PASS: three viewports, booklet import/retry, paper grading, JSON explanations, note PDF, reconstructed and reviewed mixed papers, landscape output, serial grading, separate key and restore.');
 }finally{await context?.close();server.close();}

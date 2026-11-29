@@ -23,7 +23,7 @@ export function attemptEvidence(s){
 export async function selectMock(s,filters,read,progress=()=>{},random=Math.random){
   const {subjects,exam,from,to,per,unseen,excludePrinted,query}=filters;
   if(!Number.isInteger(per)||per<1||per>50||!subjects.length||from>to)throw Error('과목별 문항 수와 연도 범위를 확인하세요.');
-  const evidence=attemptEvidence(s),blocked=new Set(),candidates=new Map();
+  const evidence=attemptEvidence(s),blocked=new Set(),candidates=new Map(),trend=new Map(),seenTrend=new Set();
   const docs=new Map(s.documents.map(d=>[d.hash,d])),papers=(s.officialPapers||[]);
   const wanted=p=>subjects.includes(p.subject)&&(!exam||p.exam===exam)&&p.year>=from&&p.year<=to&&p.pdfHash;
   const norm=v=>v.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'');
@@ -34,20 +34,36 @@ export async function selectMock(s,filters,read,progress=()=>{},random=Math.rand
     progress(i+1,examined.length);const rows=await read(p),d=docs.get(p.pdfHash),candidate=wanted(p)&&(!d||!d.deleted&&(!d.officialPaperId||d.officialPaperId===p.id));
     for(const q of rows){
       const key=contentKey(p,q);
+      const tag=tagFor(p,q);
+      if(wanted(p)&&!seenTrend.has(key)){
+        seenTrend.add(key);
+        if(!trend.has(p.subject))trend.set(p.subject,{subject:p.subject,total:0,classified:0,choiceCount:0,withChoices:0,stemLength:0,withStem:0,topics:new Map()});
+        const g=trend.get(p.subject),choices=q.parts.slice(3).filter(Boolean).length,stem=q.parts.slice(0,3).filter(Boolean).join(' ');
+        g.total++;if(choices){g.withChoices++;g.choiceCount+=choices}if(stem){g.withStem++;g.stemLength+=[...stem].length}
+        if(tag?.theme||tag?.concept){g.classified++;const k=tag.theme||tag.concept;g.topics.set(k,(g.topics.get(k)||0)+1)}
+      }
       if(unseen&&evidence.done.has(q.id)||excludePrinted&&evidence.printed.has(q.id))blocked.add(key);
       if(!candidate||q.status!=='공개 정답')continue;
-      const t=tagFor(p,q);
+      const t=tag;
       if(filters.theme&&filters.theme!==t?.theme||filters.difficulty&&filters.difficulty!==t?.difficulty||
         needle&&!norm(q.parts.join(' ')+' '+(t?.concept||'')).includes(needle))continue;
       const old=candidates.get(key);
-      if(!old||d?.officialPaperId===p.id&&!old.local)candidates.set(key,{p,number:q.number,id:q.id,key,local:d?.officialPaperId===p.id,rank:random()});
+      if(!old||d?.officialPaperId===p.id&&!old.local)candidates.set(key,{p,number:q.number,id:q.id,key,topic:t?.theme||t?.concept||'',local:d?.officialPaperId===p.id,rank:random()});
     }
   }
   const pool=[...candidates.values()].filter(c=>!blocked.has(c.key)).sort((a,b)=>a.rank-b.rank);
   const selected=[],counts={};
   for(const subject of subjects){
     const rows=pool.filter(r=>r.p.subject===subject);counts[subject]=rows.length;
-    selected.push(...rows.slice(0,per));
+    if(!filters.weightTopics||rows.length<=per){selected.push(...rows.slice(0,per));continue}
+    const grouped=new Map();
+    for(const r of rows){if(!grouped.has(r.topic))grouped.set(r.topic,[]);grouped.get(r.topic).push(r)}
+    const g=trend.get(subject),weight=k=>k?g?.topics.get(k)||0:(g?.total||0)-(g?.classified||0);
+    const bands=[...grouped].map(([key,items])=>({items,weight:weight(key),used:0}));
+    for(let i=0;i<per;i++){
+      const band=bands.filter(b=>b.used<b.items.length).sort((a,b)=>b.weight/(b.used+1)-a.weight/(a.used+1)||a.items[a.used].rank-b.items[b.used].rank)[0];
+      selected.push(band.items[band.used++]);
+    }
   }
-  return {selected,counts};
+  return {selected,counts,trend:[...trend.values()]};
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
 import {testServer} from './test-server.mjs';
 const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright'),{PDFDocument}=require('pdf-lib'),Zip=require('jszip');
 const {readFile}=await import('node:fs/promises');
@@ -7,25 +8,35 @@ const server=testServer({sourceModules:true});await new Promise(resolve=>server.
 const home='http://127.0.0.1:'+server.address().port+'/yu-study/',engine=process.env.YU_TEST_ENGINE==='webkit'?webkit:chromium;
 const launch={headless:true,...(engine===chromium?{executablePath:process.env.YU_BROWSER}:{})};
 const remote=new Map(),contexts=[],errors=[];let originals=0;
-const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PUT,OPTIONS','access-control-allow-headers':'*','access-control-expose-headers':'Location,Range'};
-async function device(){
-  const context=await engine.launchPersistentContext('',{...launch,serviceWorkers:'block',acceptDownloads:true,viewport:{width:390,height:844}});contexts.push(context);
-  await context.route('https://accounts.google.com/gsi/client',r=>r.fulfill({contentType:'application/javascript',body:
-    "window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>o.callback({access_token:'fixture-only',expires_in:3600})}),hasGrantedAllScopes:()=>true}}}"}));
-  await context.route('https://www.googleapis.com/**',async r=>{
-    const req=r.request(),url=new URL(req.url());const send=value=>r.fulfill({headers,contentType:'application/json',body:JSON.stringify(value)});
-    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
-    assert.equal(req.headers().authorization,'Bearer fixture-only');
+const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PUT,OPTIONS','access-control-allow-headers':'Authorization, Content-Type, Content-Range, X-Upload-Content-Type, X-Upload-Content-Length','access-control-expose-headers':'Location,Range'};
+const driveServer=createServer(async(req,res)=>{
+  try{
+    const url=new URL(req.url,'http://localhost'),send=value=>{res.writeHead(200,{...headers,'content-type':'application/json'});res.end(JSON.stringify(value))};
+    if(req.method==='OPTIONS'){res.writeHead(204,headers);res.end();return}
+    assert.equal(req.headers.authorization,'Bearer fixture-only');
     if(url.pathname.endsWith('/about'))return send({user:{permissionId:'fixture-account',displayName:'가상 학습자'}});
-    if(req.method()==='GET'&&url.pathname==='/drive/v3/files'){
+    if(req.method==='GET'&&url.pathname==='/drive/v3/files'){
       assert.equal(url.searchParams.get('spaces'),'appDataFolder');return send({files:[...remote.values()].map(({id,appProperties})=>({id,appProperties}))});
     }
-    if(req.method()==='GET'){const row=remote.get(url.pathname.split('/').at(-1));return r.fulfill({headers,body:row.bytes,contentType:row.mimeType})}
-    assert.equal(url.searchParams.get('uploadType'),'multipart');const buf=req.postDataBuffer(),sep=Buffer.from('\r\n\r\n'),boundary=req.headers()['content-type'].split('boundary=')[1];
+    if(req.method==='GET'){const row=remote.get(url.pathname.split('/').at(-1));res.writeHead(200,{...headers,'content-type':row.mimeType});res.end(row.bytes);return}
+    assert.equal(url.searchParams.get('uploadType'),'multipart');const chunks=[];for await(const bytes of req)chunks.push(bytes);
+    const buf=Buffer.concat(chunks),sep=Buffer.from('\r\n\r\n'),boundary=req.headers['content-type'].split('boundary=')[1];
     const start=buf.indexOf(sep)+4,marker=Buffer.from('\r\n--'+boundary),end=buf.indexOf(marker,start),metadata=JSON.parse(buf.subarray(start,end));
     assert.deepEqual(metadata.parents,['appDataFolder']);const offset=buf.indexOf(sep,end)+4,stop=buf.indexOf(marker,offset);
     const id=String(remote.size+1);remote.set(id,{...metadata,id,bytes:buf.subarray(offset,stop)});if(metadata.appProperties.kind==='asset')originals++;return send({id});
-  });
+  }catch(e){errors.push(e.message);res.writeHead(500,headers);res.end()}
+});
+await new Promise(resolve=>driveServer.listen(0,'127.0.0.1',resolve));
+async function device(){
+  const context=await engine.launchPersistentContext('',{...launch,serviceWorkers:'block',acceptDownloads:true,viewport:{width:390,height:844}});contexts.push(context);
+  // WebKit's routing inspector omits binary request bodies. Receive the real
+  // multipart HTTP bytes at a loopback stand-in for the private Drive service.
+  await context.addInitScript(port=>{
+    const send=window.fetch.bind(window);window.fetch=(url,opts)=>typeof url==='string'&&url.startsWith('https://www.googleapis.com/')?
+      send('http://127.0.0.1:'+port+url.slice('https://www.googleapis.com'.length),opts):send(url,opts);
+  },driveServer.address().port);
+  await context.route('https://accounts.google.com/gsi/client',r=>r.fulfill({contentType:'application/javascript',body:
+    "window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>o.callback({access_token:'fixture-only',expires_in:3600})}),hasGrantedAllScopes:()=>true}}}"}));
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(18000);
   await page.goto(home);await page.getByRole('heading',{name:'학습 서재'}).waitFor();return page;
 }
@@ -76,6 +87,10 @@ try{
   await merge(a,await records(b));
   await edit(a,'memo','첫 기기 수정');await edit(b,'memo','두 번째 기기 수정');await merge(b,await records(a),'local');
   await merge(a,await records(b));assert.equal((await snapshot(a)).q.memo,'두 번째 기기 수정');
+  await b.evaluate(async()=>{const {change}=await import('/proof-src/db.js'),{removeEvents}=await import('/proof-src/notebook-model.js');await change(s=>{removeEvents(s,[s.events.find(e=>e.q==='a#2')])})});
+  await merge(a,await records(b));assert.equal((await snapshot(a)).events,1);
+  await a.evaluate(async()=>{const {change}=await import('/proof-src/db.js'),{trashEntries,changeTrash}=await import('/proof-src/notebook-model.js');await change(s=>{changeTrash(s,trashEntries(s).map(r=>r.key),'restore')})});
+  await merge(b,await records(a));assert.equal((await snapshot(b)).events,2);
   await connect(a);await sync(a);assert.equal(originals,2);
   await edit(b,'memo','동기화한 기록');await connect(b);await sync(b);assert.equal(originals,2);await sync(a);assert.equal((await snapshot(a)).q.memo,'동기화한 기록');
   const c=await device();await connect(c);await sync(c);assert.equal((await snapshot(c)).events,2);assert.equal(originals,2);
@@ -85,4 +100,4 @@ try{
   await settings(c,'projects');await c.locator('.project-list .row').filter({hasText:'9급 일반행정'}).getByRole('button',{name:'열기'}).click();
   await c.getByRole('heading',{name:'학습 서재'}).waitFor();assert.equal((await snapshot(c)).docs,2);
   assert.deepEqual(errors,[]);console.log('PASS: file inventory, differential/records-only exchange, missing sources, duplicate replay, divergent edits, OAuth UI + simulated Drive REST on three isolated devices, project isolation');
-}finally{await Promise.all(contexts.map(c=>c.close()));server.close()}
+}finally{await Promise.all(contexts.map(c=>c.close()));driveServer.close();server.close()}

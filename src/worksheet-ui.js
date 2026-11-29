@@ -29,8 +29,10 @@ async function companion(s,sheet,docs,type){
     const d=docs.get(r.doc),q=qs.get(r.doc+'#'+r.number),p=papers.get(d?.officialPaperId);
     if(p&&!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p)).map(q=>[q.number,q])));
     const official=cache.get(p?.id)?.get(r.number),lines=[];
-    if(type==='정답표')lines.push(official?[official.status,official.answer||'미확보',official.source,...official.warnings].filter(Boolean).join(' · '):'공식 정답 미확보');
+    const created=d?.generatedItem;
+    if(type==='정답표')lines.push(created?'ChatGPT '+created.variant+' · 사용자 검토 정답 '+created.answer+'번':official?[official.status,official.answer||'미확보',official.source,...official.warnings].filter(Boolean).join(' · '):'공식 정답 미확보');
     else{
+      if(created)lines.push('ChatGPT '+created.variant+' · 사용자 검토 완료',created.solution,...created.optionReasons.map((r,i)=>(i+1)+'번 근거 · '+r),...created.sources,...(created.asOf?['기준일 '+created.asOf]:[]));
       if(q?.solution?.text)lines.push('사용자 저장 해설 · '+q.solution.text);
       const selected=new Set([...(notes.get(r.doc+'#'+r.number)||[]),...(notes.get(official?.id)||[])]);
       for(const n of selected){

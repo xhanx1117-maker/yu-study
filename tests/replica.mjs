@@ -5,6 +5,28 @@ import {driveApi,validClientId} from '../src/drive-api.js';
 import {initial} from '../src/model.js';
 import {coverage,validateTags} from '../src/topic-model.js';
 import {planWorkbook,A4} from '../src/workbook-layout.js';
+import {reviewGenerated,selectGenerated} from '../src/generated-model.js';
+import {selectMock} from '../src/mock-model.js';
+
+test('exam-specific topic weights use unique source questions across forms with explicit denominators',async()=>{
+  const s=initial(),p={id:'p',pdfHash:'a',subject:'행정학',exam:'가상 시험',year:'2025'},p2={...p,id:'p2',pdfHash:'b'};
+  s.officialPapers=[p,p2];s.bankTags=[];const rows={};
+  for(const paper of s.officialPapers){
+    rows[paper.id]=Array.from({length:10},(_,i)=>({id:paper.id+'-Q'+(i+1),group:'g'+i,number:i+1,parts:['','문항','','가','나'],status:'공개 정답'}));
+    for(const row of rows[paper.id])s.bankTags.push({id:row.id,subject:p.subject,group:row.group,concept:row.number<=8?'가':'나'});
+  }
+  const r=await selectMock(s,{subjects:[p.subject],from:'2025',to:'2025',per:5,weightTopics:true},q=>rows[q.id],()=>{},()=>.5);
+  assert.deepEqual([r.trend[0].total,r.trend[0].classified,r.trend[0].choiceCount],[10,10,20]);
+  assert.deepEqual(r.selected.map(v=>v.topic).sort(),['가','가','가','가','나']);
+});
+
+test('generated exams require distinct choices, answer reasoning, subject and dated law evidence',()=>{
+  const s=initial(),n={id:'g',kind:'mockQuestion',subjects:['행정법'],body:'가상 문제',choices:['가','나'],answer:'1',solution:'가상 근거',optionReasons:['첫째','둘째'],questionIds:['p-Q1'],verified:true,asOf:'2026-11-29',sources:['가상 검토 자료']};
+  s.studyNotes=[n,{...n,id:'duplicate'},{...n,id:'unreviewed',verified:false},{...n,id:'undated',asOf:''}];
+  assert.equal(reviewGenerated(n),'');assert.match(reviewGenerated({...n,choices:['가',' 가 ']}),/선지/);
+  assert.match(reviewGenerated({...n,optionReasons:[]}),/근거/);assert.match(reviewGenerated({...n,asOf:''}),/기준일/);
+  assert.equal(selectGenerated(s,{subjects:['행정법'],per:25}).selected.length,1);
+});
 
 test('landscape A4 keeps the footer, divider and source crops inside its shorter height',()=>{
   const plan=planWorkbook([{parts:[{width:180,height:150}],labels:[]}],{orientation:'landscape'});
