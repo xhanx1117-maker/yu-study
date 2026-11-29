@@ -7,6 +7,7 @@ import {validate,initial} from './model.js';
 import {attemptKey,reconcilePurged} from './notebook-model.js';
 import {openZip,makeZip} from './archive-zip.js';
 import {archiveHashes,checkQuestions,mergeCatalog} from './official-model.js';
+import {mergeCollections} from './collection-archive.js';
 import {mergeWorksheets} from './worksheet-model.js';
 import {mergeOutputs} from './output-log.js';
 import {mergeTags} from './topic-model.js';
@@ -99,6 +100,7 @@ function mergeRecords(existing,incoming,choices,map){
   const qmap=new Map(incoming.questions.map(q=>[q.id,map.get(q.doc)+'#'+q.number]));
   const remapQ=id=>{const i=id.lastIndexOf('#');return qmap.get(id)||(i>0&&map.has(id.slice(0,i))?map.get(id.slice(0,i))+id.slice(i):id)};
   if(incoming.outputLog)existing.outputLog=mergeOutputs(existing.outputLog,incoming.outputLog.map(e=>e.questions?{...e,questions:e.questions.map(remapQ)}:e));
+  mergeCollections(existing,incoming,map,choices);
   if(incoming.worksheets)existing.worksheets=mergeWorksheets(existing.worksheets||[],incoming.worksheets,map,choices);
   if(incoming.studyNotes){
     const notes=new Map((existing.studyNotes||[]).map(n=>[n.id,n]));

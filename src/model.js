@@ -1,5 +1,6 @@
 import {recordAdded,recordWithdrawn} from './study-events.js';
 import {checkCatalog} from './official-model.js';
+import {validateCollections} from './collection-archive.js';
 import {checkWorksheets} from './worksheet-model.js';
 import {checkNotes} from './study-exchange.js';
 import {validateOutputs} from './output-log.js';
@@ -33,7 +34,7 @@ export function record(s,doc,session,numbers){
  });
  for(const number of selected){const id=doc.id+'#'+number;
  let q=questions.get(id);if(!q){const tag=doc.officialPaperId&&s.bankTags?.find(t=>t.id===doc.officialPaperId+'-Q'+number);
- q={id,doc:doc.id,number,regions:[],theme:tag?.theme||null,secondary:[],status:'미복습',memo:''};s.questions.push(q)}
+ q={id,doc:doc.id,number,regions:[],theme:tag?.theme||null,secondary:[...(tag?.secondary||[])],status:'미복습',memo:''};s.questions.push(q)}
  if(!existing.has(id)){const event={id:session+'#'+number,q:id,session,number,date,instance:crypto.randomUUID()};s.events.push(event);if(q.status==='숙지 완료')q.status='복습 필요';recordAdded(s,event)}
  }}
 export function stats(s){const count=new Map();for(const e of s.events)count.set(e.q,(count.get(e.q)||0)+1);return count}
@@ -57,6 +58,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
  const docs=new Map(s.documents.map(d=>[d.id,d])),qs=new Map(s.questions.map(q=>[q.id,q])),sessions=new Map(s.sessions.map(a=>[a.id,a.doc]));
  const doc=id=>docs.get(id),q=id=>qs.get(id);
  if(s.worksheets!==undefined)checkWorksheets(s.worksheets,docs);
+ validateCollections(s);
  for(const d of s.documents)if(!/^[a-f0-9]{64}$/.test(d.hash)||!Number.isInteger(d.count)||d.count<1||d.count>300)throw Error('자료 정보 오류');
  for(const a of s.sessions)if(!doc(a.doc))throw Error('풀이 회차 오류');
  for(const x of s.questions){if(!doc(x.doc)||!Array.isArray(x.regions)||!Array.isArray(x.secondary)||[x.theme,...x.secondary].filter(Boolean).some(id=>!ts.has(id)))throw Error('문항 연결 오류');

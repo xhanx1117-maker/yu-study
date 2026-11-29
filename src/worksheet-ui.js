@@ -9,10 +9,20 @@ import {resourcesFor} from './resource-store.js';
 import {logOutput} from './output-log.js';
 import {studyDay} from './study-events.js';
 
-export async function storeWorksheet(title,file,refs){
-  const key=await hash(file),id=await hash(new Blob([JSON.stringify([key,refs])]));
-  await change(s=>{keepWorksheet(s,{id,title,hash:key,refs,created:new Date().toISOString(),attempts:[]})},[[key,file]]);
-  return id;
+export async function storeWorksheet(title,file,refs,origin){
+  const key=await hash(file),identity=origin?[key,refs,origin.planId,origin.volumeNumber]:[key,refs];
+  const id=await hash(new Blob([JSON.stringify(identity)]));
+  let kept=id;const writes=[];
+  await change(s=>{
+    const prior=origin&&(s.worksheets||[]).find(w=>w.planId===origin.planId&&w.volumeNumber===origin.volumeNumber);
+    if(prior){
+      if(JSON.stringify(refs)!==JSON.stringify(prior.refs))throw Error('저장한 권의 원문 순서가 달라졌습니다.');
+      kept=prior.id;return;
+    }
+    keepWorksheet(s,{id,title,hash:key,refs,created:new Date().toISOString(),attempts:[],...origin});
+    writes.push([key,file]);
+  },writes);
+  return kept;
 }
 
 export function listWorksheets(app,s,refresh){
@@ -42,7 +52,13 @@ export async function companion(s,sheet,docs,type){
       const answer=keys.get(cacheKey).get(r.number);
       if(answer)lines.push(answer+'번 · '+answerLabel(key)+' · '+key.title);
     }
-    if(type==='정답표'){if(!lines.length)lines.push(created?'ChatGPT '+created.variant+' · 사용자 검토 정답 '+created.answer+'번':official?[official.status,official.answer||'미확보',official.source,...official.warnings].filter(Boolean).join(' · '):key?'연결 정답 원본 확인 · '+key.title+' · 원문 '+r.number+'번':'공식 정답 미확보');}
+    if(type==='정답표'){
+      if(!lines.length){
+        if(created)lines.push('ChatGPT '+created.variant+' · 사용자 검토 정답 '+created.answer+'번');
+        else if(official?.answer&&official.status!=='미확보')lines.push([official.status,official.answer,official.source,...official.warnings].filter(Boolean).join(' · '));
+        else lines.push('정답 미등록'+(key||p?.answerHash?' · 연결 정답 원본 확인 · '+(key?.title||p.title)+' · 원문 '+r.number+'번':''));
+      }
+    }
     else{
       if(created)lines.push('ChatGPT '+created.variant+' · 사용자 검토 완료',created.solution,...created.optionReasons.map((r,i)=>(i+1)+'번 근거 · '+r),...created.sources,...(created.asOf?['기준일 '+created.asOf]:[]));
       for(const n of resources.notesFor(d).get(r.number)?.values()||[]){
@@ -61,7 +77,7 @@ export async function companion(s,sheet,docs,type){
   const {handout}=await import('./handout.js');const file=await handout(sheet.title+' — '+type,entries);download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject));
 }
 
-async function openSheet(id,refresh,selectedId){
+export async function openSheet(id,refresh=()=>{},selectedId){
   const s=await state(),sheet=s.worksheets.find(w=>w.id===id),docs=new Map(s.documents.map(d=>[d.id,d]));
   const previous=selectedId==='new'?null:sheet.attempts.find(a=>a.id===selectedId)||sheet.attempts.at(-1);
   const attempt=previous?.id||crypto.randomUUID(),wrong=new Set(previous?.wrong||[]);
@@ -80,6 +96,15 @@ async function openSheet(id,refresh,selectedId){
   $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject))});
   $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
   $('#sheet-notes',panel).onclick=guard(()=>companion(s,sheet,docs,'문항별 해설'));
+  if(previous?.wrong.length){
+    const again=document.createElement('button');again.textContent='이 회차 오답만 다시 출력 ('+previous.wrong.length+'문항)';panel.append(again);
+    again.onclick=guard(async()=>{
+      const selected=previous.wrong.map(n=>sheet.refs[n-1]).map(ref=>({...ref,docId:ref.doc,p:docs.get(ref.doc)}));
+      if(selected.some(r=>!r.p||r.p.deleted))throw Error('휴지통에 있는 원본을 복구해 주세요.');
+      const {printable}=await import('./mock-ui.js');
+      await printable(selected,()=>panel.isConnected,again,sheet.title+' · 회차 오답',{preserveSources:true});
+    });
+  }
   const save=async finish=>{
     if(finish&&!confirm('표시한 '+wrong.size+'문항은 오답, 나머지 '+(sheet.refs.length-wrong.size)+'문항은 정답으로 확정할까요?'))return;
     await change(current=>{markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish)});

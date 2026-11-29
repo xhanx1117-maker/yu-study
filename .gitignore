@@ -18,6 +18,7 @@
 !src/style.css
 !src/study.css
 !src/interface.css
+!src/collection.css
 !scripts/*.mjs
 !scripts/build-official-bank.py
 !tests/*.mjs

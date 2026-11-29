@@ -12,11 +12,8 @@ const metric=(value,label)=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>';
 export function homeOverview(s,rows,log){
   const today=studyDay(new Date()), current=log.filter(r=>r.day===today);
   const due=reviewQueue(rows,s.reviews,today).filter(item=>item.late>=0).length;
-  const target=s.targetExam;
-  const days=target?.day?Math.round((Date.parse(target.day+'T12:00:00Z')-Date.parse(today+'T12:00:00Z'))/86400000):null;
-  const progress=Number.isFinite(days)?'<span class="target-tag">'+esc(target.name)+' · '+(days===0?'D-day':days>0?'D−'+days:'D+'+Math.abs(days))+'</span>':'';
   const day=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'}).format(new Date());
-  return '<section class="home-overview"><div class="overview-caption"><span><i></i>'+esc(day)+'</span>'+progress+'</div><div class="overview-content"><div><h2>오늘의 학습</h2>'+
+  return '<section class="home-overview"><div class="overview-caption"><span><i></i><span data-home-date>'+esc(day)+'</span></span><button id="home-target" class="exam-banner" aria-label="목표시험 날짜 설정"></button></div><div class="overview-content"><div><h2>오늘의 학습</h2>'+
     '<button class="hero-action" id="home-review">'+(due?'복습 '+due+'문항 열기':'오늘의 복습')+icon('arrow',16)+'</button></div><dl class="metrics">'+metric(due,'복습할 문항')+
     metric(current.filter(r=>r.kind==='wrong').length,'기록한 오답')+metric(current.filter(r=>r.kind==='solved').length,'풀이 완료')+'</dl></div></section>'+
     '<form id="home-search" class="home-search">'+icon('search')+'<input type="search" id="home-query" aria-label="기출문제 검색" placeholder="시험명, 연도, 과목으로 기출 찾기"><button type="submit">검색</button></form>'+

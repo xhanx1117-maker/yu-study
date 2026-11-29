@@ -72,7 +72,7 @@ export async function mountDiagnosis(app,s,index,hooks){
       '<div class="evidence-rows">'+rows.slice(0,12).map((r,i)=>{const mark=attempts.get(r.events.at(-1)?.session)?.grading?.details?.[r.question.number];return '<button data-evidence="'+i+'"><span>'+esc(r.doc.title)+' · '+r.question.number+'번'+(mark?.choice?'<small> · 선택 '+esc(mark.choice)+'번</small>':'')+'</span><small>'+studyDay(r.latest)+' · '+r.count+'회</small></button>'}).join('')+'</div>'+
       (rows.length>12?'<small>최근 12문항 표시 · 전체 '+rows.length+'문항</small>':'')+
       '<div class="row action-rail">'+(rows.length?'<button data-task="print">오답 A4 출력</button><button data-task="gpt">ChatGPT 심층 분석</button>':'')+
-      (g.unit.theme||g.unit.concept?'<button data-task="5">같은 개념 5문제</button><button data-task="10">10문제</button>':'')+'</div><p data-feedback role="status"></p></article>';
+      (g.unit.theme?'<button data-task="collect">이 테마로 문제지 만들기</button>':'')+(g.unit.theme||g.unit.concept?'<button data-task="5">같은 개념 5문제</button><button data-task="10">10문제</button>':'')+'</div><p data-feedback role="status"></p></article>';
   }
   function showDetail(g){
     if(!g){el('diag-detail').innerHTML='<p>오답을 기록하거나 교재 테마를 연결하면 문항 근거를 확인할 수 있습니다.</p>';return}
@@ -81,6 +81,7 @@ export async function mountDiagnosis(app,s,index,hooks){
     area.querySelectorAll('[data-evidence]').forEach(b=>b.onclick=guard(()=>{const r=rows[+b.dataset.evidence];return hooks.openReader(r.doc.id,null,r.question.number)}));
     area.querySelectorAll('[data-task]').forEach(b=>b.onclick=guard(async()=>{
       const task=b.dataset.task,stat=area.querySelector('[data-feedback]'),current=()=>active()&&b.isConnected;
+      if(task==='collect')return hooks.collect(g.unit.subject,g.unit.theme);
       if(task==='print'){const {openPrint}=await import('./print-ui.js');if(current())openPrint(s,rows,{themeIds:[]},{title:g.unit.title+' 복습 문제지'});return}
       if(task==='gpt'){
         const {openExchange,notebookSources}=await import('./exchange-ui.js');const src=await notebookSources(s,rows);if(current())await openExchange(src,'diagnosis','',{...scope(),topic:g.unit.title,topicTested:g.tested,topicCorrect:g.correct,topicWrong:g.wrong});return;

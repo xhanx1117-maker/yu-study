@@ -38,6 +38,12 @@ export function bindSearch(input, apply) {
   listen('search', edit); // Native search-field clear on Safari.
 
   return {
+    flush() {
+      if(composing)return false;
+      clearTimeout(timer);ending=false;
+      if(input.value!==applied){applied=input.value;apply(applied)}
+      return true;
+    },
     reset(value = '') {
       clearTimeout(timer);
       composing = ending = false;

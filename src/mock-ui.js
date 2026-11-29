@@ -3,6 +3,7 @@ import {subjects,themes} from './model.js';
 import {topicLevels} from './topic-model.js';
 import {resourcesFor} from './resource-store.js';
 import {icon} from './interface.js';
+import {mountCollection} from './collection-ui.js';
 import {localPractice} from './local-practice.js';
 import {state,get,putMeta} from './db.js';
 import {selectMock} from './mock-model.js';
@@ -13,39 +14,53 @@ import {openPdf,detect} from './pdf.js';
 import {regionRecord} from './region-records.js';
 import {notebookIndex} from './notebook-model.js';
 
-export async function printable(questions,active,status,customTitle){
+export async function printable(questions,active,status,customTitle,options={}){
+  const {signal,preserveSources,origin,onStored}=options;
+  const current=()=>{signal?.throwIfAborted();return active()};
   const paperMap=new Map(questions.filter(r=>!r.note&&!r.docId).map(r=>[r.p.id,r.p])),ids=new Map();
   for(const p of paperMap.values()){
-    if(!active())return;ids.set(p.id,await registerBankPaper(p));
+    if(!current())return;ids.set(p.id,await registerBankPaper(p));
   }
   const generated=questions.filter(r=>r.note);
   if(generated.length){
     const {registerGenerated}=await import('./generated-source.js');
-    for(const item of generated){if(!active())return;status.textContent=item.note.title+' · 검토한 문항 준비 중';ids.set(item.note.id,await registerGenerated(item.note))}
+    for(const item of generated){if(!current())return;status.textContent=item.note.title+' · 검토한 문항 준비 중';ids.set(item.note.id,await registerGenerated(item.note))}
   }
   const docId=item=>item.docId||ids.get(item.note?.id||item.p.id);
   const s=await state(),index=notebookIndex(s),known=new Map(s.questions.map(q=>[q.id,q])),byDoc=new Map();
   for(const item of questions){
     const id=docId(item);if(!byDoc.has(id))byDoc.set(id,[]);byDoc.get(id).push(item.number);
   }
+  const available=preserveSources?new Set(await (await import('./collection-store.js')).fileKeys()):null;
   for(const [id,numbers] of byDoc){
-    if(!active())return;
+    if(!current())return;
     const doc=index.docs.get(id);
-    const cached=await get('meta','auto-regions:'+id+':'+doc.hash);if(cached)doc.detected={...cached,...doc.detected};
+    if(!doc||doc.deleted)throw Error('원본이 휴지통에 있거나 누락되었습니다.');
+    if(available&&!available.has(doc.hash)){
+      const original=questions.find(item=>docId(item)===id)?.p;
+      if(!original?.pdfHash||!available.has(original.pdfHash))throw Error(doc.title+' · 원본 PDF가 없습니다.');
+      doc.hash=original.pdfHash;doc.detected={};
+    }
+    const cacheKey='auto-regions:'+id+':'+doc.hash;
+    const cached=await get('meta',cacheKey);if(cached)doc.detected={...cached,...doc.detected};
     if(numbers.every(n=>regionRecord(doc,known.get(id+'#'+n)||{number:n}).regions?.length))continue;
     status.textContent=doc.title+' · 원본에서 문항 위치 확인 중…';
-    const pdf=await openPdf(await get('files',doc.hash));let auto;
-    try{auto=await detect(pdf,doc.count)}finally{await pdf.destroy()}
+    const file=await get('files',doc.hash);if(!file)throw Error(doc.title+' · 원본 PDF가 없습니다.');
+    const pdf=await openPdf(file);let auto;
+    try{auto=await detect(pdf,doc.count,{signal,progress:(_label,k,total)=>{if(current())status.textContent=doc.title+' · 영역 확인 '+k+' / '+total}})}finally{await pdf.destroy()}
+    if(!current())return;
     doc.detected={...auto,...doc.detected};
+    await putMeta(cacheKey,{...cached,...auto});
   }
-  if(!active())return;
+  if(!current())return;
   const rows=questions.map(item=>{
     const doc=index.docs.get(docId(item)),id=doc.id+'#'+item.number;
     const q=known.get(id)||{id,doc:doc.id,number:item.number,regions:[],secondary:[],status:'미복습'};
-    return index.byId.get(id)||{id,doc,question:q,linked:[],events:[],count:0,latest:''};
+    const row=index.byId.get(id)||{id,doc,question:q,linked:[],events:[],count:0,latest:''};
+    return item.themeIds?{...row,linked:item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean)}:row;
   });
   const type=generated.length===questions.length?'검토한 신규·변형':generated.length?'기출·신규 혼합':'기출 재구성';
-  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[]},{title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
+  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources},{origin,onStored,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
 }
 
 export async function storedRegions(doc){
@@ -57,16 +72,26 @@ export async function storedRegions(doc){
   const file=await get('files',doc.hash);if(!file)return {};
   const pdf=await openPdf(file);try{const areas=await detect(pdf,doc.count);await putMeta(cache,areas);return areas}finally{await pdf.destroy()}
 }
-export function mountMock(app,s){
+export function mountMock(app,s,seed,openReader){
+  app.innerHTML='<header class="collection-hero"><div><h1>실전 동형 모의고사</h1><p>교재 테마로 기출을 찾고, 종이로 풀 문제지를 만드세요.</p></div><div class="paper-cover" aria-hidden="true"><div class="cover-spine"></div><strong>기출</strong><i></i><i></i><span>A4</span></div></header>'+
+    '<div class="collection-modes" aria-label="문제지 구성 방식"><button data-workspace="all">테마별 전 문항 모음</button><button data-workspace="mock">문항 수 지정 모의고사</button><button data-workspace="legacy">실전 유형·전과목</button></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div>';
+  const primary=app.querySelector('#collection-workspace'),legacy=app.querySelector('#legacy-workspace'),modes=[...app.querySelectorAll('[data-workspace]')];
+  function activate(mode){primary.hidden=mode==='legacy';legacy.hidden=mode!=='legacy';modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.workspace===mode)))}
+  const collection=mountCollection(primary,s,seed,activate,openReader);
+  modes.forEach(b=>b.onclick=()=>{const mode=b.dataset.workspace;
+    if(mode==='legacy'){if(!legacy.firstChild)mountLegacy(legacy,s);activate(mode)}else collection.mode(mode)});
+  return ()=>collection.dispose();
+}
+
+function mountLegacy(app,s){
   const catalog=[...(s.officialPapers||[]),...s.documents.filter(d=>!d.deleted)];
   const styles=['자유 구성','국가직형','지방직형','약점집중형','고난도 만점대비형','최근 기출 경향형','미풀이 우선형'];
   const years=[...new Set(catalog.map(p=>p.year).filter(Boolean))].sort().reverse(),max=years[0]||String(new Date().getFullYear());
   const opts=(selected)=>years.map(y=>'<option '+(y===selected?'selected':'')+'>'+y+'</option>').join('');
   const exams=[...new Set(catalog.map(p=>p.exam).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
-  app.innerHTML='<header class="mock-hero"><div><h1>실전 동형 모의고사</h1><p>종이로 풀고, 채점한 뒤 같은 개념을 다시 연습하세요.</p><a href="https://www.mpm.go.kr/mpm/comm/policyPR/mpmFocus/?cntId=191&amp;mode=view" target="_blank" rel="noopener">2027 일반행정 9급 개편 안내 ↗</a></div><div class="paper-cover" aria-label="모의고사 출력 구성"><div class="cover-spine"></div><small>Yu: study</small><strong>실전 연습</strong><i></i><span>A4 문제지</span></div></header>'+
-    '<h2 class="mock-caption">시험 구성</h2><div class="mock-subject-picks">'+['행정법','행정학','all'].map(v=>'<button data-mock-sub="'+v+'"><span>'+icon(v==='all'?'library':'book',17)+'</span><b>'+(v==='all'?'전과목':v)+'</b><small>'+(v==='all'?'국어 · 영어 · 행정법 · 행정학':'과목 모의고사')+'</small></button>').join('')+'</div><h2 class="mock-caption">문항 선별 방식</h2>'+
+  app.innerHTML='<h2 class="mock-caption">실전 유형·전과목 구성</h2>'+
     '<div class="mock-styles" aria-label="모의고사 유형">'+styles.map((v,i)=>'<button data-mock-style="'+i+'" aria-pressed="'+(!i)+'">'+v+'</button>').join('')+'</div><form id="mock-form"><div class="bank-filters"><label>과목<select id="mock-sub">'+subjects.map(v=>'<option>'+v+'</option>').join('')+'<option value="all">네 과목</option></select></label>'+
-    '<label>과목당 문항 수<input id="mock-n" type="number" min="1" max="50" value="25"></label><label>구성<select id="mock-kind"><option value="official">공식 기출 재구성</option><option value="local">등록한 PDF 재구성</option><option value="generated">검토한 신규·변형</option><option value="mixed">기출·신규 혼합</option></select></label><label id="mock-mix-label" hidden>과목당 신규·변형 수<input id="mock-mix" type="number" min="1" max="49" value="5"></label><label>기출 시험<select id="mock-exam"><option value="">전체 시험</option>'+exams.map(v=>'<option '+(v==='국가직 9급'?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label></div>'+
+    '<label>과목당 문항 수<input id="mock-n" type="number" min="1" max="50" value="25"></label><label>구성<select id="mock-kind"><option value="official">공식 기출 재구성</option><option value="local">등록한 PDF 재구성</option><option value="generated">검토한 신규·변형</option><option value="mixed">기출·신규 혼합</option></select></label><label id="mock-mix-label" hidden>과목당 신규·변형 수<input id="mock-mix" type="number" min="1" max="49" value="5"></label><label>기출 시험<select id="mock-exam"><option value="">전체 시험</option>'+exams.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label></div>'+
     '<details class="box"><summary>선별 조건</summary><div class="bank-filters"><label>시작 연도<select id="mock-from">'+opts(years.find(y=>Number(y)<=Number(max)-4)||years.at(-1))+'</select></label><label>끝 연도<select id="mock-to">'+opts(max)+'</select></label>'+
     '<label>문항·선지·세부 개념<input type="search" id="mock-query" placeholder="예: 공정력"></label><label>교재 테마<select id="mock-theme"><option value="">전체</option>'+
     themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.subject+' · '+t.number+' '+t.title)+'</option>').join('')+
@@ -78,19 +103,13 @@ export function mountMock(app,s){
   if(!s.officialPapers?.length&&s.documents.length)$('#mock-kind').value='local';
   $('#mock-sub').value=subjects.includes('행정법')?'행정법':subjects[0];
   let epoch=0;
-  const subjectPicks=[...app.querySelectorAll('[data-mock-sub]')];
-  function markSubject(){subjectPicks.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mockSub===$('#mock-sub').value)))}
-  subjectPicks.forEach(b=>b.onclick=()=>{$('#mock-sub').value=b.dataset.mockSub;markSubject();form.dispatchEvent(new Event('input'))});
-  $('#mock-sub').onchange=markSubject;markSubject();
   let style=0;
   app.querySelectorAll('[data-mock-style]').forEach(b=>b.onclick=()=>{
     style=+b.dataset.mockStyle;app.querySelectorAll('[data-mock-style]').forEach(x=>x.setAttribute('aria-pressed',String(b===x)));
     const family=['','국가직','지방직'][style];
-    $('#mock-exam').value=(family&&exams.find(x=>x===family+' 9급'))||'';
+    if(family)$('#mock-exam').value=exams.find(x=>x===family+' 9급')||'';
     $('#mock-level').value=style===4?'고난도':'';$('#mock-unseen').checked=style===6;$('#mock-weight').checked=style===5;
-    $('#mock-theme').value='';$('#mock-query').value='';$('#mock-recent').checked=true;
-    $('#mock-from').value=(style===5?years.find(y=>+y<=+max-4):null)||years.at(-1)||'';
-    $('#mock-to').value=max;form.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('input'));
   });
   $('#mock-kind').onchange=()=>{$('#mock-mix-label').hidden=$('#mock-kind').value!=='mixed'};
   form.oninput=()=>{epoch++;list.innerHTML='';status.textContent=''};

@@ -36,7 +36,7 @@ try{
       {id:'card',revision:'card',parents:[],created:old,updated:old,kind:'conceptCard',origin:'사용자',questionIds:[],officialIds:[],subjects:[p.subject],title:'내적 타당성',body:'관찰된 변화의 원인을 정책에 귀속할 수 있는 정도',sources:[]}];
     },[[p.pdfHash,new Blob([Uint8Array.from(pdf)],{type:'application/pdf'})],[p.contentHash,new Blob([JSON.stringify(questions)],{type:'application/json'})]]);
   },{p,questions,pdf:[...pdf]});
-  await page.goto(origin+'/yu-study/');await page.locator('#home-search').waitFor();
+  await page.goto(origin+'/yu-study/',{waitUntil:'domcontentloaded'});await page.locator('#home-search').waitFor();
   const nav=async n=>page.locator('[data-menu="'+n+'"]').click();
   const home=async id=>{await nav(0);await page.locator('#'+id).click()};
   const close=async()=>{if(await page.locator('#modal').isVisible())await page.getByRole('button',{name:'닫기',exact:true}).click()};
@@ -91,11 +91,14 @@ try{
     await page.locator('[data-period="3개월"]').click();await page.locator('[data-rank="0"]').click();
     await page.locator('[data-task="gpt"]').click();await page.locator('#exchange-kind').waitFor();
     assert.equal(await page.locator('#exchange-kind').inputValue(),'diagnosis');assert.match(await page.locator('#exchange-request').inputValue(),/"topicWrong":2/);
-    await close();await page.locator('#diag-more-period').selectOption('직접 지정');await page.locator('#diag-dates input').first().fill('2020-01-01');
+    await close();await page.locator('[data-task="collect"]').click();await page.waitForFunction(()=>document.querySelector('#collect-chips')?.textContent.includes('선택 1개'));
+    assert.equal(await page.locator('#collect-sub').inputValue(),'행정학');assert.equal(await page.locator('#collect-book').inputValue(),'book');
+    assert.equal(await page.locator('#collect-from').inputValue(),'');assert.equal(await page.locator('#collect-to').inputValue(),'');
+    await home('home-weak');await page.locator('#diag-more-period').selectOption('직접 지정');await page.locator('#diag-dates input').first().fill('2020-01-01');
     await page.locator('#diag-dates input').last().fill('2020-01-02');await page.locator('#diag-dates button').click();
     await page.locator('#diag-ranking').getByText('이 조건에 해당하는 개념이 없습니다.').waitFor();
     await home('home-workbook');await page.locator('#review-print').waitFor();await shot('worksheet');
-    await home('home-mock');await page.locator('#mock-sub').selectOption('행정학');await page.locator('[data-mock-style="3"]').click();await page.locator('[data-mock-sub="all"]').click();assert.equal(await page.locator('#mock-sub').inputValue(),'all');await shot('mock');
+    await home('home-mock');await page.locator('#collect-total').waitFor();await shot('mock');await page.locator('[data-workspace="legacy"]').click();await page.locator('#mock-sub').selectOption('행정학');await page.locator('[data-mock-style="3"]').click();await page.locator('#mock-sub').selectOption('all');assert.equal(await page.locator('#mock-sub').inputValue(),'all');
     await home('home-notes');await page.locator('#note-list details').filter({hasText:'내적 타당성'}).locator('summary').click();await shot('cards');
     await nav(4);await page.locator('#appearance').waitFor();await shot('settings');
     await page.locator('[data-settings-panel="drive"]>summary').click();await page.locator('#drive-client').scrollIntoViewIfNeeded();await shot('sync');

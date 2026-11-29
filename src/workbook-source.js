@@ -108,7 +108,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   let unique=rows.filter(row=>{
     if(materialKind(row.doc)!=='문제지')return false;
     const p=resources?.paperFor(row.doc),official=p&&p.id+'-Q'+row.question.number;
-    const key=official?row.doc.subject+'|'+(tags.get(official)?.group||official):row.id;
+    const key=filters.preserveSources?row.id:official?row.doc.subject+'|'+(tags.get(official)?.group||official):row.id;
     if(seen.has(key))return false;seen.add(key);return true;
   });
   const repaired=new Map();

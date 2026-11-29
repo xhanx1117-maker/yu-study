@@ -65,7 +65,7 @@ try{
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-notes').click();
   await page.locator('#note-list summary').first().click();await page.getByText('둘째 보기 설명',{exact:false}).first().waitFor();
   const pdfout=page.waitForEvent('download');await page.locator('#note-print').click();assert.match((await pdfout).suggestedFilename(),/\.pdf$/);
-  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
+  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();await page.locator('[data-workspace="legacy"]').click();
   await page.locator('#mock-sub').selectOption('행정학');await page.locator('#mock-form summary').click();await page.locator('#mock-unseen').uncheck();await page.locator('#mock-n').fill('2');
   await page.locator('#mock-form button').click();await page.locator('#mock-print').click();await page.locator('#make-proof').click();
   await page.locator('#proof-keep').click();await page.getByText('보관됨 · 맞춤 문제지에서 채점').waitFor();
@@ -95,7 +95,7 @@ try{
   await page.getByRole('button',{name:'닫기',exact:true}).click();await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-notes').click();
   const note=page.locator('#note-list details').filter({hasText:'검토할 창작 문항'});await note.locator('summary').click();await note.getByRole('button',{name:'수정·검토'}).click();
   await page.locator('#note-verified').check();await page.locator('#note-save').click();
-  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
+  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();await page.locator('[data-workspace="legacy"]').click();
   await page.locator('#mock-sub').selectOption('행정학');await page.locator('#mock-n').fill('2');await page.locator('#mock-kind').selectOption('mixed');await page.locator('#mock-mix').fill('1');
   await page.locator('#mock-form summary').click();await page.locator('#mock-unseen').uncheck();await page.locator('#mock-recent').uncheck();await page.locator('#mock-form button').click();
   await page.locator('#mock-status').getByText(/2 \/ 2문항/).waitFor();await page.locator('#mock-print').click();

@@ -13,7 +13,7 @@ export function validateTags(s){
   for(const t of s.bankTags){
     const p=papers.get(t?.paperId);
     if(!p||t.id!==p.id+'-Q'+t.number||t.subject!==p.subject||!Number.isInteger(t.number)||t.number<1||t.number>p.count||
-      typeof t.group!=='string'||typeof t.concept!=='string'||t.concept.length>100||!['',...levels].includes(t.difficulty)||typeof t.theme!=='string'||typeof t.revision!=='string'||!t.revision||
+      (t.secondary!==undefined&&(!Array.isArray(t.secondary)||t.secondary.some(id=>typeof id!=='string')))||typeof t.group!=='string'||typeof t.concept!=='string'||t.concept.length>100||!['',...levels].includes(t.difficulty)||typeof t.theme!=='string'||typeof t.revision!=='string'||!t.revision||
       !Array.isArray(t.parents)||t.parents.some(v=>typeof v!=='string')||t.parents.includes(t.revision))
       throw Error('공식 문항의 테마·개념 연결 오류');
   }

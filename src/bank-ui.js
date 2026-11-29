@@ -52,7 +52,7 @@ export async function showPaper(p,openReader,initialNumber) {
       const theme=$('#bank-theme',panel).value,concept=$('#bank-concept',panel).value.trim(),difficulty=$('#bank-level',panel).value;
       await change(a=>{const list=a.bankTags??=[],previous=list.find(t=>t.id===q.id);
         if(previous?.revision!==old?.revision)throw Error('다른 창에서 문항 분류가 변경되었습니다.');
-        const t={id:q.id,paperId:p.id,number:q.number,subject:p.subject,group:q.group,theme,concept,difficulty,
+        const t={id:q.id,paperId:p.id,number:q.number,subject:p.subject,group:q.group,theme,concept,difficulty,...(previous?.secondary&&{secondary:previous.secondary.filter(id=>id!==theme)}),
           revision:crypto.randomUUID(),parents:old?[...(old.parents||[]),old.revision]:[]};
         if(previous)Object.assign(previous,t);else list.push(t);
       });await showPaper(p,openReader,q.number);notice('문항 분류를 저장했습니다.');
