@@ -2,6 +2,7 @@ import {openZip} from './archive-zip.js';
 import {change, exclusive, get, digestBytes, state} from './db.js';
 import {bankHashes, bankSource, checkCatalog, checkQuestions, mergeCatalog} from './official-model.js';
 import {materialKind} from './materials.js';
+import {resourceIndex} from './study-resources.js';
 
 export async function importBank(file, progress = () => {}) {
   return exclusive(async () => {
@@ -46,10 +47,19 @@ export async function importBank(file, progress = () => {}) {
   });
 }
 
-export async function bankQuestions(paper) {
-  const blob = await get('files',paper.contentHash);
-  if (!blob) throw Error('저장된 문항 자료가 없습니다. 전체 백업을 확인하세요.');
-  return checkQuestions(paper,JSON.parse(await blob.text()));
+const questionCache=new Map();
+export async function bankQuestions(paper){
+  const key=paper.id+'|'+paper.contentHash;
+  let entry=questionCache.get(key);
+  if(entry)questionCache.delete(key);
+  else entry=(async()=>{
+    const blob=await get('files',paper.contentHash);
+    if(!blob)throw Error('저장된 문항 자료가 없습니다. 전체 백업을 확인하세요.');
+    return checkQuestions(paper,JSON.parse(await blob.text()));
+  })();
+  questionCache.set(key,entry);
+  if(questionCache.size>24)questionCache.delete(questionCache.keys().next().value);
+  try{return await entry}catch(e){if(questionCache.get(key)===entry)questionCache.delete(key);throw e}
 }
 
 function linkOfficialAnswer(s,doc,paper){
@@ -69,27 +79,24 @@ function linkOfficialAnswer(s,doc,paper){
 
 export async function registerBankPaper(paper) {
   if (!paper.pdfHash) throw Error('이 책형의 원본 문제지 PDF가 없습니다.');
+  const {proofKeys}=await import('./resource-store.js');
+  const proofs=await proofKeys();
   let opened;
   await change(s => {
     const live = s.officialPapers?.find(p => p.id === paper.id);
     if (!live || live.contentHash !== paper.contentHash) throw Error('문제은행이 변경되었습니다. 다시 열어 주세요.');
-    const existing = s.documents.find(d => d.hash === paper.pdfHash);
-    if (existing) {
-      if (existing.deleted) throw Error('같은 원본이 자료실 휴지통에 있습니다. 복구한 뒤 열어 주세요.');
-      if (materialKind(existing) !== '문제지' || (existing.officialPaperId && existing.officialPaperId !== paper.id) ||
-        existing.subject !== paper.subject || (existing.exam && existing.exam !== paper.exam && existing.exam !== paper.sourceExam) ||
-        (existing.form && existing.form !== paper.form) ||
-        (existing.year && String(existing.year) !== paper.year) || existing.count !== paper.count) {
-        throw Error('같은 PDF에 다른 시험·책형 또는 문항 수가 등록되어 있습니다. 자료실에서 기존 정보를 확인하세요.');
-      }
-      if (!existing.officialPaperId && s.officialPapers.some(p => p.id !== paper.id && p.pdfHash === paper.pdfHash)) {
-        throw Error('여러 시험이 이 PDF를 공유합니다. 기존 풀이 기록은 자료실에서 여세요.');
-      }
-      existing.officialPaperId = paper.id;
+    const resources=resourceIndex(s,proofs);
+    const existing=resources.originalFor(paper);
+    if(existing){
+      existing.officialPaperId=paper.id;
+      if(!existing.countLocked&&!existing.countKnown)existing.count=Math.max(existing.count,paper.count);
       linkOfficialAnswer(s,existing,paper);
-      opened = existing.id;
+      opened=existing.id;
       return;
     }
+    const same=s.documents.filter(d=>d.hash===paper.pdfHash);
+    if(same.some(d=>d.deleted&&(!d.officialPaperId||d.officialPaperId===paper.id)))throw Error('같은 원본이 자료실 휴지통에 있습니다. 복구한 뒤 열어 주세요.');
+    if(same.some(d=>!d.deleted&&!d.officialPaperId))throw Error('같은 PDF에 다른 시험·책형이 등록되어 있습니다. 자료 관리에서 시험 정보를 확인하세요.');
     const id = crypto.randomUUID(), session = crypto.randomUUID(), created = new Date().toISOString();
     s.documents.push({id,session,created,hash:paper.pdfHash,officialPaperId:paper.id,title:paper.title,
       subject:paper.subject,exam:paper.exam,year:paper.year,form:paper.form,count:paper.count,

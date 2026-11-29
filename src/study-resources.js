@@ -1,0 +1,133 @@
+import {identity,conflict,compact,subjectName} from './exam-identity.js';
+import {materialKind} from './materials.js';
+
+function append(map,key,value){
+  if(!key)return;
+  if(map.has(key))map.get(key).push(value);
+  else map.set(key,[value]);
+}
+
+const formKey=v=>compact(v).replace(/(?:책형|책|형)$/,'');
+function catalogIdentity(item){
+  const id=identity(item);
+  if(!id.grade)id.grade=compact([item.exam,item.title,item.subjectName].join(' ')).match(/[1-9]급/)?.[0]||'';
+  id.forms=[...new Set([item.form,...(item.forms||[])].map(formKey).filter(Boolean))];
+  return id;
+}
+
+export function orderedQuestionsMatch(paper,rows,texts){
+  if(rows.length!==paper.count||new Set(rows.map(q=>q.number)).size!==paper.count)return false;
+  for(const q of rows){
+    if(q.visual||q.warnings?.some(v=>/그림|손상|누락/.test(v)))return false;
+    const source=compact(texts[q.number]?.text||texts[q.number]||'');
+    const stem=compact(q.parts[1]),choices=q.parts.slice(3).filter(Boolean).map(compact);
+    if(stem.length<8||choices.length<2||new Set(choices).size!==choices.length)return false;
+    let cursor=source.indexOf(stem);
+    if(cursor<0)return false;
+    cursor+=stem.length;
+    const passage=compact(q.parts[2]);
+    if(passage){if(!source.startsWith(passage,cursor))return false;cursor+=passage.length}
+    for(const [i,choice] of choices.entries()){
+      if(!source.startsWith(choice,cursor)&&source.startsWith(String(i+1),cursor))cursor++;
+      if(!source.startsWith(choice,cursor))return false;
+      cursor+=choice.length;
+    }
+    if(cursor!==source.length)return false;
+  }
+  return true;
+}
+
+function agreement(d,p,a,b,ordered){
+  if(a.subject!==b.subject||!a.subject)return false;
+  if(d.officialPaperId&&d.officialPaperId!==p.id)return false;
+  if((d.countKnown||d.countLocked)&&d.count!==p.count)return false;
+  const ids=ordered?[{...a,forms:[]},{...b,forms:[]}]:[a,b];
+  if(conflict(...ids))return false;
+  return true;
+}
+
+export function resourceIndex(s,proofs=new Set()){
+  const bank=s.officialPapers||[],byPaper=new Map(bank.map(p=>[p.id,p]));
+  const byHash=new Map(),byScope=new Map(),dims=new Map(),local=new Map(),members=new Map(),holds=new Map();
+  const inactive=new Set(),paperDocs=s.documents.filter(d=>materialKind(d)==='문제지');
+  for(const p of bank){
+    const id=catalogIdentity(p);dims.set(p.id,id);
+    append(byHash,p.pdfHash,p);append(byScope,[id.year,id.subject,id.exam].join('|'),p);
+  }
+  for(const d of bank.length?paperDocs:[]){
+    const a=catalogIdentity(d),sameHash=byHash.get(d.hash)||[];
+    const scoped=byScope.get([a.year,a.subject,a.exam].join('|'))||[];
+    const pool=d.officialPaperId?[byPaper.get(d.officialPaperId)].filter(Boolean):[...new Set([...sameHash,...scoped])];
+    const matches=[],review=[];
+    for(const p of pool){
+      const b=dims.get(p.id),ordered=proofs.has(d.hash+'|'+p.contentHash);
+      if(!agreement(d,p,a,b,ordered)){
+        if(a.forms.length&&b.forms.length&&agreement(d,p,a,b,true))review.push(p);
+        continue;
+      }
+      const sameFile=Boolean(d.hash&&d.hash===p.pdfHash);
+      const explicit=d.officialPaperId===p.id;
+      const exact=a.forms.length===1&&b.forms.includes(a.forms[0])&&a.grade&&a.grade===b.grade&&d.count===p.count&&
+        a.exam&&a.exam===b.exam&&a.year===b.year&&['schedule','round','cohort','agency','rank','recruitmentYear','date'].every(k=>a[k]===b[k]);
+      if(explicit||sameFile||ordered||exact){
+        matches.push({p,weight:explicit?4:sameFile?3:ordered?2:1,reason:explicit?'저장된 공식 책형 ID':sameFile?'원본 PDF 일치':ordered?'전 문항·선지 순서 일치':'연도·시험·급수·과목·책형·문항 수 일치'});
+      }else review.push(p);
+    }
+    const highest=matches.reduce((n,v)=>Math.max(n,v.weight),0);
+    const best=matches.filter(x=>x.weight===highest);
+    if(best.length===1){
+      const {p,reason}=best[0];
+      if(d.deleted){inactive.add(p.id);continue}
+      local.set(d.id,{p,reason});append(members,p.id,d);
+    }else if(!d.deleted&&(best.length||review.length||sameHash.length)){
+      holds.set(d.id,{reason:best.length>1?'여러 공식 책형이 같은 조건에 해당':review.length?'책형 또는 문항·선지 순서 확인 필요':'같은 PDF의 시험·책형 정보 불일치',candidates:best.length?best.map(x=>x.p):review.length?review:sameHash});
+    }
+  }
+  const rawNotes=new Map(),emptyNotes=new Map(),questionMap=new Map();
+  const notes=(s.studyNotes||[]).filter(n=>!n.hiddenAt&&n.kind==='explanation');
+  const needed=new Set(notes.flatMap(n=>n.questionIds||[]));
+  function addNote(key,n,note){
+    if(!key||!Number.isInteger(n))return;
+    if(!rawNotes.has(key))rawNotes.set(key,new Map());
+    const table=rawNotes.get(key);if(!table.has(n))table.set(n,new Map());
+    table.get(n).set(note.id,note);
+  }
+  function place(doc,n,note){
+    addNote(doc,n,note);
+    const p=local.get(doc)?.p;if(p)addNote(p.id,n,note);
+  }
+  for(const q of s.questions||[]){
+    if(needed.has(q.id))questionMap.set(q.id,q);
+    if(q.solution?.text?.trim())place(q.doc,q.number,{id:q.id,kind:'explanation',origin:'사용자',title:q.number+'번 해설',body:q.solution.text,questionIds:[q.id],options:[]});
+  }
+  for(const note of notes){
+    for(const id of new Set([...(note.officialIds||[]),...(note.questionIds||[])])){
+      const match=/^(PRB-[\dA-F]{16})-Q(\d+)$/.exec(id);
+      if(match&&byPaper.has(match[1]))addNote(match[1],Number(match[2]),note);
+      else{const q=questionMap.get(id);if(q)place(q.doc,q.number,note)}
+    }
+  }
+  const virtual=bank.filter(p=>!members.has(p.id)&&!inactive.has(p.id)).map(p=>({...p,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true}));
+  const aliases=new Map();
+  for(const [id,list] of members){
+    const preferred=list.find(d=>d.officialPaperId===id)||list[0];
+    for(const d of list)if(d!==preferred)aliases.set(d.id,preferred.id);
+  }
+  return {byPaper,local,members,holds,virtual,aliases,
+    paperFor:d=>d&&(local.get(d.id)?.p||(d.bankOnly?byPaper.get(d.id):undefined)),
+    notesFor:d=>rawNotes.get(local.get(d.id)?.p.id||d.id)||emptyNotes,
+    originalFor:p=>(members.get(p.id)||[]).find(d=>!aliases.has(d.id)),
+    candidatesFor:d=>byScope.get([String(d.year||''),subjectName(d.subject),catalogIdentity(d).exam].join('|'))||[]};
+}
+
+export function answerCoverage(rows){
+  const count={final:0,preliminary:0,review:0,missing:0};
+  for(const q of rows){
+    if(q.status==='검토 필요')count.review++;
+    else if(!q.answer||q.status==='미확보')count.missing++;
+    else if(q.status==='공개 정답')count.final++;
+    else if(q.status==='가답안')count.preliminary++;
+    else count.review++;
+  }
+  return count;
+}

@@ -6,12 +6,20 @@ const required=(value,max)=>plain(value,max)&&value.trim().length>0;
 const answers=value=>String(value||'').split(/[\s,·]+/).filter(Boolean).sort().join(',');
 function reject(reason){throw Error('가져오기 확인 · '+reason)}
 
+export function lawContext(law){
+  if(law==null)return undefined;
+  if(typeof law!=='object'||!plain(law.atExam||'',3000)||!plain(law.current||'',3000)||
+    law.checkedAt&&!validDay(law.checkedAt)||!['확인 전','재검토 필요','검토 완료'].includes(law.status))reject('법령·판례의 기준과 검증일을 확인하세요.');
+  if(law.status==='검토 완료'&&(!law.checkedAt||!law.current?.trim()))reject('현행 근거와 마지막 검증일이 필요합니다.');
+  return {atExam:law.atExam||'',current:law.current||'',checkedAt:law.checkedAt||'',status:law.status};
+}
+
 export function buildRequest(sources,kind) {
   if(!sources.length||!Object.hasOwn(resultTypes,kind))throw Error('분석할 문항을 선택하세요.');
   const guide={format:'yu-study-response',version:1,items:[{kind,questionIds:[sources[0].id],title:'제목',body:'내용',
     ...(kind==='explanation'?{answer:'',options:[{number:1,ox:'O',reason:'선지 판단 근거'}]}:{}),
     ...(kind==='mockQuestion'?{variant:'신규',choices:['선택지 1','선택지 2'],answer:'1',solution:'정답 근거',optionReasons:['첫째 선지 근거','둘째 선지 근거']}:{}),
-    sources:[],asOf:''}]};
+    ...(kind==='explanation'&&sources.some(q=>q.subject==='행정법')?{law:{atExam:'',current:'',checkedAt:'',status:'확인 전'}}:{}),sources:[],asOf:''}]};
   return ['다음 종이 학습 기록을 바탕으로 '+resultTypes[kind]+'를 작성해 주세요.',
     '제공된 문항 ID를 그대로 사용하고 공식 정답·가답안·GPT 해설을 구분해 주세요. 선택한 답이나 이유가 없으면 오답 원인을 단정하지 마세요.',
     '해설에는 선지별 O/X/유보와 근거를 모두 기록하고 법령·판례는 확인 가능한 출처와 기준일을 넣어 주세요. 필요한 원문·그림이 없으면 그 사실을 밝혀 주세요.',
@@ -43,6 +51,7 @@ export function parseResponse(raw,sources){
       if(src.choiceNumbers?.length&&(given.size!==src.choiceNumbers.length||src.choiceNumbers.some(n=>!given.has(n))))reject('원문에 있는 모든 선지의 해설이 필요합니다.');
       if(!plain(item.answer??'',80))reject('정답 형식 오류');
       if(src.answerStatus==='공개 정답'&&item.answer&&answers(item.answer)!==answers(src.answer))reject('공개 정답과 응답의 정답이 다릅니다.');
+      if(item.law)result.law=lawContext(item.law);
       result.answer=item.answer||'';result.options=item.options.map(({number,ox,reason})=>({number,ox,reason}));
     }
     if(item.kind==='mockQuestion'){
@@ -60,6 +69,7 @@ export function parseResponse(raw,sources){
 export function checkNotes(notes){
   if(!Array.isArray(notes)||new Set(notes.map(n=>n?.id)).size!==notes.length)reject('저장 자료 ID 오류');
   for(const n of notes){
+    if(n?.law)lawContext(n.law);
     if(!n||!required(n.id,120)||!Object.hasOwn(resultTypes,n.kind)||!required(n.title,250)||!required(n.body,30000)||
       !Array.isArray(n.questionIds)||n.questionIds.some(v=>!required(v,240))||!Array.isArray(n.sources)||!n.sources.every(t=>required(t,1200))||
       !required(n.created,40)||!Number.isFinite(Date.parse(n.created))||n.asOf&&!validDay(n.asOf)||

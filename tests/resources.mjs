@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resourceIndex,orderedQuestionsMatch,answerCoverage} from '../src/study-resources.js';
+import {relatedEntries,recoveryEvidence,topicWords} from '../src/related-study.js';
+import {lawContext} from '../src/study-exchange.js';
+const hash='a'.repeat(64),other='b'.repeat(64),id='PRB-1000000000000000',today='2026-02-10T00:00:00Z';
+const p={id,examId:'EXM-2026-1',subject:'행정학',exam:'국가직 9급',year:'2026',form:'가',count:2,pdfHash:hash,contentHash:other};
+const doc={id:'old-id',subject:p.subject,year:p.year,exam:'국가직',grade:'9급',type:'시험지',count:20,hash};
+const base=(documents=[],officialPapers=[p])=>({documents,officialPapers,questions:[],sessions:[],reviews:[],studyNotes:[]});
+test('old unlocked count and matching PDF preserve the local study ID; publication does not imply a commentary',()=>{
+  const s=base([doc]),r=resourceIndex(s);
+  assert.equal(r.paperFor(doc),p);assert.equal(r.originalFor(p).id,'old-id');assert.deepEqual(r.virtual,[]);assert.equal(r.notesFor(doc).size,0);
+  assert.equal(s.documents[0].count,20);assert.equal(s.documents[0].officialPaperId,undefined);
+});
+test('shared bytes, missing form and locked conflicting counts stay separate; trash remains hidden',()=>{
+  const q={...p,id:'PRB-2000000000000000',form:'나'};
+  assert.equal(resourceIndex(base([doc],[p,q])).holds.get(doc.id).candidates.length,2);
+  const exact={...doc,form:'나'};assert.equal(resourceIndex(base([exact],[p,q])).paperFor(exact),q);
+  assert.equal(resourceIndex(base([{...doc,countLocked:true}])).local.size,0);
+  assert.equal(resourceIndex(base([{...doc,deleted:true}])).virtual.length,0);
+});
+test('confirmed duplicate copies can share notes while retaining each original ID',()=>{
+  const copy={...doc,id:'copy',hash:'c'.repeat(64),grade:'9급',form:'가',count:2};
+  const s=base([doc,copy]);s.questions.push({id:'old-id#1',doc:doc.id,number:1,solution:{text:'직접 쓴 해설'}});
+  s.studyNotes.push({id:'n',kind:'explanation',questionIds:[p.id+'-Q2'],officialIds:[]},{id:'hidden',kind:'explanation',questionIds:[p.id+'-Q1'],hiddenAt:today});
+  const r=resourceIndex(s);assert.equal(r.aliases.size,1);assert.equal(r.notesFor(copy).size,2);assert.equal(s.documents.length,2);
+});
+test('different form requires complete printed questions and all choices in order',()=>{
+  const rows=[1,2].map(number=>({number,parts:['','검토할 충분히 긴 가상 질문 '+number,'','첫째 선택 내용','다음 선택 내용','','',''],warnings:[]}));
+  const texts=Object.fromEntries(rows.map(q=>[q.number,q.parts.filter(Boolean).join(' ')]));
+  assert.equal(orderedQuestionsMatch(p,rows,texts),true);
+  assert.equal(orderedQuestionsMatch(p,rows,{1:texts[1]}),false);
+  assert.equal(orderedQuestionsMatch(p,rows,{...texts,2:'검토할 충분히 긴 가상 질문 2 다음 선택 내용 첫째 선택 내용'}),false);
+  const variant={...doc,hash:'c'.repeat(64),form:'나',count:2};const s=base([variant]);
+  assert.equal(resourceIndex(s).local.size,0);assert.equal(resourceIndex(s).holds.size,1);
+  assert.equal(resourceIndex(s,new Set([variant.hash+'|'+p.contentHash])).paperFor(variant),p);
+});
+test('preliminary, disputed, final and absent are independent counts',()=>{
+  assert.deepEqual(answerCoverage([{status:'공개 정답',answer:'2'},{status:'가답안',answer:'1'},{status:'검토 필요',answer:'1'},{status:'미확보',answer:''}]),{final:1,preliminary:1,review:1,missing:1});
+  assert.deepEqual(lawContext(undefined),undefined);assert.throws(()=>lawContext({status:'검토 완료',current:'근거',checkedAt:'2026-02-30'}));
+});
+test('related questions exclude the source sitting and other subjects; repeat mastery needs dated evidence',()=>{
+  const q={id:'original',subject:'행정학',examId:'one',group:'a',words:topicWords('공공조직 예산편성')};
+  const row={id:'other',number:1,group:'b',words:q.words,title:'예시'};
+  const tags=new Map();const b={...p,examId:'two'};
+  const compared=relatedEntries(q,[{paper:b,row},{paper:{...b,subject:'영어'},row},{paper:{...b,examId:'one'},row}],tags);
+  assert.equal(compared.length,1);assert.match(compared[0].reason,/공통 용어/);
+  const d2={...doc,id:'otherdoc',year:'2025',hash:'d'.repeat(64)},s=base([doc,d2],[]);
+  const first={id:doc.id+'#1',doc:doc.id,number:1,theme:'budget'},second={id:d2.id+'#1',doc:d2.id,number:1,theme:'budget'};s.questions=[first,second];
+  const rows=[{doc,question:first,id:first.id,latest:'2026-02-01T00:00:00Z'}];
+  s.sessions=[{doc:d2.id,grading:{confirmed:false,total:1,wrong:[],updated:today}}];s.reviews=[{q:first.id,outcome:'정답',date:today}];
+  assert.deepEqual(recoveryEvidence(s,rows,resourceIndex(s)),{same:1,transfer:0,total:1});
+  s.sessions[0].grading.confirmed=true;assert.equal(recoveryEvidence(s,rows,resourceIndex(s)).transfer,1);
+  d2.year=doc.year;s.officialPapers=[p];assert.equal(recoveryEvidence(s,rows,resourceIndex(s)).transfer,0);
+});

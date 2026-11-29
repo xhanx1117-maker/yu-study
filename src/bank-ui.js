@@ -16,18 +16,27 @@ function questionView(q) {
     '</p><small>'+esc([q.source,q.crosscheck,...q.warnings].filter(Boolean).join(' · '))+'</small></details></article>';
 }
 
-async function showPaper(p,openReader,initialNumber) {
+export async function showPaper(p,openReader,initialNumber) {
   const rows=await bankQuestions(p);
   const dialog=modal('<h2>'+esc(p.title)+'</h2><p class="sub">'+esc(p.sourceExam)+' · '+esc(p.form||'미상')+
     '책형 · 수록 '+p.available+' / '+p.count+'문항</p><div class="row">'+
     (p.pdfHash?'<button id="bank-read" class="primary">시험지 열기·채점</button><button id="bank-pdf">원본 PDF 저장</button>':'<span>원본 문제지 PDF 미확보</span>')+
+    '<button id="bank-key-table">문항별 정답표</button>'+
     (p.answerHash?'<button id="bank-answer">최종 정답표 PDF 저장</button>':'')+
     '</div><label>문항 번호<select id="bank-number">'+rows.map(q=>'<option value="'+q.number+'">'+q.number+'번</option>').join('')+
-    '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항의 해설·개념카드</button><button id="bank-classify">테마·개념 분류</button></div><p class="sub">출처 · 인사혁신처 공무원 기출문제 데이터셋</p>');
+    '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항의 해설·개념카드</button><button id="bank-classify">테마·개념 분류</button><button id="bank-related">관련 기출 찾기</button></div><div id="related-results" role="status"></div><p class="sub">출처 · 인사혁신처 공무원 기출문제 데이터셋</p>');
   const select=$('#bank-number',dialog);
   select.value=String(initialNumber||rows[0].number);
   const draw=()=>{$('#bank-question',dialog).innerHTML=questionView(rows.find(q=>q.number===Number(select.value)))};
-  select.onchange=draw;draw();
+  select.onchange=()=>{draw();$('#related-results',dialog).replaceChildren()};draw();
+  $('#bank-related',dialog).onclick=guard(async()=>{
+    const box=$('#related-results',dialog),n=Number(select.value),active=()=>dialog.isConnected&&select.value===String(n);
+    box.textContent='같은 과목의 다른 시험을 확인하는 중…';
+    const {relatedQuestions}=await import('./bank-search.js');
+    const hits=await relatedQuestions(await state(),p,rows.find(q=>q.number===n),active);if(!active())return;
+    box.innerHTML=hits.length?hits.map((h,i)=>'<button class="bank-row" data-related="'+i+'"><strong>'+esc(h.paper.title)+' · '+h.number+'번</strong><small>'+esc(h.reason)+'</small></button>').join(''):'<p class="sub">다른 시험에서 같은 개념을 뒷받침할 문항을 찾지 못했습니다.</p>';
+    box.onclick=guard(e=>{const b=e.target.closest('[data-related]');if(b){const item=hits[+b.dataset.related];return showPaper(item.paper,openReader,item.number)}});
+  });
   $('#bank-classify',dialog).onclick=guard(async()=>{
     const q=rows.find(q=>q.number===Number(select.value)),s=await state(),old=s.bankTags?.find(t=>t.id===q.id);
     const catalog=themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled&&t.subject===p.subject);
@@ -45,9 +54,12 @@ async function showPaper(p,openReader,initialNumber) {
       });await showPaper(p,openReader,q.number);notice('문항 분류를 저장했습니다.');
     });
   });
+  $('#bank-key-table',dialog).onclick=guard(async()=>{const {showResource}=await import('./resource-ui.js');return showResource({...p,bankOnly:true},'answers',openReader,Number(select.value))});
   $('#bank-explain',dialog).onclick=guard(async()=>{
     const question=rows.find(q=>q.number===Number(select.value));
     const {openExchange,officialSource}=await import('./exchange-ui.js');
+    const {resourcesFor}=await import('./resource-store.js'),r=await resourcesFor(await state()),d={...p,bankOnly:true};
+    if(r.notesFor(d).has(question.number))return (await import('./resource-ui.js')).showResource(d,'notes',openReader,question.number);
     return openExchange([officialSource(p,question)]);
   });
   const original=$('#bank-read',dialog);
@@ -107,8 +119,8 @@ export function mountBank(app,archive,{openReader,refresh,back}) {
     }else{
       const matches=[];$('#bank-count').textContent='문항 검색 중…';
       for(const p of subset){
-        const rows=await bankQuestions(p);if(token!==run)return;
-        for(const q of rows)if(searchKey(q.parts.join(' ')).includes(needle))matches.push({p,q});
+        const {searchBook}=await import('./bank-search.js'),rows=await searchBook(p);if(token!==run)return;
+        for(const q of rows)if(q.text.includes(needle))matches.push({p,q:{number:q.number,parts:['',q.title]}});
       }
       results=matches;
     }

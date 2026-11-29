@@ -1,11 +1,12 @@
 import {esc,guard,modal,notice} from './ui.js';
 import {materialKind,kinds,answerLabel} from './materials.js';
-export function companionButtons(group,current=null,reader=false){
+export function companionButtons(group,current=null,reader=false,structured={}){
   if(!group)return '';
   return kinds.map((kind,i)=>{
     const list=[group.paper?[group.paper]:[],group.answers,group.solutions][i];
     const chosen=list.find(d=>d.id===current)||list[0];
     const status=group.status?.[i===1?'answers':'solutions']?.state;
+    if(!chosen&&structured?.[i===1?'answers':'solutions']&&i>0)return '';
     const review=i>0&&!chosen&&status==='후보 검토'&&!reader;
     const label=chosen?'':i===0?' 미등록':status==='후보 검토'?' 연결 검토':status==='판정 보류'?' 판정 보류':status==='연결 해제'?' 연결 해제':' 미등록';
     const attrs=chosen?'data-open-material="'+esc(chosen.id)+'" data-owner="'+esc(group.paper?.id)+'"':review?'data-link-review="'+esc(group.paper.id)+'"':'disabled';

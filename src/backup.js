@@ -73,11 +73,16 @@ function mergeRecords(existing,incoming,choices){
   mergeEdits(existing,incoming,'archive','프로젝트',choices);
   if(incoming.officialPapers)existing.officialPapers=mergeCatalog(existing.officialPapers||[],incoming.officialPapers);
   if(incoming.bankTags)existing.bankTags=mergeTags(existing.bankTags||[],incoming.bankTags,choices);
-  const byHash=new Map(existing.documents.map(d=>[d.hash,d])),byId=new Map(existing.documents.map(d=>[d.id,d])),map=new Map();
+  const byHash=new Map(),byId=new Map(existing.documents.map(d=>[d.id,d])),map=new Map(),matches=new Map();
+  for(const doc of existing.documents){if(!byHash.has(doc.hash))byHash.set(doc.hash,[]);byHash.get(doc.hash).push(doc)}
   for(const d of incoming.documents){
     if(byId.has(d.id)&&byId.get(d.id).hash!==d.hash)throw Error('같은 자료 ID의 원본이 서로 달라 병합을 중단했습니다.');
-    map.set(d.id,byHash.get(d.hash)?.id||d.id);
-    const local=byHash.get(d.hash);
+    const peers=byHash.get(d.hash)||[],sameId=byId.get(d.id);
+    const compatible=peers.filter(p=>p.officialPaperId===d.officialPaperId||(p.subject===d.subject&&
+      (!p.year||!d.year||p.year===d.year)&&(!p.form||!d.form||p.form===d.form)&&(!p.officialPaperId||!d.officialPaperId)));
+    const exact=d.officialPaperId&&compatible.find(p=>p.officialPaperId===d.officialPaperId);
+    const local=sameId||exact||(compatible.length===1?compatible[0]:null);
+    matches.set(d.id,local);map.set(d.id,local?.id||d.id);
     if(local&&d.linkEvidence?.length)local.linkEvidence=mergeEvidence(local.linkEvidence,d.linkEvidence);
     if(local&&d.officialPaperId){
       if(local.officialPaperId&&local.officialPaperId!==d.officialPaperId)throw Error('같은 PDF에 연결된 공식 책형이 달라 병합을 중단했습니다.');
@@ -103,7 +108,7 @@ function mergeRecords(existing,incoming,choices){
     const mapped={...d};
     if(d.answerId)mapped.answerId=map.get(d.answerId)||d.answerId;
     for(const k of ['answerIds','solutionIds'])if(Array.isArray(d[k]))mapped[k]=d[k].map(id=>map.get(id)||id);
-    const prev=byHash.get(d.hash);
+    const prev=matches.get(d.id);
     if(prev)mergeEdits(prev,mapped,'documents',prev.title||'자료',choices);else existing.documents.push(mapped);
   }
   const sessions=new Map(existing.sessions.map(a=>[a.id,a]));

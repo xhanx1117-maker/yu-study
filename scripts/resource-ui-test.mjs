@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdir,readFile} from 'node:fs/promises';
+import path from 'node:path';
+import {chromium,webkit} from 'playwright';
+import {PDFDocument} from 'pdf-lib';
+import {fixturePaper} from './bulk-fixture.mjs';
+import {testServer} from './test-server.mjs';
+
+const server=testServer({sourceModules:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const origin='http://127.0.0.1:'+server.address().port,webKit=process.env.YU_TEST_ENGINE==='webkit';
+const browser=await (webKit?webkit:chromium).launch({headless:true,...(!webKit&&{executablePath:process.env.YU_BROWSER})});
+const target=process.env.YU_CAPTURE_DIR;
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const pdf=await fixturePaper(5),paperId='PRB-1234567890ABCDEF';
+const questions=['사업의 성과를 평가하는 지표를 고르시오.','정책 시행 전후의 변화를 비교할 때 확인할 요소는?','비교 집단을 활용하는 이유는?','조직 목표를 확인할 수 있는 지표는?','자료를 해석하는 방법으로 적절한 것은?'].map((t,i)=>({id:paperId+'-Q'+(i+1),number:i+1,parts:['',t,'','비교 조건을 확인한다.','측정값을 생략한다.','모든 환경이 같다고 가정한다.','측정 시점을 기록하지 않는다.',''],answer:'1',source:'가상 정답표',status:'공개 정답',warnings:[],group:'fixture-'+i}));
+const raw=Buffer.from(JSON.stringify(questions));
+const p={id:paperId,examId:'EXM-2026-01',subjectCode:'01',subjectName:'행정학개론',subject:'행정학',year:'2026',exam:'국가직 9급',sourceExam:'가상 시험',form:'가',count:5,available:5,title:'2026 행정학 · 정책평가 연습',pdfHash:hash(pdf),contentHash:hash(raw),answerHash:''};
+const panels=['home','library','management','notebook','history','reader','grading','answers','explanations','weakness','worksheet','mock','cards','settings','sync'];
+try{
+  const page=await browser.newPage({viewport:{width:820,height:1180},hasTouch:true});page.setDefaultTimeout(20000);
+  const errors=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
+  await page.goto(origin+'/yu-study/proof.html');
+  await page.evaluate(async({p,questions,pdf})=>{
+    const {change}=await import('/proof-src/db.js'),{saveGrade}=await import('/proof-src/paper-grading.js');
+    const {studyDay}=await import('/proof-src/study-events.js');
+    await change(s=>{
+      const at=new Date().toISOString(),old=new Date(Date.now()-3*86400000).toISOString();
+      const d={id:'paper-old',session:'session-1',hash:p.pdfHash,title:p.title,subject:p.subject,exam:'국가직',grade:'9급',year:p.year,form:p.form,count:5,scanned:true,type:'기출문제지',created:old,filename:'가상 연습.pdf'};
+      s.documents.push(d);s.officialPapers=[p];s.sessions.push({id:d.session,doc:d.id,date:old});
+      s.books.push({id:'book',title:'정책과 조직',subject:p.subject,themes:[{id:'policy',title:'정책평가',number:'01'}]});
+      saveGrade(s,d,d.session,[2,3],{finish:true});for(const q of s.questions)q.theme='policy';
+      for(const ev of s.events)ev.date=old;
+      s.targetExam={name:'일반행정 연습 일정',day:studyDay(new Date(Date.now()+38*86400000))};
+      s.studyNotes=[{id:'note-2',revision:'note-2',parents:[],created:at,updated:at,kind:'explanation',origin:'사용자',verified:true,questionIds:[p.id+'-Q2'],officialIds:[p.id+'-Q2'],subjects:[p.subject],title:'정책효과와 비교 조건',body:'두 시점의 측정 기준을 먼저 맞추고, 같은 기간에 결과에 영향을 준 외부 변화를 확인합니다.',sources:['사용자가 작성한 연습 자료'],options:[{number:1,ox:'O',reason:'같은 기준으로 측정했는지 확인합니다.'},{number:2,ox:'X',reason:'측정값이 있어야 변화를 비교할 수 있습니다.'},{number:3,ox:'X',reason:'환경 변화가 결과에 영향을 줄 수 있습니다.'},{number:4,ox:'X',reason:'정책의 시행과 측정 시점을 대조합니다.'}],asOf:studyDay(new Date())},
+      {id:'card',revision:'card',parents:[],created:old,updated:old,kind:'conceptCard',origin:'사용자',questionIds:[],officialIds:[],subjects:[p.subject],title:'내적 타당성',body:'관찰된 변화의 원인을 정책에 귀속할 수 있는 정도',sources:[]}];
+    },[[p.pdfHash,new Blob([Uint8Array.from(pdf)],{type:'application/pdf'})],[p.contentHash,new Blob([JSON.stringify(questions)],{type:'application/json'})]]);
+  },{p,questions,pdf:[...pdf]});
+  await page.goto(origin+'/yu-study/');await page.locator('#home-search').waitFor();
+  const nav=async n=>page.locator('[data-menu="'+n+'"]').click();
+  const home=async id=>{await nav(0);await page.locator('#'+id).click()};
+  const close=async()=>{if(await page.locator('#modal').isVisible())await page.getByRole('button',{name:'닫기',exact:true}).click()};
+  const saved=async(page,file)=>{const event=page.waitForEvent('download');await page.locator(file).click();return await event};
+  const sizes=target?[[390,844],[820,1180],[1180,820]]:[[820,1180]];
+  for(const [width,height] of sizes){
+    await page.setViewportSize({width,height});await page.emulateMedia({colorScheme:width===1180?'dark':'light',reducedMotion:'reduce'});
+    const shots=new Set();if(target)await mkdir(target,{recursive:true});
+    async function shot(name){
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,name+' viewport overflow');
+      if(target)await page.screenshot({path:path.join(target,name+'-'+width+'.png'),animations:'disabled'});
+      shots.add(name);
+    }
+    await nav(0);await page.locator('#home-search').waitFor();await shot('home');
+    await page.locator('#home-query').fill('정책평가');await page.locator('#home-search button').click();await page.locator('[data-card="paper-old"]').waitFor();
+    assert.equal(await page.locator('#library-results article').count(),1);await page.locator('[data-resource="answers"]').filter({hasText:'공식 정답 5/5'}).waitFor();await shot('library');
+    await page.locator('#resource-audit').click();await page.locator('#res-diagnostic').waitFor();assert.match(await page.locator('#modal').innerText(),/기존 원본 연결 1개/);await shot('management');await close();
+    await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();await shot('answers');
+    if(width===820){const dl=await saved(page,'#res-print');assert.ok((await PDFDocument.load(await readFile(await dl.path()))).getPageCount()>0)}
+    await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);await shot('explanations');await close();
+    await page.locator('[data-doc="paper-old"]').click();await page.locator('[data-n="2"]').waitFor();await page.locator('.paper canvas').waitFor();await shot('reader');
+    await page.locator('#edit-mark').click();await page.locator('#mark-reason').waitFor();await shot('grading');await close();
+    await nav(2);await page.getByRole('heading',{name:'오답노트',exact:true}).waitFor();await shot('notebook');
+    await nav(3);await page.locator('#history-export').waitFor();await shot('history');
+    await home('home-weak');await page.getByRole('heading',{name:'다시 풀어 확인한 문항'}).waitFor();await shot('weakness');
+    await home('home-workbook');await page.locator('#review-print').waitFor();await shot('worksheet');
+    await home('home-mock');await page.locator('#mock-sub').selectOption('행정학');await shot('mock');
+    await home('home-notes');await page.locator('#note-list details').filter({hasText:'내적 타당성'}).locator('summary').click();await shot('cards');
+    await nav(4);await page.locator('#appearance').waitFor();await shot('settings');
+    await page.locator('[data-settings-panel="drive"]>summary').click();await page.locator('#drive-client').scrollIntoViewIfNeeded();await shot('sync');
+    for(const name of panels)assert.ok(shots.has(name),name);
+  }
+  assert.deepEqual(errors,[]);console.log('PASS resource library, original ID, note and answer PDF, all '+panels.length+' screens, '+sizes.length+' viewports.');
+}finally{await browser.close();await new Promise(r=>server.close(r))}

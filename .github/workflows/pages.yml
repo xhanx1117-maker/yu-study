@@ -114,6 +114,12 @@ jobs:
           YU_TEST_ENGINE=webkit node scripts/motion-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome
+      - name: Check linked official resources, handouts and 15 screens
+        run: |
+          node scripts/resource-ui-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/resource-ui-test.mjs
+        env:
+          YU_BROWSER: /usr/bin/google-chrome
       - name: Validate existing archive repair and resumable inspections in Chromium and tablet WebKit
         run: |
           node scripts/link-audit-test.mjs
@@ -138,6 +144,20 @@ jobs:
           YU_BROWSER: /usr/bin/google-chrome
           YU_PREVIOUS_VERSION: 0.6.1
           YU_PREVIOUS_DIST: deployed-v061/dist
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f665b52008d03d53d3c304edb395e57c105792c
+          path: deployed-v071
+      - name: Upgrade the preceding v0.7.1 with its existing archive
+        run: |
+          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v071/node_modules
+          npm --prefix deployed-v071 run build
+          node scripts/browser-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/browser-test.mjs
+        env:
+          YU_BROWSER: /usr/bin/google-chrome
+          YU_PREVIOUS_VERSION: 0.7.1
+          YU_PREVIOUS_DIST: deployed-v071/dist
   performance:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

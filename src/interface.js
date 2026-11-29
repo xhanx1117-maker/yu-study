@@ -1,0 +1,29 @@
+const icons={
+  home:'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z',
+  library:'M4 4h4v16H4z M11 4h3v16h-3z M16 5l3-1 4 15-3 1z',
+  notebook:'M4 4h11a3 3 0 0 1 3 3v3 M4 4v15h10 M4 7H2 M4 12H2 M15 17l2 2 5-6',
+  history:'M3 10a9 9 0 1 1 2 8 M3 4v6h6 M12 7v5l4 2',
+  settings:'M5 5v14 M12 5v14 M19 5v14 M2 9h6 M9 15h6 M16 8h6',
+  review:'M4 5h10l4 4v4 M4 5v15h8 M8 10h5 M8 14h3 M15 18l2 2 5-6',
+  weak:'M3 20V5 M3 20h18 M7 15l4-5 4 2 6-7',
+  print:'M7 8V3h10v5 M6 17H3V9h18v8h-3 M7 14h10v7H7z M17 11h1',
+  cards:'M3 8h15v12H3z M7 4h14v12',
+  mock:'M5 4h14v16H5z M9 9h6 M9 13h6',
+  search:'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+  arrow:'M4 12h15 M14 6l6 6-6 6',
+  book:'M3 4c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2z M12 6v14'
+};
+export const icon=(name,size=20)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[name]+'"/></svg>';
+const key='yu-study:appearance';
+export function appearance(){try{return localStorage.getItem(key)||'system'}catch{return 'system'}}
+export function useAppearance(mode,persist=true){
+  if(!['light','dark','system'].includes(mode))mode='system';
+  if(persist)try{localStorage.setItem(key,mode)}catch{}
+  document.documentElement.dataset.appearance=mode;
+  const dark=mode==='dark'||mode==='system'&&matchMedia('(prefers-color-scheme:dark)').matches;
+  document.querySelector('meta[name="theme-color"]').content=dark?'#15191f':'#f6f7f9';
+}
+export function startAppearance(){
+  useAppearance(appearance(),false);
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>useAppearance(appearance(),false));
+}

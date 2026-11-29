@@ -28,7 +28,7 @@ try{
   context=await engine.launchPersistentContext('',{headless:true,...(engine===chromium?{executablePath:process.env.YU_BROWSER}:{}),
     hasTouch:true,viewport:{width:390,height:844},acceptDownloads:true});
   const page=await context.newPage();page.setDefaultTimeout(16000);
-  const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
+  const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack||e.message)});
   page.on('console',message=>{if(message.type()==='error')console.error(message.text())});
   await page.goto('http://127.0.0.1:'+server.address().port+'/yu-study/');
   await page.getByRole('heading',{name:'학습 서재'}).waitFor();

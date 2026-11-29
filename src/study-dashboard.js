@@ -1,3 +1,4 @@
+import {icon} from './interface.js';
 import {$,esc,guard,notice} from './ui.js';
 import {studyDay,periodRange} from './study-events.js';
 import {queryStudy} from './study-query.js';
@@ -15,11 +16,13 @@ export function homeOverview(s,rows,log){
   const due=reviewQueue(rows,s.reviews,today).filter(item=>item.late>=0).length;
   const target=s.targetExam;
   const days=target?.day?Math.round((Date.parse(target.day+'T12:00:00Z')-Date.parse(today+'T12:00:00Z'))/86400000):null;
-  return '<section class="home-overview"><div><h2>오늘의 학습</h2><span class="sub">'+esc(today)+(Number.isFinite(days)?' · '+esc(target.name)+' '+(days===0?'D-day':days>0?'D−'+days:'D+'+Math.abs(days)):'')+'</span></div>'+
-    '<dl class="metrics">'+metric(due,'복습할 문항')+metric(current.filter(r=>r.kind==='wrong').length,'오늘 기록한 오답')+
-    metric(current.filter(r=>r.kind==='solved').length,'풀이 완료 회차')+'</dl></section>'+
-    '<div class="home-actions"><button id="home-review">오늘의 복습</button><button id="home-bank">공식 문제은행</button>'+
-    '<button id="home-weak">약점 진단</button><button id="home-workbook">맞춤 문제지</button><button id="home-notes">개념노트·해설</button><button id="home-mock">기출 모의고사</button></div>';
+  const progress=Number.isFinite(days)?'<span class="target-tag">'+esc(target.name)+' · '+(days===0?'D-day':days>0?'D−'+days:'D+'+Math.abs(days))+'</span>':'';
+  const day=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'}).format(new Date());
+  return '<section class="home-overview"><div class="overview-caption"><span><i></i>'+esc(day)+'</span>'+progress+'</div><div class="overview-content"><div><h2>오늘의 학습</h2>'+
+    '<button class="hero-action" id="home-review">'+(due?'복습 '+due+'문항 열기':'오늘의 복습')+icon('arrow',16)+'</button></div><dl class="metrics">'+metric(due,'복습할 문항')+
+    metric(current.filter(r=>r.kind==='wrong').length,'기록한 오답')+metric(current.filter(r=>r.kind==='solved').length,'풀이 완료')+'</dl></div></section>'+
+    '<form id="home-search" class="home-search">'+icon('search')+'<input type="search" id="home-query" aria-label="기출문제 검색" placeholder="시험명, 연도, 과목으로 기출 찾기"><button type="submit">검색</button></form>'+
+    '<div class="home-actions">'+[['bank','library','문제은행'],['weak','weak','약점 진단'],['workbook','print','맞춤 문제지'],['notes','cards','개념노트'],['mock','mock','모의고사']].map(([id,symbol,label])=>'<button id="home-'+id+'">'+icon(symbol)+'<span>'+label+'</span></button>').join('')+'</div>';
 }
 
 export async function mountHistory(app,s,hooks){
@@ -57,6 +60,12 @@ export function mountReview(app,s,index,hooks,mode){
       const {openExchange,notebookSources}=await import('./exchange-ui.js');
       await openExchange(await notebookSources(s,groups[Number(b.dataset.diagnose)].rows),'diagnosis');
     }));
+    const evidencePanel=document.createElement('section');evidencePanel.className='insight-row';app.querySelector('h1').nextElementSibling.after(evidencePanel);
+    import('./resource-store.js').then(async({resourcesFor})=>{
+      const r=await resourcesFor(s),{recoveryEvidence}=await import('./related-study.js');if(!evidencePanel.isConnected)return;
+      const evidence=recoveryEvidence(s,index.rows,r);
+      evidencePanel.innerHTML='<h2>다시 풀어 확인한 문항</h2><p>기존 오답 '+evidence.total+'문항 중 같은 문항 재정답 '+evidence.same+'문항 · 다른 시험의 같은 개념에서 정답 근거가 있는 오답 '+evidence.transfer+'문항</p><small>마지막 오답 이후 기록을 봅니다. 다른 시험은 테마·개념이 일치하고 전체 채점이 끝난 경우에 포함합니다.</small>';
+    }).catch(e=>{if(evidencePanel.isConnected)evidencePanel.textContent=e.message});
     const stats=coverage(s,index);
     app.insertAdjacentHTML('beforeend','<h2>개념별 학습 범위</h2><label>표시할 범위<select id="coverage-filter"><option value="all">전체</option><option value="unseen">풀이 근거 없음</option><option value="light">전체 채점 3문항 미만</option><option value="exam">기출에 분류한 개념</option></select></label><div id="coverage-list"></div><button id="coverage-more" hidden>더 보기</button>');
     let limit=16;

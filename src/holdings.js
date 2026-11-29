@@ -1,4 +1,5 @@
 import {materialKind} from './materials.js';
+import {identity} from './exam-identity.js';
 import {state,change} from './db.js';
 import {subjects} from './model.js';
 import {commonExams,studyState,studyStats} from './exam-catalog.js';
@@ -11,7 +12,9 @@ const csvCell=value=>'"'+String(value).replace(/^[=+@\-\t\r]/,"'$&").replace(/"/
 export function holdings(s,scope){
   const docs=new Map(),stats=studyStats(s),cells=[];
   for(const d of s.documents)if(!d.deleted&&materialKind(d)==='문제지'&&d.subject===scope.subject){
-    const key=cellKey(d.subject,d.year,d.exam);if(!docs.has(key))docs.set(key,[]);docs.get(key).push(d);
+    const info=identity(d),names=new Set([d.exam]);
+    if(info.exam&&info.grade)names.add(info.exam+' '+info.grade);
+    for(const name of names){const key=cellKey(d.subject,d.year,name);if(!docs.has(key))docs.set(key,[]);docs.get(key).push(d)}
   }
   for(let y=scope.to;y>=scope.from;y--)for(const exam of scope.exams){
     const key=cellKey(scope.subject,y,exam),papers=docs.get(key)||[],states=[...new Set(papers.map(d=>studyState(d,stats.get(d.id))))];
@@ -19,7 +22,9 @@ export function holdings(s,scope){
   }return cells;
 }
 export async function inventory(open,initialSubject){
-  let s=await state();
+  const {resourcesFor}=await import('./resource-store.js');
+  async function unified(){const archive=await state(),index=await resourcesFor(archive);return {...archive,documents:[...archive.documents.filter(d=>!index.aliases.has(d.id)),...index.virtual]}}
+  let s=await unified();
   const now=new Date().getFullYear(),stored=s.inventoryScope,subject=subjects.includes(initialSubject)?initialSubject:stored?.subject||'행정법';
   let scope={subject,from:stored?.from||now-4,to:stored?.to||now,exams:stored?.exams||['국가직 9급','지방직 9급']};
   function render(){
@@ -32,7 +37,7 @@ export async function inventory(open,initialSubject){
       years.map((y,i)=>'<tr><th>'+y+'</th>'+scope.exams.map((_,j)=>{const index=i*scope.exams.length+j,c=cells[index];return '<td><button data-cell="'+index+'">'+esc(c.status)+(c.docs.length>1?' ('+c.docs.length+')':'')+'</button></td>'}).join('')+'</tr>').join('')+'</tbody></table></div><div class="row">'+
       action('copy-held','보유 목록 복사')+action('copy-missing','미등록 목록 복사')+action('get-csv','CSV 저장')+action('get-json','JSON 저장')+action('collect-gpt','수집 요청 복사')+'</div><div id="cell-editor"></div>',{protectEdits:true});
     const sel=q=>section.querySelector(q);
-    async function save(){await change(a=>{a.inventoryScope=scope});s=await state();render()}
+    async function save(){await change(a=>{a.inventoryScope=scope});s=await unified();render()}
     sel('#holding-sub').onchange=guard(async e=>{scope={...scope,subject:e.target.value};await save()});
     sel('#collect-save').onclick=guard(async()=>{
       const from=+sel('#collect-from').value,to=+sel('#collect-to').value;
@@ -46,7 +51,7 @@ export async function inventory(open,initialSubject){
       if(cell.docs.length===1)return openDoc(cell.docs[0].id);
       if(cell.docs.length){edit.innerHTML=cell.docs.map((d,i)=>'<button data-held="'+i+'">'+esc(d.title)+'</button>').join('');edit.onclick=guard(ev=>{const btn=ev.target.closest('[data-held]');if(btn)return openDoc(cell.docs[+btn.dataset.held].id)});return}
       edit.innerHTML='<p>'+esc(cell.year+' '+cell.exam)+'</p><label>시행·보유 확인<select>'+options(statuses,cell.status)+'</select></label>'+action('mark-cell','상태 저장');
-      sel('#mark-cell').onclick=guard(async()=>{const value=edit.querySelector('select').value;await change(a=>{(a.inventoryMarks??={})[cell.key]=value});s=await state();render()});
+      sel('#mark-cell').onclick=guard(async()=>{const value=edit.querySelector('select').value;await change(a=>{(a.inventoryMarks??={})[cell.key]=value});s=await unified();render()});
       edit.scrollIntoView({block:'nearest'});
     });
     const rows=cells.map(c=>({과목:c.subject,연도:c.year,시험:c.exam,상태:c.status,자료:c.docs.map(d=>d.title).join(' / ')}));

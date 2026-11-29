@@ -106,6 +106,12 @@ export function openDetail(archive,index,row,{refresh,openOriginal}){
     '<details><summary>오답 이력 '+row.count+'회</summary>'+row.events.map(e=>'<p class="toolbar">'+(attempts.get(e.session)||'?')+'회차 · '+esc((e.date||'').slice(0,10))+'<button data-event="'+esc(e.id)+'">이 회차 제거</button></p>').join('')+'</details>'+
     '<button id="remove-all" class="danger">이 문항의 전체 오답 이력 제거</button>',{protectEdits:true});
   section.dataset.question=q.id;
+  import('./resource-store.js').then(async({resourcesFor})=>{
+    const lookup=await resourcesFor(archive);if(!section.isConnected)return;
+    const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,id=>openOriginal(id,q.number,doc.id),q.number)})};
+    if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');
+    if(!solution&&(lookup.notesFor(doc).has(q.number)||lookup.paperFor(doc)))direct('#goto-solution','notes');
+  }).catch(error=>{if(section.isConnected)notice(error.message)});
   const crops=$('#detail-crops');renderRegions(crops,row).catch(error=>{if(crops.isConnected)crops.textContent=error.message});
   on('reanalyze',()=>{if(mayLeaveModal())return compareRegions([row],{refresh,openOriginal})});
   on('detail-exchange',async()=>{

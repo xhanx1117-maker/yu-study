@@ -2,6 +2,8 @@ import {gradeSummary,saveGrade} from './paper-grading.js';
 import {editMark} from './grade-ui.js';
 import {state,get,change} from './db.js';
 import {materialKind,materialIndex,answerLabel} from './materials.js';
+import {resourcesFor,summaries,fillSummaries} from './resource-store.js';
+import {resourceButtons,showResource} from './resource-ui.js';
 import {companionButtons,chooseVariant} from './material-ui.js';
 import {readPosition,writePosition,readDraft,rememberDraft,mergeDraft,viewed} from './reader-memory.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
@@ -23,14 +25,20 @@ function savedRegions(doc,archive){
 export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  s??=await state();const d=s.documents.find(x=>x.id===id);if(!d||!alive())return;
  const isPaper=materialKind(d)==='문제지',index=materialIndex(s.documents),group=index.groupFor(d.id,context.anchor);
- const [blob,position]=await Promise.all([get('files',d.hash),readPosition(d)]);if(!alive())return;if(!blob)throw Error('이 기기에서 원본 PDF를 찾을 수 없습니다.');
+ const [resources,counts,blob,position]=await Promise.all([resourcesFor(s),summaries(),get('files',d.hash),readPosition(d)]);
+ const owner=group?.paper||d,official=resources.paperFor(owner);
+ if(official){await fillSummaries([official],counts,alive);if(!owner.officialPaperId&&alive())await change(v=>{
+   const doc=v.documents.find(a=>a.id===owner.id);
+   if(doc&&!doc.deleted&&doc.hash===owner.hash&&doc.year===owner.year&&doc.exam===owner.exam&&doc.subject===owner.subject&&doc.form===owner.form&&!doc.officialPaperId)doc.officialPaperId=official.id;
+ });}
+ if(!alive())return;if(!blob)throw Error('이 기기에서 원본 PDF를 찾을 수 없습니다.');
  const pdf=await openPdf(blob,undefined,context.signal);if(!alive()){await pdf.destroy();return}
  const automatic=isPaper&&d.externalRegions?await get('meta','auto-regions:'+d.id+':'+d.hash):null;
  if(!alive()){await pdf.destroy();return}
  const baseDoc=x=>automatic?{...x,detected:{...automatic,...x.detected}}:x;
  const focus=isPaper&&!context.resume&&(s.questions.find(q=>q.doc===id && q.number===questionNumber&&q.regions.length) || baseDoc(d).detected?.[questionNumber]);
  let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),zoom=[1,1.5,2].includes(position.zoom)?position.zoom:1,regionN=questionNumber||1,edit=false,busy=false,session=d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
- const app=$('#app');app.innerHTML='<div class="row">'+action('view-back','‹ 뒤로')+'</div><h1>'+esc(d.title)+'</h1><div class="row workspace-tabs">'+companionButtons(group,id,true)+'</div><div class="workspace"><div><div class="row">'+action('prev','이전')+'<label>페이지 <input id="pg" type="number" min="1" max="'+pdf.numPages+'" value="'+page+'"></label><span>/ '+pdf.numPages+'</span>'+action('next','다음')+action('zoom','확대')+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div><details class="box" open><summary>오답 등록</summary><label>풀이 회차 <select id="sessions"></select></label>'+action('newSession','새 회차')+'<div class="numbers"></div>'+action('save','오답만 저장','primary')+action('finish-grade','전체 채점 완료')+'<p id="paper-score" class="sub" role="status"></p><div class="row"><label>문항 번호<input id="mark-number" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('edit-mark','선지·채점 기록')+'</div>'+'</details><details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
+ const app=$('#app');app.innerHTML='<div class="row">'+action('view-back','‹ 뒤로')+'</div><h1>'+esc(d.title)+'</h1><div class="row workspace-tabs">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts,group)+'</div><div class="workspace"><div><div class="row">'+action('prev','이전')+'<label>페이지 <input id="pg" type="number" min="1" max="'+pdf.numPages+'" value="'+page+'"></label><span>/ '+pdf.numPages+'</span>'+action('next','다음')+action('zoom','확대')+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div><details class="box" open><summary>오답 등록</summary><label>풀이 회차 <select id="sessions"></select></label>'+action('newSession','새 회차')+'<div class="numbers"></div>'+action('save','오답만 저장','primary')+action('finish-grade','전체 채점 완료')+'<p id="paper-score" class="sub" role="status"></p><div class="row"><label>문항 번호<input id="mark-number" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('edit-mark','선지·채점 기록')+'</div>'+'</details><details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
  const paperStats=isPaper?studyStats(s).get(d.id):null;
  const sheet=app.querySelector('.sheet');let saveTimer,baseline=new Set(),restoreScroll=true,positionDirty=false;
  function persist(){
@@ -40,7 +48,8 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  function moved(){positionDirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(()=>guard(persist)(),350)}
  const switchTo=next=>{if(next!==id)return openDoc(next,group?.paper?.id||context.anchor)};
  app.querySelector('.workspace-tabs').onclick=guard(e=>{
-   const b=e.target.closest('button');if(b?.dataset.variants)return chooseVariant(group[b.dataset.variants],switchTo);
+   const b=e.target.closest('button');if(b?.dataset.resource)return showResource(owner,b.dataset.resource,switchTo,Number($('#mark-number')?.value)||questionNumber||1);
+   if(b?.dataset.variants)return chooseVariant(group[b.dataset.variants],switchTo);
    if(b?.dataset.openMaterial)return switchTo(b.dataset.openMaterial);
  });
  on('view-back',context.back||(()=>{}));
