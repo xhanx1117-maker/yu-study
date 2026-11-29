@@ -15,7 +15,7 @@ function select(id,values,current){
   return '<select id="'+id+'">'+Object.entries(values).map(([key,name])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+name+'</option>').join('')+'</select>';
 }
 
-export function openPrint(archive,rows,filters,{readFile,saveSettings=true}={}){
+export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle}={}){
   const excluded=rows.filter(row=>materialKind(row.doc)!=='문제지').length;
   rows=rows.filter(row=>materialKind(row.doc)==='문제지');
   if(!rows.length)return notice(excluded?'현재 선택에는 순수 문제지 문항이 없습니다.':'출력할 문항이 없습니다.');
@@ -29,7 +29,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true}={}){
   const group=theme?[theme.number,theme.title].filter(Boolean).join(' '):
     filters.chapter?themes.find(t=>t.chapterId===filters.chapter)?.chapterTitle:
     filters.part?themes.find(t=>t.partId===filters.part)?.partTitle:'';
-  const title=[filters.subject||subjects.join('·'),group,'오답 문제집'].filter(Boolean).join(' · ');
+  const title=customTitle||[filters.subject||subjects.join('·'),group,'오답 문제집'].filter(Boolean).join(' · ');
   const section=modal('<h2>시험지형 PDF 출력</h2><p><strong>'+esc(title)+'</strong> · '+rows.length+'문항 · A4 세로</p>'+
     (excluded?'<small>정답·해설 등 다른 자료의 기존 오답 '+excluded+'문항은 본문에서 제외했습니다.</small>':'')+
     '<div class="print-grid"><label>레이아웃'+select('print-mode',layouts,opts.mode)+'</label><label>용지 맞춤 기준 배율 (%)<input id="print-scale" type="number" min="50" max="150" value="'+opts.scale+'"></label></div>'+
@@ -87,6 +87,16 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true}={}){
       $('#proof-result').innerHTML='<div class="row"><button id="proof-prev">이전 쪽</button><span id="proof-page"></span><button id="proof-next">다음 쪽</button></div>'+
         '<div id="proof-canvas" class="proof"></div><div class="row"><button id="pdfsave" class="primary">PDF 파일 저장</button><button id="pdfshare">공유</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>';
       $('#pdfpreview').href=url;on('pdfsave',()=>download(file,file.name));on('pdfshare',async()=>{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else download(file,file.name)});
+      if(saveSettings){
+        $('#proof-result .row:last-child',section).insertAdjacentHTML('beforeend','<button id="proof-keep">재출력·채점용으로 보관</button>');
+        on('proof-keep',async()=>{
+          const button=$('#proof-keep',section);button.disabled=true;
+          try{
+            const {storeWorksheet}=await import('./worksheet-ui.js');
+            await storeWorksheet(title,file,book.questionOrder);button.textContent='보관됨 · 맞춤 문제지에서 채점';
+          }catch(error){button.disabled=false;throw error}
+        });
+      }
       on('proof-prev',()=>{index=Math.max(1,index-1);return display()});on('proof-next',()=>{index=Math.min(proof.numPages,index+1);return display()});
       await display();signal.throwIfAborted();
       if(saveSettings){await change(s=>{s.printSettings=selected});archive.printSettings=selected}

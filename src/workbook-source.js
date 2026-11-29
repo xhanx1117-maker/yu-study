@@ -251,5 +251,6 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   const ctx=document.createElement('canvas').getContext('2d');
   const measure=(text,size)=>{ctx.font=size+'px '+printFont;return ctx.measureText(text).width};
   const references=options.serial?unique.map((r,i)=>(i+1)+' = '+[r.doc.year,r.doc.exam,r.doc.title,'원문 '+r.question.number+'번'].filter(Boolean).join(' · ')).join('\n'):'';
-  return {options,plan:planWorkbook(items,options,measure),questionCount:unique.length,references};
+  const questionOrder=unique.map(r=>({doc:r.doc.id,number:r.question.number}));
+  return {options,plan:planWorkbook(items,options,measure),questionCount:unique.length,questionOrder,references};
 }

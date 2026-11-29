@@ -22,11 +22,16 @@ async function showPaper(p,openReader,initialNumber) {
     (p.pdfHash?'<button id="bank-read" class="primary">시험지 열기·채점</button><button id="bank-pdf">원본 PDF 저장</button>':'<span>원본 문제지 PDF 미확보</span>')+
     (p.answerHash?'<button id="bank-answer">최종 정답표 PDF 저장</button>':'')+
     '</div><label>문항 번호<select id="bank-number">'+rows.map(q=>'<option value="'+q.number+'">'+q.number+'번</option>').join('')+
-    '</select></label><div id="bank-question"></div><small>출처 · 인사혁신처 공무원 기출문제 데이터셋</small>');
+    '</select></label><div id="bank-question"></div><button id="bank-explain">이 문항의 해설·개념카드</button><p class="sub">출처 · 인사혁신처 공무원 기출문제 데이터셋</p>');
   const select=$('#bank-number',dialog);
   select.value=String(initialNumber||rows[0].number);
   const draw=()=>{$('#bank-question',dialog).innerHTML=questionView(rows.find(q=>q.number===Number(select.value)))};
   select.onchange=draw;draw();
+  $('#bank-explain',dialog).onclick=guard(async()=>{
+    const question=rows.find(q=>q.number===Number(select.value));
+    const {openExchange,officialSource}=await import('./exchange-ui.js');
+    return openExchange([officialSource(p,question)]);
+  });
   const original=$('#bank-read',dialog);
   if(original)original.onclick=guard(async()=>{
     const id=await registerBankPaper(p);

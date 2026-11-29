@@ -5,6 +5,7 @@ import {validate,initial} from './model.js';
 import {attemptKey,reconcilePurged} from './notebook-model.js';
 import {openZip,makeZip} from './archive-zip.js';
 import {archiveHashes,checkQuestions,mergeCatalog} from './official-model.js';
+import {mergeWorksheets} from './worksheet-model.js';
 
 export function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
@@ -60,8 +61,23 @@ function mergeRecords(existing,incoming){
     map.set(d.id,byHash.get(d.hash)?.id||d.id);
     const local=byHash.get(d.hash);
     if(local&&d.linkEvidence?.length)local.linkEvidence=mergeEvidence(local.linkEvidence,d.linkEvidence);
+    if(local&&d.officialPaperId){
+      if(local.officialPaperId&&local.officialPaperId!==d.officialPaperId)throw Error('같은 PDF에 연결된 공식 책형이 달라 병합을 중단했습니다.');
+      if(local.subject===d.subject&&local.count===d.count)local.officialPaperId=d.officialPaperId;
+    }
   }
   const qmap=new Map(incoming.questions.map(q=>[q.id,map.get(q.doc)+'#'+q.number]));
+  const remapQ=id=>{const i=id.lastIndexOf('#');return qmap.get(id)||(i>0&&map.has(id.slice(0,i))?map.get(id.slice(0,i))+id.slice(i):id)};
+  if(incoming.worksheets)existing.worksheets=mergeWorksheets(existing.worksheets||[],incoming.worksheets,map);
+  if(incoming.studyNotes){
+    const notes=new Map((existing.studyNotes||[]).map(n=>[n.id,n]));
+    for(const n of incoming.studyNotes){
+      const previous=notes.get(n.id);
+      if(!previous||n.revision===previous.revision||n.parents?.includes(previous.revision))notes.set(n.id,{...n,questionIds:n.questionIds.map(remapQ)});
+      else if(!previous.parents?.includes(n.revision))throw Error('두 기기에서 같은 개념노트를 각각 수정했습니다. 병합 전 두 백업을 보관하고 내용을 확인하세요.');
+    }
+    existing.studyNotes=[...notes.values()];
+  }
   const priorTrash=new Set((existing.removedMistakes||[]).flatMap(b=>b.events.map(attemptKey)));
   const priorActive=new Set(existing.events.map(attemptKey));
   function add(target,values){const ids=new Set(target.map(a=>a.id));for(const item of values)if(!ids.has(item.id)){ids.add(item.id);target.push(item)}}
@@ -69,13 +85,35 @@ function mergeRecords(existing,incoming){
   add(existing.documents,incoming.documents.filter(d=>!byHash.has(d.hash)).map(d=>({...d,answerId:map.get(d.answerId)||d.answerId,
     ...(Array.isArray(d.answerIds)?{answerIds:d.answerIds.map(id=>map.get(id)||id)}:{}),
     ...(Array.isArray(d.solutionIds)?{solutionIds:d.solutionIds.map(id=>map.get(id)||id)}:{})})));
-  const sessions=new Map(existing.sessions.map(a=>[a.id,a.doc]));
-  for(const a of incoming.sessions)if(sessions.has(a.id)&&sessions.get(a.id)!==map.get(a.doc))throw Error('풀이 회차 ID가 충돌해 병합을 중단했습니다.');
+  const sessions=new Map(existing.sessions.map(a=>[a.id,a]));
+  for(const a of incoming.sessions){
+    const prior=sessions.get(a.id);
+    if(prior&&prior.doc!==map.get(a.doc))throw Error('풀이 회차 ID가 충돌해 병합을 중단했습니다.');
+    if(!prior||!a.grading)continue;
+    const grade=prior.grading,next=a.grading;
+    if(!grade||grade.revision===next.revision||next.parents?.includes(grade.revision)){
+      prior.grading=next;if(a.solvedAt)prior.solvedAt=a.solvedAt;
+    }else if(!grade.parents?.includes(next.revision))throw Error('두 기기에서 같은 풀이 회차를 각각 수정했습니다. 각 기기 백업을 보관한 뒤 채점 결과를 확인하세요.');
+  }
   add(existing.sessions,incoming.sessions.map(a=>({...a,doc:map.get(a.doc)})));
   add(existing.questions,incoming.questions.map(q=>({...q,id:qmap.get(q.id),doc:map.get(q.doc),...(q.solution?{solution:{...q.solution,doc:map.get(q.solution.doc)||q.solution.doc}}:{})})));
   add(existing.books,incoming.books);
   add(existing.reviews,incoming.reviews.map(r=>({...r,q:qmap.get(r.q)})));
   add(existing.events,incoming.events.map(mapEvent).filter(e=>!priorTrash.has(attemptKey(e))));
+  const activeGrades=new Map(existing.sessions.filter(a=>a.grading).map(a=>[a.id,new Set(a.grading.wrong)]));
+  const sheetReviews=new Map();
+  for(const w of existing.worksheets||[])for(const a of w.attempts){
+    const groups=new Map();
+    for(const [i,r] of w.refs.entries()){
+      if(!groups.has(r.doc))groups.set(r.doc,{session:a.id+'/source-'+i,wrong:new Set()});
+      const wrong=a.wrong.includes(i+1);if(wrong)groups.get(r.doc).wrong.add(r.number);
+      sheetReviews.set(a.id+'/q'+(i+1),wrong?'오답':a.confirmed?'정답':'');
+    }
+    for(const g of groups.values())activeGrades.set(g.session,g.wrong);
+  }
+  existing.events=existing.events.filter(e=>!activeGrades.has(e.session)||activeGrades.get(e.session).has(e.number));
+  const allReviews=new Map([...existing.reviews,...incoming.reviews.map(r=>({...r,q:remapQ(r.q)}))].filter(r=>!r.worksheetAttempt||sheetReviews.get(r.id)===r.outcome).map(r=>[r.id,r]));
+  existing.reviews=[...allReviews.values()];
   const batches=existing.removedMistakes??=[],known=new Set(batches.flatMap(b=>b.events.map(attemptKey)));
   for(const b of incoming.removedMistakes||[]){
     const events=b.events.map(mapEvent).filter(e=>!known.has(attemptKey(e))&&!priorActive.has(attemptKey(e)));

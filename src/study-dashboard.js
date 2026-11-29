@@ -18,7 +18,7 @@ export function homeOverview(s,rows,log){
     '<dl class="metrics">'+metric(due,'복습할 문항')+metric(current.filter(r=>r.kind==='wrong').length,'오늘 기록한 오답')+
     metric(current.filter(r=>r.kind==='solved').length,'풀이 완료 회차')+'</dl></section>'+
     '<div class="home-actions"><button id="home-review">오늘의 복습</button><button id="home-bank">공식 문제은행</button>'+
-    '<button id="home-weak">약점 진단</button><button id="home-workbook">맞춤 문제지</button></div>';
+    '<button id="home-weak">약점 진단</button><button id="home-workbook">맞춤 문제지</button><button id="home-notes">개념노트·해설</button><button id="home-mock">기출 모의고사</button></div>';
 }
 
 export async function mountHistory(app,s,hooks){
@@ -50,8 +50,12 @@ export function mountReview(app,s,index,hooks,mode){
       (groups.map((g,i)=>'<section class="insight-row"><small>'+esc(g.subject)+'</small><h2>'+esc(g.title)+'</h2>'+
         '<p>고유 '+g.rows.length+'문항 · 반복 '+g.repeated+'문항 · 최근 7일 '+g.recent+'회 · 누적 '+g.events+'회</p><details><summary>근거 문항</summary>'+
         g.rows.map(r=>'<p>'+esc(r.doc.title)+' · '+r.question.number+'번 · '+r.count+'회</p>').join('')+'</details>'+
-        '<button data-print-group="'+i+'">이 문항으로 A4 출력</button></section>').join('')||'<p class="empty">오답을 기록하면 과목과 교재 테마별로 근거 문항을 확인할 수 있습니다.</p>');
+        '<div class="row"><button data-print-group="'+i+'">이 문항으로 A4 출력</button><button data-diagnose="'+i+'">ChatGPT로 근거 분석</button></div></section>').join('')||'<p class="empty">오답을 기록하면 과목과 교재 테마별로 근거 문항을 확인할 수 있습니다.</p>');
     app.querySelectorAll('[data-print-group]').forEach(b=>b.onclick=guard(()=>print(groups[Number(b.dataset.printGroup)].rows)));
+    app.querySelectorAll('[data-diagnose]').forEach(b=>b.onclick=guard(async()=>{
+      const {openExchange,notebookSources}=await import('./exchange-ui.js');
+      await openExchange(await notebookSources(s,groups[Number(b.dataset.diagnose)].rows),'diagnosis');
+    }));
     return;
   }
   app.innerHTML='<h1>'+esc(mode)+'</h1><div class="bank-filters"><label>대상<select id="review-kind"><option value="due">오늘·밀린 복습</option><option value="week">앞으로 7일 · 밀린 복습 포함</option><option value="repeated">반복 오답</option><option value="all">미숙지 전체</option></select></label>'+

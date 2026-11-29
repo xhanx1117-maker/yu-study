@@ -37,7 +37,7 @@ export function checkQuestions(paper, rows) {
 
 export const bankHashes = paper => [paper.contentHash, paper.pdfHash, paper.answerHash].filter(Boolean);
 export function archiveHashes(archive) {
-  return [...new Set([...archive.documents.map(d => d.hash), ...(archive.officialPapers || []).flatMap(bankHashes)])];
+  return [...new Set([...archive.documents.map(d => d.hash), ...(archive.officialPapers || []).flatMap(bankHashes), ...(archive.worksheets||[]).map(w=>w.hash)])];
 }
 
 export function mergeCatalog(existing, incoming) {

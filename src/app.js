@@ -71,7 +71,7 @@ async function mountView(name,id,number,position,turn){const moved=name!==sectio
  const recent=recentGroups(docs,views).slice(0,5);if(turn!==revision)return;
  const homeIndex=notebookIndex(s),groups=groupCounts(homeIndex.rows),unique=key=>groups.get(key)?.unique||0;
  app.innerHTML=header('학습 서재',pdfPicker()) +homeOverview(s,homeIndex.rows,log)+'<h2>과목별 서재</h2>'+'<div class="grid">'+subjects.map((sub,i)=>'<button class="card" data-sub="'+i+'"><strong class="subjectmark">'+sub+'</strong><small>자료 '+docs.filter(d=>d.subject===sub).length+' · 오답 '+unique('subject:'+sub)+'</small></button>').join('')+'</div><h2>최근 열람한 PDF</h2>'+recentList(docs,recent)+'<h2>복습할 문제</h2><div class="row">'+action('unc','미분류 '+unique('kind:unassigned')+'문항')+action('rep','반복 오답 '+unique('kind:repeated')+'문항')+'</div><p class="sub">최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p>';
- for(const [id,target] of [['home-bank','공식 문제은행'],['home-review','오늘의 복습'],['home-weak','취약 영역'],['home-workbook','맞춤 문제지']])on(id,()=>root(target));
+ for(const [id,target] of [['home-bank','공식 문제은행'],['home-review','오늘의 복습'],['home-weak','취약 영역'],['home-workbook','맞춤 문제지'],['home-notes','개념노트'],['home-mock','실전 모의고사']])on(id,()=>root(target));
  on('clear-recent',async()=>{await clearRecent();await show('홈')});
  app.querySelectorAll('[data-sub]').forEach(b=>b.onclick=guard(()=>{router.step();resetLibrary(subjects[b.dataset.sub]);return show('자료실')}));on('unc',()=>{router.step();resetNotebook({kind:'unassigned'});return show('오답노트')});on('rep',()=>{router.step();resetNotebook({kind:'repeated'});return show('오답노트')});
  }else if(name==='자료실'){
@@ -85,8 +85,15 @@ async function mountView(name,id,number,position,turn){const moved=name!==sectio
    cleanup=mountBank(app,s,{openReader,refresh:()=>show(name),back:()=>router.back()||root('홈')});
  }else if(name==='학습 기록'){
    await mountHistory(app,s,{refresh:()=>show(name),active:()=>turn===revision});
+ }else if(name==='개념노트'){
+   const {mountNotes}=await import('./exchange-ui.js');if(turn===revision)mountNotes(app,s,()=>show(name));
+ }else if(name==='실전 모의고사'){
+   const {mountMock}=await import('./mock-ui.js');if(turn===revision)mountMock(app,s);
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
    mountReview(app,s,notebookIndex(s),{refresh:()=>show(name)},name);
+   if(name==='맞춤 문제지'){
+     const {listWorksheets}=await import('./worksheet-ui.js');if(turn===revision)listWorksheets(app,s,()=>show(name));
+   }
  }else{
    app.ondrop=app.ondragover=null;
    const detail=restoreDetail;restoreDetail=null;

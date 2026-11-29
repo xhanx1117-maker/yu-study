@@ -5,6 +5,7 @@ import {materialIndex,materialKind} from './materials.js';
 export function trashPlan(s,ids){
   const wanted=new Set(ids),targets=s.documents.filter(d=>d.deleted&&wanted.has(d.id)),protectedIds=new Set();
   const paperIds=new Set(targets.filter(d=>materialKind(d)==='문제지').map(d=>d.id));
+  for(const w of s.worksheets||[])for(const r of w.refs)protectedIds.add(r.doc);
   const index=materialIndex(s.documents.map(d=>d.deleted?{...d,deleted:false}:d));
   for(const d of s.documents)if(!wanted.has(d.id)||!d.deleted){
     for(const id of [d.answerId,...(d.answerIds||[]),...(d.solutionIds||[])])if(id)protectedIds.add(id);
@@ -21,6 +22,7 @@ export function trashPlan(s,ids){
   for(const b of s.removedMistakes||[])for(const e of b.events)if(questions.has(e.q))questions.get(e.q).trash++;
   const held=new Set(s.documents.filter(d=>!removing.has(d.id)).map(d=>d.hash));
   for(const paper of s.officialPapers||[])for(const key of bankHashes(paper))held.add(key);
+  for(const w of s.worksheets||[])held.add(w.hash);
   let bytes=0;for(const d of eligible)if(!held.has(d.hash)){bytes+=d.size||0;held.add(d.hash)}
   return {rows:[...stats.values()].sort((a,b)=>Number(paperIds.has(b.id))-Number(paperIds.has(a.id))),protectedCount:targets.length-eligible.length,bytes};
 }

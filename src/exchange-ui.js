@@ -1,0 +1,133 @@
+import {$,esc,modal,notice,guard,markModalSaved} from './ui.js';
+import {bankQuestions} from './official-bank.js';
+import {buildRequest,parseResponse,resultTypes} from './study-exchange.js';
+import {change,state,hash} from './db.js';
+import {regionRecord} from './region-records.js';
+
+export function officialSource(p,q){
+  return {id:q.id,exam:p.title,year:p.year,subject:p.subject,form:p.form,number:q.number,parts:q.parts,
+    choiceNumbers:q.parts.slice(3).flatMap((s,i)=>s?[i+1]:[]),answer:q.answer,answerStatus:q.status,answerSource:q.source,
+    warnings:q.warnings,originalRequired:Boolean(q.visual||q.warnings.length)};
+}
+
+export async function notebookSources(s,rows){
+  const papers=new Map((s.officialPapers||[]).map(p=>[p.id,p])),cache=new Map();
+  const attempts=new Map(s.sessions.map(a=>[a.id,a]));
+  const result=[];
+  for(const row of rows){
+    const q=row.question,p=papers.get(row.doc.officialPaperId);
+    let source;
+    if(p){
+      if(!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p)).map(i=>[i.number,i])));
+      const official=cache.get(p.id).get(q.number);if(official)source={...officialSource(p,official),officialId:official.id};
+    }
+    result.push({...source,id:q.id,exam:row.doc.title,subject:row.doc.subject,number:q.number,form:source?.form||row.doc.form||'',
+      ...(source?{}:{text:regionRecord(row.doc,q).text||q.text||'',answerStatus:'공식 정답 미확인'}),
+      themes:row.linked.map(t=>[t.number,t.title].filter(Boolean).join(' ')),memo:q.memo||'',
+      mistakes:row.events.map(e=>({day:e.date,mark:attempts.get(e.session)?.grading?.details?.[q.number]||null}))});
+  }
+  return result;
+}
+
+export async function openExchange(sources,defaultKind='explanation'){
+  if(!sources.length)return notice('문항을 먼저 선택하세요.');
+  const panel=modal('<h2>ChatGPT 학습 자료</h2><p class="sub">선택한 '+sources.length+'문항</p><label>요청 종류<select id="exchange-kind">'+
+    Object.entries(resultTypes).map(([k,v])=>'<option value="'+k+'" '+(k===defaultKind?'selected':'')+'>'+v+'</option>').join('')+
+    '</select></label><details><summary>전달할 내용 확인</summary><textarea id="exchange-request" readonly></textarea></details>'+
+    '<div class="row"><button class="primary" id="exchange-copy">요청문 복사</button><button id="exchange-share">공유</button></div>'+
+    '<label>ChatGPT 응답 JSON<textarea id="exchange-input" placeholder="응답을 붙여넣으세요"></textarea></label>'+
+    '<div class="row"><button id="exchange-preview">내용 검토</button><button id="exchange-save" disabled>검토한 결과 저장</button></div>'+
+    '<div id="exchange-status" role="status"></div><div id="exchange-preview-list"></div><div id="exchange-existing"></div>',{protectEdits:true});
+  const field=id=>$('#exchange-'+id,panel),kind=field('kind'),request=field('request'),input=field('input'),status=field('status');
+  const reset=()=>{request.value=buildRequest(sources,kind.value)};reset();kind.onchange=reset;
+  field('copy').onclick=guard(async()=>{await navigator.clipboard.writeText(request.value);status.textContent='요청문을 복사했습니다.'});
+  field('share').hidden=!navigator.share;
+  field('share').onclick=guard(async()=>{try{await navigator.share({text:request.value})}catch(e){if(e.name!=='AbortError')throw e}});
+  let preview=null;
+  input.oninput=()=>{preview=null;field('save').disabled=true;field('preview-list').textContent='';status.textContent=''};
+  field('preview').onclick=()=>{
+    try{preview=parseResponse(input.value,sources);field('preview-list').innerHTML=preview.map(noteHtml).join('');
+      field('save').disabled=false;status.textContent=preview.length+'개 결과 검토 중';}
+    catch(e){preview=null;field('save').disabled=true;field('preview-list').textContent='';status.textContent=e.message}
+  };
+  const sourceIds=new Set(sources.flatMap(q=>[q.id,q.officialId].filter(Boolean)));
+  async function existing(){
+    const s=await state();if(!panel.isConnected)return;
+    const items=(s.studyNotes||[]).filter(n=>!n.hiddenAt&&[...n.questionIds,...(n.officialIds||[])].some(id=>sourceIds.has(id)));
+    field('existing').innerHTML=items.length?'<h3>저장된 결과</h3>'+items.map(noteHtml).join(''):'';
+  }
+  field('save').onclick=guard(async()=>{
+    if(!preview)return;field('save').disabled=true;
+    const at=new Date().toISOString(),notes=[];
+    for(const item of preview){
+      const linked=sources.filter(q=>item.questionIds.includes(q.id));
+      const id=await hash(new Blob([JSON.stringify(item)]));
+      notes.push({...item,id,revision:id,parents:[],created:at,updated:at,origin:'ChatGPT',
+        subjects:[...new Set(linked.map(q=>q.subject))],officialIds:[...new Set(linked.map(q=>q.officialId||(/^PRB-/.test(q.id)?q.id:'')).filter(Boolean))]});
+    }
+    let added=0;
+    await change(s=>{
+      const list=s.studyNotes??=[],ids=new Set(list.map(t=>t.id));
+      for(const n of notes)if(!ids.has(n.id)){list.push(n);ids.add(n.id);added++}
+    });
+    preview=null;input.value='';field('preview-list').textContent='';markModalSaved();status.textContent=added+'개 저장 · 기존 결과 '+(notes.length-added)+'개';
+    await existing();
+  });
+  await existing();
+}
+
+export function noteHtml(n){
+  return '<article class="insight-row"><small>'+esc(n.origin||'ChatGPT')+' · '+esc(resultTypes[n.kind])+' · '+(n.verified?'사용자 검토 완료':'검토 필요')+'</small><h3>'+esc(n.title)+'</h3>'+
+    '<p class="question-text">'+esc(n.body)+'</p>'+
+    (n.options||[]).map(o=>'<p>'+o.number+'번 · <b>'+esc(o.ox)+'</b> '+esc(o.reason)+'</p>').join('')+
+    (n.choices||[]).map((c,i)=>'<p>'+(i+1)+'번 · '+esc(c)+'</p>').join('')+
+    (n.asOf?'<small>기준일 '+esc(n.asOf)+'</small>':'')+(n.sources||[]).map(t=>'<small class="source-line">'+esc(t)+'</small>').join('')+'</article>';
+}
+
+export function mountNotes(app,s,refresh){
+  const notes=[...(s.studyNotes||[])].sort((a,b)=>(b.updated||b.created).localeCompare(a.updated||a.created));
+  app.innerHTML='<div class="toolbar"><h1>개념노트·해설</h1><button id="note-add">내 개념카드 쓰기</button></div>'+
+    '<div class="bank-filters"><label>자료 종류<select id="note-kind"><option value="">전체</option>'+Object.entries(resultTypes).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+
+    '</select></label><label>검색<input id="note-find" type="search" placeholder="개념·제목·본문"></label><label class="tick"><input type="checkbox" id="note-hidden">보관 해제된 자료</label><button id="note-print">현재 목록 A4 PDF</button></div><div id="note-list"></div>';
+  let list=[];
+  function draw(){
+    const kind=$('#note-kind').value,find=$('#note-find').value.trim().toLocaleLowerCase(),hidden=$('#note-hidden').checked;
+    list=notes.filter(n=>Boolean(n.hiddenAt)===hidden&&(!kind||n.kind===kind)&&(!find||[n.title,n.body,...(n.subjects||[])].join(' ').toLocaleLowerCase().includes(find)));
+    $('#note-print').disabled=!list.length;$('#note-list').innerHTML=list.map((n,i)=>'<details class="box"><summary>'+esc(n.title)+' · '+esc(resultTypes[n.kind])+'</summary>'+noteHtml(n)+
+      '<div class="row">'+(hidden?'':'<button data-note-edit="'+i+'">수정·검토</button>'+(n.kind!=='conceptCard'?'<button data-card="'+i+'">개념카드로 저장</button>':''))+
+      '<button data-note-hide="'+i+'">'+(hidden?'다시 보관':'보관 해제')+'</button></div></details>').join('')||'<p class="empty">저장한 자료가 없습니다. 직접 카드를 쓰거나 문항 화면에서 ChatGPT 결과를 가져오세요.</p>';
+  }
+  const now=()=>new Date().toISOString();
+  const edit=(old,create=false)=>{
+    const panel=modal('<h2>'+(create?'개념카드 쓰기':'저장 자료 수정')+'</h2><label>제목<input id="note-title" maxlength="250" value="'+esc(old?.title||'')+'"></label>'+
+      '<label>내용<textarea id="note-body" maxlength="30000">'+esc(old?.body||'')+'</textarea></label><label>출처 (한 줄에 하나)<textarea id="note-sources">'+esc((old?.sources||[]).join('\n'))+'</textarea></label>'+
+      '<label>기준일<input type="date" id="note-date" value="'+esc(old?.asOf||'')+'"></label><label class="tick"><input id="note-verified" type="checkbox" '+(old?.verified?'checked':'')+'>내용과 근거를 검토했습니다</label><button id="note-save" class="primary">저장</button>',{protectEdits:true});
+    $('#note-save',panel).onclick=guard(async()=>{
+      const title=$('#note-title',panel).value.trim(),body=$('#note-body',panel).value.trim(),asOf=$('#note-date',panel).value;
+      const sources=$('#note-sources',panel).value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean);
+      if(!title||!body||sources.length>40||sources.some(t=>t.length>1200))throw Error('제목·내용과 출처를 확인하세요.');
+      const verified=$('#note-verified',panel).checked,at=now();
+      await change(v=>{
+        const list=v.studyNotes??=[],target=!create&&list.find(n=>n.id===old.id);
+        if(!create&&(!target||target.updated!==old.updated))throw Error('다른 창에서 자료가 변경되었습니다.');
+        if(target)Object.assign(target,{title,body,asOf,sources,verified,updated:at,editedByUser:true,parents:[...(target.parents||[]),target.revision],revision:crypto.randomUUID()});
+        else list.push({id:crypto.randomUUID(),revision:crypto.randomUUID(),parents:[],kind:'conceptCard',origin:old?.origin||'사용자',questionIds:old?.questionIds||[],officialIds:old?.officialIds||[],subjects:old?.subjects||[],
+          created:at,updated:at,title,body,asOf,sources,verified});
+      });markModalSaved();$('#modal').close();await refresh();
+    });
+  };
+  $('#note-kind').onchange=draw;$('#note-find').oninput=draw;$('#note-hidden').onchange=draw;$('#note-add').onclick=()=>edit(null,true);
+  $('#note-list').onclick=guard(async e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.hasAttribute('data-note-edit'))return edit(list[Number(b.dataset.noteEdit)]);
+    if(b.hasAttribute('data-card'))return edit(list[Number(b.dataset.card)],true);
+    const note=list[Number(b.dataset.noteHide)];if(!note)return;
+    await change(v=>{const n=v.studyNotes.find(x=>x.id===note.id);if(n.updated!==note.updated)throw Error('다른 창에서 자료가 변경되었습니다.');
+      n.parents=[...(n.parents||[]),n.revision];n.revision=crypto.randomUUID();n.updated=now();n.hiddenAt=n.hiddenAt?'':n.updated});await refresh();
+  });
+  $('#note-print').onclick=guard(async()=>{
+    const entries=list.map(n=>({heading:n.title,lines:[resultTypes[n.kind]+' · '+n.origin,n.body,...(n.options||[]).map(o=>o.number+'번 '+o.ox+' · '+o.reason),...(n.sources||[])]}));
+    const {handout}=await import('./handout.js'),{download}=await import('./backup.js');
+    const file=await handout('개념노트·해설',entries);download(file,file.name);
+  });draw();
+}

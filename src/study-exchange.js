@@ -1,0 +1,65 @@
+import {validDay} from './study-events.js';
+export const resultTypes={explanation:'문항 해설',diagnosis:'약점 진단',conceptCard:'개념카드',reviewPlan:'복습 계획',
+  worksheet:'추천 문제지',mockQuestion:'신규 모의 문항',themeSuggestion:'테마 제안',studyReport:'학습 기록 분석'};
+const plain=(value,max=16000)=>typeof value==='string'&&value.length<=max;
+const required=(value,max)=>plain(value,max)&&value.trim().length>0;
+const answers=value=>String(value||'').split(/[\s,·]+/).filter(Boolean).sort().join(',');
+function reject(reason){throw Error('가져오기 확인 · '+reason)}
+
+export function buildRequest(sources,kind) {
+  if(!sources.length||!Object.hasOwn(resultTypes,kind))throw Error('분석할 문항을 선택하세요.');
+  const guide={format:'yu-study-response',version:1,items:[{kind,questionIds:[sources[0].id],title:'제목',body:'내용',
+    ...(kind==='explanation'?{answer:'',options:[{number:1,ox:'O',reason:'선지 판단 근거'}]}:{}),
+    ...(kind==='mockQuestion'?{choices:['선택지 1','선택지 2'],answer:'1'}:{}),
+    sources:[],asOf:''}]};
+  return ['다음 종이 학습 기록을 바탕으로 '+resultTypes[kind]+'를 작성해 주세요.',
+    '제공된 문항 ID를 그대로 사용하고 공식 정답·가답안·GPT 해설을 구분해 주세요. 선택한 답이나 이유가 없으면 오답 원인을 단정하지 마세요.',
+    '해설에는 선지별 O/X/유보와 근거를 모두 기록하고 법령·판례는 확인 가능한 출처와 기준일을 넣어 주세요. 필요한 원문·그림이 없으면 그 사실을 밝혀 주세요.',
+    '결과는 아래 형식의 JSON으로 반환해 주세요. sources는 출처 문자열 배열이고 asOf는 확인한 날짜(YYYY-MM-DD) 또는 빈 문자열입니다.',
+    JSON.stringify(guide),JSON.stringify({format:'yu-study-request',version:1,kind,questions:sources})].join('\n\n');
+}
+
+export function parseResponse(raw,sources){
+  if(!plain(raw,1500000))reject('응답 크기 초과');
+  const data=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''));
+  if(data?.format!=='yu-study-response'||data.version!==1||!Array.isArray(data.items)||data.items.length<1||data.items.length>300)reject('지원하는 스키마와 결과 개수를 확인하세요.');
+  const scope=new Map(sources.map(q=>[q.id,q])),seen=new Set();
+  return data.items.map(item=>{
+    if(!item||!Object.hasOwn(resultTypes,item.kind)||!required(item.title,250)||!required(item.body,30000))reject('결과 유형·제목·본문 오류');
+    const ids=item.questionIds;
+    if(!Array.isArray(ids)||!ids.length||ids.length>300||ids.some(id=>!scope.has(id))||new Set(ids).size!==ids.length)reject('요청에 없는 문항 ID 또는 중복 ID');
+    const key=JSON.stringify([item.kind,ids,item.title]);if(seen.has(key))reject('한 응답 안에 같은 결과가 두 번 있습니다.');seen.add(key);
+    if(item.sources!=null&&(!Array.isArray(item.sources)||item.sources.length>40||!item.sources.every(s=>required(s,1200))))reject('출처 형식 오류');
+    if(item.asOf!=null&&(typeof item.asOf!=='string'||(item.asOf&&!validDay(item.asOf))))reject('출처 기준일 오류');
+    const result={kind:item.kind,questionIds:[...ids],title:item.title.trim(),body:item.body.trim(),sources:item.sources||[],asOf:item.asOf||''};
+    if(item.kind==='explanation'){
+      if(ids.length!==1||!Array.isArray(item.options)||item.options.length>10)reject('문항별 선지 해설을 확인하세요.');
+      const src=scope.get(ids[0]),given=new Set();
+      for(const op of item.options){
+        if(!Number.isInteger(op?.number)||op.number<1||op.number>10||given.has(op.number)||!['O','X','유보'].includes(op.ox)||!required(op.reason,5000))reject('선지 번호·OX·근거 오류');
+        given.add(op.number);
+      }
+      if(src.choiceNumbers?.length&&(given.size!==src.choiceNumbers.length||src.choiceNumbers.some(n=>!given.has(n))))reject('원문에 있는 모든 선지의 해설이 필요합니다.');
+      if(!plain(item.answer??'',80))reject('정답 형식 오류');
+      if(src.answerStatus==='공개 정답'&&item.answer&&answers(item.answer)!==answers(src.answer))reject('공개 정답과 응답의 정답이 다릅니다.');
+      result.answer=item.answer||'';result.options=item.options.map(({number,ox,reason})=>({number,ox,reason}));
+    }
+    if(item.kind==='mockQuestion'){
+      if(!Array.isArray(item.choices)||item.choices.length<2||item.choices.length>5||!item.choices.every(t=>required(t,6000))||
+        !/^[1-5]$/.test(String(item.answer))||Number(item.answer)>item.choices.length)reject('신규 문항의 선지와 정답 번호를 확인하세요.');
+      result.choices=[...item.choices];result.answer=String(item.answer);
+    }
+    return result;
+  });
+}
+
+export function checkNotes(notes){
+  if(!Array.isArray(notes)||new Set(notes.map(n=>n?.id)).size!==notes.length)reject('저장 자료 ID 오류');
+  for(const n of notes){
+    if(!n||!required(n.id,120)||!Object.hasOwn(resultTypes,n.kind)||!required(n.title,250)||!required(n.body,30000)||
+      !Array.isArray(n.questionIds)||n.questionIds.some(v=>!required(v,240))||!Array.isArray(n.sources)||!n.sources.every(t=>required(t,1200))||
+      !required(n.created,40)||!Number.isFinite(Date.parse(n.created))||n.asOf&&!validDay(n.asOf)||
+      n.options!==undefined&&(!Array.isArray(n.options)||n.options.some(o=>!o||!Number.isInteger(o.number)||!['O','X','유보'].includes(o.ox)||!required(o.reason,5000)))||
+      n.choices!==undefined&&(!Array.isArray(n.choices)||n.choices.some(t=>!required(t,6000))))reject('저장 자료 또는 출처의 형식 오류');
+  }
+}

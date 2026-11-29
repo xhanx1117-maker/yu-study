@@ -23,7 +23,7 @@ async function png(canvas){
   return blob.arrayBuffer();
 }
 
-async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false){
+export async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false){
   const factor=4,canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
   const font=(bold?'600 ':'')+size+'px '+printFont;
   ctx.font=font;

@@ -1,5 +1,7 @@
 import {recordAdded,recordWithdrawn} from './study-events.js';
 import {checkCatalog} from './official-model.js';
+import {checkWorksheets} from './worksheet-model.js';
+import {checkNotes} from './study-exchange.js';
 export const subjects=['국어','영어','행정법','행정학'];
 export function initial(){return {version:1,documents:[],questions:[],events:[],reviews:[],sessions:[],books:[],examTypes:['국가직 9급','지방직 9급','국가직 7급','지방직 7급','서울시','기타'],lastBackup:null}}
 export function themes(seed){
@@ -34,6 +36,7 @@ export function classify(s,data){if(data?.version!==1||!Array.isArray(data.resul
  }return data.results}
 export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 백업 버전');
  if(s.officialPapers!==undefined)checkCatalog(s.officialPapers);
+ if(s.studyNotes!==undefined)checkNotes(s.studyNotes);
  for(const k of ['documents','questions','events','sessions','reviews','books']){if(!Array.isArray(s[k])||new Set(s[k].map(x=>x.id)).size!==s[k].length||s[k].some(x=>!x.id))throw Error('백업 ID 오류')}
  if(!Array.isArray(s.examTypes)||s.examTypes.some(x=>typeof x!=='string'))throw Error('시험 종류 오류');
  const ts=new Set(themes({schemaVersion:1,books:s.books}).map(t=>t.id));
@@ -42,6 +45,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
    ['exam','grade','year','form','sourceForm','cohort','schedule','recruitmentYear','role','reason'].some(k=>typeof e[k]!=='string'))))throw Error('자료 연결 정보 형식 오류');
  const docs=new Map(s.documents.map(d=>[d.id,d])),qs=new Map(s.questions.map(q=>[q.id,q])),sessions=new Map(s.sessions.map(a=>[a.id,a.doc]));
  const doc=id=>docs.get(id),q=id=>qs.get(id);
+ if(s.worksheets!==undefined)checkWorksheets(s.worksheets,docs);
  for(const d of s.documents)if(!/^[a-f0-9]{64}$/.test(d.hash)||!Number.isInteger(d.count)||d.count<1||d.count>300)throw Error('자료 정보 오류');
  for(const a of s.sessions)if(!doc(a.doc))throw Error('풀이 회차 오류');
  for(const x of s.questions){if(!doc(x.doc)||!Array.isArray(x.regions)||!Array.isArray(x.secondary)||[x.theme,...x.secondary].filter(Boolean).some(id=>!ts.has(id)))throw Error('문항 연결 오류');

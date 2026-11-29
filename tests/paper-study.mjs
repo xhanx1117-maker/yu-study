@@ -5,6 +5,9 @@ import {studyStats} from '../src/exam-catalog.js';
 import {saveGrade,gradeSummary} from '../src/paper-grading.js';
 import {reviewQueue,weakThemes} from '../src/review-plan.js';
 import {archiveHashes,checkCatalog,checkQuestions,mergeCatalog} from '../src/official-model.js';
+import {parseResponse,buildRequest} from '../src/study-exchange.js';
+import {markWorksheet,keepWorksheet,mergeWorksheets} from '../src/worksheet-model.js';
+import {selectMock} from '../src/mock-model.js';
 
 function setup(){
   const s=initial(),doc={id:'d',count:25,subject:'행정학'};
@@ -45,4 +48,35 @@ test('official IDs are scoped to the exact form and backups retain shared assets
   assert.throws(()=>checkQuestions(paper,[{...q,id:'other-Q1'}]));
   assert.throws(()=>mergeCatalog([paper],[{...paper,form:'나'}]));
   assert.deepEqual(archiveHashes({documents:[{hash:h}],officialPapers:[paper]}),[h,paper.contentHash]);
+});
+
+test('response preview rejects unknown IDs, omitted choices, impossible dates and conflicting official answers',()=>{
+  const q={id:'p#9',answer:'2',answerStatus:'공개 정답',choiceNumbers:[1,2]},src=[q];
+  const item={kind:'explanation',questionIds:[q.id],title:'가상',body:'설명',answer:'2',options:[{number:1,ox:'X',reason:'가상 1'},{number:2,ox:'O',reason:'가상 2'}]};
+  const parse=(items)=>parseResponse(JSON.stringify({format:'yu-study-response',version:1,items}),src);
+  assert.match(buildRequest(src,'diagnosis'),/p#9/);assert.equal(parse([item])[0].options.length,2);
+  for(const change of [{answer:'1'},{asOf:'2026-02-30'},{questionIds:['unknown']},{options:[item.options[0]]}])assert.throws(()=>parse([{...item,...change}]));
+  assert.throws(()=>parse([item,item]));
+});
+
+test('printed serials map to the selected source, repeated saves are idempotent, later rounds are independent',()=>{
+  const {s,doc}=setup();const b={...doc,id:'b',count:20};s.documents.push(b);
+  const id='a'.repeat(64),w={id,hash:'b'.repeat(64),title:'가상',created:new Date().toISOString(),refs:[{doc:'b',number:8},{doc:'d',number:17}],attempts:[]};
+  keepWorksheet(s,w);keepWorksheet(s,w);assert.equal(s.worksheets.length,1);
+  const first=markWorksheet(s,id,'w1','',[2],false);assert.equal(first.confirmed,false);assert.equal(s.events[0].q,'d#17');
+  const backup=structuredClone(s.worksheets);
+  const final=markWorksheet(s,id,'w1',first.revision,[2],true);assert.equal(final.confirmed,true);
+  assert.equal(s.events.length,1);assert.equal(s.sessions.filter(a=>a.solvedAt).length,0);
+  assert.equal(s.reviews.length,1);assert.equal(mergeWorksheets(backup,s.worksheets,new Map())[0].attempts[0].revision,final.revision);
+  markWorksheet(s,id,'w2','',[1],true);assert.deepEqual(s.events.map(e=>e.q),['d#17','b#8']);assert.equal(w.attempts.length,2);
+  assert.throws(()=>markWorksheet(s,id,'w2','stale',[],false));assert.throws(()=>markWorksheet(s,id,'w3','',[3],false));
+});
+
+test('reconstructed mock papers deduplicate different forms and exclude answers under review and already solved groups',async()=>{
+  const p={id:'p',pdfHash:'pdf1',exam:'국가직 9급',subject:'행정학',year:'2025'},other={...p,id:'p2',pdfHash:'pdf2'};
+  const rows=(id,group,n,status='공개 정답')=>({id:id+'-Q'+n,number:n,parts:['','가상'+group,''],group,status});
+  const data={p:[rows('p','g',1),rows('p','h',2),rows('p','f',3,'검토 필요')],p2:[rows('p2','g',2),rows('p2','j',1)]};
+  const s=initial();s.officialPapers=[p,other];s.documents=[{id:'my',hash:p.pdfHash,officialPaperId:'p'}];s.events=[{q:'my#1',number:1}];
+  const selected=await selectMock(s,{subjects:['행정학'],per:25,from:'2020',to:'2026',unseen:true,excludePrinted:true},p=>data[p.id]);
+  assert.deepEqual(selected.selected.map(i=>i.key).sort(),['행정학|group:h','행정학|group:j']);
 });

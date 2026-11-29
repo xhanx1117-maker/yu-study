@@ -1,5 +1,5 @@
 import {openZip} from './archive-zip.js';
-import {change, exclusive, get, hash, state} from './db.js';
+import {change, exclusive, get, digestBytes, state} from './db.js';
 import {bankHashes, bankSource, checkCatalog, checkQuestions, mergeCatalog} from './official-model.js';
 import {materialKind} from './materials.js';
 
@@ -30,10 +30,12 @@ export async function importBank(file, progress = () => {}) {
           if (!isQuestions && (verified.has(key) || files.has(key))) continue;
           const existing = await get('files',key);
           const blob = existing || await byPath.get('assets/' + key).blob(isQuestions?'application/json':'application/pdf');
-          if (await hash(blob) !== key) throw Error('문제은행 원본 해시 불일치 · ' + p.title);
-          if (isQuestions) checkQuestions(p,JSON.parse(await blob.text()));
-          else if (!(await blob.slice(0,1024).text()).includes('%PDF-')) throw Error('문제은행 PDF 형식 오류');
-          if (!existing) files.set(key,blob);
+          const bytes=await blob.arrayBuffer(),decoder=new TextDecoder();
+          if (await digestBytes(bytes) !== key) throw Error('문제은행 원본 해시 불일치 · ' + p.title);
+          if (isQuestions) checkQuestions(p,JSON.parse(decoder.decode(bytes)));
+          else if (!decoder.decode(new Uint8Array(bytes,0,Math.min(1024,bytes.byteLength))).includes('%PDF-')) throw Error('문제은행 PDF 형식 오류');
+          // Files providers can release a picked ZIP after its input is reset.
+          if (!existing) files.set(key,new Blob([bytes],{type:isQuestions?'application/json':'application/pdf'}));
           verified.add(key);
         }
       }
@@ -48,6 +50,21 @@ export async function bankQuestions(paper) {
   const blob = await get('files',paper.contentHash);
   if (!blob) throw Error('저장된 문항 자료가 없습니다. 전체 백업을 확인하세요.');
   return checkQuestions(paper,JSON.parse(await blob.text()));
+}
+
+function linkOfficialAnswer(s,doc,paper){
+  if(!paper.answerHash||doc.answerId||doc.answerIds!==undefined||doc.autoLink===false)return;
+  let answer=s.documents.find(d=>d.hash===paper.answerHash);
+  if(answer&&(answer.deleted||materialKind(answer)!=='정답지'||answer.autoLink===false||answer.authority==='비공식'))return;
+  if(!answer){
+    const peers=s.officialPapers.filter(p=>p.answerHash===paper.answerHash);
+    const subs=[...new Set(peers.map(p=>p.subject))],forms=[...new Set(peers.map(p=>p.form))];
+    answer={id:crypto.randomUUID(),hash:paper.answerHash,created:new Date().toISOString(),title:paper.year+' '+paper.exam+' 공식 최종 정답',
+      subject:paper.subject,year:paper.year,exam:paper.exam,count:paper.count,type:'정답지',combined:subs.length>1,answerSubjects:subs,
+      forms,answerEdition:'최종',authority:'공식',classificationLocked:true,officialAnswer:true};
+    s.documents.push(answer);
+  }
+  doc.answerIds=[answer.id];
 }
 
 export async function registerBankPaper(paper) {
@@ -69,6 +86,7 @@ export async function registerBankPaper(paper) {
         throw Error('여러 시험이 이 PDF를 공유합니다. 기존 풀이 기록은 자료실에서 여세요.');
       }
       existing.officialPaperId = paper.id;
+      linkOfficialAnswer(s,existing,paper);
       opened = existing.id;
       return;
     }
@@ -77,6 +95,7 @@ export async function registerBankPaper(paper) {
       subject:paper.subject,exam:paper.exam,year:paper.year,form:paper.form,count:paper.count,
       filename:paper.title+' '+paper.form+'.pdf',type:'기출문제지',classificationLocked:true,countLocked:true,favorite:false});
     s.sessions.push({id:session,doc:id,date:created});
+    linkOfficialAnswer(s,s.documents.find(d=>d.id===id),paper);
     if (!s.examTypes.includes(paper.exam)) s.examTypes.push(paper.exam);
     opened = id;
   });
