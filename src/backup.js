@@ -1,3 +1,5 @@
+import {identity,conflict} from './exam-identity.js';
+import {materialKind} from './materials.js';
 import {restoreStudy,verifyStudyRows,revisionKey} from './study-store.js';
 import {mergeEvidence} from './link-evidence.js';
 import {get,change,hash,digestBytes,transaction,exclusive,entries} from './db.js';
@@ -69,17 +71,21 @@ export function checkInventory(raw){
   if(raw?.format!=='yu-study-inventory'||raw.version!==1||raw.project!==projectId||!Array.isArray(raw.hashes)||raw.hashes.some(k=>typeof k!=='string'||!/^[0-9a-f]{64}$/.test(k)))throw Error('현재 프로젝트에서 만든 받는 기기의 파일 목록을 선택하세요.');
   return new Set(raw.hashes);
 }
-function mergeRecords(existing,incoming,choices){
+function mergeRecords(existing,incoming,choices,map){
   mergeEdits(existing,incoming,'archive','프로젝트',choices);
   if(incoming.officialPapers)existing.officialPapers=mergeCatalog(existing.officialPapers||[],incoming.officialPapers);
   if(incoming.bankTags)existing.bankTags=mergeTags(existing.bankTags||[],incoming.bankTags,choices);
-  const byHash=new Map(),byId=new Map(existing.documents.map(d=>[d.id,d])),map=new Map(),matches=new Map();
+  const byHash=new Map(),byId=new Map(existing.documents.map(d=>[d.id,d])),matches=new Map();
   for(const doc of existing.documents){if(!byHash.has(doc.hash))byHash.set(doc.hash,[]);byHash.get(doc.hash).push(doc)}
   for(const d of incoming.documents){
     if(byId.has(d.id)&&byId.get(d.id).hash!==d.hash)throw Error('같은 자료 ID의 원본이 서로 달라 병합을 중단했습니다.');
     const peers=byHash.get(d.hash)||[],sameId=byId.get(d.id);
-    const compatible=peers.filter(p=>p.officialPaperId===d.officialPaperId||(p.subject===d.subject&&
-      (!p.year||!d.year||p.year===d.year)&&(!p.form||!d.form||p.form===d.form)&&(!p.officialPaperId||!d.officialPaperId)));
+    const compatible=peers.filter(p=>{
+      if(p.officialPaperId&&d.officialPaperId)return p.officialPaperId===d.officialPaperId;
+      if(materialKind(p)!==materialKind(d)||p.subject!==d.subject)return false;
+      if((p.countKnown||p.countLocked)&&(d.countKnown||d.countLocked)&&p.count!==d.count)return false;
+      return !conflict(identity(p),identity(d));
+    });
     const exact=d.officialPaperId&&compatible.find(p=>p.officialPaperId===d.officialPaperId);
     const local=sameId||exact||(compatible.length===1?compatible[0]:null);
     matches.set(d.id,local);map.set(d.id,local?.id||d.id);
@@ -231,7 +237,8 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         const current=raw||initial();
         read(meta.get(revisionKey),revision=>{if(revision!==before.revision)throw Error('복원 중 학습 기록이 변경되었습니다. 다시 시도해 주세요.')});
         if(JSON.stringify(current)!==before.archive)throw Error('복원 중 다른 창에서 자료가 바뀌었습니다. 다시 시도해 주세요.');
-        const next=merge?mergeRecords(current,incoming,choices):reconcilePurged(incoming,current.purgedAttempts);
+        const remap=new Map(incoming.documents.map(d=>[d.id,d.id]));
+        const next=merge?mergeRecords(current,incoming,choices,remap):reconcilePurged(incoming,current.purgedAttempts);
         if(!merge){
           meta.delete('drive:sync-state');
           const keep=new Set(keys);meta.delete('library:recent');for(const d of current.documents)meta.delete('reader:'+d.id);
@@ -239,9 +246,9 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
           for(const d of current.documents)if(d.externalRegions)meta.delete(externalKey(d));
         }
         if(viewer){
-          const byHash=new Map(next.documents.map(d=>[d.hash,d.id])),remap=new Map(incoming.documents.map(d=>[d.id,byHash.get(d.hash)]));
+          const hashForId=new Map(next.documents.map(d=>[d.id,d.hash]));
           for(const p of Array.isArray(viewer.positions)?viewer.positions:[]){
-            const id=remap.get(p?.id);if(!id||byHash.get(p.hash)!==id||!Number.isInteger(p.page)||p.page<1||![1,1.5,2].includes(p.zoom))continue;
+            const id=remap.get(p?.id);if(!id||hashForId.get(id)!==p.hash||!Number.isInteger(p.page)||p.page<1||![1,1.5,2].includes(p.zoom))continue;
             const value={id,hash:p.hash,page:p.page,zoom:p.zoom,x:Math.max(0,+p.x||0),y:Math.max(0,+p.y||0),windowY:Math.max(0,+p.windowY||0)};
             if(merge)read(meta.getKey('reader:'+id),key=>{if(!key)meta.put(value,'reader:'+id)});else meta.put(value,'reader:'+id);
           }
@@ -251,7 +258,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
           });
         }
         for(const k of keys)meta.delete(stage+k);
-        restoreStudy(studyLog,read,next,incoming,studyRows,merge,()=>{meta.put(crypto.randomUUID(),revisionKey);meta.put(next,'archive')});
+        restoreStudy(studyLog,read,next,incoming,studyRows,merge,remap,()=>{meta.put(crypto.randomUUID(),revisionKey);meta.put(next,'archive')});
       }));
       return true;
     }finally{await cleanRestoreStage()}

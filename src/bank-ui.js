@@ -16,6 +16,14 @@ function questionView(q) {
     '</p><small>'+esc([q.source,q.crosscheck,...q.warnings].filter(Boolean).join(' · '))+'</small></details></article>';
 }
 
+export async function showRelated(box,p,question,openReader,active=()=>box.isConnected){
+    box.textContent='같은 과목의 다른 시험을 확인하는 중…';
+    const {relatedQuestions}=await import('./bank-search.js');
+    const hits=await relatedQuestions(await state(),p,question,active);if(!active())return;
+    box.innerHTML=hits.length?hits.map((h,i)=>'<button class="bank-row" data-related="'+i+'"><strong>'+esc(h.paper.title)+' · '+h.number+'번</strong><small>'+esc(h.reason)+'</small></button>').join(''):'<p class="sub">다른 시험에서 같은 개념을 뒷받침할 문항을 찾지 못했습니다.</p>';
+    box.onclick=guard(e=>{const b=e.target.closest('[data-related]');if(b){const item=hits[+b.dataset.related];return showPaper(item.paper,openReader,item.number)}});
+}
+
 export async function showPaper(p,openReader,initialNumber) {
   const rows=await bankQuestions(p);
   const dialog=modal('<h2>'+esc(p.title)+'</h2><p class="sub">'+esc(p.sourceExam)+' · '+esc(p.form||'미상')+
@@ -29,13 +37,9 @@ export async function showPaper(p,openReader,initialNumber) {
   select.value=String(initialNumber||rows[0].number);
   const draw=()=>{$('#bank-question',dialog).innerHTML=questionView(rows.find(q=>q.number===Number(select.value)))};
   select.onchange=()=>{draw();$('#related-results',dialog).replaceChildren()};draw();
-  $('#bank-related',dialog).onclick=guard(async()=>{
-    const box=$('#related-results',dialog),n=Number(select.value),active=()=>dialog.isConnected&&select.value===String(n);
-    box.textContent='같은 과목의 다른 시험을 확인하는 중…';
-    const {relatedQuestions}=await import('./bank-search.js');
-    const hits=await relatedQuestions(await state(),p,rows.find(q=>q.number===n),active);if(!active())return;
-    box.innerHTML=hits.length?hits.map((h,i)=>'<button class="bank-row" data-related="'+i+'"><strong>'+esc(h.paper.title)+' · '+h.number+'번</strong><small>'+esc(h.reason)+'</small></button>').join(''):'<p class="sub">다른 시험에서 같은 개념을 뒷받침할 문항을 찾지 못했습니다.</p>';
-    box.onclick=guard(e=>{const b=e.target.closest('[data-related]');if(b){const item=hits[+b.dataset.related];return showPaper(item.paper,openReader,item.number)}});
+  $('#bank-related',dialog).onclick=guard(()=>{
+    const n=Number(select.value),box=$('#related-results',dialog);
+    return showRelated(box,p,rows.find(q=>q.number===n),openReader,()=>box.isConnected&&select.value===String(n));
   });
   $('#bank-classify',dialog).onclick=guard(async()=>{
     const q=rows.find(q=>q.number===Number(select.value)),s=await state(),old=s.bankTags?.find(t=>t.id===q.id);

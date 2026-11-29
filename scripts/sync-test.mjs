@@ -99,5 +99,24 @@ try{
   await c.getByRole('heading',{name:'학습 서재'}).waitFor();assert.equal((await snapshot(c)).docs,0);
   await settings(c,'projects');await c.locator('.project-list .row').filter({hasText:'9급 일반행정'}).getByRole('button',{name:'열기'}).click();
   await c.getByRole('heading',{name:'학습 서재'}).waitFor();assert.equal((await snapshot(c)).docs,2);
+  // Two booklets may share one PDF. Check both IDs, positions and history after merging twice.
+  async function shared(page,forms){
+    return page.evaluate(async forms=>{
+      const {change,hash,putMeta}=await import('/proof-src/db.js'),{saveGrade}=await import('/proof-src/paper-grading.js');
+      const blob=new Blob(['shared synthetic booklets'],{type:'application/pdf'}),k=await hash(blob);
+      await change(s=>{for(const [id,form] of forms){const d={id,form,title:'동일 파일 책형 '+form,hash:k,type:'시험지',subject:'행정학',exam:'국가직 9급',year:'2026',count:2};
+        s.documents.push(d);s.sessions.push({id:'round-'+id,doc:id});saveGrade(s,d,'round-'+id,[1],{finish:true});
+      }},[[k,blob]]);
+      for(const [id,form] of forms)await putMeta('reader:'+id,{id,hash:k,page:form==='가'?1:2,zoom:1,x:0,y:0,windowY:0});
+    },forms);
+  }
+  await shared(a,[['a-first','가'],['a-second','나']]);await shared(b,[['b-first','가']]);await settings(a,'file-sync');
+  const booklets=await saveFile(a,'#backup');await settings(b,'file-sync');await merge(b,booklets);await merge(b,booklets);
+  const linked=await b.evaluate(async()=>{
+    const {state,get}=await import('/proof-src/db.js'),{queryStudy}=await import('/proof-src/study-query.js'),s=await state();
+    const ids=s.documents.filter(d=>d.form).map(d=>d.id).sort(),rows=await queryStudy('2000-01-01','2099-12-31');
+    return {ids,position:(await get('meta','reader:a-second'))?.page,rows:rows.filter(r=>r.kind==='wrong'&&r.session.startsWith('round-a-')).map(r=>[r.session,r.doc]).sort()};
+  });
+  assert.deepEqual(linked,{ids:['a-second','b-first'],position:2,rows:[['round-a-first','b-first'],['round-a-second','a-second']]});
   assert.deepEqual(errors,[]);console.log('PASS: file inventory, differential/records-only exchange, missing sources, duplicate replay, divergent edits, OAuth UI + simulated Drive REST on three isolated devices, project isolation');
 }finally{await Promise.all(contexts.map(c=>c.close()));driveServer.close();server.close()}

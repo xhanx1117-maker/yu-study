@@ -167,6 +167,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts && npm run build
+      - name: Verify 30000 structured questions, 6000 notes and 3000 stored worksheets
+        run: node scripts/resources-bench.mjs
       - name: Measure daily history, route memory and interaction frames for up to 3000 papers
         run: node scripts/study-bench.mjs
         env:

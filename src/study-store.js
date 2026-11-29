@@ -94,11 +94,9 @@ function clearCompletion(archive,attempt){
   const doc=archive.documents.find(d=>d.id===attempt.doc);
   if(doc?.session===attempt.id&&doc.studyState==='풀이 완료')delete doc.studyState;
 }
-export function restoreStudy(store,read,archive,incoming,provided,merge,onReady){
+export function restoreStudy(store,read,archive,incoming,provided,merge,remap,onReady){
   const rows=new Map(provided.map(r=>[r.id,r]));
   for(const row of legacyRows(incoming,new Set(rows.keys())))rows.set(row.id,row);
-  const sources=new Map(archive.documents.map(d=>[d.hash,d.id]));
-  const remap=new Map(incoming.documents.map(d=>[d.id,sources.get(d.hash)||d.id]));
   const attempts=new Map(archive.sessions.map(a=>[a.id,a])),cancelled=new Set(),dates=new Map();
   const questions=new Set(),sessions=new Set();
   const items=[...rows.values()].map(source=>{

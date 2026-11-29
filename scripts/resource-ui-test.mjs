@@ -9,7 +9,7 @@ import {testServer} from './test-server.mjs';
 
 const server=testServer({sourceModules:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port,webKit=process.env.YU_TEST_ENGINE==='webkit';
-const browser=await (webKit?webkit:chromium).launch({headless:true,...(!webKit&&{executablePath:process.env.YU_BROWSER})});
+const browser=await (webKit?webkit:chromium).launchPersistentContext('',{headless:true,viewport:{width:820,height:1180},hasTouch:true,acceptDownloads:true,...(!webKit&&{executablePath:process.env.YU_BROWSER})});
 const target=process.env.YU_CAPTURE_DIR;
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const pdf=await fixturePaper(5),paperId='PRB-1234567890ABCDEF';
@@ -18,7 +18,7 @@ const raw=Buffer.from(JSON.stringify(questions));
 const p={id:paperId,examId:'EXM-2026-01',subjectCode:'01',subjectName:'행정학개론',subject:'행정학',year:'2026',exam:'국가직 9급',sourceExam:'가상 시험',form:'가',count:5,available:5,title:'2026 행정학 · 정책평가 연습',pdfHash:hash(pdf),contentHash:hash(raw),answerHash:''};
 const panels=['home','library','management','notebook','history','reader','grading','answers','explanations','weakness','worksheet','mock','cards','settings','sync'];
 try{
-  const page=await browser.newPage({viewport:{width:820,height:1180},hasTouch:true});page.setDefaultTimeout(20000);
+  const page=await browser.newPage();page.setDefaultTimeout(20000);
   const errors=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
   await page.goto(origin+'/yu-study/proof.html');
   await page.evaluate(async({p,questions,pdf})=>{
@@ -56,7 +56,13 @@ try{
     await page.locator('#resource-audit').click();await page.locator('#res-diagnostic').waitFor();assert.match(await page.locator('#modal').innerText(),/기존 원본 연결 1개/);await shot('management');await close();
     await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();await shot('answers');
     if(width===820){const dl=await saved(page,'#res-print');assert.ok((await PDFDocument.load(await readFile(await dl.path()))).getPageCount()>0)}
-    await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);await shot('explanations');await close();
+    await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);await shot('explanations');
+    if(width===820){
+      await page.locator('#res-related').click();await page.locator('#res-related-list').getByText(/찾지 못했습니다/).waitFor();
+      await page.locator('[data-note-card]').first().click();await page.locator('#note-title').fill('연습 진단 카드');await page.locator('#note-save').click();
+      await page.locator('#res-number').waitFor();
+    }
+    await close();
     await page.locator('[data-doc="paper-old"]').click();await page.locator('[data-n="2"]').waitFor();await page.locator('.paper canvas').waitFor();await shot('reader');
     await page.locator('#edit-mark').click();await page.locator('#mark-reason').waitFor();await shot('grading');await close();
     await nav(2);await page.getByRole('heading',{name:'오답노트',exact:true}).waitFor();await shot('notebook');

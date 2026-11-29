@@ -1,6 +1,7 @@
 import {esc,modal,guard,notice} from './ui.js';
 import {state,get} from './db.js';
 import {download} from './backup.js';
+import {themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
 import {resourcesFor,summaries,fillSummaries,verifyOrders} from './resource-store.js';
 import {materialIndex,materialKind} from './materials.js';
@@ -44,6 +45,7 @@ export async function showResource(d,mode,open,initial=0){
   const localIds=new Set([d.id,...(p?index.members.get(p.id)||[]:[]).map(doc=>doc.id)]);
   const attempts=s.sessions.filter(a=>localIds.has(a.doc)&&a.grading).sort((a,b)=>b.grading.updated.localeCompare(a.grading.updated));
   const available=Array.from({length:p?.count||d.count},(_,i)=>i+1);
+  const themeList=new Map(themes({schemaVersion:1,books:s.books}).map(t=>[t.id,t]));
   const caption=[(p||d).year,(p||d).subject,form&&form+'책형'].filter(Boolean).join(' · ');
   const panel=modal('<small class="section-meta">'+esc(caption)+'</small><h2>'+esc(title)+'</h2><div class="resource-tabs">'+
     (p?'<button data-section="answers">정답표</button>':'')+'<button data-section="notes">문항별 해설</button></div><div id="res-body"></div>');
@@ -61,18 +63,29 @@ export async function showResource(d,mode,open,initial=0){
     }else{
       const q=byNum.get(number),items=[...(notes.get(number)?.values()||[])];
       const last=attempts.find(a=>a.grading.confirmed||a.grading.wrong.includes(number)||a.grading.details?.[number]);
-      const mark=last?.grading.details?.[number];
+      const mark=last?.grading.details?.[number],tag=q&&s.bankTags?.find(t=>t.id===q.id);
+      const local=s.questions.find(t=>t.number===number&&localIds.has(t.doc)),theme=themeList.get(tag?.theme||local?.theme);
+      const labels=[theme&&[theme.number,theme.title].filter(Boolean).join(' '),tag?.concept,tag?.difficulty].filter(Boolean);
       body.innerHTML='<label>문항 선택<select id="res-number">'+available.map(n=>'<option value="'+n+'" '+(n===number?'selected':'')+'>'+n+'번'+(notes.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
+        (labels.length?'<p class="section-meta">'+esc(labels.join(' · '))+'</p>':'')+
         (q?'<article class="question-read"><h3>'+number+'번</h3>'+q.parts.slice(0,3).filter(Boolean).map(t=>'<p>'+esc(t)+'</p>').join('')+
         '<ol>'+q.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+esc(t)+'</li>':'').join('')+'</ol><p class="answer-line">'+esc(q.status)+' · '+esc(q.answer||'미확보')+'</p></article>':'')+
         (last?'<p>내 최근 기록 · '+esc(last.grading.wrong.includes(number)?'오답':mark?.state||(last.grading.confirmed?'정답':'미채점'))+(mark?.choice?' · 내가 고른 '+esc(mark.choice)+'번':' · 선택 선지 미기록')+(mark?.reason?' · '+esc(mark.reason):'')+'</p>':'')+
-        (items.length?items.map(n=>'<article class="insight-row"><small>'+esc(n.origin||'사용자')+' · '+(n.verified?'검토 완료':'검토 전')+'</small><h3>'+esc(n.title)+'</h3><p>'+esc(n.body)+'</p>'+
+        (items.length?items.map((n,i)=>'<article class="insight-row"><small>'+esc(n.origin||'사용자')+' · '+(n.verified?'검토 완료':'검토 전')+'</small><h3>'+esc(n.title)+'</h3><p>'+esc(n.body)+'</p>'+
           (n.options||[]).map(o=>'<p><b>'+o.number+'번 '+esc(o.ox)+'</b>　'+esc(o.reason)+'</p>').join('')+
           (n.law?'<p>시험 당시 · '+esc(n.law.atExam||'미입력')+'</p><p>현행 · '+esc(n.law.current||'미확인')+'</p><small>'+esc(n.law.status)+' · '+esc(n.law.checkedAt||'검증일 미기록')+'</small>':'')+
-          [...(n.asOf?['기준일 '+n.asOf]:[]),...(n.sources||[])].map(t=>'<small class="source-line">'+esc(t)+'</small>').join('')+'</article>').join(''):'<p class="empty">이 문항에 저장한 해설이 없습니다.</p>')+
-        '<div class="row">'+(q?'<button id="res-exchange">ChatGPT 해설 요청·등록</button>':'')+(notes.size?'<button id="res-print">저장된 해설 A4 PDF</button>':'')+'</div>';
+          [...(n.asOf?['기준일 '+n.asOf]:[]),...(n.sources||[])].map(t=>'<small class="source-line">'+esc(t)+'</small>').join('')+'<button data-note-card="'+i+'">개념카드로 저장</button></article>').join(''):'<p class="empty">이 문항에 저장한 해설이 없습니다.</p>')+
+        '<div class="row">'+(q?'<button id="res-exchange">ChatGPT 해설 요청·등록</button><button id="res-related">관련 기출 찾기</button>':'')+(notes.size?'<button id="res-print">저장된 해설 A4 PDF</button>':'')+'</div><div id="res-related-list" role="status"></div>';
       body.querySelector('#res-number').onchange=e=>{number=Number(e.target.value);display()};
       const print=body.querySelector('#res-print');if(print)print.onclick=guard(()=>printEntries(title+' '+(form||'')+' 문항별 해설',[...notes].sort(([a],[b])=>a-b).flatMap(([n,items])=>[...items.values()].map(item=>({heading:n+'번 · '+item.title,lines:noteLines(item)})))));
+      for(const button of body.querySelectorAll('[data-note-card]'))button.onclick=guard(async()=>{
+        const note=items[Number(button.dataset.noteCard)],{openNoteEditor}=await import('./exchange-ui.js');
+        openNoteEditor({...note,subjects:note.subjects?.length?note.subjects:[d.subject]},true,()=>showResource(d,'notes',open,number));
+      });
+      const related=body.querySelector('#res-related');if(related)related.onclick=guard(async()=>{
+        const box=body.querySelector('#res-related-list'),{showRelated}=await import('./bank-ui.js');
+        await showRelated(box,p,q,open,()=>box.isConnected&&box.closest('dialog')?.open);
+      });
       const exchange=body.querySelector('#res-exchange');if(exchange)exchange.onclick=guard(async()=>{const {openExchange,officialSource}=await import('./exchange-ui.js');await openExchange([officialSource(p,q)])});
     }
   }

@@ -24,11 +24,21 @@ async function storedArchive(page,seed=false){
         const second={...q,id:q.doc+'#2',number:2};s.questions.push(second);
         s.removedMistakes=[{id:'fiction-trash',date:s.events[0].date,events:[{...s.events[0],id:q.doc+'-trashed',instance:crypto.randomUUID(),q:second.id,number:2}]}];
         s.reviews.push({id:'fiction-review',q:q.id,date:s.events[0].date,status:'부분 이해'});
-        await new Promise((resolve,reject)=>{const tx=db.transaction('meta','readwrite');tx.objectStore('meta').put(s,'archive');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)});
+        const modern=db.objectStoreNames.contains('studyLog');
+        const rows=modern?await read(db.transaction('studyLog').objectStore('studyLog').getAll()):[];
+        await new Promise((resolve,reject)=>{
+          const tx=db.transaction(modern?['meta','studyLog']:['meta'],'readwrite');tx.objectStore('meta').put(s,'archive');
+          if(modern){
+            const event=s.removedMistakes[0].events[0],original=rows.find(row=>row.kind==='wrong'&&row.q===q.id);
+            tx.objectStore('studyLog').put({...original,id:'wrong:'+event.instance,q:second.id,number:second.number});
+          }
+          tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+        });
       }
       const file=await read(db.transaction('files').objectStore('files').get(s.documents[0].hash));
       const bytes=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
-      return {archive:s,original:[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join(''),database:db.version};
+      const log=db.objectStoreNames.contains('studyLog')?await read(db.transaction('studyLog').objectStore('studyLog').getAll()):null;
+      return {archive:s,log,original:[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join(''),database:db.version};
     }finally{db.close()}
   },seed);
 }
@@ -83,7 +93,9 @@ if(previous){
   });
 }
 const after=await storedArchive(reopened);
-assert.equal(before.database,previous?1:2);assert.equal(after.database,2);
+const previousSchema=previous&&['0.4.1','0.6.1'].includes(process.env.YU_PREVIOUS_VERSION||'0.4.1')?1:2;
+assert.equal(before.database,previousSchema);assert.equal(after.database,2);
+if(before.log)assert.deepEqual(after.log,before.log);
 assert.deepEqual(after.archive,before.archive);assert.equal(after.original,before.original);
 if(previous){
   await reopened.getByRole('button',{name:'오답노트',exact:true}).click();await reopened.locator('#study-log').click();
@@ -100,7 +112,7 @@ if(previous){
 // Chromium also exercises the browser's offline flag.
 const closed=new Promise(resolve=>server.close(resolve));server.closeAllConnections();await closed;
 await assert.rejects(fetch(address));
-if(engine===chromium)await context.setOffline(true);
+if(engine===chromium&&process.platform!=='win32')await context.setOffline(true);
 const offlineResponse=await reopened.reload();assert.equal(offlineResponse.fromServiceWorker(),true);
 await reopened.getByRole('heading',{name:'학습 서재'}).waitFor();await reopened.getByRole('button',{name:'오답노트',exact:true}).click();await reopened.locator('[data-detail]').first().click();await reopened.locator('.crops canvas').waitFor();assert.deepEqual(pageErrors,[]);console.log('PASS: import, auto crop, session, notebook rendering, A4 PDF file, full backup and restore, app update, origin stopped, service-worker reload and PDF rendering.');
 }finally{await browser?.close();if(server.listening)server.close();clearTimeout(deadline)}})().catch(e=>{console.error(e);process.exitCode=1});
