@@ -4,9 +4,10 @@ import {bindTabSwipe} from './tab-swipe.js';
 import {recentViews,recentGroups,clearRecent} from './reader-memory.js';
 import {linkEditor} from './link-editor.js';
 import {navigation} from './navigation.js';
-import {materialKind,lawFlags,mixedType} from './materials.js';
+import {materialKind,materialIndex,lawFlags,mixedType} from './materials.js';
 import {classifyExam} from './exam-catalog.js';
 import {paperDisplayTitle} from './library-labels.js';
+import {classificationStamp} from './classification-review.js';
 import {subjects,themes} from './model.js';
 import {mountLibrary,resetLibrary,leaveLibraryTrash,confirmTrash,librarySnapshot,restoreLibrary} from './library-ui.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
@@ -316,8 +317,12 @@ async function imports(files){
   }
   await next();
 }
-function editDoc(s,d){const stat=studyStats(s).get(d.id);modal('<h2>자료 관리</h2>'+fields(d,s)+extraFields(d,s,stat)+action('apply','변경 저장','primary')+action('fav',d.favorite?'즐겨찾기 해제':'즐겨찾기 추가')+action('remove',d.deleted?'복구':'휴지통으로 이동'),{protectEdits:true});const links=$('#doc-links')?linkEditor($('#doc-links'),d,s.documents):null;markModalSaved();async function modify(fn){await change(v=>fn(v.documents.find(x=>x.id===d.id),v));$('#modal').close();await show()}
- on('apply',()=>{const a=values();if(materialKind(d)==='문제지'&&materialKind(a)!=='문제지'&&stat?.attempts&&!confirm('자료 유형을 변경하고 연결된 오답 이력 '+stat.attempts+'회를 보존할까요?'))return;return modify((x,v)=>{if(v.questions.some(q=>q.doc===x.id&&q.number>a.count))throw Error('기록된 문항 번호보다 문항 수를 줄일 수 없습니다.');changeDocumentSubject(v,x,a.subject);if(x.count!==a.count)x.countLocked=true;
+function editDoc(s,d,recommendation){const stat=studyStats(s).get(d.id);modal('<h2>자료 관리</h2>'+(recommendation?'<p>원본 PDF를 대조해 찾은 분류 후보입니다. 저장을 누르기 전에는 기존 자료가 바뀌지 않습니다.</p>':'')+fields({...d,...recommendation},s)+extraFields({...d,...recommendation},s,stat)+action('apply','변경 저장','primary')+action('fav',d.favorite?'즐겨찾기 해제':'즐겨찾기 추가')+action('remove',d.deleted?'복구':'휴지통으로 이동'),{protectEdits:true});const links=$('#doc-links')?linkEditor($('#doc-links'),d,s.documents):null;markModalSaved();async function modify(fn){await change(v=>{
+   const current=v.documents.find(x=>x.id===d.id);
+   if(!current||recommendation&&classificationStamp(current)!==classificationStamp(d))throw Error('자료가 바뀌었습니다. 다시 검토해 주세요.');
+   return fn(current,v);
+ });$('#modal').close();await show()}
+ on('apply',()=>{const a=values();if(materialKind(d)==='문제지'&&materialKind(a)!=='문제지'&&stat?.attempts&&!confirm('자료 유형을 변경하고 연결된 오답 이력 '+stat.attempts+'회를 보존할까요?'))return;return modify((x,v)=>{const oldLinks=recommendation?materialIndex(v.documents).groups:null;if(v.questions.some(q=>q.doc===x.id&&q.number>a.count))throw Error('기록된 문항 번호보다 문항 수를 줄일 수 없습니다.');changeDocumentSubject(v,x,a.subject);if(x.count!==a.count)x.countLocked=true;
     Object.assign(x,a);x.grade=$('#doc-grade').value.trim();x.round=$('#doc-round').value.trim();x.date=$('#doc-date').value;x.form=$('#doc-form').value.trim();x.agency=$('#doc-agency').value.trim();
     if($('#doc-reviewed').checked)x.reviewReasons=[];
     x.rank=$('#doc-rank').value.trim();x.recruitmentYear=$('#doc-recruit').value.trim();
@@ -327,7 +332,16 @@ function editDoc(s,d){const stat=studyStats(s).get(d.id);modal('<h2>자료 관�
     if(['subject','type','exam','year','round','form','agency','rank','date','grade','recruitmentYear'].some(k=>(x[k]||'')!==(d[k]||''))||$('#doc-reviewed').checked)x.classificationLocked=true;
     if(links)links(x);
     if(studyState(x,stat)!==$('#doc-study').value)setStudy(v,x,$('#doc-study').value);
-    if(a.exam&&!v.examTypes.includes(a.exam))v.examTypes.push(a.exam)})});on('fav',()=>modify(x=>{x.favorite=!x.favorite}));on('remove',()=>{if(d.deleted||confirmTrash([d],s))return modify(x=>{x.deleted=!x.deleted})})}
+    if(a.exam&&!v.examTypes.includes(a.exam))v.examTypes.push(a.exam);
+    if(oldLinks){
+      const nextLinks=materialIndex(v.documents).groups;
+      for(const [id,old] of oldLinks)for(const kind of ['answers','solutions']){
+        if(!old[kind].length)continue;
+        const next=nextLinks.get(id)?.[kind]||[];
+        if(old[kind][0].id!==next[0]?.id||old[kind].some(record=>!next.some(match=>match.id===record.id)))
+          throw Error('기존 정답 또는 해설 연결이 바뀔 수 있어 이 추천을 저장하지 않았습니다.');
+      }
+    }})});on('fav',()=>modify(x=>{x.favorite=!x.favorite}));on('remove',()=>{if(d.deleted||confirmTrash([d],s))return modify(x=>{x.deleted=!x.deleted})})}
 function extraFields(d,s,stat){
  const val=(id,label,value)=>'<label>'+label+'<input id="'+id+'" value="'+esc(value)+'"></label>';
  const kind=materialKind(d);
@@ -339,7 +353,7 @@ function extraFields(d,s,stat){
 async function settings(s,active){const ts=allThemes(s);
  const [space,{storageTools},{syncTools,readSyncStatus},{projectTools}]=await Promise.all([
    navigator.storage?.estimate?.(),import('./storage-ui.js'),import('./sync-ui.js'),import('./project-ui.js')]);
- const syncStatus=await readSyncStatus();if(!active())return;app.innerHTML='<div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>마이페이지</h1></div>'+'<p class="sub">기기 저장 · v0.13.2</p><dl class="diag-metrics profile-assets"><div><dt>등록 PDF</dt><dd>'+s.documents.filter(d=>!d.deleted).length+'</dd></div><div><dt>문제지 보관</dt><dd>'+(s.worksheets||[]).length+'</dd></div><div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl><h2 id="profile-settings">설정</h2>'+'<h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary>'+ts.filter(t=>t.book===b.id).map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join('')+'</details>').join('')+'<h2>전체 백업 및 복원</h2><p>최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p><p class="sub">사이트 데이터 삭제나 저장 공간 정리에 대비해 PDF가 포함된 ZIP을 파일 앱에 보관하세요.</p><div class="row">'+action('backup','전체 백업 저장','primary')+action('restore','백업 복원')+action('merge-restore','백업 병합')+action('persist','영속 저장 요청')+'</div><p>사용 중인 공간 · '+(space?Math.round(space.usage/1048576)+' MB':'확인 불가')+'</p>';
+ const syncStatus=await readSyncStatus();if(!active())return;app.innerHTML='<div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>마이페이지</h1></div>'+'<p class="sub">기기 저장 · v0.13.3</p><dl class="diag-metrics profile-assets"><div><dt>등록 PDF</dt><dd>'+s.documents.filter(d=>!d.deleted).length+'</dd></div><div><dt>문제지 보관</dt><dd>'+(s.worksheets||[]).length+'</dd></div><div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl><h2 id="profile-settings">설정</h2>'+'<h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary>'+ts.filter(t=>t.book===b.id).map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join('')+'</details>').join('')+'<h2>전체 백업 및 복원</h2><p>최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p><p class="sub">사이트 데이터 삭제나 저장 공간 정리에 대비해 PDF가 포함된 ZIP을 파일 앱에 보관하세요.</p><div class="row">'+action('backup','전체 백업 저장','primary')+action('restore','백업 복원')+action('merge-restore','백업 병합')+action('persist','영속 저장 요청')+'</div><p>사용 중인 공간 · '+(space?Math.round(space.usage/1048576)+' MB':'확인 불가')+'</p>';
  app.insertAdjacentHTML('beforeend','<details class="box" data-settings-panel="target"><summary>목표 시험 D-day</summary>'+targetFields(s.targetExam)+'</details>');
  const theme=document.createElement('label');theme.className='appearance-setting';theme.textContent='화면 모드';
  const select=document.createElement('select');select.id='appearance';for(const [value,text] of [['system','시스템 설정'],['light','라이트'],['dark','다크']])select.add(new Option(text,value));
