@@ -1,11 +1,11 @@
-name: Verify the published study app
+name: Verify published motion
 on:
   push:
     branches: [verify-pages-v0110]
 permissions:
   contents: read
 jobs:
-  live:
+  motion:
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
@@ -14,6 +14,9 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts
-      - run: node scripts/live-test.mjs
+      - run: npx playwright install --with-deps webkit
+      - run: |
+          node scripts/interaction-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/interaction-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome

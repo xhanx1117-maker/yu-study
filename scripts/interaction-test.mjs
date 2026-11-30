@@ -6,7 +6,7 @@ import {testServer} from './test-server.mjs';
 
 const engine=process.env.YU_TEST_ENGINE==='webkit'?webkit:chromium;
 const server=testServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const origin='http://127.0.0.1:'+server.address().port+'/yu-study/';
+const origin='https://xhanx1117-maker.github.io/yu-study/';
 // Offline installation is covered separately. Keep the compositor probe isolated
 // from hundreds of first-install cache requests on shared runners.
 const ctx=await engine.launchPersistentContext('',{headless:true,serviceWorkers:'block',viewport:{width:390,height:844},hasTouch:true,...(engine===chromium&&{executablePath:process.env.YU_BROWSER})});
@@ -16,11 +16,8 @@ try{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin);await page.locator('#home-search').waitFor();await page.bringToFront();
   const trace={},midpoints={};
-  // Mix valid CSS units as a release minifier can do on different hosts.
-  await page.evaluate(()=>{
-    const root=document.documentElement.style;
-    root.setProperty('--time-route','0.21s');root.setProperty('--time-fold','215ms');root.setProperty('--time-dialog','.24s');
-  });
+  console.log(engine.name()+' published CSS '+await page.evaluate(()=>JSON.stringify(Object.fromEntries(
+    ['route','fold','dialog'].map(k=>[k,getComputedStyle(document.documentElement).getPropertyValue('--time-'+k).trim()])))));
   if(folder)await mkdir(folder,{recursive:true});
   async function sample(name,button,selector,action='click'){
     const run=page.evaluate(async({button,selector,action,name})=>{
