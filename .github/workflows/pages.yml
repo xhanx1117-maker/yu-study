@@ -112,9 +112,11 @@ jobs:
           YU_TEST_ENGINE=webkit node scripts/study-test.mjs
           node scripts/motion-test.mjs
           YU_TEST_ENGINE=webkit node scripts/motion-test.mjs
+          node scripts/interaction-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/interaction-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome
-      - name: Check linked official resources, handouts and 15 screens
+      - name: Check linked official resources, handouts and 25 screens
         run: |
           node scripts/resource-ui-test.mjs
           YU_TEST_ENGINE=webkit node scripts/resource-ui-test.mjs
@@ -168,18 +170,18 @@ jobs:
           YU_PREVIOUS_DIST: deployed-v071/dist
       - uses: actions/checkout@v4
         with:
-          ref: a2be07a441a42cb7ee5ba907524d4a9c5f24e7ea
-          path: deployed-v0100
-      - name: Upgrade v0.10.0 with existing PDFs, notebook history and offline reader
+          ref: 074f1c95b1d4af3f152bd24082c5dadb5cc3bccf
+          path: deployed-v0101
+      - name: Upgrade v0.10.1 with existing PDFs, notebook history and offline reader
         run: |
-          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v0100/node_modules
-          npm --prefix deployed-v0100 run build
+          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v0101/node_modules
+          npm --prefix deployed-v0101 run build
           node scripts/browser-test.mjs
           YU_TEST_ENGINE=webkit node scripts/browser-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome
-          YU_PREVIOUS_VERSION: 0.10.0
-          YU_PREVIOUS_DIST: deployed-v0100/dist
+          YU_PREVIOUS_VERSION: 0.10.1
+          YU_PREVIOUS_DIST: deployed-v0101/dist
   performance:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -189,6 +191,10 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts && npm run build
+      - name: Measure notebook navigation, confirmed search and closed toolbar geometry
+        run: node scripts/design-bench.mjs
+        env:
+          YU_BROWSER: /usr/bin/google-chrome
       - name: Measure six diagnostic windows on 120000 graded answers
         run: node scripts/diagnosis-bench.mjs
       - name: Verify 30000 structured questions, 6000 notes and 3000 stored worksheets

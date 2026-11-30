@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {chromium,webkit} from 'playwright';
+import {testServer} from './test-server.mjs';
+
+const engine=process.env.YU_TEST_ENGINE==='webkit'?webkit:chromium;
+const server=testServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const origin='http://127.0.0.1:'+server.address().port+'/yu-study/';
+const ctx=await engine.launchPersistentContext('',{headless:true,viewport:{width:390,height:844},hasTouch:true,...(engine===chromium&&{executablePath:process.env.YU_BROWSER})});
+const folder=process.env.YU_MOTION_DIR;
+try{
+  const page=await ctx.newPage();page.setDefaultTimeout(10000);
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(origin);await page.locator('#home-search').waitFor();
+  const trace={};
+  if(folder)await mkdir(folder,{recursive:true});
+  async function sample(name,button,selector,action='click'){
+    const run=page.evaluate(async({button,selector,action})=>{
+      const frames=[],time=performance.now();
+      const q=()=>document.querySelector(selector);
+      function read(){
+        const node=q();if(!node)return;
+        const css=getComputedStyle(node),r=node.getBoundingClientRect();
+        frames.push({ms:Math.round(performance.now()-time),opacity:+(+css.opacity).toFixed(3),y:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m42.toFixed(2),h:+r.height.toFixed(1)});
+      }
+      read();if(action==='back')history.back();else document.querySelector(button).click();
+      while(performance.now()-time<600){await new Promise(requestAnimationFrame);read()}
+      return frames;
+    },{button,selector,action});
+    if(folder&&['popup-open','popup-close','fold-open','route'].includes(name)){
+      let n=0;const until=Date.now()+300;
+      do{await page.screenshot({path:path.join(folder,name+'-'+String(n++).padStart(2,'0')+'.png')})}while(Date.now()<until);
+    }
+    const frames=await run;trace[name]=frames;return frames;
+  }
+  const route=await sample('route','[data-menu="2"]','#app');
+  assert.ok(route.some(f=>f.opacity>.79&&f.opacity<.995&&f.y>0),'route moves real workspace');
+  const panel=page.locator('#filters'),summary=panel.locator(':scope>summary');
+  const height=await panel.evaluate(el=>el.getBoundingClientRect().height);assert.ok(height>=44&&height<=48);
+  const opened=await sample('fold-open','#filters>summary','#filters');
+  assert.ok(new Set(opened.map(f=>f.h)).size>=3,'intermediate disclosure height');
+  const closed=await sample('fold-close','#filters>summary','#filters');
+  assert.ok(closed.some(f=>f.h>height)&&closed.at(-1).h===height);
+  await page.evaluate(()=>{const s=document.querySelector('#filters>summary');s.click();s.click();s.click()});
+  await page.waitForFunction(()=>document.querySelector('#filters').open&&!document.querySelector('#filters').hasAttribute('data-fold'));
+  await summary.focus();await page.keyboard.press('Space');await page.waitForFunction(()=>!document.querySelector('#filters').open);
+  const show=await sample('popup-open','#study-log','.modal-panel');
+  assert.ok(show.some(f=>f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0),'sheet entrance');
+  assert.ok(await page.locator('#modal').evaluate(d=>d.open));
+  const leave=await sample('popup-close','#modal form button','.modal-panel');
+  assert.ok(leave.some(f=>f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0),'sheet exit before removal');
+  assert.equal(leave.at(-1).h,0);
+  const anchors=await page.evaluate(()=>{const b=document.querySelector('#study-log');b.focus();return {y:scrollY,id:document.activeElement.id}});
+  await page.locator('#study-log').click();await page.locator('#modal[open]').waitFor();
+  await page.goBack();await page.waitForFunction(()=>!document.querySelector('#modal').open);
+  assert.equal(await page.locator('#app h1').innerText(),'오답노트');
+  assert.ok(Math.abs(await page.evaluate(()=>scrollY)-anchors.y)<=1);
+  await page.evaluate(()=>{for(const i of [1,3,0,2])document.querySelector('[data-menu="'+i+'"]').click()});
+  await page.waitForFunction(()=>!document.querySelector('#app').inert&&document.querySelector('#filters'));
+  assert.equal(await page.locator('nav [aria-current]').getAttribute('data-menu'),'2');
+  await page.emulateMedia({reducedMotion:'reduce'});await page.locator('[data-menu="0"]').click();await page.locator('#home-target').waitFor();
+  assert.equal(await page.locator('#app').evaluate(el=>el.getAnimations().length),0);
+  await page.locator('#home-target').click();await page.locator('#modal[open]').waitFor();
+  assert.equal(await page.locator('.modal-panel').evaluate(el=>getComputedStyle(el).transform),'none');
+  const img=page.locator('#brand-home img');assert.equal(await img.evaluate(el=>el.complete&&el.naturalWidth),96);
+  const icons=await page.evaluate(async()=>{
+    const m=await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+    const urls=[...m.icons.map(i=>i.src),document.querySelector('link[rel="apple-touch-icon"]').href,document.querySelector('link[rel="icon"]').href];
+    return Promise.all(urls.map(async src=>{const i=new Image();i.src=src;await i.decode();return [i.naturalWidth,i.naturalHeight]}));
+  });
+  assert.deepEqual(icons,[[192,192],[512,512],[180,180],[48,48]]);
+  assert.deepEqual(errors,[]);
+  if(folder)await writeFile(path.join(folder,'frames.json'),JSON.stringify(trace));
+  console.log(engine.name()+' | route, segment navigation, disclosure reversal, native back, modal entry/exit, reduced motion and four install/brand assets passed');
+}finally{await ctx.close();await new Promise(r=>server.close(r))}

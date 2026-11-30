@@ -1,8 +1,13 @@
 export const $=(s,root=document)=>root.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const options=(values,value)=>values.map(x=>'<option '+(x===value?'selected':'')+'>'+esc(x)+'</option>').join('');
-export function notice(msg){const el=$('#notice');el.hidden=false;el.textContent=msg;clearTimeout(notice.timer);notice.timer=setTimeout(()=>el.hidden=true,5000)}
-export function guard(fn){return async(...args)=>{try{return await fn(...args)}catch(e){notice(e.name==='QuotaExceededError'?'저장 공간이 부족합니다. 파일을 백업하고 공간을 확보하세요.':e.message||'작업에 실패했습니다.');console.error(e)}}}
+export function notice(msg,kind='status'){
+  const el=$('#notice');clearTimeout(notice.timer);clearTimeout(notice.hide);
+  const host=$('#modal[open]')||document.body;if(el.parentElement!==host)host.append(el);
+  el.hidden=false;el.setAttribute('role',kind==='error'?'alert':'status');el.dataset.tone=kind;el.removeAttribute('data-leaving');el.textContent=msg;
+  notice.timer=setTimeout(()=>{el.dataset.leaving='';notice.hide=setTimeout(()=>{el.hidden=true},180)},5000);
+}
+export function guard(fn){return async(...args)=>{try{return await fn(...args)}catch(e){notice(e.name==='QuotaExceededError'?'저장 공간이 부족합니다. 파일을 백업하고 공간을 확보하세요.':e.message||'작업에 실패했습니다.','error');console.error(e)}}}
 let dialogPolicy;
 function values(section){
   return JSON.stringify([...section.querySelectorAll('input:not([type=file]),textarea,select')].map(el=>
@@ -16,6 +21,14 @@ export function mayLeaveModal(){
 }
 function bindDialog(d){
   const backdrop=d.querySelector('.modal-backdrop');
+  d.addEventListener('close',()=>{
+    if(d.open)return;
+    const message=d.querySelector('#notice');if(message)document.body.append(message);
+    d.inert=true;d.setAttribute('aria-hidden','true');
+    clearTimeout(d.exitTimer);
+    const ms=matchMedia('(prefers-reduced-motion: reduce)').matches?0:parseFloat(getComputedStyle(d).getPropertyValue('--time-dialog'));
+    d.exitTimer=setTimeout(()=>{if(!d.open)d.removeAttribute('data-present')},ms+16);
+  });
   function dismiss(implicit){
     if(!d.open || dialogPolicy?.section.getAttribute('aria-busy')==='true' || d.querySelector('form button').disabled)return;
     if(implicit&&dialogPolicy?.critical)return;
@@ -76,8 +89,14 @@ export function modal(html,policy={}){
   const heading=section.querySelector('h2');
   if(heading){heading.id||='modal-heading';d.setAttribute('aria-labelledby',heading.id)}
   else d.removeAttribute('aria-labelledby');
-  dialogPolicy={...policy,section,initial:values(section)};
-  if(!d.open){window.dispatchEvent(new CustomEvent('yu-dialog-open',{detail:document.activeElement?.id||''}));d.showModal()}
+  dialogPolicy={...policy,section,initial:policy.protectEdits?values(section):null};
+  const wide=section.querySelector('canvas,.sheet,.print-preview,#print-preview,iframe,.workspace,#exchange-request');
+  d.dataset.presentation=wide?'document':'sheet';
+  if(!d.open){
+    clearTimeout(d.exitTimer);d.inert=false;d.removeAttribute('aria-hidden');
+    window.dispatchEvent(new CustomEvent('yu-dialog-open',{detail:document.activeElement?.id||''}));
+    d.dataset.present='';d.showModal();d.querySelector('.modal-panel').scrollTop=0;
+  }
   return section;
 }
 export function pick(accept,multiple=false){

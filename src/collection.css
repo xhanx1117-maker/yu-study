@@ -10,9 +10,6 @@
   .collection-hero {display:flex;justify-content:space-between;align-items:center;gap:20px;overflow:hidden;padding:18px clamp(16px,4vw,28px);border:1px solid var(--edge);border-radius:16px;background:linear-gradient(115deg,var(--surface) 35%,var(--wash))}
   .collection-hero h1 {margin:0;font-size:clamp(23px,3.5vw,34px)}.collection-hero p {color:var(--muted);margin:7px 0 0;font-size:14px}
   .collection-hero .paper-cover{width:65px;min-height:80px;margin:0 9px 2px 0}.collection-hero .paper-cover strong{font-size:12px;white-space:nowrap}.collection-hero .paper-cover i {display:block;width:95%;height:11px;border:0;background:repeating-linear-gradient(to bottom,#a598b1 0 1px,transparent 1px 4px);mask-image:linear-gradient(to right,#000 46%,transparent 46% 54%,#000 54%)}
-  .collection-modes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:14px 0;padding:3px;background:var(--soft);border-radius:11px}
-  .collection-modes button {min-width:0;border:1px solid transparent;background:transparent;color:var(--muted);line-height:1.4;padding:5px}
-  .collection-modes [aria-pressed=true] {background:var(--surface);color:var(--accent);border-color:var(--edge)}
   .collect-filters,.collect-results,.collect-plans {min-width:0;border:1px solid var(--edge);background:var(--surface);border-radius:14px;padding:clamp(12px,2.5vw,19px);margin:12px 0}
   .collect-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:9px}
   .collect-filters label,.collect-plans label {color:var(--muted);font-size:13px;font-weight:600}

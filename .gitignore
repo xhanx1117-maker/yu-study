@@ -19,6 +19,7 @@
 !src/study.css
 !src/interface.css
 !src/collection.css
+!src/interaction.css
 !scripts/*.mjs
 !scripts/build-official-bank.py
 !tests/*.mjs
@@ -26,6 +27,8 @@
 !public/icon-192.png
 !public/icon-512.png
 !public/apple-touch-icon.png
+!public/brand-v11-96.png
+!public/brand-v11-48.png
 !.github/workflows/pages.yml
 node_modules/
 dist/

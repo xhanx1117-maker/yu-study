@@ -15,7 +15,18 @@ const opening=new Promise((resolve,reject)=>{
 });
 export async function get(store,key){const db=await opening;return new Promise((res,rej)=>{const r=db.transaction(store).objectStore(store).get(key);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 export async function state(){return await get('meta','archive')||initial()}
+// Overlapping navigations can share an outstanding readonly transaction. Only
+// the winning route can consume it; writes never inherit an earlier snapshot.
+let readingView;
+export function readViewState(){
+  if(!readingView){
+    const read=state();readingView=read;
+    const release=()=>{if(readingView===read)readingView=undefined};read.then(release,release);
+  }
+  return readingView;
+}
 export async function transaction(names,mode,work){
+  if(mode==='readwrite')readingView=undefined;
   const db=await opening;
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(names,mode),stores=Object.fromEntries(names.map(n=>[n,tx.objectStore(n)]));

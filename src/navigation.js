@@ -45,11 +45,12 @@ export function navigation(capture,restore,allowDismiss){
       rebound=true;history.go(at-dest);return;
     }
     remember();const target=saved.get(dest),before=saved.get(at);
+    const direction=dest<at?'back':'forward';
     at=dest;overlay=target?.overlay||null;replaying=true;
     try{
       dismiss();
       if(target&&!(wasOverlay&&!overlay&&before.section===target.section&&before.reader?.id===target.reader?.id)){
-        await restore(target);
+        await restore(target,direction);
         if(overlay&&!dialog.open&&overlay.opener)document.getElementById(overlay.opener)?.click();
       }
     }finally{replaying=false}

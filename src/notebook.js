@@ -1,4 +1,6 @@
 import {subjects} from './model.js';
+import {icon} from './interface.js';
+import {setDisclosure} from './motion.js';
 import {change} from './db.js';
 import {$,esc,guard,modal,notice,on} from './ui.js';
 import {analysisControls,bindAnalysis} from './analysis-ui.js';
@@ -11,8 +13,8 @@ import {compareRegions} from './region-ui.js';
 let filters=emptyFilters(), editing=false, page=0;
 let filtersOpen=false, groupOpen=false, groupType='kind';
 const chosen=new Set(), pageSize=28;
-export const notebookSnapshot=()=>({filters:structuredClone(filters),page,filtersOpen,groupOpen,groupType});
-export function restoreNotebook(view){resetNotebook(view.filters);page=view.page;filtersOpen=view.filtersOpen;groupOpen=view.groupOpen;groupType=view.groupType}
+export const notebookSnapshot=()=>({filters:structuredClone(filters),page,filtersOpen,groupOpen,groupType,editing,chosen:[...chosen]});
+export function restoreNotebook(view){resetNotebook(view.filters);page=view.page;filtersOpen=view.filtersOpen;groupOpen=view.groupOpen;groupType=view.groupType;editing=Boolean(view.editing);for(const id of view.chosen||[])chosen.add(id)}
 export function resetNotebook(values={},closePanels=false){
   if(closePanels)filtersOpen=groupOpen=false;
   filters={...emptyFilters(),...values};chosen.clear();page=0;editing=false;groupType='kind';
@@ -35,7 +37,7 @@ function questionCard(row){
 }
 
 export function mountNotebook(app,archive,hooks){
-  const index=notebookIndex(archive,{searchable:true}),globalCounts=groupCounts(index.rows);
+  const index=notebookIndex(archive),globalCounts=groupCounts(index.rows);
   const scopes=new Map([['',{rows:index.rows,counts:globalCounts,catalog:index.catalog}]]);
   let scope, candidates=[],list=[],themeChoices=[],themeQuery='';
   function selected(){return list.filter(row=>chosen.has(row.id))}
@@ -43,12 +45,12 @@ export function mountNotebook(app,archive,hooks){
     const count=globalCounts.get(name?'subject:'+name:'all')?.unique||0;
     return '<button data-subject="'+name+'">'+(name||'전체')+' <b>'+count+'</b></button>';
   }).join('');
-  app.innerHTML='<div class="row"><button id="notebook-back" hidden>‹ 뒤로</button><h1>오답노트</h1></div>'+ 
+  app.innerHTML='<div class="toolbar notebook-heading"><h1>오답노트</h1><button id="notebook-back" hidden>‹ 뒤로</button></div>'+
     '<div class="subject-tabs" aria-label="오답 과목">'+tabs+'</div><div class="notebook-tools">'+
-    '<details id="filters"><summary>필터 및 정렬</summary><div class="filter-grid"></div>'+
+    '<details id="filters"><summary>'+icon('filter',18)+'필터 및 정렬</summary><div class="filter-grid"></div>'+
     '<details class="theme-options"><summary>교재 테마</summary><label>테마 검색<input type="search" id="f-theme-search" placeholder="테마 번호, 이름"></label><div class="check-list"></div><p id="empty-themes" hidden></p></details>'+
     '<label>문제 텍스트 검색<input id="f-search" type="search" value="'+esc(filters.search)+'" placeholder="문제 본문, 시험지명, 메모"></label>'+button('f-clear','필터 초기화')+'</details>'+
-    '<details id="group-panel"><summary>분류별 현황</summary><label>분류 기준<select id="group-type"></select></label><div class="facet-list"></div></details></div>'+
+    '<details id="group-panel"><summary>'+icon('layers',18)+'분류별 현황</summary><label>분류 기준<select id="group-type"></select></label><div class="facet-list"></div></details></div>'+
     '<div class="notebook-summary"><p class="notebook-counts"></p><div class="row">'+button('study-log','학습 기록 추출')+button('edit-notebook','편집')+button('print','A4 PDF 출력','primary')+'</div></div><div class="bulk-bar" hidden><span id="selection-count"></span>'+button('select-all','현재 목록 전체 선택')+button('select-none','선택 해제')+button('bulk-theme','테마 지정')+button('bulk-master','숙지 완료')+button('bulk-print','선택 PDF')+button('bulk-exchange','ChatGPT 분석')+button('bulk-regions','영역 재분석')+button('bulk-remove','선택 제거','danger')+'</div>'+
     '<div class="notebook-list"></div><div class="row pager" hidden>'+button('nb-prev','이전')+'<span id="nb-page"></span>'+button('nb-next','다음')+'</div>'+
     '<div class="notebook-foot">'+button('mistake-trash','오답 휴지통'+(archive.removedMistakes?.length?' ('+new Set(archive.removedMistakes.flatMap(b=>b.events.map(e=>e.q))).size+')':''))+analysisControls()+'</div>';
@@ -59,9 +61,9 @@ export function mountNotebook(app,archive,hooks){
     if($('#modal').open || e.isComposing || e.keyCode===229)return;
     if(e.type==='keydown' && e.key==='Escape'){
       const panel=panels.find(p=>p.open&&p.contains(e.target));
-      if(panel){panel.open=false;panel.querySelector('summary').focus();e.preventDefault()}
+      if(panel){setDisclosure(panel,false);panel.querySelector('summary').focus({preventScroll:true});e.preventDefault()}
     }else if(e.type==='click' && !e.target.closest('button,label,input,textarea,select,a,summary,.notebook-tools,dialog')){
-      for(const panel of panels)panel.open=false;
+      for(const panel of panels)setDisclosure(panel,false);
     }
   }
   app.addEventListener('keydown',dismissFilters);app.addEventListener('click',dismissFilters);
@@ -119,11 +121,13 @@ export function mountNotebook(app,archive,hooks){
   }
   const themeSearch=bindSearch(themeField,value=>{themeQuery=value;showThemes()});
   function themeSummary(){themesPanel.querySelector('summary').textContent='교재 테마'+(filters.themeIds.length?' · '+filters.themeIds.length+'개 선택':'')}
+  let filtersDirty=true,groupsDirty=true,themesDirty=true;
   function drawFilters(){
+    if(!filterPanel.open||!filtersDirty)return;
+    filtersDirty=false;
     const {rows:subjectRows,catalog}=scope;
     const bookThemes=catalog.filter(t=>!filters.book||t.book===filters.book);
     const partThemes=bookThemes.filter(t=>!filters.part||t.partId===filters.part);
-    const available=catalog.filter(t=>eligible(t,filters));
     grid.innerHTML=
       drop('f-year','시험 연도',plainOptions(subjectRows.map(r=>r.doc.year)),filters.year)+
       drop('f-exam','시험 종류',plainOptions(subjectRows.map(r=>r.doc.exam)),filters.exam)+
@@ -133,13 +137,22 @@ export function mountNotebook(app,archive,hooks){
       (bookThemes.some(t=>t.partId)?drop('f-part','PART',uniquePairs(bookThemes.map(t=>[t.partId,t.partTitle])),filters.part):'')+
       (partThemes.some(t=>t.chapterId)?drop('f-chapter','CHAPTER',uniquePairs(partThemes.map(t=>[t.chapterId,t.chapterTitle])),filters.chapter):'')+
       '<label>정렬<select id="f-sort">'+Object.entries(orders).map(([id,name])=>'<option value="'+id+'" '+(filters.sort===id?'selected':'')+'>'+name+'</option>').join('')+'</select></label>';
+    themesDirty=true;
+    if(filters.themeIds.length)themesPanel.open=true;
+    themeSummary();drawThemeChoices();
+  }
+  function drawThemeChoices(){
+    if(!filterPanel.open||!themesPanel.open||!themesDirty)return;
+    themesDirty=false;
+    const available=scope.catalog.filter(t=>eligible(t,filters));
     const checks=$('.check-list',themesPanel);
     checks.innerHTML=available.map(t=>'<label><input type="checkbox" data-ft="'+esc(t.id)+'" '+(filters.themeIds.includes(t.id)?'checked':'')+'> '+esc(t.path+' · '+themeName(t))+'</label>').join('');
     themeChoices=Array.from(checks.children,label=>({label,text:searchKey(label.textContent)}));
-    if(filters.themeIds.length)themesPanel.open=true;
-    themeSummary();showThemes();
+    showThemes();
   }
   function drawGroups(){
+    if(!groupPanel.open||!groupsDirty)return;
+    groupsDirty=false;
     const {rows:subjectRows,catalog,counts:scopedCounts}=scope;
     const groupChoices={kind:Object.entries(kinds),year:plainOptions(subjectRows.map(r=>r.doc.year)),book:uniquePairs(catalog.map(t=>[t.book,t.path.split(' › ')[0]])),
       part:uniquePairs(catalog.map(t=>[t.partId,t.partTitle])),chapter:uniquePairs(catalog.map(t=>[t.chapterId,t.chapterTitle])),theme:catalog.map(t=>[t.id,themeName(t)])};
@@ -159,7 +172,12 @@ export function mountNotebook(app,archive,hooks){
     }
     scope=scopes.get(filters.subject);
     for(const tab of app.querySelectorAll('[data-subject]'))tab.setAttribute('aria-pressed',String(tab.dataset.subject===filters.subject));
+    filtersDirty=groupsDirty=themesDirty=true;
     drawFilters();drawGroups();applyFilters();
+  }
+  for(const [panel,draw] of [[filterPanel,drawFilters],[themesPanel,drawThemeChoices],[groupPanel,drawGroups]]){
+    panel.addEventListener('toggle',draw);
+    panel.addEventListener('yu-unfold',draw);
   }
   function reset(values){
     hooks.checkpoint?.();resetNotebook(values);search.reset(filters.search);themeSearch.reset();themeQuery='';themesPanel.open=false;drawScope();
@@ -170,7 +188,7 @@ export function mountNotebook(app,archive,hooks){
     if(['book','part','chapter'].includes(key)){
       if(key==='book')filters.part='';
       if(key!=='chapter')filters.chapter='';
-      filters.themeIds=[];drawFilters();
+      filters.themeIds=[];filtersDirty=true;drawFilters();
     }
     applyFilters();
   });
@@ -180,11 +198,11 @@ export function mountNotebook(app,archive,hooks){
     filters.themeIds=[...ids];themeSummary();page=0;chosen.clear();applyFilters();
   });
   on('f-clear',()=>reset({subject:filters.subject}));
-  on('group-type',e=>{groupType=e.target.value;drawGroups()},'change');
+  on('group-type',e=>{groupType=e.target.value;groupsDirty=true;drawGroups()},'change');
   $('.facet-list').onclick=guard(e=>{
     const b=e.target.closest('[data-group]');if(!b)return;
     hooks.checkpoint?.();filters={...emptyFilters(),subject:filters.subject,...(groupType==='theme'?{themeIds:[b.dataset.group]}:{[groupType]:b.dataset.group})};
-    page=0;chosen.clear();search.reset();themeSearch.reset();themeQuery='';drawFilters();applyFilters();groupPanel.open=false;
+    page=0;chosen.clear();search.reset();themeSearch.reset();themeQuery='';filtersDirty=true;drawFilters();applyFilters();setDisclosure(groupPanel,false);
   });
   on('study-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(hooks.refresh,archive)});
   on('edit-notebook',()=>{editing=!editing;chosen.clear();drawList()});

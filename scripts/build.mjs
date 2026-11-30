@@ -8,7 +8,11 @@ export async function buildApp(portable=true){
   if(portable) await rm(dist,{recursive:true,force:true});
   await mkdir(dist,{recursive:true});
   const copy=(from,to)=>cp(from,path.join(dist,to),{recursive:true});
-  for(const name of ['icon-192.png','icon-512.png','apple-touch-icon.png','manifest.webmanifest']) await copy(path.join(root,'public',name),name);
+  const icons=['icon-192.png','icon-512.png','apple-touch-icon.png','brand-v11-96.png','brand-v11-48.png','manifest.webmanifest'];
+  for(const name of icons)await copy(path.join(root,'public',name),name);
+  // Stable old bookmarks and fresh install-time icon URLs share the same artwork.
+  for(const [size,name] of [[192,'icon-192.png'],[512,'icon-512.png'],['touch-180','apple-touch-icon.png']])
+    await copy(path.join(root,'public',name),'yu-v11-'+size+'.png');
   if(portable){
     await copy(path.join(root,'src'),'src');
     await copy(path.join(root,'index.html'),'index.html');

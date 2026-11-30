@@ -25,7 +25,7 @@ export function notebookIndex(archive, {searchable=false}={}) {
   for (const question of archive.questions) {
     const events = histories.get(question.id), doc = docs.get(question.doc);
     if (!events?.length || !doc || doc.deleted) continue;
-    const linked = [...new Set([question.theme, ...question.secondary])].map(id => themeMap.get(id))
+    const linked = [...new Set([question.theme, ...(question.secondary||[])])].map(id => themeMap.get(id))
       .filter(t => t && t.subject === doc.subject);
     const latest = events.reduce((date, event) => (event.date || '') > date ? event.date : date, '');
     const row = {id:question.id, question, doc, events, latest, count:events.length, linked};
@@ -64,7 +64,7 @@ export function filterCandidates(rows, f) {
 
 export function searchRows(candidates, draft) {
   const needle = searchKey(draft).trim();
-  return needle ? candidates.filter(row => (row.searchText ?? rowText(row)).includes(needle)) : candidates;
+  return needle ? candidates.filter(row => (row.searchText ??= rowText(row)).includes(needle)) : candidates;
 }
 
 export function filterRows(rows, filters) {

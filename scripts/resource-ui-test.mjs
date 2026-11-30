@@ -16,7 +16,7 @@ const pdf=await fixturePaper(5),paperId='PRB-1234567890ABCDEF';
 const questions=['사업의 성과를 평가하는 지표를 고르시오.','정책 시행 전후의 변화를 비교할 때 확인할 요소는?','비교 집단을 활용하는 이유는?','조직 목표를 확인할 수 있는 지표는?','자료를 해석하는 방법으로 적절한 것은?'].map((t,i)=>({id:paperId+'-Q'+(i+1),number:i+1,parts:['',t,'','비교 조건을 확인한다.','측정값을 생략한다.','모든 환경이 같다고 가정한다.','측정 시점을 기록하지 않는다.',''],answer:'1',source:'가상 정답표',status:'공개 정답',warnings:[],group:'fixture-'+i}));
 const raw=Buffer.from(JSON.stringify(questions));
 const p={id:paperId,examId:'EXM-2026-01',subjectCode:'01',subjectName:'행정학개론',subject:'행정학',year:'2026',exam:'국가직 9급',sourceExam:'가상 시험',form:'가',count:5,available:5,title:'2026 행정학 · 정책평가 연습',pdfHash:hash(pdf),contentHash:hash(raw),answerHash:''};
-const panels=['home','library','management','notebook','history','reader','grading','answers','explanations','weakness','worksheet','mock','cards','settings','sync'];
+const panels=['home','library','management','notebook','history','reader','grading','answers','explanations','weakness','worksheet','mock','cards','settings','sync','bank','target','notebook-filter','wrong-detail','library-trash','coverage','collection-sample','collection-all','mock-styles','backup'];
 try{
   const page=await browser.newPage();page.setDefaultTimeout(20000);
   const errors=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
@@ -28,7 +28,7 @@ try{
       const at=new Date().toISOString(),old=new Date(Date.now()-3*86400000).toISOString();
       const d={id:'paper-old',session:'session-1',hash:p.pdfHash,title:p.title,subject:p.subject,exam:'국가직',grade:'9급',year:p.year,form:p.form,count:5,scanned:true,type:'기출문제지',created:old,filename:'가상 연습.pdf'};
       s.documents.push(d);s.officialPapers=[p];s.sessions.push({id:d.session,doc:d.id,date:old});
-      s.books.push({id:'book',title:'정책과 조직',subject:p.subject,themes:[{id:'policy',title:'정책평가',number:'01'}]});
+      s.books.push({id:'book',title:'정책과 조직',subject:p.subject,parts:[{id:'part-a',title:'정책학',chapters:[{id:'chapter-a',title:'정책 과정',themes:[{id:'policy',title:'정책평가',number:'01'}]}]}]});
       saveGrade(s,d,d.session,[2,3],{finish:true,edits:{2:{state:'오답',choice:3,reason:'시간 부족',note:''}}});for(const q of s.questions)q.theme='policy';
       for(const ev of s.events)ev.date=old;
       s.targetExam={name:'일반행정 연습 일정',day:studyDay(new Date(Date.now()+38*86400000))};
@@ -39,25 +39,31 @@ try{
   await page.goto(origin+'/yu-study/',{waitUntil:'domcontentloaded'});await page.locator('#home-search').waitFor();
   const nav=async n=>page.locator('[data-menu="'+n+'"]').click();
   const home=async id=>{await nav(0);await page.locator('#'+id).click()};
-  const close=async()=>{if(await page.locator('#modal').isVisible())await page.getByRole('button',{name:'닫기',exact:true}).click()};
+  const close=async()=>{if(await page.locator('#modal[open]').isVisible())await page.getByRole('button',{name:'닫기',exact:true}).click()};
   const saved=async(page,file)=>{const event=page.waitForEvent('download');await page.locator(file).click();return await event};
-  const sizes=target?[[390,844],[820,1180],[1180,820]]:[[820,1180]];
-  for(const [width,height] of sizes){
-    await page.setViewportSize({width,height});await page.emulateMedia({colorScheme:width===1180?'dark':'light',reducedMotion:'reduce'});
+  const sizes=target?[[390,844,'dark'],[820,1180,'dark'],[1180,820,'dark'],[390,844,'light'],[820,1180,'light'],[1180,820,'light'],[375,715,'light']]:[[820,1180,'dark']];
+  for(const [width,height,scheme] of sizes){
+    await page.setViewportSize({width,height});await page.emulateMedia({colorScheme:scheme,reducedMotion:'reduce'});
+    await page.evaluate(async mode=>(await import('/proof-src/interface.js')).useAppearance(mode),scheme);
+    assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).colorScheme),scheme);
     const shots=new Set();if(target)await mkdir(target,{recursive:true});
     async function shot(name){
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,name+' viewport overflow');
-      if(target)await page.screenshot({path:path.join(target,name+'-'+width+'.png'),animations:'disabled'});
+      const modal=page.locator('#modal[open] .modal-panel');
+      if(await modal.count())assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1),name+' dialog overflows its viewport');
+      if(target)await page.screenshot({path:path.join(target,name+'-'+width+(scheme==='light'?'-light':'')+'.png'),animations:'disabled'});
       shots.add(name);
     }
     await nav(0);await page.locator('#home-search').waitFor();await shot('home');
+    await page.locator('#home-target').click();await page.locator('#modal[open] h2').waitFor();await shot('target');await close();
+    await home('home-bank');await page.locator('#bank-search').waitFor();await shot('bank');await nav(0);
     await page.locator('#home-query').fill('정책평가');await page.locator('#home-search button').click();await page.locator('[data-card="paper-old"]').waitFor();
     assert.equal(await page.locator('#library-results article').count(),1);await page.locator('[data-resource="answers"]').filter({hasText:'공식 정답 5/5'}).waitFor();await shot('library');
     await page.locator('#resource-audit').click();await page.locator('#res-diagnostic').waitFor();assert.match(await page.locator('#modal').innerText(),/기존 원본 연결 1개/);await shot('management');await close();
     await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();await shot('answers');
-    if(width===820){const dl=await saved(page,'#res-print');assert.ok((await PDFDocument.load(await readFile(await dl.path()))).getPageCount()>0)}
+    if(width===820&&scheme==='dark'){const dl=await saved(page,'#res-print');assert.ok((await PDFDocument.load(await readFile(await dl.path()))).getPageCount()>0)}
     await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);await shot('explanations');
-    if(width===820){
+    if(width===820&&scheme==='dark'){
       await page.evaluate(()=>{
         window.printedLines=[];
         const paint=CanvasRenderingContext2D.prototype.fillText;
@@ -77,6 +83,10 @@ try{
     await page.locator('[data-doc="paper-old"]').click();await page.locator('[data-n="2"]').waitFor();await page.locator('.paper canvas').waitFor();await shot('reader');
     await page.locator('#edit-mark').click();await page.locator('#mark-reason').waitFor();await shot('grading');await close();
     await nav(2);await page.getByRole('heading',{name:'오답노트',exact:true}).waitFor();await shot('notebook');
+    await page.locator('#filters>summary').click();await page.locator('#group-panel>summary').click();await page.locator('[data-group]').first().waitFor();await shot('notebook-filter');
+    await page.locator('#filters>summary').click();await page.locator('#group-panel>summary').click();
+    await page.locator('[data-detail]').first().click();await page.locator('#modal[open] h2').waitFor();await shot('wrong-detail');await close();
+    await nav(1);await page.locator('#trash').click();await page.locator('#empty-library-trash').waitFor();await shot('library-trash');
     await nav(3);await page.locator('#history-export').waitFor();await shot('history');
     await page.locator('[data-h-sub="행정법"]').click();await page.locator('#history-more-period').selectOption('직접 지정');
     const historyDates=page.locator('#history-dates input');await historyDates.first().fill('2025-01-02');await historyDates.last().fill('2025-01-29');
@@ -85,6 +95,7 @@ try{
     assert.equal(await page.locator('#study-from').inputValue(),'2025-01-02');assert.equal(await page.locator('#study-to').inputValue(),'2025-01-29');
     await close();
     await home('home-weak');await page.getByRole('heading',{name:'다시 풀어 확인한 문항'}).waitFor();await page.locator('#diag-stats').getByText('60%',{exact:true}).waitFor();await shot('weakness');
+    await page.locator('#coverage-filter').scrollIntoViewIfNeeded();await shot('coverage');
     await page.locator('[data-subject="영어"]').click();assert.match(await page.locator('#diag-stats').innerText(),/0회/);
     await page.locator('[data-subject="행정학"]').click();await page.locator('#diag-more-period').selectOption('오늘');
     assert.match(await page.locator('#diag-stats').innerText(),/0회/);
@@ -98,9 +109,14 @@ try{
     await page.locator('#diag-dates input').last().fill('2020-01-02');await page.locator('#diag-dates button').click();
     await page.locator('#diag-ranking').getByText('이 조건에 해당하는 개념이 없습니다.').waitFor();
     await home('home-workbook');await page.locator('#review-print').waitFor();await shot('worksheet');
-    await home('home-mock');await page.locator('#collect-total').waitFor();await shot('mock');await page.locator('[data-workspace="legacy"]').click();await page.locator('#mock-sub').selectOption('행정학');await page.locator('[data-mock-style="3"]').click();await page.locator('#mock-sub').selectOption('all');assert.equal(await page.locator('#mock-sub').inputValue(),'all');
+    await home('home-mock');await page.locator('#collect-total').waitFor();await shot('mock');
+    await page.locator('[data-workspace="all"]').click();await page.locator('#collect-sub').selectOption('행정학');
+    await page.locator('#theme-picker>summary').click();await page.locator('#collect-tree').scrollIntoViewIfNeeded();await shot('collection-all');
+    await page.locator('[data-workspace="mock"]').click();await page.locator('#collect-count').scrollIntoViewIfNeeded();await shot('collection-sample');
+    await page.locator('[data-workspace="legacy"]').click();await page.locator('#mock-form').scrollIntoViewIfNeeded();await shot('mock-styles');await page.locator('#mock-sub').selectOption('행정학');await page.locator('[data-mock-style="3"]').click();await page.locator('#mock-sub').selectOption('all');assert.equal(await page.locator('#mock-sub').inputValue(),'all');
     await home('home-notes');await page.locator('#note-list details').filter({hasText:'내적 타당성'}).locator('summary').click();await shot('cards');
     await nav(4);await page.locator('#appearance').waitFor();await shot('settings');
+    await page.locator('#restore').scrollIntoViewIfNeeded();await shot('backup');
     await page.locator('[data-settings-panel="drive"]>summary').click();await page.locator('#drive-client').scrollIntoViewIfNeeded();await shot('sync');
     for(const name of panels)assert.ok(shots.has(name),name);
   }

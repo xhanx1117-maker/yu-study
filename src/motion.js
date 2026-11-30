@@ -29,7 +29,85 @@ export function bindPress(){
   document.addEventListener('pointerup',clear,passive);
   document.addEventListener('pointercancel',clear,passive);
   window.addEventListener('blur',clear);
+  document.addEventListener('click',foldDisclosure);
+  document.addEventListener('click',trackSelection,true);
+  media.addEventListener('change',()=>{if(media.matches)for(const [node] of folds)finishFold(node)});
 }
-export function enterView(main){
-  main.querySelector('h1')?.classList.add('enter-view');
+const media=matchMedia('(prefers-reduced-motion: reduce)');
+const folds=new Map();
+const canRevealClosed=CSS.supports('selector(details::details-content)');
+let viewAnimation;
+function visible(el){
+  const rect=el.getBoundingClientRect();
+  return rect.bottom>0&&rect.top<document.documentElement.clientHeight;
 }
+export function enterView(main,direction='forward'){
+  viewAnimation?.cancel();
+  if(media.matches||!main.animate)return;
+  const css=getComputedStyle(main);
+  const delta=direction==='back'?'translateY(-5px)':direction==='tab'?'translateY(4px)':'translateY(7px)';
+  viewAnimation=main.animate([{opacity:.82,transform:delta},{opacity:1,transform:'none'}],
+    {duration:parseFloat(css.getPropertyValue('--time-route')),easing:css.getPropertyValue('--ease-settle').trim()});
+}
+export function pendingView(main){
+  viewAnimation?.cancel();
+  // Keep content readable while a slow read runs. Fast navigation never shows this state.
+  main.toggleAttribute('data-waiting',true);
+}
+function finishFold(node){
+  const state=folds.get(node);if(!state)return;
+  folds.delete(node);state.animation.cancel();node.removeAttribute('data-fold');
+  if(!canRevealClosed&&node.open!==state.open)node.open=state.open;
+}
+function foldDisclosure(event){
+  const summary=event.target.closest?.('summary'),node=summary?.parentElement;
+  if(!node?.matches('details')||event.defaultPrevented||event.target.closest('button,input,label,select,a,textarea'))return;
+  event.preventDefault();
+  setDisclosure(node,!(folds.get(node)?.open??node.open));
+}
+export function setDisclosure(node,open){
+  const prior=folds.get(node);
+  if((prior?.open??node.open)===open)return;
+  const summary=node.querySelector(':scope>summary');
+  if(media.matches||!node.animate||!visible(summary)){
+    finishFold(node);node.open=open;
+    if(open)node.dispatchEvent(new Event('yu-unfold'));
+    return;
+  }
+  const start=node.getBoundingClientRect().height;
+  if(prior){folds.delete(node);prior.animation.cancel();node.removeAttribute('data-fold')}
+  node.open=open;
+  if(open)node.dispatchEvent(new Event('yu-unfold'));
+  const end=node.getBoundingClientRect().height;
+  if(Math.abs(start-end)<1)return;
+  // Native open/close remains synchronous. Keep closing content paintable for
+  // one short clip; older engines need the open flag until the clip finishes.
+  node.dataset.fold=open?'opening':'closing';
+  if(!open&&!canRevealClosed)node.open=true;
+  const css=getComputedStyle(node);
+  const animation=node.animate([{height:start+'px'},{height:end+'px'}],
+    {duration:parseFloat(css.getPropertyValue('--time-fold')),easing:css.getPropertyValue('--ease-settle').trim()});
+  folds.set(node,{open,animation});
+  animation.onfinish=()=>{if(folds.get(node)?.animation===animation)finishFold(node)};
+}
+export function retireMotion(root){
+  for(const [node] of folds)if(!node.isConnected||root.contains(node))finishFold(node);
+}
+const segments='nav,.subject-tabs,.diag-subjects,.collection-modes,.resource-tabs,.workspace-tabs,.period-strip';
+function trackSelection(event){
+  if(media.matches)return;
+  const button=event.target.closest?.('button'),group=button?.parentElement;
+  if(!group?.matches(segments)||button.disabled)return;
+  const current=group.querySelector(':scope > [aria-current],:scope > [aria-pressed="true"],:scope > .on');
+  if(!current||current===button)return;
+  const origin=current.getBoundingClientRect().left;
+  requestAnimationFrame(()=>{
+    if(!button.isConnected||!button.matches('[aria-current],[aria-pressed="true"],.on'))return;
+    const offset=Math.max(-9,Math.min(9,origin-button.getBoundingClientRect().left));
+    button.style.setProperty('--pick-from',offset+'px');
+    button.classList.add('arriving-choice');
+  });
+}
+document.addEventListener('animationend',event=>{
+  if(event.animationName==='yu-choice')event.target.classList.remove('arriving-choice');
+});

@@ -9,14 +9,14 @@ export function bindSearch(input, apply) {
   const listeners = new AbortController();
   const listen = (type, fn) => input.addEventListener(type, fn, {signal:listeners.signal});
 
-  function schedule() {
+  function schedule(wait=delay) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       ending = false;
       if (composing || !input.isConnected || input.value === applied) return;
       applied = input.value;
       apply(applied);
-    }, delay);
+    }, wait);
   }
   function begin() {
     composing = true;
@@ -28,9 +28,13 @@ export function bindSearch(input, apply) {
       if (!ending) clearTimeout(timer);
       return;
     }
+    const confirmed=!ending&&(event.type==='search'||event.inputType==='insertFromPaste'||event.inputType==='insertFromDrop');
     ending = false;
-    schedule();
+    schedule(confirmed?0:delay);
   }
+  listen('keydown',event=>{
+    if(event.key==='Enter'&&!composing&&!ending&&!event.isComposing&&event.keyCode!==229)schedule(0);
+  });
   listen('compositionstart', begin);
   listen('compositionupdate', begin);
   listen('compositionend', () => { composing = false; ending = true; schedule(); });
