@@ -21,7 +21,7 @@ const cmap='/CIDInit /ProcSet findresource begin\n12 dict begin begincmap\n/CIDS
 pdf.context.lookup(font.ref).set(PDFName.of('ToUnicode'),pdf.context.register(pdf.context.flateStream(new TextEncoder().encode(cmap))));
 const bytes=Buffer.from(await pdf.save()),hash=createHash('sha256').update(bytes).digest('hex');
 const archive=initial();
-archive.documents.push({id:'paper',hash,title:legacy,filename:legacy+'.pdf',subject:'행정학',year:'2026',exam:'제1회 지방직공무원 시험(시도교육청)',form:'C',count:20,session:'paper-session',type:'기출문제지',answerIds:['key']});
+archive.documents.push({id:'paper',hash,title:legacy+' (보관명)',filename:legacy+'.pdf',subject:'행정학',year:'2026',exam:'제1회 지방직공무원 시험(시도교육청)',form:'C',count:20,session:'paper-session',type:'기출문제지',answerIds:['key']});
 archive.documents.push({id:'key',hash:'synthetic-answer',title:'가상 공식 최종 정답',subject:'행정학',year:'2026',exam:'지방직 9급',form:'C',count:20,type:'정답지'});
 archive.sessions.push({id:'paper-session',doc:'paper',date:'2026-11-30'});
 archive.questions.push({id:'paper#4',doc:'paper',number:4,regions:[],theme:null,secondary:[],status:'미복습',memo:''});
@@ -68,9 +68,12 @@ try{
   await page.locator('[data-doc="paper"] strong').getByText('2026 지방직 9급 행정학').waitFor();
   const next=await saved(),d=next.documents[0];
   assert.deepEqual([d.id,d.filename,d.hash,d.form,d.year,d.exam,d.subject,d.grade],[archive.documents[0].id,legacy+'.pdf',hash,'C','2026','지방직 9급','행정학','9급']);
+  assert.equal(d.title,archive.documents[0].title);
   assert.deepEqual(d.answerIds,['key']);
   assert.deepEqual(next.events,archive.events);
   assert.deepEqual(next.questions,archive.questions);
+  await page.locator('[data-doc="paper"]').click();
+  await page.getByRole('heading',{name:'2026 지방직 9급 행정학',exact:true}).waitFor();
   console.log('PASS '+engine+': read-only classification preview, explicit save, original PDF metadata and study records preserved.');
 }finally{
   await context?.close();server.close();

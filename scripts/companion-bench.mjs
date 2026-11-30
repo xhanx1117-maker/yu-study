@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {fixturePaper} from './bulk-fixture.mjs';
 import {testServer} from './test-server.mjs';
 import {materialIndex,missingMaterials} from '../src/materials.js';
+import {paperDisplayTitle} from '../src/library-labels.js';
 
 const {chromium}=createRequire(import.meta.url)('playwright'),template=(await fixturePaper(18)).toString('base64');
 const server=testServer({sourceModules:true});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -57,7 +58,7 @@ try{
     for(let i=0;i<(n===3000?36:9);i++){
       const d=[key,sol,paper][i%3];switchTimes.push(await time(async()=>{
         await page.locator('.workspace-tabs [data-open-material="'+d.id+'"]').click();
-        await page.getByRole('heading',{name:d.title,exact:true}).waitFor();await loaded();
+        await page.getByRole('heading',{name:paperDisplayTitle(d),exact:true}).waitFor();await loaded();
       }));
       if(i%3===2){await cd.send('HeapProfiler.collectGarbage');heaps.push(Math.round((await cd.send('Runtime.getHeapUsage')).usedSize/1048576))}
     }

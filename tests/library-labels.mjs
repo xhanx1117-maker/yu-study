@@ -17,10 +17,14 @@ test('compact PDF dates classify without trusting a conflicting parent folder',(
   assert.equal(classifyExam('260620 스캔.pdf').date,'');
 });
 
-test('library display labels do not hide customized titles, answer sheets or incomplete classification',()=>{
+test('normal views use verified metadata and leave original titles untouched; unknown grades and conflicts are not guessed',()=>{
   const paper=classifyExam('2026 국가직 7급 행정법_가.pdf');
-  assert.equal(paperDisplayTitle({...paper,title:'내가 고른 제목'}),'내가 고른 제목');
-  for(const f of [{year:''},{subject:'미분류'},{type:'정답지'},{reviewReasons:['시행일 불일치']},{bankOnly:true}]){
+  const custom={...paper,title:'내가 고른 제목'};
+  assert.equal(paperDisplayTitle(custom),'2026 국가직 7급 행정법');
+  assert.equal(custom.title,'내가 고른 제목');
+  assert.equal(paperDisplayTitle({...paper,title:'공식 판본',bankOnly:true}),'2026 국가직 7급 행정법');
+  assert.equal(paperDisplayTitle({...paper,filename:undefined,exam:'국가7급'}),'2026 국가직 7급 행정법');
+  for(const f of [{year:''},{subject:'미분류'},{type:'정답지'},{reviewReasons:['시행일 불일치']},{exam:'지방직',grade:''},{grade:'9급'}]){
     assert.equal(paperDisplayTitle({...paper,...f}),paper.title);
   }
 });

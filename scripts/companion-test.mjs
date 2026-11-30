@@ -19,6 +19,7 @@ try{
     blobs.push([hash,[...bytes]]);s.documents.push(d);s.sessions.push({id:d.session,doc:id,date:'2026-01-01'});return d;
   }
   const paper=document('paper','가상 행정법 원문','시험지'),key=document('key','가상 통합 최종 정답','정답지',{subject:'통합',combined:true,answerEdition:'최종',authority:'공식'});
+  const displayPaper='2026 국가직 9급 행정법';
   const sol=document('sol','가상 해설집','문제·해설 혼합'),wrong=document('old','잘못 분류한 자료','기출문제지',{round:'2'});
   document('admin','가상 행정학 원문','기출문제지',{subject:'행정학'});document('different','다른 책형','정답지',{form:'나'});
   document('shared','공유 해설 원본','해설지',{deleted:true,round:'2'});
@@ -81,11 +82,11 @@ try{
   await page.locator('[data-n="4"]').click();
   const scroll=await page.locator('.sheet').evaluate(el=>{el.scrollTo(32,65);return [el.scrollLeft,el.scrollTop]});
   await switchDoc('key',key.title);assert.equal(await page.locator('.numbers').count(),0);
-  await switchDoc('sol',sol.title);await switchDoc('paper',paper.title);
+  await switchDoc('sol',sol.title);await switchDoc('paper',displayPaper);
   assert.equal(await page.locator('#pg').inputValue(),'2');assert.equal(await page.locator('.paper').evaluate(el=>el.style.width),'150%');
   assert.deepEqual(await page.locator('.sheet').evaluate(el=>[el.scrollLeft,el.scrollTop]),scroll);
   assert.equal(await page.locator('[data-n="4"]').getAttribute('aria-pressed'),'true');
-  await swipe(18,100);await heading(paper.title);await swipe(130,6);
+  await swipe(18,100);await heading(displayPaper);await swipe(130,6);
   await heading('자료실');assert.equal(await page.locator('#query').inputValue(),'가상 행정법');
   assert.equal(await page.locator('[data-card]').count(),1);
   await nav('오답노트');await page.locator('[data-subject="행정법"]').click();
@@ -146,6 +147,6 @@ try{
   if(!tablet&&process.platform!=='win32')await ctx.setOffline(true);
   const restarted=await page.reload();assert.equal(restarted.fromServiceWorker(),true);
   await nav('자료실');await page.locator('[data-card="paper"] [data-open-material="key"]').click();await heading(key.title);await loaded();
-  await switchDoc('paper',paper.title);assert.equal(await page.locator('#pg').inputValue(),'2');assert.equal(await page.locator('.paper').evaluate(el=>el.style.width),'150%');
+  await switchDoc('paper',displayPaper);assert.equal(await page.locator('#pg').inputValue(),'2');assert.equal(await page.locator('.paper').evaluate(el=>el.style.width),'150%');
   assert.deepEqual(errors,[]);console.log('PASS '+(tablet?'WebKit':'Chromium')+' companion roles, matching, selected draft, scroll/zoom, detail return, edge/vertical gesture, mixed ZIP, protected source, purge interruption and offline restart.');
 }finally{await ctx.close();if(server.listening)server.close()}
