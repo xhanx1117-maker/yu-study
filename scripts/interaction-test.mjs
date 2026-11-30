@@ -63,6 +63,16 @@ try{
   assert.equal(await page.locator('#app').evaluate(el=>el.getAnimations().length),0);
   await page.locator('#home-target').click();await page.locator('#modal[open]').waitFor();
   assert.equal(await page.locator('.modal-panel').evaluate(el=>getComputedStyle(el).transform),'none');
+  await page.locator('#target-name').fill('편집 중인 시험');
+  page.once('dialog',confirmation=>confirmation.dismiss());await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#modal[open] #target-name').inputValue(),'편집 중인 시험');
+  page.once('dialog',confirmation=>confirmation.accept());await page.locator('#modal form button').click();
+  await page.waitForFunction(()=>!document.querySelector('#modal').open);
+  const daily=page.locator('#home-daily-log');await daily.scrollIntoViewIfNeeded();
+  const at=await page.evaluate(()=>scrollY);assert.ok(at>0);
+  await daily.click();await page.locator('#modal[open]').waitFor();await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>!document.querySelector('#modal').open);
+  assert.ok(Math.abs(await page.evaluate(()=>scrollY)-at)<=1,'restore a scrolled study page');
   const img=page.locator('#brand-home img');assert.equal(await img.evaluate(el=>el.complete&&el.naturalWidth),96);
   const icons=await page.evaluate(async()=>{
     const m=await (await fetch(document.querySelector('link[rel=manifest]').href)).json();

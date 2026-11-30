@@ -1,3 +1,5 @@
+import {moveDialog} from './motion.js';
+
 export const $=(s,root=document)=>root.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const options=(values,value)=>values.map(x=>'<option '+(x===value?'selected':'')+'>'+esc(x)+'</option>').join('');
@@ -25,9 +27,7 @@ function bindDialog(d){
     if(d.open)return;
     const message=d.querySelector('#notice');if(message)document.body.append(message);
     d.inert=true;d.setAttribute('aria-hidden','true');
-    clearTimeout(d.exitTimer);
-    const ms=matchMedia('(prefers-reduced-motion: reduce)').matches?0:parseFloat(getComputedStyle(d).getPropertyValue('--time-dialog'));
-    d.exitTimer=setTimeout(()=>{if(!d.open)d.removeAttribute('data-present')},ms+16);
+    moveDialog(d,false);
   });
   function dismiss(implicit){
     if(!d.open || dialogPolicy?.section.getAttribute('aria-busy')==='true' || d.querySelector('form button').disabled)return;
@@ -90,12 +90,12 @@ export function modal(html,policy={}){
   if(heading){heading.id||='modal-heading';d.setAttribute('aria-labelledby',heading.id)}
   else d.removeAttribute('aria-labelledby');
   dialogPolicy={...policy,section,initial:policy.protectEdits?values(section):null};
-  const wide=section.querySelector('canvas,.sheet,.print-preview,#print-preview,iframe,.workspace,#exchange-request');
+  const wide=section.querySelector('canvas,.sheet,#proof-result,iframe,.workspace,#exchange-request');
   d.dataset.presentation=wide?'document':'sheet';
   if(!d.open){
-    clearTimeout(d.exitTimer);d.inert=false;d.removeAttribute('aria-hidden');
+    d.inert=false;d.removeAttribute('aria-hidden');
     window.dispatchEvent(new CustomEvent('yu-dialog-open',{detail:document.activeElement?.id||''}));
-    d.dataset.present='';d.showModal();d.querySelector('.modal-panel').scrollTop=0;
+    d.dataset.present='';d.showModal();moveDialog(d,true);d.querySelector('.modal-panel').scrollTop=0;
   }
   return section;
 }

@@ -31,11 +31,18 @@ export function bindPress(){
   window.addEventListener('blur',clear);
   document.addEventListener('click',foldDisclosure);
   document.addEventListener('click',trackSelection,true);
-  media.addEventListener('change',()=>{if(media.matches)for(const [node] of folds)finishFold(node)});
+  document.addEventListener('animationend',clearChoice);
+  document.addEventListener('animationcancel',clearChoice);
+  media.addEventListener('change',()=>{
+    if(!media.matches)return;
+    viewAnimation?.cancel();
+    for(const [node] of folds)finishFold(node);
+    const dialog=document.querySelector('#modal[data-present]');if(dialog)moveDialog(dialog,dialog.open);
+  });
 }
-const media=matchMedia('(prefers-reduced-motion: reduce)');
+const media=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const folds=new Map();
-const canRevealClosed=CSS.supports('selector(details::details-content)');
+const canRevealClosed=globalThis.CSS?.supports('selector(details::details-content)');
 let viewAnimation;
 function visible(el){
   const rect=el.getBoundingClientRect();
@@ -53,6 +60,31 @@ export function pendingView(main){
   viewAnimation?.cancel();
   // Keep content readable while a slow read runs. Fast navigation never shows this state.
   main.toggleAttribute('data-waiting',true);
+}
+const dialogFlights=new WeakMap();
+export function moveDialog(dialog,open){
+  const panel=dialog.querySelector('.modal-panel'),shade=dialog.querySelector('.modal-backdrop');
+  const prior=dialogFlights.get(dialog);
+  const panelStyle=prior?getComputedStyle(panel):null;
+  const folded='translateY(10px) scale(.985)';
+  const start=prior?{opacity:panelStyle.opacity,transform:panelStyle.transform}:
+    open?{opacity:0,transform:folded}:{opacity:1,transform:'none'};
+  const shadeStart=prior?getComputedStyle(shade).opacity:start.opacity;
+  if(prior){prior.surface.cancel();prior.veil.cancel();dialogFlights.delete(dialog)}
+  dialog.dataset.visual=open?'open':'closing';
+  function settle(){
+    if(!dialog.open){dialog.removeAttribute('data-present');dialog.removeAttribute('data-visual')}
+  }
+  if(media.matches||!panel.animate){settle();return}
+  // Opening a native top-layer element can skip CSS starting styles in WebKit.
+  // Explicit endpoints also let a reopen start at the current painted position.
+  const css=getComputedStyle(dialog);
+  const timing={duration:parseFloat(css.getPropertyValue('--time-dialog')),easing:css.getPropertyValue('--ease-settle').trim()};
+  const end=open?{opacity:1,transform:'none'}:{opacity:0,transform:folded};
+  const surface=panel.animate([start,end],timing);
+  const veil=shade.animate([{opacity:shadeStart},{opacity:end.opacity}],timing);
+  dialogFlights.set(dialog,{surface,veil});
+  surface.onfinish=()=>{if(dialogFlights.get(dialog)?.surface===surface){dialogFlights.delete(dialog);settle()}};
 }
 function finishFold(node){
   const state=folds.get(node);if(!state)return;
@@ -108,6 +140,6 @@ function trackSelection(event){
     button.classList.add('arriving-choice');
   });
 }
-document.addEventListener('animationend',event=>{
+function clearChoice(event){
   if(event.animationName==='yu-choice')event.target.classList.remove('arriving-choice');
-});
+}

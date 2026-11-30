@@ -99,21 +99,16 @@
   #modal{background:transparent;z-index:6}
   #modal[data-present]:not([open]){display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;pointer-events:none}
   #modal:not([open]) *{pointer-events:none}
-  #modal .modal-backdrop{background:rgb(11 9 16 / .49);opacity:0;transition:opacity var(--time-dialog) var(--ease-settle)}
+  #modal .modal-backdrop{background:rgb(11 9 16 / .49);opacity:0}
   #modal .modal-panel{
     position:relative;grid-area:1/1;min-width:0;width:min(620px,calc(100% - 40px));max-height:min(86dvh,920px);
     overflow:auto;overscroll-behavior:contain;scroll-padding-block:16px;background:var(--surface);color:var(--ink);
     padding:var(--space-4) clamp(16px,2.7vw,24px) var(--space-5);border:1px solid var(--edge);border-radius:18px;
     box-shadow:0 10px 35px rgb(14 10 22 / .14);opacity:0;transform:translateY(10px) scale(.985);
-    transition:opacity var(--time-dialog) var(--ease-settle),transform var(--time-dialog) var(--ease-settle);
   }
   #modal[data-presentation=document] .modal-panel{width:min(800px,calc(100% - 32px))}
-  #modal[open] .modal-panel{opacity:1;transform:none}
-  #modal[open] .modal-backdrop{opacity:1}
-  @starting-style{
-    #modal[open] .modal-panel{opacity:0;transform:translateY(10px) scale(.985)}
-    #modal[open] .modal-backdrop{opacity:0}
-  }
+  #modal[data-visual=open] .modal-panel{opacity:1;transform:none}
+  #modal[data-visual=open] .modal-backdrop{opacity:1}
   .modal-panel>form{position:sticky;top:0;height:0;z-index:2;pointer-events:none}
   .modal-panel>form>button{display:grid;place-items:center;pointer-events:auto;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}
   .modal-panel>form>button>span{display:grid;place-items:center;width:30px;height:30px;line-height:1;background:var(--soft);border-radius:50%;font:400 22px/1 system-ui}
