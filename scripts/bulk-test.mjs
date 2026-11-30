@@ -51,6 +51,7 @@ try{
   await page.waitForFunction(id=>!document.querySelector('[data-doc="'+id+'"]'),law.id);
   await click('trash');await click('library-edit');await page.locator('[data-select="'+law.id+'"]').check();await click('restore-docs');
   await click('trash');await page.locator('[data-doc="'+law.id+'"]').waitFor();
+  await page.locator('.library-management > summary').click();
   await click('inventory');await page.locator('button[data-cell]').first().waitFor();assert.match(await modal.innerText(),/확인되지 않음/);await page.keyboard.press('Escape');
   await nav('설정');const download=page.waitForEvent('download');await click('backup');const zipPath=await (await download).path(),bytes=await readFile(zipPath);
   const portable=await Zip.loadAsync(bytes);const meta=JSON.parse(await portable.file('archive.json').async('string'));
