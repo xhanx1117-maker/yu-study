@@ -16,8 +16,9 @@ try{
   const trace={};
   if(folder)await mkdir(folder,{recursive:true});
   async function sample(name,button,selector,action='click'){
-    const run=page.evaluate(async({button,selector,action})=>{
+    const run=page.evaluate(async({button,selector,action,name})=>{
       const frames=[],time=performance.now();
+      let started=name!=='popup-open';let first=time;
       const q=()=>document.querySelector(selector);
       function read(){
         const node=q();if(!node)return;
@@ -25,9 +26,13 @@ try{
         frames.push({ms:Math.round(performance.now()-time),opacity:+(+css.opacity).toFixed(3),y:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m42.toFixed(2),h:+r.height.toFixed(1)});
       }
       read();if(action==='back')history.back();else document.querySelector(button).click();
-      while(performance.now()-time<600){await new Promise(requestAnimationFrame);read()}
+      while(started?performance.now()-first<600:performance.now()-time<4000){
+        await new Promise(requestAnimationFrame);
+        if(!started&&document.querySelector('#modal').open){started=true;first=performance.now()}
+        read();
+      }
       return frames;
-    },{button,selector,action});
+    },{button,selector,action,name});
     if(folder&&['popup-open','popup-close','fold-open','route'].includes(name)){
       let n=0;const until=Date.now()+300;
       do{await page.screenshot({path:path.join(folder,name+'-'+String(n++).padStart(2,'0')+'.png')})}while(Date.now()<until);
@@ -45,11 +50,17 @@ try{
   await page.evaluate(()=>{const s=document.querySelector('#filters>summary');s.click();s.click();s.click()});
   await page.waitForFunction(()=>document.querySelector('#filters').open&&!document.querySelector('#filters').hasAttribute('data-fold'));
   await summary.focus();await page.keyboard.press('Space');await page.waitForFunction(()=>!document.querySelector('#filters').open);
+  async function checkSheet(label,frames){
+    if(frames.some(f=>f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0))return;
+    const state=await page.locator('#modal').evaluate(d=>({open:d.open,presentation:d.dataset.presentation,visual:d.dataset.visual,
+      duration:getComputedStyle(d).getPropertyValue('--time-dialog'),message:document.querySelector('#notice')?.textContent}));
+    assert.fail(engine.name()+' '+label+' '+JSON.stringify({state,errors,frames:frames.filter((f,i)=>!i||f.h!==frames[i-1].h||f.opacity!==frames[i-1].opacity||f.y!==frames[i-1].y)}));
+  }
   const show=await sample('popup-open','#study-log','.modal-panel');
-  assert.ok(show.some(f=>f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0),'sheet entrance');
+  await checkSheet('sheet entrance',show);
   assert.ok(await page.locator('#modal').evaluate(d=>d.open));
   const leave=await sample('popup-close','#modal form button','.modal-panel');
-  assert.ok(leave.some(f=>f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0),'sheet exit before removal');
+  await checkSheet('sheet exit before removal',leave);
   assert.equal(leave.at(-1).h,0);
   const anchors=await page.evaluate(()=>{const b=document.querySelector('#study-log');b.focus();return {y:scrollY,id:document.activeElement.id}});
   await page.locator('#study-log').click();await page.locator('#modal[open]').waitFor();
