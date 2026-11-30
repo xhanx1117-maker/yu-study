@@ -4,6 +4,8 @@ import {buildRequest,parseResponse,resultTypes,lawContext} from './study-exchang
 import {change,state,hash} from './db.js';
 import {regionRecord} from './region-records.js';
 import {reviewGenerated} from './generated-model.js';
+import {explanationLines} from './explanation-presentation.js';
+import {readingHtml} from './question-reading.js';
 
 export function officialSource(p,q){
   return {id:q.id,paperId:p.id,contentHash:p.contentHash,exam:p.title,year:p.year,subject:p.subject,form:p.form,number:q.number,parts:q.parts,
@@ -123,6 +125,7 @@ export async function importExplanations(file){
 }
 
 export function noteHtml(n){
+  if(n.personalExplanation)return readingHtml(null,[n],'',{original:false});
   return '<article class="insight-row"><small>'+esc(n.origin||'ChatGPT')+' · '+esc(resultTypes[n.kind])+' · '+(n.verified?'사용자 검토 완료':'검토 필요')+'</small><h3>'+esc(n.title)+'</h3>'+
     '<p class="question-text">'+esc(n.body)+'</p>'+
     (n.options||[]).map(o=>'<p>'+o.number+'번 · <b>'+esc(o.ox)+'</b> '+esc(o.reason)+'</p>').join('')+
@@ -141,9 +144,9 @@ export function openNoteEditor(old,create,refresh){
       '<label>정답 번호<input type="number" min="1" max="'+old.choices.length+'" id="note-answer" value="'+esc(old.answer)+'"></label><label>정답 근거<textarea id="note-solution" maxlength="16000">'+esc(old.solution||'')+'</textarea></label>':'')+
       (!create&&old?.kind==='explanation'&&old.subjects?.includes('행정법')?'<details><summary>법령·판례 기준</summary><label>시험 당시 근거<textarea id="law-exam">'+esc(old.law?.atExam)+'</textarea></label><label>현행 근거<textarea id="law-current">'+esc(old.law?.current)+'</textarea></label><label>검증 상태<select id="law-status">'+['확인 전','재검토 필요','검토 완료'].map(v=>'<option '+(v===old.law?.status?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label>마지막 검증일<input type="date" id="law-checked" value="'+esc(old.law?.checkedAt)+'"></label></details>':'')+
       '<label>출처 (한 줄에 하나)<textarea id="note-sources">'+esc((old?.sources||[]).join('\n'))+'</textarea></label>'+
-      '<label>기준일<input type="date" id="note-date" value="'+esc(old?.asOf||'')+'"></label><label class="tick"><input id="note-verified" type="checkbox" '+(old?.verified?'checked':'')+'>내용과 근거를 검토했습니다</label><button id="note-save" class="primary">저장</button>',{protectEdits:true});
+      '<label>기준일<input type="date" id="note-date" '+(old?.personalExplanation&&!create?'readonly ':'')+'value="'+esc(old?.asOf||'')+'"></label><label class="tick"><input id="note-verified" type="checkbox" '+(old?.verified?'checked':'')+'>내용과 근거를 검토했습니다</label><button id="note-save" class="primary">저장</button>',{protectEdits:true});
     $('#note-save',panel).onclick=guard(async()=>{
-      const title=$('#note-title',panel).value.trim(),body=$('#note-body',panel).value.trim(),asOf=$('#note-date',panel).value;
+      const title=$('#note-title',panel).value.trim(),body=$('#note-body',panel).value.trim(),asOf=old?.personalExplanation&&!create?old.asOf:$('#note-date',panel).value;
       const sources=$('#note-sources',panel).value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean);
       if(!title||!body||sources.length>40||sources.some(t=>t.length>1200))throw Error('제목·내용과 출처를 확인하세요.');
       const verified=$('#note-verified',panel).checked,at=new Date().toISOString();
@@ -188,7 +191,7 @@ export function mountNotes(app,s,refresh){
       n.parents=[...(n.parents||[]),n.revision];n.revision=crypto.randomUUID();n.updated=now();n.hiddenAt=n.hiddenAt?'':n.updated});await refresh();
   });
   $('#note-print').onclick=guard(async()=>{
-    const entries=list.map(n=>({heading:n.title,lines:[resultTypes[n.kind]+' · '+n.origin,n.body,...(n.choices||[]).map((c,i)=>(i+1)+'번 '+c),
+    const entries=list.map(n=>n.personalExplanation?{heading:n.title,original:n,lines:explanationLines(n)}:({heading:n.title,lines:[resultTypes[n.kind]+' · '+n.origin,n.body,...(n.choices||[]).map((c,i)=>(i+1)+'번 '+c),
       ...(n.kind==='mockQuestion'?['정답 '+n.answer+'번',n.solution||'정답 근거 미입력',...(n.optionReasons||[]).map((r,i)=>(i+1)+'번 근거 · '+r)]:[]),
       ...(n.options||[]).map(o=>o.number+'번 '+o.ox+' · '+o.reason),...(n.sources||[])]}));
     const {handout}=await import('./handout.js'),{download}=await import('./backup.js');

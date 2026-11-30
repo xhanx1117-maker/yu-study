@@ -58,13 +58,33 @@ function visible(el){
 }
 export function enterView(main,direction='forward'){
   viewAnimation?.cancel();
+  main.style.removeProperty('transform');
   if(media.matches||!main.animate)return;
-  const delta=direction==='back'?'translateY(-5px)':direction==='tab'?'translateY(4px)':'translateY(7px)';
-  viewAnimation=main.animate([{opacity:.82,transform:delta},{opacity:1,transform:'none'}],
+  const tab=typeof direction==='number';
+  const delta=tab?'translateX('+(-22*direction)+'px)':direction==='back'?'translateY(-5px)':'translateY(7px)';
+  viewAnimation=main.animate([{opacity:tab ? .94 : .82,transform:delta},{opacity:1,transform:'none'}],
     timingFor(main,'--time-route'));
 }
+export function dragView(main,offset){
+  viewAnimation?.cancel();viewAnimation=undefined;
+  if(offset&&!media.matches)main.style.transform='translateX('+offset+'px)';
+  else main.style.removeProperty('transform');
+}
+export function releaseView(main,offset,settle){
+  main.style.removeProperty('transform');viewAnimation?.cancel();
+  if(settle&&!media.matches&&main.animate){
+    viewAnimation=main.animate([{transform:'translateX('+offset+'px)'},{transform:'none'}],timingFor(main,'--time-choice'));
+  }
+}
+export function departTab(main,direction,offset){
+  const start=getComputedStyle(main).transform;
+  releaseView(main,0,false);
+  if(media.matches||!main.animate)return;
+  const end=(Math.max(12,Math.abs(offset)+9)*direction);
+  viewAnimation=main.animate([{transform:start},{transform:'translateX('+end+'px)'}],
+    {...timingFor(main,'--time-route'),fill:'forwards'});
+}
 export function pendingView(main){
-  viewAnimation?.cancel();
   // Keep content readable while a slow read runs. Fast navigation never shows this state.
   main.toggleAttribute('data-waiting',true);
 }

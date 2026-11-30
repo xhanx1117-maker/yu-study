@@ -9,6 +9,7 @@ import {bookletLabel} from './exam-identity.js';
 import {resourcesFor} from './resource-store.js';
 import {logOutput} from './output-log.js';
 import {studyDay} from './study-events.js';
+import {explanationLines} from './explanation-presentation.js';
 
 export async function storeWorksheet(title,file,refs,origin){
   const key=await hash(file),identity=origin?[key,refs,origin.planId,origin.volumeNumber]:[key,refs];
@@ -42,6 +43,7 @@ export async function companion(s,sheet,docs,type){
     const p=resources.paperFor(d);
     if(p&&!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p)).map(q=>[q.number,q])));
     const official=cache.get(p?.id)?.get(r.number),lines=[];
+    let original;
     const created=d?.generatedItem,group=links.groupFor(d.id),question=qs.get(d.id+'#'+r.number);
     const key=group?.answers[0];
     if(type==='정답표'&&!official?.answer&&!created&&key&&!key.combined&&(key.forms?.length||0)<2&&key.subject===d.subject){
@@ -63,19 +65,18 @@ export async function companion(s,sheet,docs,type){
     else{
       if(created)lines.push('ChatGPT '+created.variant+' · 사용자 검토 완료',created.solution,...created.optionReasons.map((r,i)=>(i+1)+'번 근거 · '+r),...created.sources,...(created.asOf?['기준일 '+created.asOf]:[]));
       for(const n of resources.notesFor(d).get(r.number)?.values()||[]){
-        lines.push((n.origin||'사용자')+' · '+(n.verified?'사용자 검토 완료':n.origin==='ChatGPT'?'검토 필요':'저장 해설')+' · '+n.body);
-        if(n.law)lines.push('시험 당시 · '+(n.law.atExam||'미기록'),'현행 근거 · '+(n.law.current||'미확인')+' · '+n.law.status);
-        for(const o of n.options||[])lines.push(o.number+'번 '+o.ox+' · '+o.reason);
-        if(n.asOf)lines.push('기준일 '+n.asOf);lines.push(...(n.sources||[]));
+        if(n.originalRegions?.length)original=n;
+        lines.push(n.title,...explanationLines(n,official));
       }
       const source=question?.solution?.doc&&docs.get(question.solution.doc);
       if(source)lines.push('연결한 해설 원본 · '+source.title+' · '+question.solution.page+'쪽');
       else if(!lines.length&&group?.solutions.length)lines.push('연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번');
       if(!lines.length)lines.push('저장한 문항 해설 없음');
     }
-    entries.push({heading:(i+1)+'번 · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),lines});
+    entries.push({heading:(i+1)+'번 · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines});
   }
-  const {handout}=await import('./handout.js');const file=await handout(sheet.title+' — '+type,entries);download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject));
+  const title=type==='정답표'?sheet.title+' — '+type:'Yu: study 개인 학습 해설 · '+sheet.title;
+  const {handout}=await import('./handout.js');const file=await handout(title,entries);download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject));
 }
 
 export async function openSheet(id,refresh=()=>{},selectedId){

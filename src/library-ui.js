@@ -83,7 +83,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   const at=id=>app.querySelector('#'+id),results=at('library-results'),pages=at('library-pages'),tools=at('library-batch');
   let current=[],page=f.page,editing=false,selected=new Set(),drawId=0;
   at('convert-solutions').onclick=guard(async()=>{const {batchCommentary}=await import('./explanation-batch.js');await batchCommentary()});
-  at('import-explanations').onclick=guard(async()=>{const {pick}=await import('./ui.js');const [file]=await pick('.json');if(file)await (await import('./exchange-ui.js')).importExplanations(file)});
+  at('import-explanations').onclick=guard(async()=>{const {openPersonalImport}=await import('./personal-ui.js');await openPersonalImport()});
   at('clear-library').onclick=guard(()=>{checkpoint();const trash=f.trash;resetLibrary('',trash?'전체 자료':'문제지');f.trash=trash;return refresh()});
   at('resource-audit').onclick=guard(()=>showResourceAudit(refresh));
   const trashActions=at('trash-actions');

@@ -13,10 +13,11 @@ export function rangeControls(prefix,period){
     '<label class="period-other"><span class="sr-only">다른 기간</span><select id="'+prefix+'-more-period"><option value="">다른 기간</option>'+periods.slice(4).map(p=>'<option>'+p+'</option>').join('')+'</select></label></div>'+
     '<div class="custom-range" id="'+prefix+'-dates" hidden><label>시작일<input type="date"></label><label>종료일<input type="date"></label><button type="button">적용</button></div>';
 }
-export function bindRange(root,prefix,initial,onChange){
+export function bindRange(root,prefix,initial,onChange,customRange){
   const custom=root.querySelector('#'+prefix+'-dates'),more=root.querySelector('#'+prefix+'-more-period'),dates=[...custom.querySelectorAll('input')],buttons=[...root.querySelectorAll('[data-period]')];
-  const today=studyDay(new Date());const fallback=rangeFor(initial,today);
-  dates[0].value=fallback[0]||today;dates[1].value=today;
+  const today=studyDay(new Date());const fallback=rangeFor(initial,today,customRange);
+  dates[0].value=fallback[0]||today;dates[1].value=fallback[1]||today;
+  custom.hidden=initial!=='직접 지정';more.value=periods.slice(4).includes(initial)?initial:'';
   function pick(period){
     if(!period)return;
     const range=rangeFor(period,today,dates.map(i=>i.value));

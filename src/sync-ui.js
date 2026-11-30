@@ -58,12 +58,13 @@ function offerFile(blob,name,detail){
   panel.querySelector('#sync-save').onclick=()=>download(f,name);
   const share=panel.querySelector('#sync-share');if(share)share.onclick=guard(async()=>{try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')throw e}});
 }
-export async function syncTools(app,mergeFile){
+export const readSyncStatus=()=>get('meta','drive:sync-state');
+export function syncTools(app,mergeFile,last){
   const el=document.createElement('div');app.append(el);
-  const pref=config(),last=await get('meta','drive:sync-state');
+  const pref=config();
   el.innerHTML='<h2>아이폰·아이패드 동기화</h2><details class="box" data-settings-panel="file-sync"><summary>파일 앱 · AirDrop</summary><ol><li>받는 기기에서 파일 목록을 저장해 보냅니다.</li><li>보내는 기기에서 그 목록을 선택해 변경분 ZIP을 만듭니다.</li><li>받는 기기에서 ZIP을 병합합니다.</li></ol><div class="row">'+action('sync-list','이 기기 파일 목록')+action('sync-delta','변경분 ZIP 만들기')+action('sync-records','기록만 내보내기')+action('sync-merge','받은 ZIP 병합')+'</div><p class="sub">두 기기의 원본이 같으면 학습 기록만 옮길 수 있어요.</p></details>'+
     '<details class="box" data-settings-panel="drive"><summary>Google Drive 동기화</summary><p>연결한 계정의 앱 전용 공간에 이 프로젝트의 PDF와 학습 기록을 저장합니다.</p>'+
-    '<details><summary>처음 연결하는 방법</summary><ol><li>Google Cloud에서 프로젝트를 선택하고 Google Drive API를 사용 설정합니다.</li><li>Google Auth Platform에서 동의 화면을 설정하고 테스트 중이면 내 Google 계정을 테스트 사용자에 추가합니다.</li><li>클라이언트 유형은 웹 애플리케이션, 승인된 JavaScript 원본은 <code>'+esc(location.origin)+'</code>을 입력합니다.</li><li>두 기기에 같은 공개 클라이언트 ID를 입력하고 같은 계정으로 연결합니다.</li></ol><a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Drive API 설정</a> · <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">OAuth 클라이언트 설정</a></details>'+
+    '<details data-settings-panel="drive-help"><summary>처음 연결하는 방법</summary><ol><li>Google Cloud에서 프로젝트를 선택하고 Google Drive API를 사용 설정합니다.</li><li>Google Auth Platform에서 동의 화면을 설정하고 테스트 중이면 내 Google 계정을 테스트 사용자에 추가합니다.</li><li>클라이언트 유형은 웹 애플리케이션, 승인된 JavaScript 원본은 <code>'+esc(location.origin)+'</code>을 입력합니다.</li><li>두 기기에 같은 공개 클라이언트 ID를 입력하고 같은 계정으로 연결합니다.</li></ol><a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Drive API 설정</a> · <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">OAuth 클라이언트 설정</a></details>'+
     '<label>공개 웹 클라이언트 ID<input id="drive-client" type="text" autocapitalize="none" spellcheck="false" placeholder="…apps.googleusercontent.com" value="'+esc(pref.client||'')+'"></label><div class="row">'+action('drive-connect',ready?'Google 계정 연결':'Google 연결 준비')+action('drive-now','지금 동기화')+action('drive-disconnect','연결 해제')+'</div>'+
     '<label><input type="checkbox" id="drive-auto" '+(pref.auto?'checked':'')+'> 앱이 열려 있을 때 자동 동기화</label><p class="sub">다시 온라인이 되거나 앱으로 돌아오면 확인합니다. 연결이 만료되면 다시 로그인하세요.</p><p role="status" id="drive-status"></p></details>';
   const find=id=>el.querySelector('#'+id);

@@ -1,5 +1,6 @@
 import {localAnswers,readingAnswer} from './reading-answers.js';
-import {readingHtml,explanationState} from './question-reading.js';
+import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
+import {sourceHtml} from './question-markup.js';
 import {bankQuestions} from './official-bank.js';
 import {materialIndex,materialKind,coversSubject,lawFlags} from './materials.js';
 import {change,get} from './db.js';
@@ -120,12 +121,14 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
     if(!section.isConnected)return;
     const cropArea=section.querySelector('#detail-crops');
     if(!q.regions.length&&(official?.parts||q.text)){
-      cropArea.innerHTML=official?'<article class="question-read">'+official.parts.slice(0,3).filter(Boolean).map(t=>'<p>'+esc(t)+'</p>').join('')+'<ol>'+official.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+esc(t)+'</li>':'').join('')+'</ol></article>':'<p class="question-text">'+esc(q.text)+'</p>';
+      cropArea.innerHTML=official?'<article class="question-read">'+official.parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t)+'</div>').join('')+'<ol>'+official.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol></article>':'<p class="question-text">'+esc(q.text)+'</p>';
     }
-    section.querySelector('#detail-reading').innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,doc.generatedItem),[...(lookup.notesFor(doc).get(q.number)?.values()||[])],explanationState(lookup,doc,group,solution));
+    const reading=section.querySelector('#detail-reading'),notes=[...(lookup.notesFor(doc).get(q.number)?.values()||[])];
+    reading.innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,doc.generatedItem),notes,explanationState(lookup,doc,group,solution));
+    void paintReadingOriginal(reading,notes);
     const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,id=>openOriginal(id,q.number,doc.id),q.number)})};
     if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');
-    if(!solution&&lookup.notesFor(doc).has(q.number))direct('#goto-solution','notes');
+    if((!solution||notes.some(n=>n.personalExplanation))&&notes.length)direct('#goto-solution','notes');
   }).catch(error=>{if(section.isConnected)notice(error.message)});
   const crops=$('#detail-crops');renderRegions(crops,row).catch(error=>{if(crops.isConnected)crops.textContent=error.message});
   on('reanalyze',()=>{if(mayLeaveModal())return compareRegions([row],{refresh,openOriginal})});

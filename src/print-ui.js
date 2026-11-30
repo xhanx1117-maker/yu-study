@@ -105,7 +105,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       };
       $('#pdfpreview').href=url;on('pdfsave',async()=>{download(file,file.name);await log()});on('pdfshare',async()=>{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else download(file,file.name);await log()});
       if(saveSettings){
-        $('#proof-result .row:last-child',section).insertAdjacentHTML('beforeend','<button id="proof-keep">재출력·채점용으로 보관</button><button id="proof-key">정답표 PDF</button><button id="proof-notes">해설 요약 PDF</button>');
+        $('#proof-result .row:last-child',section).insertAdjacentHTML('beforeend','<button id="proof-keep">재출력·채점용으로 보관</button><button id="proof-key">정답표 PDF</button><button id="proof-notes">문항·선지 해설 PDF</button>');
         const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder},new Map(archive.documents.map(d=>[d.id,d])),type)};
         on('proof-key',()=>extra('정답표'));on('proof-notes',()=>extra('문항별 해설'));
         if(origin){$('#proof-keep',section).disabled=true;$('#proof-keep',section).textContent='보관됨 · 출력 번호로 채점'}

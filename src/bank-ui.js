@@ -1,4 +1,5 @@
-import {readingHtml,explanationState} from './question-reading.js';
+import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
+import {sourceHtml} from './question-markup.js';
 import {resourcesFor} from './resource-store.js';
 import {materialIndex} from './materials.js';
 import {$,esc,guard,modal,notice} from './ui.js';
@@ -12,8 +13,8 @@ import {searchKey} from './search.js';
 function questionView(q) {
   const [passage,stem,extra,...choices] = q.parts;
   return '<article class="bank-question"><h3>'+q.number+'번</h3><div class="question-text">'+
-    [passage,stem,extra].filter(Boolean).map(t=>'<p>'+esc(t)+'</p>').join('')+
-    '<ol>'+choices.map((t,i)=>t?'<li value="'+(i+1)+'">'+esc(t)+'</li>':'').join('')+'</ol></div>'+
+      [passage,stem,extra].filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t)+'</div>').join('')+
+      '<ol>'+choices.map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol></div>'+
     (q.visual?'<p class="sub">그림·수식은 원본 시험지에서 확인하세요.</p>':'')+
     '<details><summary>정답 및 출처</summary><p>'+esc(q.status)+' · '+esc(q.answer||'미확보')+
     '</p><small>'+esc([q.source,q.crosscheck,...q.warnings].filter(Boolean).join(' · '))+'</small></details></article>';
@@ -39,7 +40,11 @@ export async function showPaper(p,openReader,initialNumber) {
     '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항의 해설·개념카드</button><button id="bank-classify">테마·개념 분류</button><button id="bank-related">관련 기출 찾기</button></div><div id="related-results" role="status"></div><p class="sub">출처 · 인사혁신처 공무원 기출문제 데이터셋</p>');
   const select=$('#bank-number',dialog);
   select.value=String(initialNumber||rows[0].number);
-  const draw=()=>{const row=rows.find(q=>q.number===Number(select.value));$('#bank-question',dialog).innerHTML=questionView(row)+readingHtml(row,[...(lookup.notesFor(doc).get(row.number)?.values()||[])],explanationState(lookup,doc,group))};
+  const draw=()=>{
+    const row=rows.find(q=>q.number===Number(select.value)),box=$('#bank-question',dialog);
+    const notes=[...(lookup.notesFor(doc).get(row.number)?.values()||[])];
+    box.innerHTML=questionView(row)+readingHtml(row,notes,explanationState(lookup,doc,group));void paintReadingOriginal(box,notes);
+  };
   select.onchange=()=>{draw();$('#related-results',dialog).replaceChildren()};draw();
   $('#bank-related',dialog).onclick=guard(()=>{
     const n=Number(select.value),box=$('#related-results',dialog);

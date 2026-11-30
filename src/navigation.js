@@ -5,13 +5,14 @@ export function navigation(capture,restore,allowDismiss){
   let at=0,overlay=null,replaying=false,rebound=false,popping=false,closingFrom=null;
   const mark=()=>({yu:token,at});
   history.replaceState(mark(),'');history.scrollRestoration='manual';
-  function remember(){
+  function snapshot(){
     const view=capture();if(overlay)view.overlay={...overlay,detail:dialog.querySelector('section')?.dataset.question||overlay.detail};
-    saved.set(at,view);
+    return view;
   }
-  function step(){
+  function remember(){saved.set(at,snapshot())}
+  function step(previous){
     if(replaying)return;
-    remember();for(const key of saved.keys())if(key>at)saved.delete(key);
+    saved.set(at,previous||snapshot());for(const key of saved.keys())if(key>at)saved.delete(key);
     at++;history.pushState(mark(),'');overlay=null;
   }
   function back(){
@@ -77,5 +78,5 @@ export function navigation(capture,restore,allowDismiss){
     if(t.identifier!==start.id||e.touches.length||dx<85||dx<Math.abs(t.clientY-start.y)*2.5||!e.cancelable)return;
     e.preventDefault();back();
   },{passive:false});
-  return {step,back,get depth(){return at},get replaying(){return replaying}};
+  return {step,snapshot,back,get depth(){return at},get replaying(){return replaying}};
 }

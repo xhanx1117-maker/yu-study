@@ -27,7 +27,7 @@ export async function batchCommentary(){
         output.textContent=(++scanned)+' / '+pairs.length+' · '+d.title;
         if(!rows.length){review+=paper.count||1;continue}
         const saved=index.notesFor(paper);
-        const pending=rows.filter(q=>![...(saved.get(q.number)?.values()||[])].some(n=>n.origin==='PDF 발췌'&&n.pdfHash===d.hash));
+        const pending=rows.filter(q=>![...(saved.get(q.number)?.values()||[])].some(n=>n.personalExplanation||n.origin==='PDF 발췌'&&n.pdfHash===d.hash));
         if(!pending.length)continue;
         let pdf;
         try{

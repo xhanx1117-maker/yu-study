@@ -33,6 +33,7 @@ try{
       function frame(animation=node.getAnimations()[0]){
         const css=getComputedStyle(node),r=node.getBoundingClientRect();
         return {ms:Math.round(performance.now()-time),duration:Number(animation?.effect.getTiming().duration)||0,opacity:+(+css.opacity).toFixed(3),
+          x:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m41.toFixed(2),
           y:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m42.toFixed(2),h:+r.height.toFixed(1)};
       }
       // Some headless WebKit platforms skip every JS frame during the first
@@ -72,7 +73,7 @@ try{
     return Boolean(skipped);
   }
   const route=await sample('route','[data-menu="2"]','#app');
-  assert.ok(moved('route',210,route,f=>f.opacity>.82&&f.opacity<.999&&f.y>0),report('workspace transition',route));
+  assert.ok(moved('route',210,route,f=>f.opacity>=.94&&f.opacity<.999&&f.x<0),report('directional workspace transition',route));
   const panel=page.locator('#filters'),summary=panel.locator(':scope>summary');
   const height=await panel.evaluate(el=>el.getBoundingClientRect().height);assert.ok(height>=44&&height<=48);
   const opened=await sample('fold-open','#filters>summary','#filters');
@@ -123,7 +124,91 @@ try{
     return Promise.all(urls.map(async src=>{const i=new Image();i.src=src;await i.decode();return [i.naturalWidth,i.naturalHeight]}));
   });
   assert.deepEqual(icons,[[192,192],[512,512],[180,180],[48,48]]);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await inspectTabGestures(page);
+  if(engine===chromium)await nativeTouchGesture(page);
   assert.deepEqual(errors,[]);
   if(folder)await writeFile(path.join(folder,'frames.json'),JSON.stringify(trace));
-  console.log(engine.name()+' | route, segment navigation, disclosure reversal, native back, modal entry/exit, reduced motion and four install/brand assets passed');
+  console.log(engine.name()+' | directional route, five-tab drag, cancellation, history/scroll restoration, native back, modal/fold motion, reduced motion and install assets passed');
 }finally{await ctx.close();await new Promise(r=>server.close(r))}
+
+async function inspectTabGestures(page){
+  const settled=i=>page.waitForFunction(i=>!document.querySelector('#app').inert&&
+    document.querySelector('nav [aria-current]')?.dataset.menu===String(i),i);
+  const click=i=>page.locator('[data-menu="'+i+'"]').click();
+  const depth=()=>page.evaluate(()=>history.state.at);
+  async function slide(steps,{target='#app',x=150,split=false}={}){
+    return page.evaluate(async({steps,target,x,split})=>{
+      const main=document.querySelector('#app'),node=document.querySelector(target),frames=[];
+      const fire=(type,dx,dy,ended=false)=>{
+        const touch={identifier:51,clientX:x+dx,clientY:165+dy};
+        const event=new Event(type,{bubbles:true,cancelable:true});
+        Object.assign(event,{changedTouches:[touch],touches:ended?[]:[touch]});
+        node.dispatchEvent(event);
+      };
+      fire('touchstart',0,0);
+      for(const [dx,dy] of steps){
+        fire('touchmove',dx,dy);await new Promise(requestAnimationFrame);
+        const transform=getComputedStyle(main).transform;
+        frames.push(transform==='none'?0:new DOMMatrixReadOnly(transform).m41);
+      }
+      fire(split?'touchcancel':'touchend',...steps.at(-1),true);
+      return frames;
+    },{steps,target,x,split});
+  }
+  async function finish(){await page.locator('#app').evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)))}
+  const stationary=async()=>{await finish();return depth()};
+  for(const width of [390,820]){
+    await page.setViewportSize({width,height:width===390?844:1180});
+    await click(0);await settled(0);await finish();
+    let previous=await depth();
+    await click(0);assert.equal(await depth(),previous,'same tab preserves browser position');
+    await slide([[-65,0],[-118,3]]);assert.equal(await stationary(),previous,'first tab does not wrap');
+    await slide([[0,19],[100,100]]);assert.equal(await stationary(),previous,'vertical gesture stays with the page');
+    await slide([[12,0],[24,2]]);assert.equal(await stationary(),previous,'short drag cancelled');
+    await slide([[36,1],[75,1]],{split:true});assert.equal(await stationary(),previous,'cancelled touch does not commit');
+    await slide([[38,0],[111,2]],{target:'#home-query'});assert.equal(await stationary(),previous,'text input excluded');
+    await slide([[38,0],[111,2]],{x:4});assert.equal(await stationary(),previous,'edge reserved for browser back');
+    const ys=await page.evaluate(()=>{scrollTo(0,210);return scrollY});
+    for(const i of [1,2,3,4]){
+      const xs=await slide([[24,2],[57,3],[114,3]]);
+      assert.ok(xs[0]>0&&xs[2]>xs[1]&&xs[1]>xs[0],'workspace follows positive touch displacement');
+      await settled(i);await finish();assert.equal(await depth(),++previous);
+      if(i===3){await page.locator('[data-h-sub="행정법"]').click();await page.locator('[data-period="30일"]').click()}
+      if(i===4){if(!await page.locator('[data-settings-panel="target"]').evaluate(d=>d.open))await page.locator('[data-settings-panel="target"] > summary').click();await page.locator('[data-settings-panel="target"][open]').waitFor();previous=await depth()}
+    }
+    await slide([[52,1],[123,0]]);assert.equal(await stationary(),previous,'last tab does not wrap');
+    const reverse=await slide([[-28,0],[-68,1],[-113,0]]);
+    assert.ok(reverse[2]<reverse[1]&&reverse[1]<reverse[0]&&reverse[0]<0);
+    await settled(3);
+    assert.equal(await page.locator('[data-h-sub="행정법"]').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('[data-period="30일"]').getAttribute('aria-pressed'),'true');
+    await click(4);await settled(4);
+    assert.ok(await page.locator('[data-settings-panel="target"]').evaluate(d=>d.open),'settings disclosure was restored');
+    await click(0);await settled(0);assert.ok(Math.abs(await page.evaluate(()=>scrollY)-ys)<2,'home scroll was restored');
+    await page.evaluate(()=>{for(const i of [2,1,4])document.querySelector('[data-menu="'+i+'"]').click()});
+    await settled(4);await page.goBack();await settled(0);
+    const back=await depth();
+    await slide([[38,0],[85,2],[20,2],[-64,2],[-100,1]]);
+    assert.equal(await stationary(),back,'reverse into first-tab boundary cancels drag');
+  }
+}
+
+async function nativeTouchGesture(page){
+  const client=await page.context().newCDPSession(page);
+  try{
+    await page.setViewportSize({width:390,height:844});
+    const start=await page.evaluate(()=>{
+      document.activeElement.blur();scrollTo(0,0);
+      const box=document.querySelector('#app h1').getBoundingClientRect();
+      return {x:Math.round(box.left+40),y:Math.round(box.top+box.height/2)};
+    });
+    const send=(type,x)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y:start.y,id:71}]});
+    await send('touchStart',start.x);
+    await send('touchMove',start.x+27);await send('touchMove',start.x+71);
+    const offset=await page.locator('#app').evaluate(el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m41);
+    assert.ok(offset>12,'native mobile touch dragged the content before finger-up');
+    await send('touchMove',start.x+125);await send('touchEnd');
+    await page.waitForFunction(()=>!document.querySelector('#app').inert&&document.querySelector('nav [aria-current]').dataset.menu==='1');
+  }finally{await client.detach()}
+}

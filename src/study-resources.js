@@ -110,6 +110,12 @@ export function resourceIndex(s,proofs=new Set()){
       else{const q=questionMap.get(id);if(q)place(q.doc,q.number,note)}
     }
   }
+  // A shared older note may still serve other questions awaiting replacement.
+  // Prefer the checked personal text only in the individual reading slot.
+  for(const table of rawNotes.values())for(const slot of table.values()){
+    if(slot.size<2||![...slot.values()].some(n=>n.personalExplanation))continue;
+    for(const [id,note] of slot)if(!note.personalExplanation)slot.delete(id);
+  }
   const virtual=bank.filter(p=>!members.has(p.id)&&!trashedPapers.has(p.id)).map(p=>({...p,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true}));
   const aliases=new Map();
   for(const [id,list] of members){

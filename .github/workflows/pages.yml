@@ -112,6 +112,8 @@ jobs:
           YU_TEST_ENGINE=webkit node scripts/study-test.mjs
           node scripts/motion-test.mjs
           YU_TEST_ENGINE=webkit node scripts/motion-test.mjs
+          node scripts/personal-proof.mjs
+          YU_TEST_ENGINE=webkit node scripts/personal-proof.mjs
           node scripts/interaction-test.mjs
           YU_TEST_ENGINE=webkit node scripts/interaction-test.mjs
         env:

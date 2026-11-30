@@ -14,6 +14,7 @@ import {mergeOutputs} from './output-log.js';
 import {mergeTags} from './topic-model.js';
 import {projectId,currentProfile} from './project-context.js';
 import {mergeEdits,mergeBooks,versioned} from './replica.js';
+import {mergeRetirements} from './personal-sync.js';
 
 export function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
@@ -193,6 +194,7 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   }
   existing.examTypes=[...new Set([...existing.examTypes,...incoming.examTypes])];
   existing.inventoryMarks={...incoming.inventoryMarks,...existing.inventoryMarks};
+  mergeRetirements(existing,incoming,map,proofs);
   const purged=(incoming.purgedAttempts||[]).map(raw=>{try{const [id,q,instance]=JSON.parse(raw);return JSON.stringify([id,qmap.get(q)||q,instance])}catch{return raw}});
   return validate(reconcilePurged(existing,purged));
 }

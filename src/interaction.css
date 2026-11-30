@@ -1,5 +1,7 @@
 /* Screen controls and motion. Print geometry and source PDF canvases have their own rules. */
 @media screen {
+  /* A moving workspace must not extend the horizontal scroll range on iOS. */
+  body{overflow-x:clip}
   :root {
     --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px;
     --radius-control:9px; --radius-panel:14px; --hit:44px;

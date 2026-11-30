@@ -1,0 +1,176 @@
+import {state,transaction,exclusive,get,hash} from './db.js';
+import {openZip} from './archive-zip.js';
+import {bankQuestions} from './official-bank.js';
+import {resourcesFor,proofKeys} from './resource-store.js';
+import {resourceIndex} from './study-resources.js';
+import {materialIndex} from './materials.js';
+import {localAnswers} from './reading-answers.js';
+import {regionRecord} from './region-records.js';
+import {captureEdits,markEdits} from './replica.js';
+import {packageItems,boundExplanation,replacementKeys,retiredNotes} from './personal-model.js';
+import {cleanDocuments,dedicatedSolution,persistJournal} from './personal-recovery.js';
+
+const maxBytes=12*1024*1024;
+async function batchFiles(file){
+  if(/\.zip$/i.test(file.name)){
+    const zip=await openZip(file),batches=zip.filter(e=>/^batches\/[^/]+\.json$/i.test(e.path));
+    if(!batches.length||batches.length>2000||new Set(batches.map(e=>e.path)).size!==batches.length||batches.some(e=>e.size>maxBytes||e.error))throw Error('ZIP 안의 batches/*.json 해설 배치를 확인하세요.');
+    return batches.map(e=>({name:e.path,load:async()=>packageItems(JSON.parse(await (await e.blob('application/json')).text()))}));
+  }
+  if(file.size>maxBytes)throw Error('JSON은 배치당 12 MB까지 지원합니다. 여러 배치는 ZIP으로 묶어 주세요.');
+  return [{name:file.name,load:async()=>packageItems(JSON.parse(await file.text()))}];
+}
+const later=()=>new Promise(resolve=>setTimeout(resolve,0));
+const label=id=>typeof id==='string'?id.slice(0,240):'ID 미확인';
+function sourceLookup(s,index){
+  const docs=new Map(s.documents.filter(d=>!d.deleted).map(d=>[d.id,d])),qs=new Map(s.questions.map(q=>[q.id,q]));
+  let lastPaper,rows,answerDoc,answers,groups;
+  const matchedFiles=new Map();
+  async function matchesFile(key){
+    if(!key)return false;
+    if(!matchedFiles.has(key)){
+      const blob=await get('files',key);matchedFiles.set(key,Boolean(blob&&await hash(blob)===key));
+    }
+    return matchedFiles.get(key);
+  }
+  return async (id,item)=>{
+    const question=qs.get(id),doc=question&&docs.get(question.doc);
+    const m=typeof id==='string'&&/^(PRB-[A-F0-9]{16})-Q([1-9]\d*)$/.exec(id);
+    const paper=m?index.byPaper.get(m[1]):doc&&index.paperFor(doc);
+    if(paper&&!index.trashedPapers.has(paper.id)){
+      if(lastPaper!==paper.id){rows=new Map((await bankQuestions(paper)).map(r=>[r.number,r]));lastPaper=paper.id}
+      const row=rows.get(m?Number(m[2]):question.number);
+      if(!row)return;
+      return {id,paperId:paper.id,officialId:row.id,number:row.number,form:paper.form,subject:paper.subject,parts:row.parts,
+        originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:row.status,sourceFileHash:paper.pdfHash,
+        warnings:row.warnings,crosscheck:row.crosscheck,answerConflict:row.answerConflict,answerSource:row.source,answerPdfHash:paper.answerHash,hasMatchedOriginals:row.status==='검토 필요'&&item.answerReviewed===true&&
+          item.answerPdfHash===paper.answerHash&&item.sourceFileHash===paper.pdfHash&&await matchesFile(paper.pdfHash)&&await matchesFile(paper.answerHash),
+        guard:{bank:paper.id,contentHash:paper.contentHash,answerHash:paper.answerHash||'',pdfHash:paper.pdfHash||'',form:paper.form,subject:paper.subject,...(doc?{doc:doc.id,localHash:doc.hash}:{})}};
+    }
+    if(!doc||!question||index.holds.has(doc.id))return;
+    if(answerDoc!==doc.id){
+      groups??=materialIndex(s.documents);answers=await localAnswers(doc,groups.groups.get(doc.id));answerDoc=doc.id;
+    }
+    const key=answers.get(question.number),record=regionRecord(doc,question);
+    if(!key||!record.text)return;
+    return {id,paperId:doc.id,number:question.number,form:doc.form||'',subject:doc.subject,text:record.text,sourceFileHash:doc.hash,
+      answer:key.answer,answerStatus:key.status,guard:{doc:doc.id,localHash:doc.hash,form:doc.form||'',subject:doc.subject,text:record.text,
+        key:groups.groups.get(doc.id)?.answers[0]?.hash}};
+  };
+}
+function legacyFingerprint(s,ids,canonical){
+  const result=new Map();
+  for(const n of s.studyNotes||[])if(n.kind==='explanation'){
+    for(const key of new Set([...(n.questionIds||[]),...(n.officialIds||[])].map(canonical)))if(ids.has(key)){
+      if(!result.has(key))result.set(key,[]);
+      result.get(key).push([n.id,n.revision||n.updated||n.body]);
+    }
+  }
+  for(const q of s.questions)if(q.solution){
+    const key=canonical(q.id);if(ids.has(key)){
+      if(!result.has(key))result.set(key,[]);result.get(key).push([q.id,q.solution]);
+    }
+  }
+  return new Map([...result].map(([k,v])=>[k,JSON.stringify(v.sort((a,b)=>a[0].localeCompare(b[0])))]));
+}
+export async function inspectPersonalPackage(file,{signal,progress=()=>{}}={}){
+  const files=await batchFiles(file),s=await state(),index=await resourcesFor(s),sourceFor=sourceLookup(s,index);
+  const seen=new Map(),duplicates=new Set(),issues=[],batches=[];
+  const canonical=replacementKeys(s,index),allKeys=new Set(),present=new Map((s.studyNotes||[]).map(n=>[n.id,n]));
+  for(const [i,batch] of files.entries()){
+    signal?.throwIfAborted();progress(i,files.length,batch.name);
+    const rows=await batch.load(),prepared=[];
+    for(const item of rows){
+      signal?.throwIfAborted();const id=item?.questionIds?.[0],key=canonical(id);
+      if(seen.has(key)){duplicates.add(key);issues.push(label(id)+' · 같은 패키지에 문항 중복');continue}
+      seen.set(key,true);
+      try{
+        const source=await sourceFor(id,item);const content=boundExplanation(item,source);
+        const noteId=await hash(new Blob([JSON.stringify([content,source.guard.bank||'',source.guard.contentHash||source.guard.localHash])]));
+        prepared.push({key,id,note:{...content,id:noteId},guard:source.guard});allKeys.add(key);
+      }catch(e){issues.push(label(id)+' · '+e.message)}
+    }
+    batches.push(prepared);await later();
+  }
+  let added=0,duplicate=0,changed=0;
+  const signatures=legacyFingerprint(s,allKeys,canonical);
+  for(const rows of batches)for(const row of rows){
+    row.held=duplicates.has(row.key);if(row.held){issues.push(label(row.id)+' · 같은 패키지에 문항 중복');continue}
+    row.expected=signatures.get(row.key)||'';
+    if(present.has(row.note.id))duplicate++;
+    else if(row.expected)changed++;
+    else added++;
+  }
+  progress(files.length,files.length,'확인 완료');
+  return {batches,issues,added,duplicate,changed};
+}
+function assertCurrent(s,index,row){
+  const g=row.guard,q=s.questions.find(q=>q.id===row.id),doc=g.doc&&s.documents.find(d=>d.id===g.doc&&!d.deleted);
+  if(g.doc&&(!doc||doc.hash!==g.localHash||!q||q.doc!==g.doc))throw Error('원본 시험지 연결이 변경되었습니다.');
+  if(g.bank){
+    const p=index.byPaper.get(g.bank);
+    if(!p||index.trashedPapers.has(p.id)||p.contentHash!==g.contentHash||(p.pdfHash||'')!==g.pdfHash||
+      (p.answerHash||'')!==g.answerHash||p.form!==g.form||p.subject!==g.subject||doc&&index.paperFor(doc)?.id!==p.id)throw Error('공식 원문·책형 또는 정답 판본이 변경되었습니다.');
+  }else{
+    const group=materialIndex(s.documents).groups.get(doc.id),key=group?.answers[0];
+    if(index.paperFor(doc)||index.holds.has(doc.id)||doc.subject!==g.subject||(doc.form||'')!==g.form||
+       regionRecord(doc,q).text!==g.text||group?.review||group?.answers.length!==1||key.hash!==g.key||key.authority!=='공식'||key.answerEdition!=='최종')throw Error('로컬 원문·선지 또는 정답 연결이 변경되었습니다.');
+  }
+}
+export async function applyPersonalPackage(plan,{signal,progress=()=>{}}={}){
+  return exclusive(async()=>{
+    const proofs=await proofKeys(),answerProofs=new Map(),heldPdfs=new Set(),result={added:0,duplicate:0,removedNotes:0,removedTexts:0,removedDocuments:0,preservedDocuments:0,held:plan.issues.length};
+    const hasCompanions=(await state()).documents.some(d=>d.type==='해설지');
+    for(const [i,batch] of plan.batches.entries()){
+      signal?.throwIfAborted();const rows=batch.filter(row=>!row.held);
+      if(!rows.length)continue;
+      if(hasCompanions)for(const key of new Set(rows.map(r=>r.guard.answerHash).filter(Boolean)))if(!answerProofs.has(key)){
+        const bytes=await get('files',key);answerProofs.set(key,Boolean(bytes&&await hash(bytes)===key));
+      }
+      const changes=await transaction(['meta','files'],'readwrite',(stores,read,done)=>read(stores.meta.get('bulk:active'),bulk=>read(stores.meta.get('archive'),s=>{
+        if(!s)throw Error('이 기기에 대상 시험을 먼저 등록하세요.');
+        const index=resourceIndex(s,proofs),canonical=replacementKeys(s,index),notes=s.studyNotes??=[],existing=new Map(notes.map(n=>[n.id,n]));
+        const signatures=legacyFingerprint(s,new Set(rows.map(r=>r.key)),canonical),incoming=[],held=[];
+        for(const row of rows){
+          if(existing.has(row.note.id))continue;
+          try{
+            assertCurrent(s,index,row);
+            if((signatures.get(row.key)||'')!==row.expected)throw Error('확인 후 기존 해설이 변경되었습니다.');
+            incoming.push(row);
+          }catch(e){held.push(row.id+' · '+e.message)}
+        }
+        const stats={added:incoming.length,duplicate:rows.length-incoming.length-held.length,removedNotes:0,removedTexts:0,removedDocuments:0,preservedDocuments:0,held:held.length};
+        if(!incoming.length){done({stats,held});return}
+        const before=captureEdits(s),at=new Date().toISOString(),journal={id:crypto.randomUUID(),at,notes:[],questions:[],links:[],documents:[],emptySessions:[],added:[]};
+        const newKeys=new Set(incoming.map(r=>r.key)),covered=new Set(notes.filter(n=>n.personalExplanation&&!n.hiddenAt).flatMap(n=>[...n.questionIds,...(n.officialIds||[])].map(canonical)));
+        for(const k of newKeys)covered.add(k);
+        const obsolete=new Set(retiredNotes(notes,covered,canonical).filter(n=>[...n.questionIds,...(n.officialIds||[])].some(id=>newKeys.has(canonical(id)))));
+        for(const n of notes)if(n.personalExplanation&&[...n.questionIds,...(n.officialIds||[])].some(id=>newKeys.has(canonical(id))))obsolete.add(n);
+        journal.notes=[...obsolete];s.studyNotes=notes.filter(n=>!obsolete.has(n));
+        for(const {note} of incoming){
+          const n={...note,revision:note.id,parents:[],created:at,updated:at};
+          s.studyNotes.push(n);journal.added.push({id:n.id,revision:n.revision});
+        }
+        const docs=new Map(s.documents.map(d=>[d.id,d]));
+        for(const q of s.questions)if(q.solution&&newKeys.has(canonical(q.id))){
+          const old=q.solution,after={...old},linked=docs.get(old.doc);
+          const detach=dedicatedSolution(linked)&&answerProofs.get(index.local.get(q.doc)?.p.answerHash);
+          if(!old.text?.trim()&&!detach)continue;
+          if(old.text?.trim()){delete after.text;stats.removedTexts++}
+          if(detach){delete after.doc;delete after.page}
+          journal.questions.push({id:q.id,before:old,after,...(detach?{detachedHash:linked.hash}:{})});q.solution=after;
+        }
+        const heldDocuments=cleanDocuments(s,index,covered,newKeys,canonical,journal,answerProofs,Boolean(bulk));
+        stats.removedDocuments=journal.documents.length;stats.removedNotes=journal.notes.length;
+        markEdits(s,before);persistJournal(stores,read,s,journal);stores.meta.put(s,'archive');done({stats,held,heldDocuments:[...heldDocuments],removedPdfs:journal.documents.map(d=>d.id)});
+      })));
+      if(changes.held.length)plan.issues.push(...changes.held);
+      for(const key of Object.keys(result))result[key]+=changes.stats[key]||0;
+      for(const id of changes.heldDocuments||[])heldPdfs.add(id);
+      for(const id of changes.removedPdfs||[])heldPdfs.delete(id);
+      result.preservedDocuments=heldPdfs.size;
+      progress(i+1,plan.batches.length,result);await later();
+    }
+    return result;
+  });
+}

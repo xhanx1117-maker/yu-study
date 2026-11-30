@@ -6,6 +6,7 @@ import {checkNotes} from './study-exchange.js';
 import {validateOutputs} from './output-log.js';
 import {validateTags} from './topic-model.js';
 import {currentProfile} from './project-context.js';
+import {checkRetirements} from './personal-sync.js';
 export const subjects=[...currentProfile().subjects];
 export function initial(){return {version:1,documents:[],questions:[],events:[],reviews:[],sessions:[],books:[],examTypes:['국가직 9급','지방직 9급','국가직 7급','지방직 7급','서울시','기타'],lastBackup:null}}
 export function themes(seed){
@@ -45,6 +46,7 @@ export function classify(s,data){if(data?.version!==1||!Array.isArray(data.resul
  seen.add(q.id);const subject=s.documents.find(d=>d.id===q.doc)?.subject;const ids=[...(r.primaryThemeId===null?[]:[r.primaryThemeId]),...r.secondaryThemeIds];if(new Set(ids).size!==ids.length||ids.some(id=>!all.find(t=>t.id===id&&t.enabled&&t.subject===subject)))throw Error('문항 과목과 테마 ID를 확인하세요.');
  }return data.results}
 export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 백업 버전');
+ if(s.personalRetirements!==undefined)checkRetirements(s.personalRetirements);
  if(s.officialPapers!==undefined)checkCatalog(s.officialPapers);
  if(s.studyNotes!==undefined)checkNotes(s.studyNotes);
  if(s.bankTags!==undefined)validateTags(s);
