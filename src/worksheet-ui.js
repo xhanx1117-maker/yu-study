@@ -5,6 +5,7 @@ import {bankQuestions} from './official-bank.js';
 import {keepWorksheet,markWorksheet} from './worksheet-model.js';
 import {materialIndex,answerLabel} from './materials.js';
 import {answerLines} from './answer-lines.js';
+import {bookletLabel} from './exam-identity.js';
 import {resourcesFor} from './resource-store.js';
 import {logOutput} from './output-log.js';
 import {studyDay} from './study-events.js';
@@ -72,7 +73,7 @@ export async function companion(s,sheet,docs,type){
       else if(!lines.length&&group?.solutions.length)lines.push('연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번');
       if(!lines.length)lines.push('저장한 문항 해설 없음');
     }
-    entries.push({heading:(i+1)+'번 · '+d.title+' · 원문 '+r.number+'번',lines});
+    entries.push({heading:(i+1)+'번 · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),lines});
   }
   const {handout}=await import('./handout.js');const file=await handout(sheet.title+' — '+type,entries);download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject));
 }
@@ -86,7 +87,7 @@ export async function openSheet(id,refresh=()=>{},selectedId){
     '<label>풀이 회차<select id="sheet-attempt">'+sheet.attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     '<option value="new" '+(!previous?'selected':'')+'>새 회차</option></select></label><p id="sheet-score" class="sub">'+score+'</p>'+
     '<p>종이에서 틀린 번호를 선택하세요.</p><div class="sheet-marks">'+sheet.refs.map((r,i)=>
-      '<button data-serial="'+(i+1)+'" aria-pressed="'+wrong.has(i+1)+'"><b>'+(i+1)+'번</b><small>'+esc(docs.get(r.doc)?.title)+' · 원문 '+r.number+'번</small></button>').join('')+'</div>'+
+      '<button data-serial="'+(i+1)+'" aria-pressed="'+wrong.has(i+1)+'"><b>'+(i+1)+'번</b><small>'+esc([docs.get(r.doc)?.title,bookletLabel(docs.get(r.doc)?.form)].filter(Boolean).join(' · '))+' · 원문 '+r.number+'번</small></button>').join('')+'</div>'+
     '<div class="row"><button id="sheet-partial">오답만 저장</button><button id="sheet-confirm" class="primary">전체 채점 확정</button></div>',{protectEdits:true});
   $('#sheet-attempt',panel).onchange=guard(async e=>{const next=e.target.value;await openSheet(id,refresh,next)});
   panel.querySelectorAll('[data-serial]').forEach(b=>b.onclick=()=>{

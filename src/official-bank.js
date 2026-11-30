@@ -77,34 +77,50 @@ function linkOfficialAnswer(s,doc,paper){
   doc.answerIds=[answer.id];
 }
 
-export async function registerBankPaper(paper) {
-  if (!paper.pdfHash) throw Error('이 책형의 원본 문제지 PDF가 없습니다.');
-  const {proofKeys}=await import('./resource-store.js');
-  const proofs=await proofKeys();
-  let opened;
+export async function registerBankPapers(papers,signal) {
+  const ids = new Map();
+  if (!papers.length) return ids;
+  const {proofKeys} = await import('./resource-store.js');
+  const proofs = await proofKeys();
   await change(s => {
-    const live = s.officialPapers?.find(p => p.id === paper.id);
-    if (!live || live.contentHash !== paper.contentHash) throw Error('문제은행이 변경되었습니다. 다시 열어 주세요.');
-    const resources=resourceIndex(s,proofs);
-    const existing=resources.originalFor(paper);
-    if(existing){
-      existing.officialPaperId=paper.id;
-      if(!existing.countLocked&&!existing.countKnown)existing.count=Math.max(existing.count,paper.count);
-      linkOfficialAnswer(s,existing,paper);
-      opened=existing.id;
-      return;
+    signal?.throwIfAborted();
+    const resources = resourceIndex(s,proofs);
+    const claimed = new Map(s.documents.filter(d => d.officialPaperId).map(d => [d.officialPaperId,d]));
+    for (const snapshot of papers) {
+      const paper = resources.byPaper.get(snapshot.id);
+      if (!paper || paper.contentHash !== snapshot.contentHash || paper.pdfHash !== snapshot.pdfHash)
+        throw Error('문제은행이 변경되었습니다. 문항을 다시 확인하세요.');
+      if (!paper.pdfHash) throw Error(paper.title+' · 이 책형의 원본 문제지 PDF가 없습니다.');
+      if (ids.has(paper.id)) continue;
+
+      let doc = resources.originalFor(paper);
+      if (doc) {
+        doc.officialPaperId = paper.id;
+        if (!doc.countLocked && !doc.countKnown) doc.count = Math.max(doc.count,paper.count);
+      } else {
+        const caption = [paper.title,paper.form && paper.form+'책형'].filter(Boolean).join(' · ');
+        if (resources.trashedPapers.has(paper.id) || claimed.get(paper.id)?.deleted)
+          throw Error(caption+' · 자료실 휴지통에서 이 시험지를 복구한 뒤 다시 여세요.');
+        if (claimed.has(paper.id))
+          throw Error(caption+' · 자료실에서 ‘'+claimed.get(paper.id).title+'’의 과목·시험 정보와 문항 수를 확인하세요.');
+
+        // The catalog names the PDF for this exam, subject and booklet. Share its
+        // immutable bytes, but never take the study ID or crops of an unrelated card.
+        const id = crypto.randomUUID(), session = crypto.randomUUID(), created = new Date().toISOString();
+        doc = {id,session,created,hash:paper.pdfHash,officialPaperId:paper.id,title:paper.title,
+          subject:paper.subject,exam:paper.exam,year:paper.year,form:paper.form,count:paper.count,
+          filename:paper.title+' '+paper.form+'.pdf',type:'기출문제지',classificationLocked:true,countLocked:true,favorite:false};
+        s.documents.push(doc);
+        s.sessions.push({id:session,doc:id,date:created});
+        if (!s.examTypes.includes(paper.exam)) s.examTypes.push(paper.exam);
+      }
+      linkOfficialAnswer(s,doc,paper);
+      ids.set(paper.id,doc.id);
     }
-    const same=s.documents.filter(d=>d.hash===paper.pdfHash);
-    if(same.some(d=>d.deleted&&(!d.officialPaperId||d.officialPaperId===paper.id)))throw Error('같은 원본이 자료실 휴지통에 있습니다. 복구한 뒤 열어 주세요.');
-    if(same.some(d=>!d.deleted&&!d.officialPaperId))throw Error('같은 PDF에 다른 시험·책형이 등록되어 있습니다. 자료 관리에서 시험 정보를 확인하세요.');
-    const id = crypto.randomUUID(), session = crypto.randomUUID(), created = new Date().toISOString();
-    s.documents.push({id,session,created,hash:paper.pdfHash,officialPaperId:paper.id,title:paper.title,
-      subject:paper.subject,exam:paper.exam,year:paper.year,form:paper.form,count:paper.count,
-      filename:paper.title+' '+paper.form+'.pdf',type:'기출문제지',classificationLocked:true,countLocked:true,favorite:false});
-    s.sessions.push({id:session,doc:id,date:created});
-    linkOfficialAnswer(s,s.documents.find(d=>d.id===id),paper);
-    if (!s.examTypes.includes(paper.exam)) s.examTypes.push(paper.exam);
-    opened = id;
   });
-  return opened;
+  return ids;
+}
+
+export async function registerBankPaper(paper) {
+  return (await registerBankPapers([paper])).get(paper.id);
 }

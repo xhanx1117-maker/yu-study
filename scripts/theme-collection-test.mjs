@@ -4,33 +4,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,webkit} from 'playwright';
 import {testServer} from './test-server.mjs';
-import {themeFixture} from './theme-fixture.mjs';
-
-// Decode the unique colored square printed inside each synthetic source question.
-// This verifies the literal PDF pages independently of their database mapping.
-async function readPrintedPages(key){
-  const {get}=await import('/proof-src/db.js'),{openPdf}=await import('/proof-src/pdf.js');
-  const pdf=await openPdf(await get('files',key)),years=['2023','2025','2026'];
-  const questions=[];
-  try{
-    for(let n=1;n<=pdf.numPages;n++){
-      const p=await pdf.getPage(n),view=p.getViewport({scale:1}),canvas=document.createElement('canvas');
-      canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
-      const ctx=canvas.getContext('2d',{willReadFrequently:true});await p.render({canvasContext:ctx,viewport:view}).promise;
-      const {data}=ctx.getImageData(0,0,canvas.width,canvas.height),markers=new Map();
-      for(let y=0;y<canvas.height;y+=2)for(let x=0;x<canvas.width;x+=2){
-        const i=(y*canvas.width+x)*4;
-        if(Math.abs(data[i+2]-128)>1)continue;
-        const year=Math.round((data[i]-32)/48),number=Math.round((data[i+1]-20)/8);
-        if(year<0||year>=years.length||number<1||number>25||Math.abs(data[i]-(32+year*48))>1||Math.abs(data[i+1]-(20+number*8))>1)continue;
-        const id=years[year]+'#'+number,mark=markers.get(id)||{id,x,y,count:0};mark.count++;markers.set(id,mark);
-      }
-      questions.push(...[...markers.values()].filter(m=>m.count>=6).sort((a,b)=>Number(a.x>=canvas.width/2)-Number(b.x>=canvas.width/2)||a.y-b.y).map(m=>m.id));
-      p.cleanup();canvas.width=canvas.height=1;
-    }
-    return {questions,pages:pdf.numPages};
-  }finally{await pdf.destroy()}
-}
+import {themeFixture,readPrintedPages} from './theme-fixture.mjs';
 
 const {s,assets}=await themeFixture(),server=testServer({sourceModules:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port,isWebKit=process.env.YU_TEST_ENGINE==='webkit';

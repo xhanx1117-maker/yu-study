@@ -19,6 +19,19 @@ test('shared bytes, missing form and locked conflicting counts stay separate; tr
   assert.equal(resourceIndex(base([{...doc,countLocked:true}])).local.size,0);
   assert.equal(resourceIndex(base([{...doc,deleted:true}])).virtual.length,0);
 });
+test('a proven question order distinguishes forms sharing one PDF, with an exact form as the tiebreaker',()=>{
+  const second={...p,id:'PRB-2000000000000000',form:'나',contentHash:'c'.repeat(64)};
+  const state=base([doc],[p,second]),proofs=new Set([hash+'|'+second.contentHash]);
+  assert.equal(resourceIndex(state,proofs).paperFor(doc),second);
+  proofs.add(hash+'|'+p.contentHash);
+  assert.equal(resourceIndex(state,proofs).paperFor(doc),undefined);
+  const named={...doc,form:'가'};
+  assert.equal(resourceIndex(base([named],[p,second]),proofs).paperFor(named),p);
+  const trash={...doc,form:'나',deleted:true};
+  const resources=resourceIndex(base([trash],[p,second]));
+  assert.deepEqual([...resources.trashedPapers],[second.id]);
+  assert.deepEqual(resources.virtual.map(d=>d.id),[p.id]);
+});
 test('confirmed duplicate copies can share notes while retaining each original ID',()=>{
   const copy={...doc,id:'copy',hash:'c'.repeat(64),grade:'9급',form:'가',count:2};
   const s=base([doc,copy]);s.questions.push({id:'old-id#1',doc:doc.id,number:1,solution:{text:'직접 쓴 해설'}});

@@ -8,19 +8,19 @@ import {localPractice} from './local-practice.js';
 import {state,get,putMeta} from './db.js';
 import {selectMock} from './mock-model.js';
 import {selectGenerated} from './generated-model.js';
-import {registerBankPaper,bankQuestions} from './official-bank.js';
+import {registerBankPapers,bankQuestions} from './official-bank.js';
 import {openPrint} from './print-ui.js';
 import {openPdf,detect} from './pdf.js';
 import {regionRecord} from './region-records.js';
+import {bookletLabel} from './exam-identity.js';
 import {notebookIndex} from './notebook-model.js';
 
 export async function printable(questions,active,status,customTitle,options={}){
   const {signal,preserveSources,origin,onStored}=options;
   const current=()=>{signal?.throwIfAborted();return active()};
-  const paperMap=new Map(questions.filter(r=>!r.note&&!r.docId).map(r=>[r.p.id,r.p])),ids=new Map();
-  for(const p of paperMap.values()){
-    if(!current())return;ids.set(p.id,await registerBankPaper(p));
-  }
+  if(!current())return;
+  const papers=[...new Map(questions.filter(r=>!r.note&&!r.docId).map(r=>[r.p.id,r.p])).values()];
+  const ids=await registerBankPapers(papers,signal);
   const generated=questions.filter(r=>r.note);
   if(generated.length){
     const {registerGenerated}=await import('./generated-source.js');
@@ -31,6 +31,11 @@ export async function printable(questions,active,status,customTitle,options={}){
   for(const item of questions){
     const id=docId(item);if(!byDoc.has(id))byDoc.set(id,[]);byDoc.get(id).push(item.number);
   }
+  const alternateFiles=new Set();
+  function printQuestion(id,number){
+    const q=known.get(id+'#'+number)||{id:id+'#'+number,doc:id,number,regions:[],secondary:[],status:'미복습'};
+    return alternateFiles.has(id)?{...q,regions:[],reviewed:undefined,regionVersion:undefined,text:''}:q;
+  }
   const available=preserveSources?new Set(await (await import('./collection-store.js')).fileKeys()):null;
   for(const [id,numbers] of byDoc){
     if(!current())return;
@@ -39,11 +44,11 @@ export async function printable(questions,active,status,customTitle,options={}){
     if(available&&!available.has(doc.hash)){
       const original=questions.find(item=>docId(item)===id)?.p;
       if(!original?.pdfHash||!available.has(original.pdfHash))throw Error(doc.title+' · 원본 PDF가 없습니다.');
-      doc.hash=original.pdfHash;doc.detected={};
+      alternateFiles.add(id);doc.hash=original.pdfHash;doc.detected={};
     }
     const cacheKey='auto-regions:'+id+':'+doc.hash;
     const cached=await get('meta',cacheKey);if(cached)doc.detected={...cached,...doc.detected};
-    if(numbers.every(n=>regionRecord(doc,known.get(id+'#'+n)||{number:n}).regions?.length))continue;
+    if(numbers.every(n=>regionRecord(doc,printQuestion(id,n)).regions?.length))continue;
     status.textContent=doc.title+' · 원본에서 문항 위치 확인 중…';
     const file=await get('files',doc.hash);if(!file)throw Error(doc.title+' · 원본 PDF가 없습니다.');
     const pdf=await openPdf(file);let auto;
@@ -55,9 +60,9 @@ export async function printable(questions,active,status,customTitle,options={}){
   if(!current())return;
   const rows=questions.map(item=>{
     const doc=index.docs.get(docId(item)),id=doc.id+'#'+item.number;
-    const q=known.get(id)||{id,doc:doc.id,number:item.number,regions:[],secondary:[],status:'미복습'};
+    const q=printQuestion(doc.id,item.number);
     const row=index.byId.get(id)||{id,doc,question:q,linked:[],events:[],count:0,latest:''};
-    return item.themeIds?{...row,linked:item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean)}:row;
+    return {...row,question:q,linked:item.themeIds?item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean):row.linked};
   });
   const type=generated.length===questions.length?'검토한 신규·변형':generated.length?'기출·신규 혼합':'기출 재구성';
   openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources},{origin,onStored,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
@@ -78,9 +83,11 @@ export function mountMock(app,s,seed,openReader){
   const primary=app.querySelector('#collection-workspace'),legacy=app.querySelector('#legacy-workspace'),modes=[...app.querySelectorAll('[data-workspace]')];
   function activate(mode){primary.hidden=mode==='legacy';legacy.hidden=mode!=='legacy';modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.workspace===mode)))}
   const collection=mountCollection(primary,s,seed,activate,openReader);
+  let cancelPreparation;
   modes.forEach(b=>b.onclick=()=>{const mode=b.dataset.workspace;
-    if(mode==='legacy'){if(!legacy.firstChild)mountLegacy(legacy,s);activate(mode)}else collection.mode(mode)});
-  return ()=>collection.dispose();
+    if(mode==='legacy'){if(!legacy.firstChild)cancelPreparation=mountLegacy(legacy,s);activate(mode)}
+    else{cancelPreparation?.();collection.mode(mode)}});
+  return ()=>{cancelPreparation?.();collection.dispose()};
 }
 
 function mountLegacy(app,s){
@@ -99,7 +106,9 @@ function mountLegacy(app,s){
     '<label class="tick"><input type="checkbox" id="mock-weight" checked>선택 기간의 테마별 기출 비중 반영</label><label class="tick"><input type="checkbox" id="mock-unseen" checked>풀이 기록이 없는 문항</label><label class="tick"><input type="checkbox" id="mock-recent" checked>최근 30일 보관한 문제지 제외</label></details>'+
     '<button class="primary mock-submit">문항 선별 '+icon('arrow',15)+'</button></form><p id="mock-status" role="status">'+(years.length?'':'공식 기출은 문제은행 ZIP을, 신규 문항은 검토를 마친 개념노트 자료를 사용합니다.')+'</p><div id="mock-list"></div>';
   const form=$('#mock-form'),status=$('#mock-status'),list=$('#mock-list');
-  const active=()=>form.isConnected;
+  const active=()=>form.isConnected&&!app.hidden;
+  let preparation;
+  const cancelPreparation=()=>preparation?.abort();
   if(!s.officialPapers?.length&&s.documents.length)$('#mock-kind').value='local';
   $('#mock-sub').value=subjects.includes('행정법')?'행정법':subjects[0];
   let epoch=0;
@@ -112,9 +121,9 @@ function mountLegacy(app,s){
     form.dispatchEvent(new Event('input'));
   });
   $('#mock-kind').onchange=()=>{$('#mock-mix-label').hidden=$('#mock-kind').value!=='mixed'};
-  form.oninput=()=>{epoch++;list.innerHTML='';status.textContent=''};
+  form.oninput=()=>{cancelPreparation();epoch++;list.innerHTML='';status.textContent=''};
   form.onsubmit=guard(async e=>{
-    e.preventDefault();const token=++epoch,which=$('#mock-sub').value,requested=which==='all'?subjects:[which],per=Number($('#mock-n').value);
+    e.preventDefault();cancelPreparation();const token=++epoch,which=$('#mock-sub').value,requested=which==='all'?subjects:[which],per=Number($('#mock-n').value);
     list.innerHTML='';
     const resources=await resourcesFor(s);if(!active()||token!==epoch)return;
     const filters={resources,subjects:requested,exam:$('#mock-exam').value,from:$('#mock-from').value,to:$('#mock-to').value,per,
@@ -133,10 +142,11 @@ function mountLegacy(app,s){
     },(n,total)=>{status.textContent=n+' / '+total+'책형 확인 중…'}).catch(err=>{if(err.name==='AbortError')return {selected:[],counts:{}};throw err}):{selected:[]};
     if(!active()||token!==epoch)return;
     const generated=mix?selectGenerated(s,{...filters,per:mix}):{selected:[]},selected=requested.flatMap(sub=>[...official.selected,...generated.selected].filter(r=>r.p.subject===sub));
-    status.textContent=requested.map(sub=>sub+' '+selected.filter(r=>r.p.subject===sub).length+' / '+per+'문항').join(' · ');
+    const summary=requested.map(sub=>sub+' '+selected.filter(r=>r.p.subject===sub).length+' / '+per+'문항').join(' · ');
+    status.textContent=summary;
     if(!selected.length){list.innerHTML='<p class="empty">조건에 맞는 문항이 없습니다.</p>';return}
-    list.innerHTML='<button id="mock-print" class="primary">선별한 '+selected.length+'문항 A4 미리보기</button><details class="box"><summary>문항과 선정 근거</summary><p>'+(kind==='local'?'등록한 PDF에서 인쇄할 영역을 확인한 문항입니다. 정답·해설 보유 여부는 원본별로 다릅니다.':'기출은 원본과 공개 정답이 있는 책형, 신규·변형은 선지별 근거를 검토한 문항에서 선별했습니다.')+'</p>'+
-      selected.map((r,i)=>'<p>'+(i+1)+'. '+esc(r.p.title)+' · '+(r.note?'ChatGPT '+esc(r.note.variant||'신규')+' · 사용자 검토':(r.p.form?esc(r.p.form)+'책형 ':'')+r.number+'번')+'</p>').join('')+'</details>';
+    list.innerHTML='<button id="mock-print" class="primary">선별한 '+selected.length+'문항 A4 미리보기</button> <button id="mock-cancel" hidden>준비 취소</button><details class="box"><summary>문항과 선정 근거</summary><p>'+(kind==='local'?'등록한 PDF에서 인쇄할 영역을 확인한 문항입니다. 정답·해설 보유 여부는 원본별로 다릅니다.':'기출은 원본과 공개 정답이 있는 책형, 신규·변형은 선지별 근거를 검토한 문항에서 선별했습니다.')+'</p>'+
+      selected.map((r,i)=>'<p>'+(i+1)+'. '+esc(r.p.title)+' · '+(r.note?'ChatGPT '+esc(r.note.variant||'신규')+' · 사용자 검토':(r.p.form?esc(bookletLabel(r.p.form))+' ':'')+r.number+'번')+'</p>').join('')+'</details>';
     if(official.trend?.length){
       const labels=new Map(themes({schemaVersion:1,books:s.books}).map(t=>[t.id,t.title]));
       list.insertAdjacentHTML('beforeend','<details class="box"><summary>선택 기간의 기출 경향</summary><p class="sub">원본 PDF가 있는 책형에서 중복 문항을 합산했습니다. 분류 비중은 직접 연결한 테마·개념을 기준으로 합니다.</p>'+
@@ -144,8 +154,20 @@ function mountLegacy(app,s){
           ' · 선지 평균 '+(g.withChoices?(g.choiceCount/g.withChoices).toFixed(1)+'개 ('+g.withChoices+'문항)':'자료 없음')+'</p>'+
           [...g.topics].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([id,n])=>'<p>'+esc(labels.get(id)||id)+' · '+n+'문항 ('+Math.round(n*100/g.total)+'%)</p>').join('')).join('')+'</details>');
     }
-    $('#mock-print').onclick=guard(async e=>{const b=e.currentTarget;b.disabled=true;
-      try{await printable(selected,()=>active()&&token===epoch,status)}finally{b.disabled=false}
+    const stop=$('#mock-cancel');stop.onclick=cancelPreparation;
+    $('#mock-print').onclick=guard(async e=>{
+      const button=e.currentTarget,job=new AbortController();preparation=job;
+      button.disabled=true;stop.hidden=false;status.textContent=summary+' · 원본 준비 중…';
+      try{
+        await printable(selected,()=>active()&&token===epoch,status,undefined,{signal:job.signal,preserveSources:true});
+        if(token===epoch)status.textContent=summary;
+      }catch(error){
+        if(token===epoch)status.textContent=summary+' · '+(job.signal.aborted?'미리보기 준비를 취소했습니다.':error.message);
+      }finally{
+        if(preparation===job)preparation=null;
+        button.disabled=false;stop.hidden=true;
+      }
     });
   });
+  return cancelPreparation;
 }

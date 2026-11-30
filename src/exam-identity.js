@@ -6,6 +6,10 @@ export function family(value){
   return specificExams.find(([,re])=>re.test(text))?.[0]||text.replace(/[1-9]급/g,'').replace(/^국가$/,'국가직').replace(/^지방$/,'지방직');
 }
 export const gradeOf=value=>compact(value).match(/[1-9]급/)?.[0]||'';
+export function bookletLabel(form){
+  const value=String(form||'').trim();
+  return !value||/^(?:책형|책자형별)\s*\S|(?:책형|형|책)$/.test(value)?value:value+'책형';
+}
 export function booklet(value){
   const s=compact(value).replace(/^(?:책형|책자형별|형별)/,'').replace(/(?:책형|형|책)$/,'');
   return /^[가나다라마바사아자차카타파하A-Z0-9]{1,2}$/.test(s)?s:'';

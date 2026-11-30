@@ -21,7 +21,7 @@ export async function themeFixture(){
       const slot=(n-1)%5;if(!slot)page=pdf.addPage([595,842]);
       const y=40+slot*147,stem=n<=2?'공통 발문에서 가상의 선택지를 모두 확인하세요.':'가상 자료 '+year+'년 문항 '+n+'의 설명을 고르세요.';
       const choices=['첫째 문장','둘째 문장',n===2?'공통 지문의 별도 질문':'검토할 셋째 선지','마지막 가상 선택지'];
-      page.drawText('Source '+year+' / Question '+n,{size:11,x:35,y:842-y-16});
+      page.drawText(n+'. Source '+year+' / Question '+n,{size:11,x:35,y:842-y-16});
       page.drawRectangle({x:230,y:842-y-30,width:12,height:12,color:rgb((32+i*48)/255,(20+n*8)/255,128/255)});
       page.drawText('A   B   C   D',{size:10,x:35,y:842-y-35});
       const text=n+'. '+stem+' '+choices.map((v,k)=>'①②③④'[k]+v).join(' ');
@@ -43,4 +43,30 @@ export async function themeFixture(){
   const d=s.documents[0];s.sessions[0].grading={confirmed:true,total:d.count,wrong:[],details:{},updated:now};
   s.outputLog=[{id:'synthetic-output',type:'문제지',at:now,count:1,subjects:[law],questions:[d.id+'#2']}];
   return {s,assets,bank};
+}
+
+// Decode the unique colored square printed inside each synthetic source question.
+// This verifies the literal PDF pages independently of their database mapping.
+export async function readPrintedPages(key){
+  const {get}=await import('/proof-src/db.js'),{openPdf}=await import('/proof-src/pdf.js');
+  const pdf=await openPdf(await get('files',key)),years=['2023','2025','2026'];
+  const questions=[];
+  try{
+    for(let n=1;n<=pdf.numPages;n++){
+      const p=await pdf.getPage(n),view=p.getViewport({scale:1}),canvas=document.createElement('canvas');
+      canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});await p.render({canvasContext:ctx,viewport:view}).promise;
+      const {data}=ctx.getImageData(0,0,canvas.width,canvas.height),markers=new Map();
+      for(let y=0;y<canvas.height;y+=2)for(let x=0;x<canvas.width;x+=2){
+        const i=(y*canvas.width+x)*4;
+        if(Math.abs(data[i+2]-128)>1)continue;
+        const year=Math.round((data[i]-32)/48),number=Math.round((data[i+1]-20)/8);
+        if(year<0||year>=years.length||number<1||number>25||Math.abs(data[i]-(32+year*48))>1||Math.abs(data[i+1]-(20+number*8))>1)continue;
+        const id=years[year]+'#'+number,mark=markers.get(id)||{id,x,y,count:0};mark.count++;markers.set(id,mark);
+      }
+      questions.push(...[...markers.values()].filter(m=>m.count>=6).sort((a,b)=>Number(a.x>=canvas.width/2)-Number(b.x>=canvas.width/2)||a.y-b.y).map(m=>m.id));
+      p.cleanup();canvas.width=canvas.height=1;
+    }
+    return {questions,pages:pdf.numPages};
+  }finally{await pdf.destroy()}
 }

@@ -1,4 +1,5 @@
 import {tagIndex} from './topic-model.js';
+import {resourceIndex} from './study-resources.js';
 // A booklet question can occur in another form under a different number.
 export function contentKey(p,q){
   return p.subject+'|'+(q.group?'group:'+q.group:'text:'+q.parts.join('|').normalize('NFKC').replace(/\s+/g,''));
@@ -24,8 +25,8 @@ export function attemptEvidence(s,resources){
 export async function selectMock(s,filters,read,progress=()=>{},random=Math.random){
   const {subjects,exam,from,to,per,unseen,excludePrinted,query}=filters;
   if(!Number.isInteger(per)||per<1||per>50||!subjects.length||from>to)throw Error('과목별 문항 수와 연도 범위를 확인하세요.');
-  const evidence=attemptEvidence(s,filters.resources),blocked=new Set(),candidates=new Map(),trend=new Map(),seenTrend=new Set();
-  const docs=new Map();for(const d of s.documents){if(!docs.has(d.hash))docs.set(d.hash,[]);docs.get(d.hash).push(d)}
+  const resources=filters.resources||resourceIndex(s);
+  const evidence=attemptEvidence(s,resources),blocked=new Set(),candidates=new Map(),trend=new Map(),seenTrend=new Set();
   const papers=s.officialPapers||[];
   const wanted=p=>subjects.includes(p.subject)&&(!exam||p.exam===exam)&&(!filters.examFamily||p.exam?.includes(filters.examFamily))&&p.year>=from&&p.year<=to&&p.pdfHash;
   const norm=v=>v.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'');
@@ -33,8 +34,8 @@ export async function selectMock(s,filters,read,progress=()=>{},random=Math.rand
   const knownPapers=new Set([...evidence.done,...evidence.printed].map(id=>id.slice(0,id.lastIndexOf('-Q'))));
   const examined=papers.filter(p=>wanted(p)||knownPapers.has(p.id));
   for(const [i,p] of examined.entries()){
-    progress(i+1,examined.length);const rows=await read(p),local=docs.get(p.pdfHash)||[],d=filters.resources?.originalFor(p)||local.find(v=>v.officialPaperId===p.id);
-    const candidate=wanted(p)&&!d?.deleted&&!local.some(v=>!v.officialPaperId&&v.deleted&&!d);
+    progress(i+1,examined.length);const rows=await read(p),d=resources.originalFor(p);
+    const candidate=wanted(p)&&(d||!resources.trashedPapers.has(p.id));
     for(const q of rows){
       const key=contentKey(p,q);
       const tag=tagFor(p,q);

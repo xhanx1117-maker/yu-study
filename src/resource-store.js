@@ -1,6 +1,7 @@
 import {entries,get,putMeta,transaction} from './db.js';
 import {bankQuestions} from './official-bank.js';
-import {resourceIndex,answerCoverage,orderedQuestionsMatch} from './study-resources.js';
+import {bookletLabel} from './exam-identity.js';
+import {resourceIndex,answerCoverage,orderedQuestionsMatch,matchesPrintedQuestion} from './study-resources.js';
 
 const proofPrefix='ordered-paper:1:',summaryPrefix='paper-answers:1:';
 const indexes=new WeakMap();
@@ -8,6 +9,36 @@ export async function proofKeys(){return new Set(await entries(proofPrefix))}
 export function resourcesFor(s){
   if(!indexes.has(s))indexes.set(s,s.officialPapers?.length?proofKeys().then(keys=>resourceIndex(s,keys)):Promise.resolve(resourceIndex(s)));
   return indexes.get(s);
+}
+// A shared catalog PDF is fine unless two official forms give different content
+// at the same number. Compare only those printed numbers with the actual crop.
+export async function verifyPrintCrops(resources,rows,signal){
+  const groups=new Map();
+  for(const {doc,question} of rows){
+    const paper=resources.paperFor(doc);
+    if(!paper||doc.hash!==paper.pdfHash||resources.papersForFile(doc.hash).length<2)continue;
+    if(!groups.has(paper))groups.set(paper,new Map());
+    groups.get(paper).set(question.number,question);
+  }
+  const normalize=text=>String(text||'').normalize('NFKC').replace(/\s+/g,'');
+  const signature=row=>JSON.stringify(row.parts.map(normalize));
+  for(const [paper,crops] of groups){
+    signal.throwIfAborted();
+    const selected=new Map((await bankQuestions(paper)).filter(q=>crops.has(q.number)).map(q=>[q.number,q]));
+    for(const peer of resources.papersForFile(paper.pdfHash)){
+      if(peer.id===paper.id)continue;
+      signal.throwIfAborted();
+      for(const other of await bankQuestions(peer)){
+        const q=selected.get(other.number);
+        if(!q||signature(q)===signature(other))continue;
+        const crop=crops.get(q.number);
+        if(matchesPrintedQuestion(q,crop.text,normalize)&&!matchesPrintedQuestion(other,crop.text,normalize))continue;
+        if(crop.reviewed===true&&!matchesPrintedQuestion(other,crop.text,normalize))continue;
+        throw Error([paper.title,bookletLabel(paper.form),'원문 '+q.number+'번'].filter(Boolean).join(' · ')+
+          '의 내용이 같은 PDF를 쓰는 다른 공식 책형과 다릅니다. 이 책형의 원본에서 해당 문항 영역을 확인한 뒤 다시 출력하세요.');
+      }
+    }
+  }
 }
 export async function summaries(){return new Map((await entries(summaryPrefix)).map(v=>[v.hash,v]))}
 export async function fillSummaries(papers,map,active=()=>true){

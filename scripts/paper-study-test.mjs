@@ -30,7 +30,7 @@ try{
   const page=await context.newPage();page.setDefaultTimeout(16000);
   const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack||e.message)});
   page.on('console',message=>{if(message.type()==='error')console.error(message.text())});
-  await page.goto('http://127.0.0.1:'+server.address().port+'/yu-study/');
+  await page.goto('http://127.0.0.1:'+server.address().port+'/yu-study/',{waitUntil:'domcontentloaded',timeout:30000});
   await page.getByRole('heading',{name:'학습 서재'}).waitFor();
   for(const size of [{width:390,height:844},{width:820,height:1180},{width:1180,height:820}]){
     await page.setViewportSize(size);

@@ -1,5 +1,6 @@
 import {identity,conflict} from './exam-identity.js';
 import {materialKind} from './materials.js';
+import {resourceIndex} from './study-resources.js';
 import {restoreStudy,verifyStudyRows,revisionKey} from './study-store.js';
 import {mergeEvidence} from './link-evidence.js';
 import {get,change,hash,digestBytes,transaction,exclusive,entries} from './db.js';
@@ -73,17 +74,27 @@ export function checkInventory(raw){
   if(raw?.format!=='yu-study-inventory'||raw.version!==1||raw.project!==projectId||!Array.isArray(raw.hashes)||raw.hashes.some(k=>typeof k!=='string'||!/^[0-9a-f]{64}$/.test(k)))throw Error('현재 프로젝트에서 만든 받는 기기의 파일 목록을 선택하세요.');
   return new Set(raw.hashes);
 }
-function mergeRecords(existing,incoming,choices,map){
+function mergeRecords(existing,incoming,choices,map,proofs){
   mergeEdits(existing,incoming,'archive','프로젝트',choices);
   if(incoming.officialPapers)existing.officialPapers=mergeCatalog(existing.officialPapers||[],incoming.officialPapers);
   if(incoming.bankTags)existing.bankTags=mergeTags(existing.bankTags||[],incoming.bankTags,choices);
   const byHash=new Map(),byId=new Map(existing.documents.map(d=>[d.id,d])),matches=new Map();
   for(const doc of existing.documents){if(!byHash.has(doc.hash))byHash.set(doc.hash,[]);byHash.get(doc.hash).push(doc)}
+  // Resolve unsigned copies against the combined catalog before mapping either
+  // device's study IDs. Two named booklets can share the very same PDF.
+  function bookletLinks(documents){
+    return resourceIndex({officialPapers:existing.officialPapers,documents:documents.map(d=>d.deleted?{...d,deleted:false}:d)},proofs).local;
+  }
+  const localLinks=bookletLinks(existing.documents),incomingLinks=bookletLinks(incoming.documents);
   for(const d of incoming.documents){
     if(byId.has(d.id)&&byId.get(d.id).hash!==d.hash)throw Error('같은 자료 ID의 원본이 서로 달라 병합을 중단했습니다.');
     const peers=byHash.get(d.hash)||[],sameId=byId.get(d.id);
     const compatible=peers.filter(p=>{
-      if(p.officialPaperId&&d.officialPaperId)return p.officialPaperId===d.officialPaperId;
+      if(p.officialPaperId||d.officialPaperId){
+        const localPaper=p.officialPaperId||localLinks.get(p.id)?.p.id;
+        const incomingPaper=d.officialPaperId||incomingLinks.get(d.id)?.p.id;
+        return Boolean(localPaper&&localPaper===incomingPaper);
+      }
       if(materialKind(p)!==materialKind(d)||p.subject!==d.subject)return false;
       if((p.countKnown||p.countLocked)&&(d.countKnown||d.countLocked)&&p.count!==d.count)return false;
       return !conflict(identity(p),identity(d));
@@ -237,12 +248,13 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
           if(!exists){files.add(new Blob([bytes],{type:questionAssets.has(k)?'application/json':'application/pdf'}),k);meta.put(true,stage+k)}
         }));
       }
+      const proofs=merge?await (await import('./resource-store.js')).proofKeys():undefined;
       await transaction(['meta','files','studyLog'],'readwrite',({meta,files,studyLog},read)=>read(meta.get('archive'),raw=>{
         const current=raw||initial();
         read(meta.get(revisionKey),revision=>{if(revision!==before.revision)throw Error('복원 중 학습 기록이 변경되었습니다. 다시 시도해 주세요.')});
         if(JSON.stringify(current)!==before.archive)throw Error('복원 중 다른 창에서 자료가 바뀌었습니다. 다시 시도해 주세요.');
         const remap=new Map(incoming.documents.map(d=>[d.id,d.id]));
-        const next=merge?mergeRecords(current,incoming,choices,remap):reconcilePurged(incoming,current.purgedAttempts);
+        const next=merge?mergeRecords(current,incoming,choices,remap,proofs):reconcilePurged(incoming,current.purgedAttempts);
         if(!merge){
           meta.delete('drive:sync-state');
           const keep=new Set(keys);meta.delete('library:recent');for(const d of current.documents)meta.delete('reader:'+d.id);

@@ -1,4 +1,5 @@
 import {materialKind} from './materials.js';
+import {bookletLabel} from './exam-identity.js';
 import {get} from './db.js';
 import {openPdf,detect} from './pdf.js';
 import {needsRepair,regionRecord} from './region-records.js';
@@ -70,7 +71,8 @@ function labelsFor(row,options,seq,indexTheme) {
   const {doc,question:q,linked,count}=row,labels=[];
   const exam=[doc.year,doc.exam].filter(Boolean).join(' ');
   const grade=doc.title?.match(/[79]급/)?.[0];
-  const source=options.source?([exam,grade && !exam.includes('급')?grade:''].filter(Boolean).join(' ')||doc.title):'';
+  const examLabel=[exam,grade && !exam.includes('급')?grade:''].filter(Boolean).join(' ')||doc.title;
+  const source=options.source?[examLabel,bookletLabel(doc.form)].filter(Boolean).join(' · '):'';
   const line=[options.serial?'문항 '+seq:'',source,options.number?'원문 '+q.number+'번':''].filter(Boolean).join(' · ');
   if(line)labels.push({role:'source',text:line});
   const themes=indexTheme?[indexTheme,...linked.filter(t=>t!==indexTheme)]:linked;
@@ -136,6 +138,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     const crop=needsRepair(previous)&&next?.regions.length?next:previous;
     return {...row,question:{...row.question,regions:crop.regions||[],reviewed:crop.reviewed,regionVersion:crop.regionVersion,text:crop.text}};
   });
+  if(resources)await (await import('./resource-store.js')).verifyPrintCrops(resources,unique,signal);
   if(options.order!=='current')unique=sortRows(unique,options.order);
   const themeFor=row=>row.linked.find(t=>filters.themeIds?.includes(t.id))||row.linked[0];
   if(options.sections)unique=[...unique].sort((a,b)=>{
@@ -257,7 +260,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   signal.throwIfAborted();
   const ctx=document.createElement('canvas').getContext('2d');
   const measure=(text,size)=>{ctx.font=size+'px '+printFont;return ctx.measureText(text).width};
-  const references=options.serial?unique.map((r,i)=>(i+1)+' = '+[r.doc.year,r.doc.exam,r.doc.title,'원문 '+r.question.number+'번'].filter(Boolean).join(' · ')).join('\n'):'';
+  const references=options.serial?unique.map((r,i)=>(i+1)+' = '+[r.doc.year,r.doc.exam,r.doc.title,bookletLabel(r.doc.form),'원문 '+r.question.number+'번'].filter(Boolean).join(' · ')).join('\n'):'';
   const questionOrder=unique.map(r=>({doc:r.doc.id,number:r.question.number}));
   return {options,plan:planWorkbook(items,options,measure),questionCount:unique.length,questionOrder,references};
 }

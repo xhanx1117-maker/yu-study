@@ -120,10 +120,12 @@ jobs:
           YU_TEST_ENGINE=webkit node scripts/resource-ui-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome
-      - name: Search three themes and verify both printed volumes and grading in Chromium and WebKit
+      - name: Verify theme volumes, shared booklet PDFs, serial grading and notebook controls in both engines
         run: |
           node scripts/theme-collection-test.mjs
           YU_TEST_ENGINE=webkit node scripts/theme-collection-test.mjs
+          node scripts/booklet-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/booklet-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome
       - name: Validate existing archive repair and resumable inspections in Chromium and tablet WebKit
@@ -166,18 +168,18 @@ jobs:
           YU_PREVIOUS_DIST: deployed-v071/dist
       - uses: actions/checkout@v4
         with:
-          ref: 98479301f06ead377f2ec4f242c587b69052e555
-          path: deployed-v090
-      - name: Upgrade v0.9.0 with existing PDFs, notebook history and offline reader
+          ref: a2be07a441a42cb7ee5ba907524d4a9c5f24e7ea
+          path: deployed-v0100
+      - name: Upgrade v0.10.0 with existing PDFs, notebook history and offline reader
         run: |
-          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v090/node_modules
-          npm --prefix deployed-v090 run build
+          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v0100/node_modules
+          npm --prefix deployed-v0100 run build
           node scripts/browser-test.mjs
           YU_TEST_ENGINE=webkit node scripts/browser-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome
-          YU_PREVIOUS_VERSION: 0.9.0
-          YU_PREVIOUS_DIST: deployed-v090/dist
+          YU_PREVIOUS_VERSION: 0.10.0
+          YU_PREVIOUS_DIST: deployed-v0100/dist
   performance:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

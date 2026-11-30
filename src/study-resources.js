@@ -15,26 +15,27 @@ function catalogIdentity(item){
   return id;
 }
 
+export function matchesPrintedQuestion(q,text,normalize=compact){
+  if(q.visual||q.warnings?.some(v=>/그림|손상|누락/.test(v)))return false;
+  const source=normalize(text||''),stem=normalize(q.parts[1]),choices=q.parts.slice(3).filter(Boolean).map(normalize);
+  if(stem.length<8||choices.length<2||new Set(choices).size!==choices.length)return false;
+  let cursor=source.indexOf(stem);
+  if(cursor<0)return false;
+  const shared=normalize(q.parts[0]);
+  if(shared&&!source.slice(0,cursor).includes(shared))return false;
+  cursor+=stem.length;
+  const passage=normalize(q.parts[2]);
+  if(passage){if(!source.startsWith(passage,cursor))return false;cursor+=passage.length}
+  for(const [i,choice] of choices.entries()){
+    if(!source.startsWith(choice,cursor)&&source.startsWith(String(i+1),cursor))cursor++;
+    if(!source.startsWith(choice,cursor))return false;
+    cursor+=choice.length;
+  }
+  return cursor===source.length;
+}
 export function orderedQuestionsMatch(paper,rows,texts){
   if(rows.length!==paper.count||new Set(rows.map(q=>q.number)).size!==paper.count)return false;
-  for(const q of rows){
-    if(q.visual||q.warnings?.some(v=>/그림|손상|누락/.test(v)))return false;
-    const source=compact(texts[q.number]?.text||texts[q.number]||'');
-    const stem=compact(q.parts[1]),choices=q.parts.slice(3).filter(Boolean).map(compact);
-    if(stem.length<8||choices.length<2||new Set(choices).size!==choices.length)return false;
-    let cursor=source.indexOf(stem);
-    if(cursor<0)return false;
-    cursor+=stem.length;
-    const passage=compact(q.parts[2]);
-    if(passage){if(!source.startsWith(passage,cursor))return false;cursor+=passage.length}
-    for(const [i,choice] of choices.entries()){
-      if(!source.startsWith(choice,cursor)&&source.startsWith(String(i+1),cursor))cursor++;
-      if(!source.startsWith(choice,cursor))return false;
-      cursor+=choice.length;
-    }
-    if(cursor!==source.length)return false;
-  }
-  return true;
+  return rows.every(q=>matchesPrintedQuestion(q,texts[q.number]?.text??texts[q.number]));
 }
 
 function agreement(d,p,a,b,ordered){
@@ -49,7 +50,7 @@ function agreement(d,p,a,b,ordered){
 export function resourceIndex(s,proofs=new Set()){
   const bank=s.officialPapers||[],byPaper=new Map(bank.map(p=>[p.id,p]));
   const byHash=new Map(),byScope=new Map(),dims=new Map(),local=new Map(),members=new Map(),holds=new Map();
-  const inactive=new Set(),paperDocs=s.documents.filter(d=>materialKind(d)==='문제지');
+  const trashedPapers=new Set(),paperDocs=s.documents.filter(d=>materialKind(d)==='문제지');
   for(const p of bank){
     const id=catalogIdentity(p);dims.set(p.id,id);
     append(byHash,p.pdfHash,p);append(byScope,[id.year,id.subject,id.exam].join('|'),p);
@@ -70,14 +71,16 @@ export function resourceIndex(s,proofs=new Set()){
       const exact=a.forms.length===1&&b.forms.includes(a.forms[0])&&a.grade&&a.grade===b.grade&&d.count===p.count&&
         a.exam&&a.exam===b.exam&&a.year===b.year&&['schedule','round','cohort','agency','rank','recruitmentYear','date'].every(k=>a[k]===b[k]);
       if(explicit||sameFile||ordered||exact){
-        matches.push({p,weight:explicit?4:sameFile?3:ordered?2:1,reason:explicit?'저장된 공식 책형 ID':sameFile?'원본 PDF 일치':ordered?'전 문항·선지 순서 일치':'연도·시험·급수·과목·책형·문항 수 일치'});
+        const weight=explicit?8:ordered?6:sameFile?4:2;
+        const namedForm=a.forms.length===1&&b.forms.includes(a.forms[0]);
+        matches.push({p,weight:weight+Number(namedForm),reason:explicit?'저장된 공식 책형 ID':ordered?'전 문항·선지 순서 일치':sameFile?'원본 PDF 일치':'연도·시험·급수·과목·책형·문항 수 일치'});
       }else review.push(p);
     }
     const highest=matches.reduce((n,v)=>Math.max(n,v.weight),0);
     const best=matches.filter(x=>x.weight===highest);
     if(best.length===1){
       const {p,reason}=best[0];
-      if(d.deleted){inactive.add(p.id);continue}
+      if(d.deleted){trashedPapers.add(p.id);continue}
       local.set(d.id,{p,reason});append(members,p.id,d);
     }else if(!d.deleted&&(best.length||review.length||sameHash.length)){
       holds.set(d.id,{reason:best.length>1?'여러 공식 책형이 같은 조건에 해당':review.length?'책형 또는 문항·선지 순서 확인 필요':'같은 PDF의 시험·책형 정보 불일치',candidates:best.length?best.map(x=>x.p):review.length?review:sameHash});
@@ -107,13 +110,14 @@ export function resourceIndex(s,proofs=new Set()){
       else{const q=questionMap.get(id);if(q)place(q.doc,q.number,note)}
     }
   }
-  const virtual=bank.filter(p=>!members.has(p.id)&&!inactive.has(p.id)).map(p=>({...p,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true}));
+  const virtual=bank.filter(p=>!members.has(p.id)&&!trashedPapers.has(p.id)).map(p=>({...p,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true}));
   const aliases=new Map();
   for(const [id,list] of members){
     const preferred=list.find(d=>d.officialPaperId===id)||list[0];
     for(const d of list)if(d!==preferred)aliases.set(d.id,preferred.id);
   }
-  return {byPaper,local,members,holds,virtual,aliases,
+  return {byPaper,local,members,holds,virtual,aliases,trashedPapers,
+    papersForFile:hash=>byHash.get(hash)||[],
     paperFor:d=>d&&(local.get(d.id)?.p||(d.bankOnly?byPaper.get(d.id):undefined)),
     notesFor:d=>rawNotes.get(local.get(d.id)?.p.id||d.id)||emptyNotes,
     originalFor:p=>(members.get(p.id)||[]).find(d=>!aliases.has(d.id)),
