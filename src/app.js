@@ -6,7 +6,7 @@ import {navigation} from './navigation.js';
 import {materialKind,lawFlags,mixedType} from './materials.js';
 import {classifyExam} from './exam-catalog.js';
 import {subjects,themes} from './model.js';
-import {mountLibrary,resetLibrary,confirmTrash,librarySnapshot,restoreLibrary} from './library-ui.js';
+import {mountLibrary,resetLibrary,leaveLibraryTrash,confirmTrash,librarySnapshot,restoreLibrary} from './library-ui.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
 import {state,change,readViewState} from './db.js';
 import {pdfPicker,savePdf,importError} from './import-pdf.js';
@@ -43,7 +43,7 @@ function rememberList(){
 function root(name){
   rememberList();
   if($('#modal').open){if(!canDismissForBack())return;$('#modal').close()}
-  router.step();restoreDetail=null;return show(name,undefined,undefined,{},menus.includes(name)?'tab':'forward',true);
+  router.step();if(name==='자료실'&&librarySnapshot().trash){const y=leaveLibraryTrash();listPositions.set(name,{key:listKey(name),y})}restoreDetail=null;return show(name,undefined,undefined,{},menus.includes(name)?'tab':'forward',true);
 }
 function openReader(id,anchor,number,page){
   rememberList();router.step();return show('자료실',id,number,{anchor,page});

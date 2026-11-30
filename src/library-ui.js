@@ -13,6 +13,8 @@ import {fillSummaries} from './resource-store.js';
 
 const defaults={subject:'',year:'',exam:'',status:'',query:'',trash:false,review:false,kind:'문제지',extra:'',order:'연도순',page:0,filterOpen:false};
 const filters={...defaults};
+let beforeTrash;
+export function leaveLibraryTrash(){if(filters.trash)restoreLibrary(beforeTrash?.view||defaults);return beforeTrash?.y||0}
 export function resetLibrary(subject='',kind='문제지'){
   Object.assign(filters,defaults,{subject},kind==='기타 자료'?{extra:kind}:{kind});
 }
@@ -158,7 +160,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   const search=bindSearch(at('query'),value=>{if(!f.query&&value)checkpoint();f.query=value;draw()});
   for(const [id,key] of [['subject','subject'],['year','year'],['exam','exam'],['study-filter','status'],['lib-extra','extra'],['lib-order','order']])at(id).onchange=guard(async e=>{checkpoint();f[key]=e.target.selectedIndex||key==='order'?e.target.value:'';if(f.extra==='정답지 미보유')await fillSummaries([...resources.byPaper.values()],counts,()=>results.isConnected);if(results.isConnected)draw()});
   at('review-filter').onchange=e=>{checkpoint();f.review=e.target.checked;draw()};at('bring').onclick=guard(()=>bring());
-  at('inventory').onclick=guard(()=>inventory(f.subject));at('trash').onclick=guard(()=>{if(f.trash&&back)return back();checkpoint();Object.assign(f,defaults,{trash:!f.trash,kind:f.trash?'문제지':'전체 자료'});return refresh()});at(f.trash?'trash-back':'scope-back').onclick=back;
+  at('inventory').onclick=guard(()=>inventory(f.subject));at('trash').onclick=guard(()=>{if(f.trash&&back)return back();beforeTrash={view:librarySnapshot(),y:window.scrollY};checkpoint();Object.assign(f,defaults,{trash:!f.trash,kind:f.trash?'문제지':'전체 자료'});return refresh()});at(f.trash?'trash-back':'scope-back').onclick=back;
   at('library-edit').onclick=()=>{editing=!editing;at('library-edit').textContent=editing?'편집 마침':'편집';selected.clear();draw(false)};
   pages.onclick=e=>{const b=e.target.closest('button');if(!b)return;page+=b.id==='list-next'?1:-1;paint();results.scrollIntoView({block:'start'})};
   results.onchange=e=>{const id=e.target.dataset.select;if(!id)return;if(e.target.checked)selected.add(id);else selected.delete(id);editBar();trashBar()};
