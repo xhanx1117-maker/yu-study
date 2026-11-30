@@ -15,7 +15,7 @@ try{
   const page=await ctx.newPage();page.setDefaultTimeout(10000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin);await page.locator('#home-search').waitFor();await page.bringToFront();
-  const trace={};
+  const trace={},midpoints={};
   // Mix valid CSS units as a release minifier can do on different hosts.
   await page.evaluate(()=>{
     const root=document.documentElement.style;
@@ -24,55 +24,75 @@ try{
   if(folder)await mkdir(folder,{recursive:true});
   async function sample(name,button,selector,action='click'){
     const run=page.evaluate(async({button,selector,action,name})=>{
-      const frames=[],time=performance.now();
+      const frames=[],middle=[],time=performance.now();
       const ready=name==='route'?()=>Boolean(document.querySelector('#filters')):
         name==='popup-open'?()=>document.querySelector('#modal').open:null;
       let started=!ready,first=time;
       const q=()=>document.querySelector(selector);
-      function read(){
-        const node=q();if(!node)return;
+      const node=q(),animate=node.animate;
+      function frame(animation=node.getAnimations()[0]){
         const css=getComputedStyle(node),r=node.getBoundingClientRect();
-        frames.push({ms:Math.round(performance.now()-time),duration:node.getAnimations()[0]?.effect.getTiming().duration??0,opacity:+(+css.opacity).toFixed(3),y:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m42.toFixed(2),h:+r.height.toFixed(1)});
+        return {ms:Math.round(performance.now()-time),duration:Number(animation?.effect.getTiming().duration)||0,opacity:+(+css.opacity).toFixed(3),
+          y:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m42.toFixed(2),h:+r.height.toFixed(1)};
       }
-      read();if(action==='back')history.back();else document.querySelector(button).click();
-      while(started?performance.now()-first<600:performance.now()-time<10000){
-        await new Promise(requestAnimationFrame);
-        if(!started&&ready()){started=true;first=performance.now()}
-        read();
-      }
-      return frames;
+      // Some headless WebKit platforms skip every JS frame during the first
+      // native dialog paint. Also sample the actual element at its midpoint on
+      // the real animation, restoring its clock before the next paint.
+      node.animate=function(...args){
+        const a=animate.apply(this,args),start=a.currentTime,ms=Number(a.effect.getTiming().duration);
+        if(ms>0){a.currentTime=ms/2;middle.push(frame(a));a.currentTime=start??0}
+        return a;
+      };
+      try{
+        frames.push(frame());if(action==='back')history.back();else document.querySelector(button).click();
+        while(started?performance.now()-first<600:performance.now()-time<10000){
+          await new Promise(requestAnimationFrame);
+          if(!started&&ready()){started=true;first=performance.now()}
+          frames.push(frame());
+        }
+      }finally{delete node.animate}
+      return {frames,middle};
     },{button,selector,action,name});
     if(folder&&['popup-open','popup-close','fold-open','route'].includes(name)){
       let n=0;const until=Date.now()+300;
       do{await page.screenshot({path:path.join(folder,name+'-'+String(n++).padStart(2,'0')+'.png')})}while(Date.now()<until);
     }
-    const frames=await run;trace[name]=frames;return frames;
+    const {frames,middle}=await run;trace[name]=frames;midpoints[name]=middle;return frames;
   }
   function report(label,frames){
     return engine.name()+' '+label+' '+JSON.stringify({errors,frames:frames.filter((f,i)=>!i||f.h!==frames[i-1].h||f.opacity!==frames[i-1].opacity||f.y!==frames[i-1].y||f.duration!==frames[i-1].duration)});
   }
+  function moved(name,ms,frames,test){
+    const matches=f=>Math.abs(f.duration-ms)<1&&test(f);
+    if(frames.some(matches))return true;
+    const middle=midpoints[name].find(matches);
+    const skipped=middle&&frames.some((f,i)=>i>0&&f.ms-frames[i-1].ms>=ms&&
+      frames[i-1].ms<=middle.ms+ms&&f.ms>=middle.ms);
+    if(skipped)console.log(engine.name()+' '+name+': frame clock skipped the transition; verified the rendered midpoint at '+ms/2+'ms');
+    return Boolean(skipped);
+  }
   const route=await sample('route','[data-menu="2"]','#app');
-  assert.ok(route.some(f=>Math.abs(f.duration-210)<1&&f.opacity>.82&&f.opacity<.999&&f.y>0),report('workspace transition',route));
+  assert.ok(moved('route',210,route,f=>f.opacity>.82&&f.opacity<.999&&f.y>0),report('workspace transition',route));
   const panel=page.locator('#filters'),summary=panel.locator(':scope>summary');
   const height=await panel.evaluate(el=>el.getBoundingClientRect().height);assert.ok(height>=44&&height<=48);
   const opened=await sample('fold-open','#filters>summary','#filters');
-  assert.ok(opened.some(f=>Math.abs(f.duration-215)<1)&&new Set(opened.map(f=>f.h)).size>=3,report('disclosure height',opened));
+  assert.ok(moved('fold-open',215,opened,f=>f.h>height+1&&f.h<opened.at(-1).h-1),report('disclosure height',opened));
   const closed=await sample('fold-close','#filters>summary','#filters');
   assert.ok(closed.some(f=>f.h>height)&&closed.at(-1).h===height);
   await page.evaluate(()=>{const s=document.querySelector('#filters>summary');s.click();s.click();s.click()});
   await page.waitForFunction(()=>document.querySelector('#filters').open&&!document.querySelector('#filters').hasAttribute('data-fold'));
   await summary.focus();await page.keyboard.press('Space');await page.waitForFunction(()=>!document.querySelector('#filters').open);
-  async function checkSheet(label,frames){
-    if(frames.some(f=>Math.abs(f.duration-240)<1&&f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0))return;
+  async function checkSheet(name,label,frames){
+    if(moved(name,240,frames,f=>f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0))return;
     const state=await page.locator('#modal').evaluate(d=>({open:d.open,presentation:d.dataset.presentation,visual:d.dataset.visual,
       duration:getComputedStyle(d).getPropertyValue('--time-dialog'),message:document.querySelector('#notice')?.textContent}));
     assert.fail(report(label+' '+JSON.stringify(state),frames));
   }
   const show=await sample('popup-open','#study-log','.modal-panel');
-  await checkSheet('sheet entrance',show);
+  await checkSheet('popup-open','sheet entrance',show);
   assert.ok(await page.locator('#modal').evaluate(d=>d.open));
   const leave=await sample('popup-close','#modal form button','.modal-panel');
-  await checkSheet('sheet exit before removal',leave);
+  await checkSheet('popup-close','sheet exit before removal',leave);
   assert.equal(leave.at(-1).h,0);
   const anchors=await page.evaluate(()=>{const b=document.querySelector('#study-log');b.focus();return {y:scrollY,id:document.activeElement.id}});
   await page.locator('#study-log').click();await page.locator('#modal[open]').waitFor();

@@ -77,7 +77,9 @@ export function moveDialog(dialog,open){
   const start=prior?{opacity:panelStyle.opacity,transform:panelStyle.transform}:
     open?{opacity:0,transform:folded}:{opacity:1,transform:'none'};
   const shadeStart=prior?getComputedStyle(shade).opacity:start.opacity;
-  if(prior){prior.surface.cancel();prior.veil.cancel();dialogFlights.delete(dialog)}
+  if(prior){
+    cancelAnimationFrame(prior.frame);prior.surface.cancel();prior.veil.cancel();dialogFlights.delete(dialog);
+  }
   dialog.dataset.visual=open?'open':'closing';
   function settle(){
     if(!dialog.open){dialog.removeAttribute('data-present');dialog.removeAttribute('data-visual')}
@@ -89,8 +91,19 @@ export function moveDialog(dialog,open){
   const end=open?{opacity:1,transform:'none'}:{opacity:0,transform:folded};
   const surface=panel.animate([start,end],timing);
   const veil=shade.animate([{opacity:shadeStart},{opacity:end.opacity}],timing);
-  dialogFlights.set(dialog,{surface,veil});
-  surface.onfinish=()=>{if(dialogFlights.get(dialog)?.surface===surface){dialogFlights.delete(dialog);settle()}};
+  const flight={surface,veil,frame:0};
+  dialogFlights.set(dialog,flight);
+  if(open&&!prior){
+    // The first native-dialog paint can include platform control initialization.
+    // Start the visual clock after that paint. Focus, history and actions are already live.
+    surface.pause();veil.pause();surface.currentTime=0;veil.currentTime=0;
+    flight.frame=requestAnimationFrame(()=>{
+      flight.frame=requestAnimationFrame(()=>{
+        if(dialogFlights.get(dialog)===flight){surface.play();veil.play()}
+      });
+    });
+  }
+  surface.onfinish=()=>{if(dialogFlights.get(dialog)===flight){dialogFlights.delete(dialog);settle()}};
 }
 function finishFold(node){
   const state=folds.get(node);if(!state)return;
