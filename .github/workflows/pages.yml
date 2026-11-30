@@ -136,6 +136,8 @@ jobs:
         run: |
           node scripts/link-audit-test.mjs
           YU_TEST_ENGINE=webkit node scripts/link-audit-test.mjs
+          node scripts/classification-review-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/classification-review-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome
       - name: Verify linked PDFs, offline positions and touch history in WebKit

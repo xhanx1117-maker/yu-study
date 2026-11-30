@@ -24,7 +24,33 @@ test('normal views use verified metadata and leave original titles untouched; un
   assert.equal(custom.title,'내가 고른 제목');
   assert.equal(paperDisplayTitle({...paper,title:'공식 판본',bankOnly:true}),'2026 국가직 7급 행정법');
   assert.equal(paperDisplayTitle({...paper,filename:undefined,exam:'국가7급'}),'2026 국가직 7급 행정법');
-  for(const f of [{year:''},{subject:'미분류'},{type:'정답지'},{reviewReasons:['시행일 불일치']},{exam:'지방직',grade:''},{grade:'9급'}]){
+  for(const f of [{year:''},{subject:'미분류'},{type:'정답지'},{reviewReasons:['시행일 불일치']}]){
     assert.equal(paperDisplayTitle({...paper,...f}),paper.title);
   }
+});
+
+
+test('legacy labels show known facts without inventing a numeric grade',()=>{
+  const base={year:'2026',subject:'행정학개론',type:'기출문제지'};
+  const cases=[
+    ['제1회 지방직공무원 시험(시도교육청)','2026 제1회 지방직공무원 시험(시도교육청) 행정학개론(지방행정포함)','2026 지방직(시도교육청) 행정학'],
+    ['경찰','2026_경찰간부후보생_제75기_행정학_책형미상_가상보관소_발췌','2026 경찰간부 제75기 행정학'],
+    ['소방','2026_소방간부후보생_정규_행정학_책형미상_가상문제지','2026 소방간부 행정학'],
+    ['경찰','2026_해양경찰간부후보생_정규_행정학_책형미상_가상문제지','2026 해양경찰간부 행정학'],
+    ['경찰간부','2026_해양경찰간부후보생_정규_행정학_책형미상_가상문제지','2026 해양경찰간부 행정학'],
+    ['경찰','2026_해양경찰승진_경감_행정학_책형미상_가상문제지','2026 해양경찰승진 경감 행정학'],
+    ['지방직','보관 파일','2026 지방직 행정학']
+  ];
+  for(const [exam,title,want] of cases){
+    const paper=Object.freeze({...base,exam,title,filename:title+'.pdf'});
+    assert.equal(paperDisplayTitle(paper),want);
+    assert.equal(paper.filename,title+'.pdf');
+  }
+  assert.equal(paperDisplayTitle({...base,title:'원본',exam:'국가직 7급',grade:'9급'}),'2026 국가직 행정학');
+  assert.equal(paperDisplayTitle({...base,title:'원본',exam:'국가직 7급',reviewReasons:['급수 불일치']}),'2026 국가직 행정학');
+  const legacy={...base,exam:'경찰',title:'경찰간부후보생 제75기',cohort:'76'};
+  assert.equal(paperDisplayTitle(legacy),'2026 경찰간부 행정학');
+  assert.equal(paperDisplayTitle({...legacy,classificationLocked:true}),'2026 경찰 행정학');
+  assert.equal(paperDisplayTitle({...legacy,reviewReasons:['시험 불일치']}),legacy.title);
+  assert.equal(paperDisplayTitle({...base,exam:'국가직',title:'경찰간부후보생 제75기'}),'2026 국가직 행정학');
 });

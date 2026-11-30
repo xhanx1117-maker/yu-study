@@ -1,23 +1,68 @@
-import {compact,gradeOf,subjectName} from './exam-identity.js';
+import {compact,subjectName} from './exam-identity.js';
 
-const titleFieldsConflict=/^(?:과목|시험|급수|연도|시행연도|시행일|자료 유형) 불일치$|^문제지·정답지 불일치$/u;
-const simpleExams=new Map([
+const unsafeTitle=/^(?:과목|시험|연도|시행연도|시행일|자료 유형) 불일치$|^문제지·정답지 불일치$/u;
+const aliases=new Map([
   ['국가','국가직'],['국가직','국가직'],['국가공무원','국가직'],
   ['지방','지방직'],['지방직','지방직'],['지방공무원','지방직'],['지방직공무원','지방직'],
-  ['서울시','서울시'],['서울특별시','서울시'],['군무원','군무원'],['국회직','국회직'],['법원직','법원직']
+  ['서울시','서울시'],['서울특별시','서울시'],['군무원','군무원'],['국회직','국회직'],['법원직','법원직'],
+  ['경찰','경찰'],['소방','소방'],['해경','해양경찰'],['해양경찰','해양경찰']
 ]);
+const examLabels=[
+  ['지방직(시도교육청)',/^(?:제?\d{1,2}회)?(?:지방(?:직)?공무원|지방직)시험시도교육청$|^(?:지방직|지방직공무원시험)?시도교육청$/u,['지방직']],
+  ['해양경찰간부',/해양경찰간부(?:후보생)?|해경간부(?:후보생)?/u,['경찰','경찰간부','경찰간부후보생','해양경찰']],
+  ['해양경찰승진',/해양경찰(?:공무원)?승진|해경승진/u,['경찰','경찰승진','해양경찰']],
+  ['경찰간부',/경찰간부(?:후보생)?|경위(?:공개경쟁|공채)/u,['경찰','경찰간부후보생']],
+  ['경찰승진',/경찰(?:공무원)?승진/u,['경찰']],
+  ['소방간부',/소방간부(?:후보생)?/u,['소방','소방간부후보생']],
+  ['소방승진',/소방(?:공무원)?승진/u,['소방']]
+];
+const gradeParts=value=>String(value??'').normalize('NFKC').match(/(?<!\d)[1-9]\s*급/gu)?.map(v=>compact(v))||[];
+
+function displayExam(d,exam){
+  const key=compact(exam.replace(/(?<!\d)[1-9]\s*급/gu,''));
+  const base=aliases.get(key)||key;
+  const source=compact(d.filename||d.title);
+  for(const [label,match,compatible] of examLabels){
+    const isExact=key===compact(label);
+    // A generic legacy classification can be made more legible from the original name only
+    // within its own family; never let it override a manually locked classification.
+    if(isExact||match.test(key)||!d.classificationLocked&&compatible.includes(base)&&match.test(source)){
+      // Avoid matching the 경찰 substring in 해양경찰 when the stored classification is different.
+      if(label.startsWith('경찰')&&(/해양경찰|해경/.test(key)||(!match.test(key)&&/해양경찰|해경/.test(source))))continue;
+      return label;
+    }
+  }
+  return aliases.get(key)||exam.replace(/(?<!\d)[1-9]\s*급/gu,'').trim();
+}
 export function paperDisplayTitle(d){
   const original=String(d.title||d.filename||'');
   const year=String(d.year||'');
   const exam=String(d.exam||'').trim(),subject=String(d.subject||'').trim();
-  const examGrade=gradeOf(exam),fieldGrade=gradeOf(d.grade);
-  // Display only: the original filename and any saved title remain available in management and search.
+  // Display only: the original filename and any saved title remain in management and search.
   if(d.resourceOwner||!['기출문제지','기출문제','시험지','문제지'].includes(d.type||'기출문제지')||
-    !/^(?:19|20)\d{2}$/u.test(year)||!exam||!subject||['미분류','통합'].includes(subject)||
-    (!examGrade&&!fieldGrade)||(examGrade&&fieldGrade&&examGrade!==fieldGrade)||
-    d.reviewReasons?.some(value=>titleFieldsConflict.test(value)))return original;
-  const alias=simpleExams.get(compact(exam).replace(/[1-9]급/g,''));
-  const ranked=alias?alias+' '+(examGrade||fieldGrade):examGrade?exam:exam+' '+fieldGrade;
+    !/^(?:19|20)\d{2}$/u.test(year)||!exam||exam==='미분류'||exam==='기타'||!subject||['미분류','통합'].includes(subject)||
+    d.reviewReasons?.some(value=>unsafeTitle.test(value)))return original;
+  const label=displayExam(d,exam);
+  if(!label)return original;
+  const grades=[...new Set([...gradeParts(exam),...gradeParts(d.grade)])];
+  const grade=grades.length===1&&!d.reviewReasons?.includes('급수 불일치')?grades[0]:'';
+  const filename=String(d.filename||d.title||'').normalize('NFKC');
+  const forDisplay=(field,inName,conflict)=>{
+    if(d.reviewReasons?.includes(conflict)||field&&inName&&field!==inName)return '';
+    return field||(!d.classificationLocked&&inName)||'';
+  };
+  let detail='';
+  if(!grade&&label.endsWith('간부')){
+    const field=String(d.cohort||'').match(/^(?:제\s*)?(\d{1,3})(?:\s*기)?$/u)?.[1];
+    const inName=filename.match(/(?:^|[\s_(\-])(?:제\s*)?(\d{1,3})\s*기(?=$|[\s_).\-])/u)?.[1];
+    const cohort=forDisplay(field,inName,'기수 불일치');
+    if(cohort)detail='제'+cohort+'기';
+  }else if(!grade&&label.endsWith('승진')){
+    const ranks=/^(?:총경|경정|경감|경위|경사|경장|순경|소방경|소방위|소방장|소방교|소방사)$/u;
+    const field=String(d.rank||'').trim();
+    const inName=filename.split(/[\s_().\-]+/u).find(v=>ranks.test(v));
+    detail=forDisplay(ranks.test(field)?field:'',inName,'계급 불일치');
+  }
   const normalized=subjectName(subject);
-  return [year,ranked,['행정학','행정법'].includes(normalized)?normalized:subject].join(' ');
+  return [year,label,grade||detail,['행정학','행정법'].includes(normalized)?normalized:subject].filter(Boolean).join(' ');
 }

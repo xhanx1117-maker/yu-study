@@ -23,6 +23,13 @@ const bytes=Buffer.from(await pdf.save()),hash=createHash('sha256').update(bytes
 const archive=initial();
 archive.documents.push({id:'paper',hash,title:legacy+' (보관명)',filename:legacy+'.pdf',subject:'행정학',year:'2026',exam:'제1회 지방직공무원 시험(시도교육청)',form:'C',count:20,session:'paper-session',type:'기출문제지',answerIds:['key']});
 archive.documents.push({id:'key',hash:'synthetic-answer',title:'가상 공식 최종 정답',subject:'행정학',year:'2026',exam:'지방직 9급',form:'C',count:20,type:'정답지'});
+const special=[
+  ['cadet','경찰','2026_경찰간부후보생_제75기_행정학_책형미상_가상보관소_발췌','2026 경찰간부 제75기 행정학'],
+  ['fire','소방','2026_소방간부후보생_정규_행정학_책형미상_가상문제지','2026 소방간부 행정학'],
+  ['coast','경찰','2026_해양경찰간부후보생_정규_행정학_책형미상_가상문제지','2026 해양경찰간부 행정학'],
+  ['promotion','경찰','2026_해양경찰승진_경감_행정학_책형미상_가상문제지','2026 해양경찰승진 경감 행정학']
+];
+for(const [id,exam,title] of special)archive.documents.push({id,hash:'synthetic-'+id,exam,title,filename:title+'.pdf',year:'2026',subject:'행정학',type:'기출문제지'});
 archive.sessions.push({id:'paper-session',doc:'paper',date:'2026-11-30'});
 archive.questions.push({id:'paper#4',doc:'paper',number:4,regions:[],theme:null,secondary:[],status:'미복습',memo:''});
 archive.events.push({id:'paper-session#4',q:'paper#4',session:'paper-session',number:4,date:'2026-11-30'});
@@ -56,6 +63,12 @@ try{
   });
   await page.goto(origin+'/yu-study/');
   await page.getByRole('button',{name:'자료실',exact:true}).click();
+  assert.equal(await page.locator('[data-doc="paper"] strong').textContent(),'2026 지방직(시도교육청) 행정학');
+  for(const [id,,,want] of special)assert.equal(await page.locator('[data-doc="'+id+'"] strong').textContent(),want);
+  assert.deepEqual((await saved()).documents,archive.documents);
+  await page.locator('#query').fill('가상보관소');
+  await page.locator('[data-doc="cadet"] strong').getByText('2026 경찰간부 제75기 행정학').waitFor();
+  await page.locator('#query').fill('');
   await page.locator('.library-management > summary').click();
   await page.locator('#class-preview').click();
   await page.locator('#class-check').click();
