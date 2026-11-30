@@ -6,7 +6,7 @@ import {regionRecord} from './region-records.js';
 import {reviewGenerated} from './generated-model.js';
 
 export function officialSource(p,q){
-  return {id:q.id,exam:p.title,year:p.year,subject:p.subject,form:p.form,number:q.number,parts:q.parts,
+  return {id:q.id,paperId:p.id,contentHash:p.contentHash,exam:p.title,year:p.year,subject:p.subject,form:p.form,number:q.number,parts:q.parts,
     choiceNumbers:q.parts.slice(3).flatMap((s,i)=>s?[i+1]:[]),answer:q.answer,answerStatus:q.status,answerSource:q.source,
     warnings:q.warnings,originalRequired:Boolean(q.visual||q.warnings.length)};
 }
@@ -40,7 +40,7 @@ export async function openExchange(sources,defaultKind='explanation',response=''
     '<div class="row"><button class="primary" id="exchange-copy">요청문 복사</button><button id="exchange-share">공유</button><button id="exchange-file">요청문 저장</button><a class="btn" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT 열기 ↗</a></div>'+
     '<label>ChatGPT 응답 JSON<textarea id="exchange-input" placeholder="응답을 붙여넣으세요"></textarea></label>'+
     '<div class="row"><button id="exchange-preview">내용 검토</button><button id="exchange-save" disabled>검토한 결과 저장</button></div>'+
-    '<div id="exchange-status" role="status"></div><div id="exchange-preview-list"></div><div id="exchange-existing"></div>',{isDirty:()=>Boolean(panel.querySelector('#exchange-input')?.value.trim())});
+    ''+(context?.importIssues?'<details><summary>충돌·연결 보류 '+context.importIssues.length+'건</summary>'+context.importIssues.map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'')+'<div id="exchange-status" role="status"></div><div id="exchange-preview-list"></div><div id="exchange-existing"></div>',{isDirty:()=>Boolean(panel.querySelector('#exchange-input')?.value.trim())});
   const field=id=>$('#exchange-'+id,panel),kind=field('kind'),request=field('request'),input=field('input'),status=field('status');
   const reset=()=>{request.value=buildRequest(sources,kind.value,context)};reset();kind.onchange=reset;
   field('copy').onclick=guard(async()=>{try{await navigator.clipboard.writeText(request.value);status.textContent='요청문을 복사했습니다.'}catch{request.closest('details').open=true;request.focus();request.select();status.textContent='선택된 요청문을 복사하세요.'}});
@@ -51,7 +51,8 @@ export async function openExchange(sources,defaultKind='explanation',response=''
   input.oninput=()=>{preview=null;field('save').disabled=true;field('preview-list').textContent='';status.textContent=''};
   field('preview').onclick=()=>{
     try{preview=parseResponse(input.value,sources);field('preview-list').innerHTML=preview.map(noteHtml).join('');
-      field('save').disabled=false;status.textContent=preview.length+'개 결과 검토 중';}
+      field('save').disabled=false;const missing=kind.value==='explanation'?sources.filter(q=>!preview.some(n=>n.questionIds.includes(q.id))).length:0;
+      status.textContent=preview.length+'개 결과 검토 중 · 응답 누락 '+missing+'문항';}
     catch(e){preview=null;field('save').disabled=true;field('preview-list').textContent='';status.textContent=e.message}
   };
   const sourceIds=new Set(sources.flatMap(q=>[q.id,q.officialId].filter(Boolean)));
@@ -66,11 +67,13 @@ export async function openExchange(sources,defaultKind='explanation',response=''
     for(const item of preview){
       const linked=sources.filter(q=>item.questionIds.includes(q.id));
       const id=await hash(new Blob([JSON.stringify(item)]));
-      notes.push({...item,id,revision:id,parents:[],created:at,updated:at,origin:'ChatGPT',
+      notes.push({...item,id,revision:id,parents:[],created:at,updated:at,origin:item.origin||'ChatGPT',
         subjects:[...new Set(linked.map(q=>q.subject))],officialIds:[...new Set(linked.map(q=>q.officialId||(/^PRB-/.test(q.id)?q.id:'')).filter(Boolean))]});
     }
     let added=0;
     await change(s=>{
+      const current=new Map((s.officialPapers||[]).map(p=>[p.id,p.contentHash]));
+      if(sources.some(q=>q.contentHash&&current.get(q.paperId)!==q.contentHash))throw Error('검토 이후 공식 원문이 변경되었습니다. 다시 가져오세요.');
       const list=s.studyNotes??=[],ids=new Set(list.map(t=>t.id));
       for(const n of notes)if(!ids.has(n.id)){list.push(n);ids.add(n.id);added++}
     });
@@ -86,16 +89,29 @@ export async function importExplanations(file){
   const raw=await file.text(),data=JSON.parse(raw);
   if(data.format!=='yu-study-response'||data.version!==1||!Array.isArray(data.items)||!data.items.length||data.items.length>300||
       data.items.some(n=>n.kind!=='explanation'||n.questionIds?.length!==1))throw Error('공식 문항 ID가 있는 문항별 해설 JSON을 선택하세요.');
-  const s=await state(),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p])),cache=new Map(),sources=[];
-  for(const id of new Set(data.items.map(n=>n.questionIds[0]))){
-    const match=/^(PRB-[A-F0-9]{16})-Q([1-9]\d*)$/.exec(id),p=match&&papers.get(match[1]);
-    if(!p)throw Error('이 기기에 해당 공식 책형이 없습니다. '+id);
-    if(!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p)).map(q=>[q.id,q])));
-    const row=cache.get(p.id).get(id);if(!row)throw Error('공식 문항을 확인할 수 없습니다. '+id);
-    sources.push(officialSource(p,row));
+  const s=await state(),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p])),cache=new Map(),sources=[],valid=[],issues=[];
+  const frequency=new Map();for(const item of data.items){const id=item.questionIds[0];frequency.set(id,(frequency.get(id)||0)+1)}
+  const local=new Map(s.questions.map(q=>[q.id,q])),docs=new Map(s.documents.filter(d=>!d.deleted).map(d=>[d.id,d]));
+  for(const item of data.items){
+    const id=item.questionIds[0];
+    try{
+      if(frequency.get(id)>1)throw Error('같은 문항의 응답 중복');
+      const match=/^(PRB-[A-F0-9]{16})-Q([1-9]\d*)$/.exec(id),p=match&&papers.get(match[1]);
+      let source;
+      if(p){
+        if(!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p)).map(q=>[q.id,q])));
+        const row=cache.get(p.id).get(id);if(row)source=officialSource(p,row);
+      }else if(local.has(id)&&docs.has(local.get(id).doc)){
+        const question=local.get(id);
+        [source]=await notebookSources(s,[{question,doc:docs.get(question.doc),linked:[],events:[]}]);
+      }
+      if(!source)throw Error('시험·책형·문항 ID 연결 불가');
+      parseResponse(JSON.stringify({...data,items:[item]}),[source]);
+      sources.push(source);valid.push(item);
+    }catch(error){issues.push(String(id)+' · '+error.message)}
   }
-  parseResponse(raw,sources);
-  return openExchange(sources,'explanation',raw);
+  if(!valid.length)throw Error('적용 가능한 해설이 없습니다. '+issues.slice(0,3).join(' / '));
+  return openExchange(sources,'explanation',JSON.stringify({...data,items:valid}),issues.length?{importIssues:issues}:undefined);
 }
 
 export function noteHtml(n){

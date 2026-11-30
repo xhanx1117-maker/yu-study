@@ -153,8 +153,9 @@ try{
   await page.locator('#apply').click();await page.locator('#modal').waitFor({state:'hidden'});
   await page.locator('#query').fill('한 b');await waitCount('[data-doc]',1);
   assert.equal(await page.locator('[data-doc]').getAttribute('data-doc'),'d0');
-  await nav('오답노트');await open('#filters');assert.equal(await page.locator(query).inputValue(),'');
+  await nav('오답노트');await open('#filters');assert.equal(await page.locator(query).inputValue(),'이전 화면');
   await page.locator(query).fill('한 b');await waitCount('[data-q]',1);await page.locator('[data-detail="d0#1"]').click();
+  await page.locator('.detail-tools > summary').click();
   await observeTextEdits('#memo','\n두 줄');await page.getByText('정답·해설 연결',{exact:true}).click();
   await observeTextEdits('#solution-text',' 해설');await page.locator('#qsave').click();await page.locator('#modal').waitFor({state:'hidden'});
   await page.locator(query).fill('두 줄');await waitCount('[data-q]',1);await page.locator('[data-detail="d0#1"]').click();

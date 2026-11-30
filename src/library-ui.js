@@ -73,14 +73,16 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     }
     return sorted.get(order);
   }
-  app.innerHTML='<div class="toolbar catalog-heading"><h1>'+(f.trash?'자료실 휴지통':'자료실')+'</h1>'+action(f.trash?'trash-back':'scope-back',f.trash?'‹ 자료실':'‹ 뒤로')+'<div class="row">'+action('bring','자료 가져오기','primary')+action('resource-audit','연결 현황')+action('import-explanations','해설 가져오기')+action('inventory','보유 현황')+action('library-edit','편집')+action('trash',f.trash?'자료실 보기':'휴지통')+'</div></div>'+
+  app.innerHTML='<div class="toolbar catalog-heading"><h1>'+(f.trash?'자료실 휴지통':'자료실')+'</h1>'+action(f.trash?'trash-back':'scope-back',f.trash?'‹ 자료실':'‹ 뒤로')+'<div class="row">'+action('bring','자료 가져오기','primary')+action('resource-audit','연결 현황')+action('import-explanations','해설 가져오기')+action('convert-solutions','해설 PDF 변환')+action('inventory','보유 현황')+action('library-edit','편집')+action('trash',f.trash?'자료실 보기':'휴지통')+'</div></div>'+
     '<div id="kind-tabs" class="subject-tabs" aria-label="자료 유형"></div><div id="lib-subjects" class="subject-tabs" aria-label="자료 과목"></div><label>제목·태그 검색<input id="query" type="search" value="'+esc(f.query)+'"></label><details class="box library-filters" '+(f.filterOpen?'open':'')+'><summary>필터 및 정렬</summary><div class="row filters"><label>과목<select id="subject">'+options(['전체 과목',...subjects,'통합','미분류'],f.subject)+'</select></label><label>연도<select id="year">'+options(['전체 연도',...new Set(active.map(d=>String(d.year||'')).filter(Boolean).sort().reverse())],f.year)+'</select></label>'+
     '<label>시험<select id="exam">'+options(['전체 시험',...new Set([...s.examTypes,...active.map(d=>d.exam).filter(Boolean)])],f.exam)+'</select></label><label>풀이 상태<select id="study-filter">'+options(['전체 상태',...studyStates],f.status)+'</select></label>'+
-    '<label><input id="review-filter" type="checkbox" '+(f.review?'checked':'')+'> 분류 검토</label><label>추가 필터<select id="lib-extra">'+options(['전체','즐겨찾기','최근 열람','정답지 미보유','해설지 미보유','연결 검토 필요','미분류 자료','기타 자료'],f.extra)+'</select></label><label>정렬<select id="lib-order">'+options(['연도순','최근 열람순','제목순','즐겨찾기순'],f.order)+'</select></label>'+action('link-coverage','정답·해설 연결 현황')+'</div></details><div id="trash-actions" class="row"></div>'+
+    '<label><input id="review-filter" type="checkbox" '+(f.review?'checked':'')+'> 분류 검토</label><label>추가 필터<select id="lib-extra">'+options(['전체','즐겨찾기','최근 열람','정답지 미보유','해설지 미보유','연결 검토 필요','미분류 자료','기타 자료'],f.extra)+'</select></label><label>정렬<select id="lib-order">'+options(['연도순','최근 열람순','제목순','즐겨찾기순'],f.order)+'</select></label>'+action('clear-library','필터 초기화')+action('link-coverage','정답·해설 연결 현황')+'</div></details><div id="trash-actions" class="row"></div>'+
     '<div id="library-batch" class="box" hidden></div><div id="library-results"></div><div class="row" id="library-pages"></div>';
   const at=id=>app.querySelector('#'+id),results=at('library-results'),pages=at('library-pages'),tools=at('library-batch');
   let current=[],page=f.page,editing=false,selected=new Set(),drawId=0;
+  at('convert-solutions').onclick=guard(async()=>{const {batchCommentary}=await import('./explanation-batch.js');await batchCommentary()});
   at('import-explanations').onclick=guard(async()=>{const {pick}=await import('./ui.js');const [file]=await pick('.json');if(file)await (await import('./exchange-ui.js')).importExplanations(file)});
+  at('clear-library').onclick=guard(()=>{checkpoint();const trash=f.trash;resetLibrary('',trash?'전체 자료':'문제지');f.trash=trash;return refresh()});
   at('resource-audit').onclick=guard(()=>showResourceAudit(refresh));
   const trashActions=at('trash-actions');
   let journal;
@@ -202,10 +204,12 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     await change(v=>{for(const d of v.documents)if(selected.has(d.id))d.deleted=remove});await refresh();
   });
   app.ondragover=e=>e.preventDefault();app.ondrop=guard(e=>{e.preventDefault();return bring([...e.dataTransfer.files])});
+  const remember=()=>{const draft=at('query').value;if(draft!==f.query){f.query=draft;f.page=0}};
+  app.addEventListener('yu-leave-list',remember);
   const updated=guard(refresh);window.addEventListener('yu-study-resources-changed',updated);
   let mounted=true;
   if(resources.holds.size)import('./resource-store.js').then(({verifyOrders})=>verifyOrders(s,{active:()=>mounted})).then(r=>{if(mounted&&r.found)updated()}).catch(e=>{if(mounted)notice(e.message)});
-  draw(false);return ()=>{mounted=false;window.removeEventListener('yu-study-resources-changed',updated);drawId++;app.ondrop=app.ondragover=null;search.dispose()};
+  draw(false);return ()=>{mounted=false;app.removeEventListener('yu-leave-list',remember);window.removeEventListener('yu-study-resources-changed',updated);drawId++;app.ondrop=app.ondragover=null;search.dispose()};
 }
 export function confirmTrash(docs,s){
   const ids=new Set(docs.map(d=>d.id)),stats=studyStats(s);let count=0,events=0;

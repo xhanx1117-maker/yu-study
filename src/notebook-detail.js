@@ -1,3 +1,5 @@
+import {readingHtml,explanationState} from './question-reading.js';
+import {bankQuestions} from './official-bank.js';
 import {materialIndex,materialKind,coversSubject,lawFlags} from './materials.js';
 import {change,get} from './db.js';
 import {openPdf,paint} from './pdf.js';
@@ -83,7 +85,7 @@ export async function renderRegions(container, row, width=1100){
   }finally{await pdf.destroy()}
 }
 
-export function openDetail(archive,index,row,{refresh,openOriginal}){
+export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}){
   const {question:q,doc}=row, catalog=index.catalog.filter(t=>t.subject===doc.subject);
   const themeOpts=catalog.map(t=>[t.id,t.path+' · '+themeName(t)]);
   const sessions=archive.sessions.filter(s=>s.doc===doc.id);
@@ -92,9 +94,9 @@ export function openDetail(archive,index,row,{refresh,openOriginal}){
   const group=materialIndex(archive.documents).groupFor(doc.id),specific=archive.documents.find(d=>!d.deleted&&d.id===q.solution?.doc);
   const target=(kind,collection)=>specific&&materialKind(specific)===kind?specific:group?.[collection]?.[0];
   const answer=target('정답지','answers'),solution=target('해설지','solutions');
-  const section=modal('<h2>'+esc(doc.title)+' · '+q.number+'번</h2><div id="detail-crops" class="crops"></div>'+
+  const section=modal('<h2>'+esc(doc.title)+' · '+q.number+'번</h2><div id="detail-crops" class="crops"></div><div id="detail-reading" aria-live="polite"></div><div class="row"><button id="prior-detail">이전 문항</button><button id="next-detail">다음 문항</button></div>'+
     '<div class="row"><button id="goto-original">원본 시험지 열기</button><button id="goto-answer" '+(answer?'':'disabled')+'>정답 보기</button><button id="goto-solution" '+(solution?'':'disabled')+'>해설 보기</button><button id="reanalyze">영역 재분석</button><button id="master">숙지 완료</button></div>'+
-    '<button id="detail-exchange">문항 해설·개념카드</button><label>주 테마<select id="qt">'+selectOptions(themeOpts,q.theme,'미분류')+'</select></label>'+
+    '<details class="detail-tools"><summary>문항 관리 · 테마와 이력</summary><button id="detail-exchange">문항 해설·개념카드</button><label>주 테마<select id="qt">'+selectOptions(themeOpts,q.theme,'미분류')+'</select></label>'+
     '<details><summary>보조 테마</summary><div class="check-list">'+catalog.map(t=>'<label><input type="checkbox" data-secondary="'+esc(t.id)+'" '+(q.secondary.includes(t.id)?'checked':'')+'> '+esc(themeName(t))+'</label>').join('')+'</div></details>'+
     '<label>숙지 상태<select id="st">'+statuses.map(s=>'<option '+(s===q.status?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
     (doc.subject==='행정법'?'<label>현행법 검토<select id="q-law"><option value="">표시 없음</option>'+lawFlags.map(flag=>'<option '+(q.lawReview===flag?'selected':'')+'>'+flag+'</option>').join('')+'</select></label>':'')+
@@ -104,13 +106,20 @@ export function openDetail(archive,index,row,{refresh,openOriginal}){
     '<label>부록에 넣을 자료의 페이지<input id="solution-page" type="number" min="1" value="'+esc(q.solution?.page||1)+'"></label></details>'+
     '<div class="row"><button id="qsave" class="primary">변경 저장</button><button id="unlink">테마 연결 모두 해제</button></div>'+
     '<details><summary>오답 이력 '+row.count+'회</summary>'+row.events.map(e=>'<p class="toolbar">'+(attempts.get(e.session)||'?')+'회차 · '+esc((e.date||'').slice(0,10))+'<button data-event="'+esc(e.id)+'">이 회차 제거</button></p>').join('')+'</details>'+
-    '<button id="remove-all" class="danger">이 문항의 전체 오답 이력 제거</button>',{protectEdits:true});
+    '<button id="remove-all" class="danger">이 문항의 전체 오답 이력 제거</button></details>',{protectEdits:true});
   section.dataset.question=q.id;
+  for(const [id,delta] of [['prior-detail',-1],['next-detail',1]]){
+    const i=neighbors.indexOf(row),target=i>=0&&neighbors[i+delta],button=section.querySelector('#'+id);button.disabled=!target;
+    if(target)button.onclick=()=>{if(mayLeaveModal())openDetail(archive,index,target,{refresh,openOriginal,neighbors})};
+  }
   import('./resource-store.js').then(async({resourcesFor})=>{
     const lookup=await resourcesFor(archive);if(!section.isConnected)return;
+    const paper=lookup.paperFor(doc), official=paper&&(await bankQuestions(paper)).find(item=>item.number===q.number);
+    if(!section.isConnected)return;
+    section.querySelector('#detail-reading').innerHTML=readingHtml(official,[...(lookup.notesFor(doc).get(q.number)?.values()||[])],explanationState(lookup,doc,group,solution));
     const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,id=>openOriginal(id,q.number,doc.id),q.number)})};
     if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');
-    if(!solution&&(lookup.notesFor(doc).has(q.number)||lookup.paperFor(doc)))direct('#goto-solution','notes');
+    if(!solution&&lookup.notesFor(doc).has(q.number))direct('#goto-solution','notes');
   }).catch(error=>{if(section.isConnected)notice(error.message)});
   const crops=$('#detail-crops');renderRegions(crops,row).catch(error=>{if(crops.isConnected)crops.textContent=error.message});
   on('reanalyze',()=>{if(mayLeaveModal())return compareRegions([row],{refresh,openOriginal})});

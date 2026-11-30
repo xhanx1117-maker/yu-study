@@ -206,7 +206,7 @@ export function mountNotebook(app,archive,hooks){
   });
   on('study-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(hooks.refresh,archive)});
   on('edit-notebook',()=>{editing=!editing;chosen.clear();drawList()});
-  cards.onclick=guard(e=>{const b=e.target.closest('[data-detail]');if(b)return openDetail(archive,index,index.byId.get(b.dataset.detail),hooks)});
+  cards.onclick=guard(e=>{const b=e.target.closest('[data-detail]');if(b)return openDetail(archive,index,index.byId.get(b.dataset.detail),{...hooks,neighbors:list})});
   cards.onchange=e=>{const b=e.target.closest('[data-pick]');if(!b)return;if(b.checked)chosen.add(b.dataset.pick);else chosen.delete(b.dataset.pick);updateSelection()};
   on('select-all',()=>{list.forEach(r=>chosen.add(r.id));drawList()});on('select-none',()=>{chosen.clear();drawList()});
   on('bulk-regions',()=>compareRegions(selected(),hooks));
@@ -226,6 +226,8 @@ export function mountNotebook(app,archive,hooks){
   on('nb-prev',()=>{page--;drawList();app.scrollIntoView()});on('nb-next',()=>{page++;drawList();app.scrollIntoView()});
   bindAnalysis(archive,()=>list,()=>scope.catalog,hooks.refresh);
   drawScope();
-  if(hooks.detail&&index.byId.has(hooks.detail))openDetail(archive,index,index.byId.get(hooks.detail),hooks);
-  return ()=>{app.removeEventListener('keydown',dismissFilters);app.removeEventListener('click',dismissFilters);search.dispose();themeSearch.dispose()};
+  if(hooks.detail&&index.byId.has(hooks.detail))openDetail(archive,index,index.byId.get(hooks.detail),{...hooks,neighbors:list});
+  const remember=()=>{if(field.value!==filters.search){filters.search=field.value;page=0}};
+  app.addEventListener('yu-leave-list',remember);
+  return ()=>{app.removeEventListener('yu-leave-list',remember);app.removeEventListener('keydown',dismissFilters);app.removeEventListener('click',dismissFilters);search.dispose();themeSearch.dispose()};
 }

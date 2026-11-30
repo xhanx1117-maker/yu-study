@@ -63,7 +63,7 @@ try{
   const nav=name=>page.getByRole('button',{name,exact:true}).click();
   const tab=sub=>page.locator('[data-subject="'+sub+'"]').click();
   const hasCount=async(n)=>{await page.waitForFunction(n=>document.querySelectorAll('[data-q]').length===n,n)};
-  const detail=id=>page.locator('[data-detail="'+id+'"]').click();
+  const detail=async id=>{await page.locator('[data-detail="'+id+'"]').click();await page.locator('.detail-tools > summary').click()};
   const summary=async(sel)=>{const el=page.locator(sel);if(!(await el.evaluate(x=>x.open)))await el.locator('summary').first().click()};
   await nav('오답노트');
   for(const width of [390,834,1194]){

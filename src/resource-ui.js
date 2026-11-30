@@ -1,3 +1,4 @@
+import {readingHtml,explanationState} from './question-reading.js';
 import {esc,modal,guard,notice} from './ui.js';
 import {state,get} from './db.js';
 import {logOutput} from './output-log.js';
@@ -18,6 +19,7 @@ export function resourceButtons(d,index,counts,group){
     const title=!count?'문항별 정답':count.unreadable?'정답 자료 확인':count.final?'공식 정답 '+count.final+'/'+total:count.preliminary?'가답안 '+count.preliminary+'문항':count.review?'정답 검토 '+count.review+'문항':'정답 현황';
     out.push('<button data-resource="answers">'+esc(title)+'</button>');
   }
+  if(!notes)out.push('<button data-resource="notes">문항 읽기</button>');
   if(notes)out.push('<button data-resource="notes">'+(notes<total?'일부 해설':'문항별 해설')+' '+notes+'/'+total+'</button>');
   if(files?.length>1)out.push('<button data-resource="copies">관련 원본 '+files.length+'개</button>');
   if(!group?.solutions.length&&!notes&&!group?.review&&p)out.push('<span class="resource-missing">해설 미보유</span>');
@@ -58,6 +60,7 @@ export async function showResource(d,mode,open,initial=0){
     panel.onclick=guard(e=>{const b=e.target.closest('[data-copy]');if(b){document.querySelector('#modal').close();return open(files[+b.dataset.copy].id)}});return;
   }
   const rows=p?await bankQuestions(p):[],byNum=new Map(rows.map(q=>[q.number,q]));
+  const group=materialIndex([...s.documents,...index.virtual]).groupFor(d.id);
   const title=(p||d).title,form=(p||d).form;
   const localIds=new Set([d.id,...(p?index.members.get(p.id)||[]:[]).map(doc=>doc.id)]);
   if(p)localIds.add(p.id);
@@ -82,19 +85,18 @@ export async function showResource(d,mode,open,initial=0){
     }else{
       const q=byNum.get(number),items=[...(notes.get(number)?.values()||[])];
       const gradeText=latestGrade(number),tag=q&&s.bankTags?.find(t=>t.id===q.id);
-      const local=s.questions.find(t=>t.number===number&&localIds.has(t.doc)),theme=themeList.get(tag?.theme||local?.theme);
+      const local=s.questions.find(t=>t.number===number&&localIds.has(t.doc)),crop=local||d.detected?.[number],theme=themeList.get(tag?.theme||local?.theme);
       const labels=[theme&&[theme.number,theme.title].filter(Boolean).join(' '),tag?.concept,tag?.difficulty].filter(Boolean);
       body.innerHTML='<label>문항 선택<select id="res-number">'+available.map(n=>'<option value="'+n+'" '+(n===number?'selected':'')+'>'+n+'번'+(notes.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
         (labels.length?'<p class="section-meta">'+esc(labels.join(' · '))+'</p>':'')+
         (q?'<article class="question-read"><h3>'+number+'번</h3>'+q.parts.slice(0,3).filter(Boolean).map(t=>'<p>'+esc(t)+'</p>').join('')+
-        '<ol>'+q.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+esc(t)+'</li>':'').join('')+'</ol><p class="answer-line">'+esc(q.status)+' · '+esc(q.answer||'미확보')+'</p></article>':'')+
+        '<ol>'+q.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+esc(t)+'</li>':'').join('')+'</ol></article>':crop?.regions?.length?'<div class="crops" id="res-crop"></div>':crop?.text?'<p class="reading-note">'+esc(crop.text)+'</p>':'<p class="sub">문제 원문은 연결된 PDF에서 확인하세요.</p>')+
+        readingHtml(q,items,explanationState(index,d,group,local?.solution?.doc),{cards:true})+
         (gradeText?'<p>'+esc(gradeText)+'</p>':'')+
-        (items.length?items.map((n,i)=>'<article class="insight-row"><small>'+esc(n.origin||'사용자')+' · '+(n.verified?'검토 완료':'검토 전')+'</small><h3>'+esc(n.title)+'</h3><p>'+esc(n.body)+'</p>'+
-          (n.options||[]).map(o=>'<p><b>'+o.number+'번 '+esc(o.ox)+'</b>　'+esc(o.reason)+'</p>').join('')+
-          (n.law?'<p>시험 당시 · '+esc(n.law.atExam||'미입력')+'</p><p>현행 · '+esc(n.law.current||'미확인')+'</p><small>'+esc(n.law.status)+' · '+esc(n.law.checkedAt||'검증일 미기록')+'</small>':'')+
-          [...(n.asOf?['기준일 '+n.asOf]:[]),...(n.sources||[])].map(t=>'<small class="source-line">'+esc(t)+'</small>').join('')+'<button data-note-card="'+i+'">개념카드로 저장</button></article>').join(''):'<p class="empty">이 문항에 저장한 해설이 없습니다.</p>')+
+        '<div class="row"><button data-move="-1" '+(number<=1?'disabled':'')+'>이전 문항</button><button data-move="1" '+(number>=available.length?'disabled':'')+'>다음 문항</button></div>'+
         '<div class="row">'+(q?'<button id="res-exchange">ChatGPT 해설 요청·등록</button><button id="res-related">관련 기출 찾기</button>':'')+(notes.size?'<button id="res-print">저장된 해설 A4 PDF</button>':'')+'</div><div id="res-related-list" role="status"></div>';
       body.querySelector('#res-number').onchange=e=>{number=Number(e.target.value);display()};
+      const cropBox=body.querySelector('#res-crop');if(cropBox)import('./notebook-detail.js').then(({renderRegions})=>renderRegions(cropBox,{doc:s.documents.find(d=>d.id===local?.doc)||d,question:{...crop,number}})).catch(e=>{if(cropBox.isConnected)cropBox.textContent=e.message});
       const print=body.querySelector('#res-print');
       if(print)print.onclick=guard(()=>{
         const entries=[...notes].sort(([a],[b])=>a-b).flatMap(([n,items])=>
@@ -114,6 +116,7 @@ export async function showResource(d,mode,open,initial=0){
   }
   panel.onclick=guard(e=>{
     const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.move){number+=Number(b.dataset.move);display();return}
     if(b.dataset.section){mode=b.dataset.section;display()}
     if(b.dataset.number){number=Number(b.dataset.number);mode='notes';display()}
   });

@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {nextPapers} from '../src/next-paper.js';
+import {extractCommentary} from '../src/explanation-pdf.js';
+import {parseResponse} from '../src/study-exchange.js';
+
+const doc=(id,year,extras={})=>({id,hash:id,title:year+' 국가직 9급',exam:'국가직',grade:'9급',type:'기출문제지',subject:'행정법',count:20,year,...extras});
+test('same-subject recommendation respects actual files, sitting, completion and scope',()=>{
+  const from=doc('from',2026),older=doc('older',2025),peer=doc('peer',2025,{form:'나'}),fresh=doc('fresh',2024);
+  const docs=[from,older,peer,fresh,doc('other',2023,{subject:'영어'}),doc('higher',2022,{grade:'7급'}),doc('missing',2021),doc('trash',2020,{deleted:true})];
+  const s={sessions:[{doc:'older',date:'2026-11-29',solvedAt:'2026-11-29',grading:{confirmed:true,wrong:[]}}],questions:[]};
+  const index={paperFor:()=>null,notesFor:()=>new Map()},files=new Set(docs.filter(d=>d.id!=='missing').map(d=>d.hash));
+  const result=nextPapers(s,from,docs,files,index,{now:new Date('2026-11-30')});
+  assert.deepEqual(result.map(r=>r.d.id),['fresh','older']);assert.equal(result[1].status,'재풀이');
+  assert.ok(nextPapers(s,from,docs,files,index,{expanded:true}).some(r=>r.d.id==='higher'));
+});
+test('extraction requires an explicit boundary and matching original choice order',()=>{
+  const q={number:1,parts:['','충분한 길이의 가상 문항입니다','','첫째 선택지','둘째 선택지']};
+  const block='1. 충분한 길이의 가상 문항입니다\n① 첫째 선택지\n② 둘째 선택지\n[해설] 이 문항에 대한 출판 자료의 설명입니다.';
+  assert.equal(extractCommentary(block,[q]).length,1);
+  assert.equal(extractCommentary(block,[{...q,parts:[...q.parts.slice(0,3),...q.parts.slice(3).reverse()]}]).length,0);
+  assert.equal(extractCommentary(block+'\n'+block,[q]).length,0);
+});
+test('an extracted answer cannot overrule a changed question',()=>{
+  const q={id:'a',answer:'1',answerStatus:'공개 정답',parts:['','질문','','A','B'],choiceNumbers:[1,2]};
+  const item={kind:'explanation',title:'자료',body:'해설 본문',origin:'PDF 발췌',answer:'1',questionIds:['a'],sourceParts:q.parts,options:[],sources:['원문']};
+  const parse=(items,source=q)=>parseResponse(JSON.stringify({format:'yu-study-response',version:1,items}),[source]);
+  assert.equal(parse([item])[0].origin,'PDF 발췌');assert.throws(()=>parse([item,{...item,title:'변경'}]));
+  assert.throws(()=>parse([item],{...q,parts:[...q.parts].reverse()}));
+});

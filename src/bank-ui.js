@@ -1,3 +1,6 @@
+import {readingHtml,explanationState} from './question-reading.js';
+import {resourcesFor} from './resource-store.js';
+import {materialIndex} from './materials.js';
 import {$,esc,guard,modal,notice} from './ui.js';
 import {get,state,change} from './db.js';
 import {download} from './backup.js';
@@ -25,7 +28,8 @@ export async function showRelated(box,p,question,openReader,active=()=>box.isCon
 }
 
 export async function showPaper(p,openReader,initialNumber) {
-  const rows=await bankQuestions(p);
+  const [rows,archive]=await Promise.all([bankQuestions(p),state()]);
+  const lookup=await resourcesFor(archive),doc=lookup.originalFor(p)||{...p,bankOnly:true},group=materialIndex(archive.documents).groupFor(doc.id);
   const dialog=modal('<h2>'+esc(p.title)+'</h2><p class="sub">'+esc(p.sourceExam)+' · '+esc(p.form||'미상')+
     '책형 · 수록 '+p.available+' / '+p.count+'문항</p><div class="row">'+
     (p.pdfHash?'<button id="bank-read" class="primary">시험지 열기·채점</button><button id="bank-pdf">원본 PDF 저장</button>':'<span>원본 문제지 PDF 미확보</span>')+
@@ -35,7 +39,7 @@ export async function showPaper(p,openReader,initialNumber) {
     '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항의 해설·개념카드</button><button id="bank-classify">테마·개념 분류</button><button id="bank-related">관련 기출 찾기</button></div><div id="related-results" role="status"></div><p class="sub">출처 · 인사혁신처 공무원 기출문제 데이터셋</p>');
   const select=$('#bank-number',dialog);
   select.value=String(initialNumber||rows[0].number);
-  const draw=()=>{$('#bank-question',dialog).innerHTML=questionView(rows.find(q=>q.number===Number(select.value)))};
+  const draw=()=>{const row=rows.find(q=>q.number===Number(select.value));$('#bank-question',dialog).innerHTML=questionView(row)+readingHtml(row,[...(lookup.notesFor(doc).get(row.number)?.values()||[])],explanationState(lookup,doc,group))};
   select.onchange=()=>{draw();$('#related-results',dialog).replaceChildren()};draw();
   $('#bank-related',dialog).onclick=guard(()=>{
     const n=Number(select.value),box=$('#related-results',dialog);

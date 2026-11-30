@@ -66,7 +66,8 @@ try{
   const staleInteractive=await page.locator('#query').evaluate(el=>{el.focus();return document.activeElement===el});
   if(staleInteractive)await page.locator('#query').fill('보존되어야 할 입력');
   await page.evaluate(()=>{window.releaseLibraryRead();delete window.releaseLibraryRead});
-  await page.locator('[data-kind="문제지"][aria-pressed=true]').waitFor();
+  await page.locator('[data-kind="정답지"][aria-pressed=true]').waitFor();
+  await page.locator('[data-kind="문제지"]').click();
   assert.equal(staleInteractive,false,'Stale library accepted input before remount; remaining value: '+await page.locator('#query').inputValue());
   await page.locator('[data-lib-sub="행정법"]').click();await page.locator('#query').fill('가상 행정법');
   await page.waitForFunction(()=>document.querySelectorAll('[data-card]').length===1);
@@ -87,7 +88,7 @@ try{
   await page.locator('[data-detail="paper#2"]').click();await click('goto-solution');await heading(sol.title);await loaded();
   assert.equal(await page.locator('#pg').inputValue(),'2');await click('view-back');await page.locator('#modal #goto-original').waitFor();
   await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
-  await nav('자료실');await click('library-edit');await page.locator('[data-select="old"]').check();await click('edit-selected');
+  await nav('자료실');assert.equal(await page.locator('#query').inputValue(),'가상 행정법');await page.locator('.library-filters > summary').click();await click('clear-library');await click('library-edit');await page.locator('[data-select="old"]').check();await click('edit-selected');
   await page.locator('#bulk-kind').selectOption('해설지');page.once('dialog',d=>d.accept());await click('apply-batch');
   await page.waitForFunction(()=>!document.querySelector('#modal').open);
   let a=await snapshot();assert.equal(a.documents.find(d=>d.id==='old').hash,wrong.hash);assert.equal(a.questions.find(q=>q.doc==='old').memo,'보존');assert.equal(a.events.length,2);

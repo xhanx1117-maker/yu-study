@@ -24,7 +24,7 @@ export function buildRequest(sources,kind,context) {
     '제공된 문항 ID를 그대로 사용하고 공식 정답·가답안·GPT 해설을 구분해 주세요. 선택한 답이나 이유가 없으면 오답 원인을 단정하지 마세요.',
     '해설에는 선지별 O/X/유보와 근거를 모두 기록하고 법령·판례는 확인 가능한 출처와 기준일을 넣어 주세요. 필요한 원문·그림이 없으면 그 사실을 밝혀 주세요.',
     ...(kind==='diagnosis'?['과목·단원·테마·세부 개념별로 근거 문항 번호를 붙여 주세요. 직접 기록한 선택·이유와 가능한 가설을 구분하고, 반복 함정, 헷갈리는 개념 비교, 시험장에서의 판단 기준, 복습 우선순위와 마지막 점검표를 적어 주세요.']:[]),
-    ...(kind==='explanation'?['사용자가 표시한 선지와 공식 정답이 모두 있으면 서로 비교해 주세요.']:[]),
+    ...(kind==='explanation'?['사용자가 표시한 선지와 공식 정답이 모두 있으면 서로 비교해 주세요. 요청에 parts가 있으면 순서를 그대로 sourceParts에 복사하세요.']:[]),
     '신규·변형 문항의 body에는 정답을 숨긴 문제 본문만 넣고 variant에 신규 또는 기출 변형, solution에 정답 근거, optionReasons에 선지 순서대로 판단 근거를 쓰세요.',
     '결과는 아래 형식의 JSON으로 반환해 주세요. sources는 출처 문자열 배열이고 asOf는 확인한 날짜(YYYY-MM-DD) 또는 빈 문자열입니다.',
     JSON.stringify(guide),JSON.stringify({format:'yu-study-request',version:1,kind,...(context?{scope:context}:{}),questions:sources})].join('\n\n');
@@ -39,18 +39,23 @@ export function parseResponse(raw,sources){
     if(!item||!Object.hasOwn(resultTypes,item.kind)||!required(item.title,250)||!required(item.body,30000))reject('결과 유형·제목·본문 오류');
     const ids=item.questionIds;
     if(!Array.isArray(ids)||!ids.length||ids.length>300||ids.some(id=>!scope.has(id))||new Set(ids).size!==ids.length)reject('요청에 없는 문항 ID 또는 중복 ID');
-    const key=JSON.stringify([item.kind,ids,item.title]);if(seen.has(key))reject('한 응답 안에 같은 결과가 두 번 있습니다.');seen.add(key);
+    const key=JSON.stringify([item.kind,ids,item.kind==='explanation'?'':item.title]);if(seen.has(key))reject('한 응답 안에 같은 결과가 두 번 있습니다.');seen.add(key);
     if(item.sources!=null&&(!Array.isArray(item.sources)||item.sources.length>40||!item.sources.every(s=>required(s,1200))))reject('출처 형식 오류');
     if(item.asOf!=null&&(typeof item.asOf!=='string'||(item.asOf&&!validDay(item.asOf))))reject('출처 기준일 오류');
     const result={kind:item.kind,questionIds:[...ids],title:item.title.trim(),body:item.body.trim(),sources:item.sources||[],asOf:item.asOf||''};
     if(item.kind==='explanation'){
       if(ids.length!==1||!Array.isArray(item.options)||item.options.length>10)reject('문항별 선지 해설을 확인하세요.');
       const src=scope.get(ids[0]),given=new Set();
+      if(item.sourceParts&&JSON.stringify(item.sourceParts)!==JSON.stringify(src.parts))reject('요청 이후 원문 또는 선택지 순서가 달라졌습니다.');
+      if(item.origin==='PDF 발췌'){
+        if(!item.sourceParts||!item.sources?.length||item.options.length||!item.answer||String(item.answer)!==String(src.answer)||src.answerStatus!=='공개 정답')reject('PDF 발췌의 원문·출처·확정 정답을 확인하세요.');
+        result.origin='PDF 발췌';
+      }
       for(const op of item.options){
         if(!Number.isInteger(op?.number)||op.number<1||op.number>10||given.has(op.number)||!['O','X','유보'].includes(op.ox)||!required(op.reason,5000))reject('선지 번호·OX·근거 오류');
         given.add(op.number);
       }
-      if(src.choiceNumbers?.length&&(given.size!==src.choiceNumbers.length||src.choiceNumbers.some(n=>!given.has(n))))reject('원문에 있는 모든 선지의 해설이 필요합니다.');
+      if(!result.origin&&src.choiceNumbers?.length&&(given.size!==src.choiceNumbers.length||src.choiceNumbers.some(n=>!given.has(n))))reject('원문에 있는 모든 선지의 해설이 필요합니다.');
       if(!plain(item.answer??'',80))reject('정답 형식 오류');
       if(src.answerStatus==='공개 정답'&&item.answer&&answers(item.answer)!==answers(src.answer))reject('공개 정답과 응답의 정답이 다릅니다.');
       if(item.law)result.law=lawContext(item.law);

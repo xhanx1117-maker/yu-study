@@ -151,3 +151,10 @@
     #modal .modal-panel{transition:none!important;transform:none!important}
   }
 }
+
+.reading-answer{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem;margin:.8rem 0}
+.correct-number{display:inline-grid;place-items:center;min-width:1.8rem;height:1.8rem;border-radius:50%;background:#23674d;color:white;font-variant-numeric:tabular-nums}
+.reading-note{padding:.8rem 0;border-top:1px solid var(--line);line-height:1.65}
+.reading-note p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.45rem 0}
+.reading-note small,.reading-answer small{color:var(--muted)}
+.reading-note h3{margin:.3rem 0}
