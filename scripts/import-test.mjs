@@ -265,3 +265,5 @@ try{
   server.close();
   clearTimeout(deadline);
 }
+
+await import('./classification-review-test.mjs');
