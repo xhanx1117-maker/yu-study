@@ -1,0 +1,19 @@
+name: Verify the published study app
+on:
+  push:
+    branches: [verify-pages-v0110]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts
+      - run: node scripts/live-test.mjs
+        env:
+          YU_BROWSER: /usr/bin/google-chrome
