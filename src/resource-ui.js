@@ -1,3 +1,4 @@
+import {localAnswers,readingAnswer} from './reading-answers.js';
 import {readingHtml,explanationState} from './question-reading.js';
 import {esc,modal,guard,notice} from './ui.js';
 import {state,get} from './db.js';
@@ -61,6 +62,7 @@ export async function showResource(d,mode,open,initial=0){
   }
   const rows=p?await bankQuestions(p):[],byNum=new Map(rows.map(q=>[q.number,q]));
   const group=materialIndex([...s.documents,...index.virtual]).groupFor(d.id);
+  const mapped=rows.length&&rows.every(q=>q.answer)?new Map():await localAnswers(d,group).catch(()=>new Map());
   const title=(p||d).title,form=(p||d).form;
   const localIds=new Set([d.id,...(p?index.members.get(p.id)||[]:[]).map(doc=>doc.id)]);
   if(p)localIds.add(p.id);
@@ -91,10 +93,10 @@ export async function showResource(d,mode,open,initial=0){
         (labels.length?'<p class="section-meta">'+esc(labels.join(' · '))+'</p>':'')+
         (q?'<article class="question-read"><h3>'+number+'번</h3>'+q.parts.slice(0,3).filter(Boolean).map(t=>'<p>'+esc(t)+'</p>').join('')+
         '<ol>'+q.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+esc(t)+'</li>':'').join('')+'</ol></article>':crop?.regions?.length?'<div class="crops" id="res-crop"></div>':crop?.text?'<p class="reading-note">'+esc(crop.text)+'</p>':'<p class="sub">문제 원문은 연결된 PDF에서 확인하세요.</p>')+
-        readingHtml(q,items,explanationState(index,d,group,local?.solution?.doc),{cards:true})+
+        readingHtml(readingAnswer(q,mapped.get(number),local?.solution?.answer,d.generatedItem),items,explanationState(index,d,group,local?.solution?.doc),{cards:true})+
         (gradeText?'<p>'+esc(gradeText)+'</p>':'')+
         '<div class="row"><button data-move="-1" '+(number<=1?'disabled':'')+'>이전 문항</button><button data-move="1" '+(number>=available.length?'disabled':'')+'>다음 문항</button></div>'+
-        '<div class="row">'+(q?'<button id="res-exchange">ChatGPT 해설 요청·등록</button><button id="res-related">관련 기출 찾기</button>':'')+(notes.size?'<button id="res-print">저장된 해설 A4 PDF</button>':'')+'</div><div id="res-related-list" role="status"></div>';
+        '<div class="row">'+(q||local?'<button id="res-exchange">ChatGPT 해설 요청·등록</button>':'')+(q?'<button id="res-related">관련 기출 찾기</button>':'')+(group?.solutions?.length===1?'<button id="res-source-pdf">해설 PDF 열기</button>':'')+(notes.size?'<button id="res-print">저장된 해설 A4 PDF</button>':'')+'</div><div id="res-related-list" role="status"></div>';
       body.querySelector('#res-number').onchange=e=>{number=Number(e.target.value);display()};
       const cropBox=body.querySelector('#res-crop');if(cropBox)import('./notebook-detail.js').then(({renderRegions})=>renderRegions(cropBox,{doc:s.documents.find(d=>d.id===local?.doc)||d,question:{...crop,number}})).catch(e=>{if(cropBox.isConnected)cropBox.textContent=e.message});
       const print=body.querySelector('#res-print');
@@ -111,7 +113,8 @@ export async function showResource(d,mode,open,initial=0){
         const box=body.querySelector('#res-related-list'),{showRelated}=await import('./bank-ui.js');
         await showRelated(box,p,q,open,()=>box.isConnected&&box.closest('dialog')?.open);
       });
-      const exchange=body.querySelector('#res-exchange');if(exchange)exchange.onclick=guard(async()=>{const {openExchange,officialSource}=await import('./exchange-ui.js');await openExchange([officialSource(p,q)])});
+      const linked=body.querySelector('#res-source-pdf');if(linked)linked.onclick=guard(()=>{document.querySelector('#modal').close();return open(group.solutions[0].id,d.id)});
+      const exchange=body.querySelector('#res-exchange');if(exchange)exchange.onclick=guard(async()=>{const {openExchange,officialSource,notebookSources}=await import('./exchange-ui.js');await openExchange(q?[officialSource(p,q)]:await notebookSources(s,[{question:local,doc:s.documents.find(d=>d.id===local.doc),events:[],linked:[]}]),'explanation','',{returnTo:()=>showResource(d,'notes',open,number)})});
     }
   }
   panel.onclick=guard(e=>{

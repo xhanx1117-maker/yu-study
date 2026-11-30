@@ -1,3 +1,4 @@
+import {localAnswers,readingAnswer} from './reading-answers.js';
 import {readingHtml,explanationState} from './question-reading.js';
 import {bankQuestions} from './official-bank.js';
 import {materialIndex,materialKind,coversSubject,lawFlags} from './materials.js';
@@ -101,7 +102,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
     '<label>숙지 상태<select id="st">'+statuses.map(s=>'<option '+(s===q.status?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
     (doc.subject==='행정법'?'<label>현행법 검토<select id="q-law"><option value="">표시 없음</option>'+lawFlags.map(flag=>'<option '+(q.lawReview===flag?'selected':'')+'>'+flag+'</option>').join('')+'</select></label>':'')+
     '<label>개인 메모<textarea id="memo">'+esc(q.memo)+'</textarea></label>'+
-    '<details><summary>정답·해설 연결</summary><label>정답 또는 해설<textarea id="solution-text">'+esc(q.solution?.text)+'</textarea></label>'+
+    '<details><summary>정답·해설 연결</summary><label>직접 확인한 정답<input id="manual-answer" maxlength="40" value="'+esc(q.solution?.answer||'')+'" placeholder="예: 3 또는 1, 3"></label><label>정답 또는 해설<textarea id="solution-text">'+esc(q.solution?.text)+'</textarea></label>'+
     '<label>연결할 자료<select id="solution-doc">'+selectOptions(material.map(d=>[d.id,d.title]),q.solution?.doc,'연결 없음')+'</select></label>'+
     '<label>부록에 넣을 자료의 페이지<input id="solution-page" type="number" min="1" value="'+esc(q.solution?.page||1)+'"></label></details>'+
     '<div class="row"><button id="qsave" class="primary">변경 저장</button><button id="unlink">테마 연결 모두 해제</button></div>'+
@@ -115,8 +116,13 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
   import('./resource-store.js').then(async({resourcesFor})=>{
     const lookup=await resourcesFor(archive);if(!section.isConnected)return;
     const paper=lookup.paperFor(doc), official=paper&&(await bankQuestions(paper)).find(item=>item.number===q.number);
+    const localKey=official?.answer?null:(await localAnswers(doc,group).catch(()=>new Map())).get(q.number);
     if(!section.isConnected)return;
-    section.querySelector('#detail-reading').innerHTML=readingHtml(official,[...(lookup.notesFor(doc).get(q.number)?.values()||[])],explanationState(lookup,doc,group,solution));
+    const cropArea=section.querySelector('#detail-crops');
+    if(!q.regions.length&&(official?.parts||q.text)){
+      cropArea.innerHTML=official?'<article class="question-read">'+official.parts.slice(0,3).filter(Boolean).map(t=>'<p>'+esc(t)+'</p>').join('')+'<ol>'+official.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+esc(t)+'</li>':'').join('')+'</ol></article>':'<p class="question-text">'+esc(q.text)+'</p>';
+    }
+    section.querySelector('#detail-reading').innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,doc.generatedItem),[...(lookup.notesFor(doc).get(q.number)?.values()||[])],explanationState(lookup,doc,group,solution));
     const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,id=>openOriginal(id,q.number,doc.id),q.number)})};
     if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');
     if(!solution&&lookup.notesFor(doc).has(q.number))direct('#goto-solution','notes');
@@ -126,7 +132,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
   on('detail-exchange',async()=>{
     if(!mayLeaveModal())return;
     const {openExchange,notebookSources}=await import('./exchange-ui.js');
-    await openExchange(await notebookSources(archive,[row]));
+    await openExchange(await notebookSources(archive,[row]),'explanation','',{returnTo:async()=>{const {state}=await import('./db.js');return openDetail(await state(),index,row,{refresh,openOriginal,neighbors})}});
   });
   function visit(d,page){if(!d||!mayLeaveModal())return;close();return openOriginal(d.id,q.number,doc.id,page)}
   on('goto-original',()=>visit(doc));on('goto-answer',()=>visit(answer,answer?.id===specific?.id?q.solution?.page:null));on('goto-solution',()=>visit(solution,solution?.id===specific?.id?q.solution?.page:null));
@@ -148,7 +154,8 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
       const allowed=new Set(catalog.map(t=>t.id));
       if(secondary.some(id=>!allowed.has(id)))throw Error('보조 테마 과목을 확인하세요.');
       assignTheme(s,[q.id],theme);target.secondary=secondary;target.memo=memo;if($('#q-law'))target.lawReview=$('#q-law').value;
-      if(text||link)target.solution={text,doc:link||null,page:link?page:null};else delete target.solution;
+      const answer=$('#manual-answer').value.trim();
+      if(text||link||answer)target.solution={...target.solution,text,answer,doc:link||null,page:link?page:null};else delete target.solution;
       setStatus(s,[q.id],status);
     });
   });

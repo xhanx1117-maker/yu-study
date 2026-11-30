@@ -12,8 +12,10 @@ export async function mountNext(box,s,source,open){
   const papers=[...s.documents,...index.virtual],files=new Set(keys),groups=materialIndex(papers);
   const preference='yu-next-paper-expanded';
   let expanded=localStorage.getItem(preference)==='1',more=false;
+  const rankings=new Map();
   function draw(){
-    const ranked=nextPapers(s,source,papers,files,index,{expanded});
+    if(!rankings.has(expanded))rankings.set(expanded,nextPapers(s,source,papers,files,index,{expanded}));
+    const ranked=rankings.get(expanded);
     box.innerHTML='<div class="toolbar"><h3>'+esc(source.subject)+' · 다음 시험지</h3><label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 다른 시험 포함</label></div>'+
       ranked.slice(0,more?3:1).map(({d,status,matches,notes},i)=>{
       const group=groups.groupFor(d.id),p=index.paperFor(d);

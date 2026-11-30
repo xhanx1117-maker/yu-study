@@ -208,7 +208,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   app.ondragover=e=>e.preventDefault();app.ondrop=guard(e=>{e.preventDefault();return bring([...e.dataTransfer.files])});
   const remember=()=>{const draft=at('query').value;if(draft!==f.query){f.query=draft;f.page=0}};
   app.addEventListener('yu-leave-list',remember);
-  const updated=guard(refresh);window.addEventListener('yu-study-resources-changed',updated);
+  const updated=guard(()=>{remember();return refresh()});window.addEventListener('yu-study-resources-changed',updated);
   let mounted=true;
   if(resources.holds.size)import('./resource-store.js').then(({verifyOrders})=>verifyOrders(s,{active:()=>mounted})).then(r=>{if(mounted&&r.found)updated()}).catch(e=>{if(mounted)notice(e.message)});
   draw(false);return ()=>{mounted=false;app.removeEventListener('yu-leave-list',remember);window.removeEventListener('yu-study-resources-changed',updated);drawId++;app.ondrop=app.ondragover=null;search.dispose()};

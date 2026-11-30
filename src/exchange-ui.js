@@ -49,12 +49,18 @@ export async function openExchange(sources,defaultKind='explanation',response=''
   field('share').onclick=guard(async()=>{try{await navigator.share({text:request.value})}catch(e){if(e.name!=='AbortError')throw e}});
   let preview=null;
   input.oninput=()=>{preview=null;field('save').disabled=true;field('preview-list').textContent='';status.textContent=''};
-  field('preview').onclick=()=>{
+  let previewVersion=0;
+  field('preview').onclick=guard(async()=>{
+    const version=++previewVersion;
     try{preview=parseResponse(input.value,sources);field('preview-list').innerHTML=preview.map(noteHtml).join('');
+      field('save').disabled=true;const current=preview,archive=await state();
+      const ids=new Set((archive.studyNotes||[]).map(n=>n.id));const hashes=await Promise.all(current.map(n=>hash(new Blob([JSON.stringify(n)]))));
+      if(!panel.isConnected||version!==previewVersion||current!==preview)return;
+      const unchanged=hashes.filter(id=>ids.has(id)).length;
       field('save').disabled=false;const missing=kind.value==='explanation'?sources.filter(q=>!preview.some(n=>n.questionIds.includes(q.id))).length:0;
-      status.textContent=preview.length+'개 결과 검토 중 · 응답 누락 '+missing+'문항';}
+      status.textContent=preview.length+'개 결과 검토 중 · 추가 '+(preview.length-unchanged)+' · 이미 저장 '+unchanged+' · 기존 해설 변경 0 · 응답 누락 '+missing+'문항';}
     catch(e){preview=null;field('save').disabled=true;field('preview-list').textContent='';status.textContent=e.message}
-  };
+  });
   const sourceIds=new Set(sources.flatMap(q=>[q.id,q.officialId].filter(Boolean)));
   async function existing(){
     const s=await state();if(!panel.isConnected)return;
@@ -78,7 +84,9 @@ export async function openExchange(sources,defaultKind='explanation',response=''
       for(const n of notes)if(!ids.has(n.id)){list.push(n);ids.add(n.id);added++}
     });
     preview=null;input.value='';field('preview-list').textContent='';markModalSaved();status.textContent=added+'개 저장 · 기존 결과 '+(notes.length-added)+'개';
-    await existing();if(added)window.dispatchEvent(new Event('yu-study-resources-changed'));
+    await existing();if(context?.returnTo){
+      const button=document.createElement('button');button.textContent='문항의 정답·해설 읽기';button.onclick=guard(context.returnTo);field('status').append(button);
+    }if(added)window.dispatchEvent(new Event('yu-study-resources-changed'));
   });
   if(response){input.value=response;field('preview').click()}
   await existing();

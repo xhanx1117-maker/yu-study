@@ -1,7 +1,7 @@
 import {esc} from './ui.js';
 
 export function readingHtml(question, notes, emptyState, {cards=false}={}){
-  const proposed=notes.find(n=>n.answer);
+  const proposed=question?.status==='검토 필요'?null:notes.find(n=>n.answer);
   const official=question?.answer, raw=String(official||proposed?.answer||'').trim();
   const status=question?.status||'';
   const label=official?status||'공식 정답':proposed?(proposed.origin||'사용자')+' 제시 답':status||'정답 미확보';
@@ -16,8 +16,8 @@ export function readingHtml(question, notes, emptyState, {cards=false}={}){
     (cards?'<button data-note-card="'+i+'">개념카드로 저장</button>':'')+'</article>').join(''):'<p class="sub">'+esc(emptyState)+'</p>');
 }
 export function explanationState(index,d,group,manual){
+  if(index.holds.has(d.id)||group?.status?.solutions?.state==='판정 보류')return '시험·책형 대응 검토 필요';
   if(manual||group?.solutions?.length)return '해설 PDF 보유 · 문항별 텍스트 변환 필요';
-  if(index.holds.has(d.id))return '시험·책형 대응 검토 필요';
   if(group?.status?.solutions?.candidates?.length||group?.review)return '자료 연결 검토 필요';
   return '해설 자료 미보유';
 }
