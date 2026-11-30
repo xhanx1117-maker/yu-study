@@ -6,6 +6,7 @@ import {linkEditor} from './link-editor.js';
 import {navigation} from './navigation.js';
 import {materialKind,lawFlags,mixedType} from './materials.js';
 import {classifyExam} from './exam-catalog.js';
+import {paperDisplayTitle} from './library-labels.js';
 import {subjects,themes} from './model.js';
 import {mountLibrary,resetLibrary,leaveLibraryTrash,confirmTrash,librarySnapshot,restoreLibrary} from './library-ui.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
@@ -203,7 +204,7 @@ async function mountView(name,id,number,position,turn){section=name;readerRoute=
 }
 function recentList(docs,entries){
   if(!entries.length)return empty('최근 열람한 자료가 없습니다.');
-  const byId=new Map(docs.map(d=>[d.id,d]));return entries.map(r=>{const d=byId.get(r.id),p=byId.get(r.anchor)||d;return '<button class="item material-title" data-doc="'+esc(d.id)+'" data-owner="'+esc(p.id)+'"><strong>'+esc(p.title)+'</strong><small>'+esc([p.subject,p.year,p.exam,materialKind(d),r.time.slice(0,10)].filter(Boolean).join(' · '))+'</small></button>'}).join('')+action('clear-recent','열람 기록 지우기');
+  const byId=new Map(docs.map(d=>[d.id,d]));return entries.map(r=>{const d=byId.get(r.id),p=byId.get(r.anchor)||d,title=paperDisplayTitle(p);return '<button class="item material-title" data-doc="'+esc(d.id)+'" data-owner="'+esc(p.id)+'"><strong>'+esc(title)+'</strong><small>'+esc([...(title===p.title?[p.subject,p.year,p.exam]:[]),p.form&&p.form+'형',materialKind(d),r.time.slice(0,10)].filter(Boolean).join(' · '))+'</small></button>'}).join('')+action('clear-recent','열람 기록 지우기');
 }
 async function runRestore(merge=false){
   const [file]=await pick('.zip');if(!file)return;
@@ -338,7 +339,7 @@ function extraFields(d,s,stat){
 async function settings(s,active){const ts=allThemes(s);
  const [space,{storageTools},{syncTools,readSyncStatus},{projectTools}]=await Promise.all([
    navigator.storage?.estimate?.(),import('./storage-ui.js'),import('./sync-ui.js'),import('./project-ui.js')]);
- const syncStatus=await readSyncStatus();if(!active())return;app.innerHTML='<div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>마이페이지</h1></div>'+'<p class="sub">기기 저장 · v0.13.1</p><dl class="diag-metrics profile-assets"><div><dt>등록 PDF</dt><dd>'+s.documents.filter(d=>!d.deleted).length+'</dd></div><div><dt>문제지 보관</dt><dd>'+(s.worksheets||[]).length+'</dd></div><div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl><h2 id="profile-settings">설정</h2>'+'<h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary>'+ts.filter(t=>t.book===b.id).map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join('')+'</details>').join('')+'<h2>전체 백업 및 복원</h2><p>최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p><p class="sub">사이트 데이터 삭제나 저장 공간 정리에 대비해 PDF가 포함된 ZIP을 파일 앱에 보관하세요.</p><div class="row">'+action('backup','전체 백업 저장','primary')+action('restore','백업 복원')+action('merge-restore','백업 병합')+action('persist','영속 저장 요청')+'</div><p>사용 중인 공간 · '+(space?Math.round(space.usage/1048576)+' MB':'확인 불가')+'</p>';
+ const syncStatus=await readSyncStatus();if(!active())return;app.innerHTML='<div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>마이페이지</h1></div>'+'<p class="sub">기기 저장 · v0.13.2</p><dl class="diag-metrics profile-assets"><div><dt>등록 PDF</dt><dd>'+s.documents.filter(d=>!d.deleted).length+'</dd></div><div><dt>문제지 보관</dt><dd>'+(s.worksheets||[]).length+'</dd></div><div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl><h2 id="profile-settings">설정</h2>'+'<h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary>'+ts.filter(t=>t.book===b.id).map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join('')+'</details>').join('')+'<h2>전체 백업 및 복원</h2><p>최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p><p class="sub">사이트 데이터 삭제나 저장 공간 정리에 대비해 PDF가 포함된 ZIP을 파일 앱에 보관하세요.</p><div class="row">'+action('backup','전체 백업 저장','primary')+action('restore','백업 복원')+action('merge-restore','백업 병합')+action('persist','영속 저장 요청')+'</div><p>사용 중인 공간 · '+(space?Math.round(space.usage/1048576)+' MB':'확인 불가')+'</p>';
  app.insertAdjacentHTML('beforeend','<details class="box" data-settings-panel="target"><summary>목표 시험 D-day</summary>'+targetFields(s.targetExam)+'</details>');
  const theme=document.createElement('label');theme.className='appearance-setting';theme.textContent='화면 모드';
  const select=document.createElement('select');select.id='appearance';for(const [value,text] of [['system','시스템 설정'],['light','라이트'],['dark','다크']])select.add(new Option(text,value));

@@ -26,12 +26,13 @@ export function paperCard(d,manage=false,group=null,inTrash=false,resources,coun
   const meta=[...(title!==d.title?[]:[d.subject,d.year,d.exam]),d.form&&d.form+'형',d.date,d.round&&'제'+d.round+'회',kind==='정답지'?answerLabel(d):'',d.lawReview].filter(Boolean);
   if(d.resourceOwner)return '<article class="item material-card" data-card="'+id+'"><button class="material-title" data-doc="'+id+'"><strong>'+esc(d.title)+'</strong><small>'+esc([d.subject,d.exam,d.form&&d.form+'형'].filter(Boolean).join(' · '))+'</small></button></article>';
   const quickFilters=filterable?[[d.year,'연도'],[d.exam,'시험']].map(([value,label],i)=>value?'<button type="button" data-card-filter="'+(i?'exam':'year')+'" aria-label="'+esc(label+': '+value+' 필터 적용')+'">'+esc(value)+'</button>':'').join(''):'';
+  const original=filterable&&!d.bankOnly&&kind==='문제지'?'<button data-save-paper>원본 PDF 저장</button>':'';
   const secondary=p||notes;
   const groupActions=companionButtons(group,d.id,false,secondary?{answers:!!p,solutions:!!notes||!!d.bankOnly}:undefined);
   const resourceActions=resources?resourceButtons(d,resources,counts,group):'';
   return '<article class="item material-card" data-card="'+id+'"><div class="toolbar"><button class="material-title" data-doc="'+id+'"><strong>'+esc(title)+'</strong>'+(meta.length?'<small>'+esc(meta.join(' · '))+'</small>':'')+'</button>'+
     (manage&&!inTrash&&!d.bankOnly?'<button data-favorite="'+id+'" aria-label="'+esc(d.title)+' 즐겨찾기" aria-pressed="'+!!d.favorite+'">'+(d.favorite?'★':'☆')+'</button>':'')+'</div>'+
-    (manage?'<div class="row material-actions">'+quickFilters+(inTrash?'<button data-restore-one="'+id+'">복원</button><button class="danger" data-purge-one="'+id+'">영구 삭제</button>':groupActions+resourceActions)+
+    (manage?'<div class="row material-actions">'+quickFilters+(inTrash?'<button data-restore-one="'+id+'">복원</button><button class="danger" data-purge-one="'+id+'">영구 삭제</button>':original+groupActions+resourceActions)+
     (d.bankOnly?'':'<button data-edit="'+id+'">자료 관리</button>')+'</div>':'')+'</article>';
 }
 export function spaceStats(s){
@@ -80,16 +81,24 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     }
     return sorted.get(order);
   }
-  app.innerHTML='<div class="toolbar catalog-heading"><h1>'+(f.trash?'자료실 휴지통':'자료실')+'</h1>'+action(f.trash?'trash-back':'scope-back',f.trash?'‹ 자료실':'‹ 뒤로')+'<div class="row">'+action('bring','자료 가져오기','primary')+action('resource-audit','연결 현황')+action('import-explanations','해설 가져오기')+action('convert-solutions','해설 PDF 변환')+action('inventory','보유 현황')+action('library-edit','편집')+action('trash',f.trash?'자료실 보기':'휴지통')+'</div></div>'+
-    '<div id="kind-tabs" class="subject-tabs" aria-label="자료 유형"></div><div id="lib-subjects" class="subject-tabs" aria-label="자료 과목"></div><label>제목·태그 검색<input id="query" type="search" value="'+esc(f.query)+'"></label><details class="box library-filters" '+(f.filterOpen?'open':'')+'><summary>필터 및 정렬</summary><div class="row filters"><label>과목<select id="subject">'+options(['전체 과목',...subjects,'통합','미분류'],f.subject)+'</select></label><label>연도<select id="year">'+options(['전체 연도',...new Set(active.map(d=>String(d.year||'')).filter(Boolean).sort().reverse())],f.year)+'</select></label>'+
-    '<label>시험<select id="exam">'+options(['전체 시험',...new Set([...s.examTypes,...active.map(d=>d.exam).filter(Boolean)])],f.exam)+'</select></label><label>풀이 상태<select id="study-filter">'+options(['전체 상태',...studyStates],f.status)+'</select></label>'+
-    '<label><input id="review-filter" type="checkbox" '+(f.review?'checked':'')+'> 분류 검토</label><label>추가 필터<select id="lib-extra">'+options(['전체','즐겨찾기','최근 열람','정답지 미보유','해설지 미보유','연결 검토 필요','미분류 자료','기타 자료'],f.extra)+'</select></label><label>정렬<select id="lib-order">'+options(['연도순','최근 열람순','제목순','즐겨찾기순'],f.order)+'</select></label>'+action('clear-library','필터 초기화')+action('link-coverage','정답·해설 연결 현황')+'</div></details><div id="trash-actions" class="row"></div>'+
-    '<div id="library-batch" class="box" hidden></div><div id="library-results"></div><div class="row" id="library-pages"></div>';
+  app.innerHTML='<div class="toolbar catalog-heading"><h1>'+(f.trash?'자료실 휴지통':'자료실')+'</h1>'+action(f.trash?'trash-back':'scope-back',f.trash?'‹ 자료실':'‹ 뒤로')+'<div class="row">'+action('bring','자료 가져오기','primary')+action('library-edit','편집')+action('trash',f.trash?'자료실 보기':'휴지통')+'<details class="library-management"><summary>자료 관리 도구</summary><div class="row">'+action('resource-audit','연결 현황')+action('import-explanations','해설 가져오기')+action('convert-solutions','해설 PDF 변환')+action('inventory','보유 현황')+'</div></details>'+'</div></div>'+
+    '<div class="library-discover"><div id="kind-tabs" class="subject-tabs" aria-label="자료 유형"></div><div id="lib-subjects" class="subject-tabs" aria-label="자료 과목"></div>'+
+    '<div class="library-primary-filters"><label class="library-query">제목·태그 검색<input id="query" type="search" value="'+esc(f.query)+'" placeholder="예: 2026 지방직 9급 행정학"></label>'+
+    '<label>연도<select id="year">'+options(['전체 연도',...new Set(active.map(d=>String(d.year||'')).filter(Boolean).sort().reverse())],f.year)+'</select></label>'+
+    '<label>시험<select id="exam">'+options(['전체 시험',...new Set([...s.examTypes,...active.map(d=>d.exam).filter(Boolean)])],f.exam)+'</select></label></div>'+
+    '<details class="box library-filters" '+(f.filterOpen?'open':'')+'><summary>필터 및 정렬</summary><div class="row filters"><label>과목<select id="subject">'+options(['전체 과목',...subjects,'통합','미분류'],f.subject)+'</select></label><label>풀이 상태<select id="study-filter">'+options(['전체 상태',...studyStates],f.status)+'</select></label>'+
+    '<label><input id="review-filter" type="checkbox" '+(f.review?'checked':'')+'> 분류 검토</label><label>추가 필터<select id="lib-extra">'+options(['전체','즐겨찾기','최근 열람','정답지 미보유','해설지 미보유','연결 검토 필요','미분류 자료','기타 자료'],f.extra)+'</select></label><label>정렬<select id="lib-order">'+options(['연도순','최근 열람순','제목순','즐겨찾기순'],f.order)+'</select></label>'+action('clear-library','필터 초기화')+action('link-coverage','정답·해설 연결 현황')+'</div></details></div><div id="trash-actions" class="row"></div>'+
+    '<div id="library-batch" class="box" hidden></div><div class="row library-results-head"><p id="library-result-count" role="status" aria-atomic="true"></p>'+action('clear-quick-library','검색 조건 지우기')+'</div><div id="library-results"></div><div class="row" id="library-pages"></div>';
   const at=id=>app.querySelector('#'+id),results=at('library-results'),pages=at('library-pages'),tools=at('library-batch');
   let current=[],page=f.page,editing=false,selected=new Set(),drawId=0;
   at('convert-solutions').onclick=guard(async()=>{const {batchCommentary}=await import('./explanation-batch.js');await batchCommentary()});
   at('import-explanations').onclick=guard(async()=>{const {openPersonalImport}=await import('./personal-ui.js');await openPersonalImport()});
-  at('clear-library').onclick=guard(()=>{checkpoint();const trash=f.trash;resetLibrary('',trash?'전체 자료':'문제지');f.trash=trash;return refresh()});
+  const resetFilters=guard(()=>{checkpoint();const trash=f.trash;resetLibrary('',trash?'전체 자료':'문제지');f.trash=trash;return refresh()});
+  at('clear-library').onclick=resetFilters;
+  at('clear-quick-library').onclick=guard(()=>{
+    checkpoint();const {kind,trash,order}=f;
+    Object.assign(f,defaults,{kind,trash,order});return refresh();
+  });
   at('resource-audit').onclick=guard(()=>showResourceAudit(refresh));
   const trashActions=at('trash-actions');
   let journal;
@@ -134,12 +143,17 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   function paint(){
     const max=Math.max(1,Math.ceil(current.length/pageSize));page=Math.max(0,Math.min(page,max-1));
     f.page=page;const slice=current.slice(page*pageSize,(page+1)*pageSize);
-    results.innerHTML=slice.length?slice.map(({d})=>editing||f.trash?'<div class="library-pick"><input type="checkbox" aria-label="'+esc(d.title)+' 선택" data-select="'+esc(d.id)+'" '+(selected.has(d.id)?'checked':'')+'>'+paperCard(d,true,index.groupFor(d.id),f.trash,resources,counts)+'</div>':paperCard(d,true,index.groupFor(d.id),f.trash,resources,counts,true)).join(''):'<p class="empty">표시할 자료가 없습니다.</p>';
+    const filterApplied=!!(f.subject||f.year||f.exam||f.status||f.query.trim()||f.extra||f.review);
+    const scope=[f.subject,f.year&&f.year+'년',f.exam,f.status,f.extra,f.review&&'분류 검토'].filter(Boolean);
+    const label=(scope.length?scope.join(' · ')+'  |  ':'')+current.length+'건'+(max>1?' · '+(page+1)+' / '+max+'쪽':'');
+    const count=at('library-result-count');if(count.textContent!==label)count.textContent=label;
+    at('clear-quick-library').hidden=!filterApplied;
+    results.innerHTML=slice.length?slice.map(({d})=>editing||f.trash?'<div class="library-pick"><input type="checkbox" aria-label="'+esc(d.title)+' 선택" data-select="'+esc(d.id)+'" '+(selected.has(d.id)?'checked':'')+'>'+paperCard(d,true,index.groupFor(d.id),f.trash,resources,counts)+'</div>':paperCard(d,true,index.groupFor(d.id),f.trash,resources,counts,true)).join(''):'<p class="empty">'+(filterApplied?'현재 조건에 맞는 자료가 없습니다. 검색어를 줄이거나 조건을 지워 보세요.':'표시할 자료가 없습니다.')+'</p>';
     const token=++drawId,pending=slice.map(r=>resources.paperFor(r.d)).filter(p=>p&&!counts.has(p.contentHash));
     if(pending.length)fillSummaries(pending,counts,()=>results.isConnected&&token===drawId).then(()=>{
       if(results.isConnected&&token===drawId)paint();
     }).catch(e=>{if(results.isConnected)notice(e.message)});
-    pages.innerHTML=current.length?'<span class="sub">'+current.length+'건 · '+(page+1)+' / '+max+'쪽</span>'+
+    pages.innerHTML=max>1?'<span class="sub">'+(page+1)+' / '+max+'쪽</span>'+
       (page>0?action('list-prev','이전 목록'):'')+(page+1<max?action('list-next','다음 목록'):''):'';
     editBar();trashBar();
   }
@@ -178,10 +192,15 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
       if(!value)return;
       checkpoint();f[key]=f[key]===value?'':value;at(key).selectedIndex=0;
       if(f[key])at(key).value=f[key];
-      if(!filterPanel.open){f.filterOpen=true;filterPanel.open=true}
       draw();at(key).focus({preventScroll:true});return;
     }
     if(b?.dataset.cardFilter)return;
+    if(b?.hasAttribute('data-save-paper')){
+      const blob=await get('files',d.hash);
+      if(!blob)throw Error('이 기기에 원본 PDF가 없습니다.');
+      if(!results.isConnected)return;
+      download(blob,d.filename||d.title+'.pdf');return;
+    }
     if(d.resourceOwner)return showResource(d.resourceOwner,d.resourceView,open);
     if(b?.dataset.resource)return showResource(d,b.dataset.resource,open);
     if(d.bankOnly&&(!b||b.dataset.doc||b.dataset.openMaterial===id))return openBank(resources.paperFor(d));

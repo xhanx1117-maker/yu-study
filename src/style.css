@@ -65,3 +65,16 @@ button.brand{background:transparent;border:0;border-radius:6px;padding:0;justify
 .study-entry{display:flex;align-items:center;gap:.6rem;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid #365746;padding:.6rem 0}
 .study-entry small{display:block;color:#bbcebf}.study-correction{flex-basis:100%}
 #study-preview textarea{width:100%;min-height:13rem}#study-feedback:empty{display:none}
+
+/* Keep common browsing controls visible without giving secondary tools a full row. */
+.library-discover>.subject-tabs{margin:0 0 .28rem;padding-bottom:.28rem;gap:.28rem}
+.library-primary-filters{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,.6fr) minmax(0,1fr);gap:.5rem;margin-block:.5rem}
+.library-primary-filters>label,.library-primary-filters :is(input,select){min-width:0;width:100%}
+.library-primary-filters select{text-overflow:ellipsis}
+.library-management summary{font-size:.88rem;padding:10px;white-space:nowrap}
+.library-management[open]{flex-basis:100%}
+.library-management .row{gap:.35rem;margin-block:.2rem}
+.library-results-head{justify-content:space-between;gap:.4rem}
+#library-result-count{font-weight:650;font-variant-numeric:tabular-nums}
+#clear-quick-library{font-size:.82rem;padding-inline:.65rem}
+@media(max-width:600px){.library-primary-filters{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}.library-query{grid-column:1/-1}}

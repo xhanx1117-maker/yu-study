@@ -1,6 +1,7 @@
 import {testServer} from './test-server.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {initial} from '../src/model.js';
 
@@ -215,6 +216,10 @@ try{
   await choose(fixture);
   await page.locator('#add').click();
   await registered(4);
+  assert.equal(await page.locator('#year').isVisible(),true);
+  assert.equal(await page.locator('#exam').isVisible(),true);
+  assert.equal(await page.locator('.library-filters').getAttribute('open'),null);
+  assert.equal(await page.locator('.library-management').getAttribute('open'),null);
   const filtered=page.locator('.material-card').filter({hasText:'2026 지방직 9급 행정학'});
   assert.equal(await filtered.locator('strong').textContent(),'2026 지방직 9급 행정학');
   await filtered.getByRole('button',{name:'연도: 2026 필터 적용',exact:true}).click();
@@ -223,13 +228,33 @@ try{
   await filtered.getByRole('button',{name:'시험: 지방직 9급 필터 적용',exact:true}).click();
   assert.equal(await page.locator('#exam').inputValue(),'지방직 9급');
   assert.equal(await page.locator('.material-card').count(),1);
+  assert.match(await page.locator('#library-result-count').textContent(),/2026년.*지방직 9급.*1건/);
+  for(const [width,height] of [[390,844],[834,1194]]){
+    await page.setViewportSize({width,height});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    for(const id of ['year','exam'])assert.ok((await page.locator('#'+id).boundingBox()).height>=44);
+    if(process.env.YU_UX_CAPTURE)await page.screenshot({path:process.env.YU_UX_CAPTURE+'-'+width+'.png',fullPage:true});
+  }
+  const ready=page.waitForEvent('download');
+  await filtered.getByRole('button',{name:'원본 PDF 저장',exact:true}).click();
+  const savedPdf=await ready;
+  assert.equal(savedPdf.suggestedFilename(),name);
+  assert.deepEqual(await readFile(await savedPdf.path()),fixture.buffer);
+  assert.equal(await page.locator('#library-result-count').isVisible(),true);
+  await page.locator('#query').fill('없는합성문제');
+  await page.getByText('현재 조건에 맞는 자료가 없습니다.',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'검색 조건 지우기',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelectorAll('.material-card').length===4);
   const check=await saved(),file=check.documents.find(d=>d.filename===name);
   assert.equal(file.title,name.slice(0,-4));
   assert.equal(file.hash,createHash('sha256').update(fixture.buffer).digest('hex'));
   assert.deepEqual(check.events,archive.events);
   await filtered.locator('[data-doc]').click();
   await page.waitForFunction(()=>document.querySelector('.paper canvas')?.width>0);
-  console.log(engine+': compact PDF title, filter chips and original PDF preserved');
+  await page.getByRole('button',{name:'홈',exact:true}).click();
+  await page.getByRole('heading',{name:'학습 서재',exact:true}).waitFor();
+  assert.equal(await page.locator('[data-owner="'+file.id+'"] strong').textContent(),'2026 지방직 9급 행정학');
+  console.log(engine+': visible filters, result count/reset, byte-identical PDF download and compact recent title verified');
   assert.deepEqual(external,[]);
   assert.deepEqual(errors,[]);
   console.log('PASS '+engine+': touch file selection, legacy data, empty MIME, filter reset, duplicates, empty/invalid PDF, multi-file skip, provider read failure, quota rollback and retry, reload, PDF render and attached JSON chooser. No external requests.');
