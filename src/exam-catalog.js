@@ -11,7 +11,16 @@ const exams=[
   ['서울시',/서울(?:시|특별시)/],['국가직',/국가(?:직|공무원|[579]급)|인사혁신처/],['지방직',/지방(?:직|공무원|[579]급)|지방자치단체/]
 ];
 const unique=values=>[...new Set(values.filter(Boolean))];
-function extract(text,customExams){
+function filenameDate(text){
+  const prefix=text.match(/^(\d{8}|\d{6})(?=[\s_.-])/u)?.[1];
+  if(!prefix)return '';
+  const y=prefix.slice(0,-4),year=y.length===4?Number(y):Number(y)+(Number(y)>=70?1900:2000);
+  if(year<1900||year>2099)return '';
+  const month=Number(prefix.slice(-4,-2)),day=Number(prefix.slice(-2)),date=new Date(Date.UTC(year,month-1,day));
+  if(date.getUTCMonth()+1!==month||date.getUTCDate()!==day)return '';
+  return date.toISOString().slice(0,10);
+}
+function extract(text,customExams,filename=false){
   const flat=text.normalize('NFC').replace(/\s+/g,''),date=flat.match(/((?:19|20)\d{2})[.년/-](\d{1,2})[.월/-](\d{1,2})(?:일|\.|\b)/);
   const recruitmentYear=flat.match(/(?:선발|채용)연도[:：_-]*((?:19|20)\d{2})|((?:19|20)\d{2})년(?:도)?(?:선발|채용)/);
   const heldYears=labeledExamYears(flat);
@@ -24,8 +33,10 @@ function extract(text,customExams){
   const form=flat.match(/(?:책형|문제형|책자형별|형별)[:：_(-]*([가나다라마바사아자차카타파하A-Z])(?:형|\b|$|[)\s])/i)
     ||text.match(/(?:^|[-_ (\s])([가나다라마바사아자차카타파하A-Z])\s*(?:책?형|책|(?=[_. )/]|$))/i);
   const answer=/정답(?:지|표|안|가안|및해설)?|답안(?:지|표)|answer[\s_-]*key/i.test(flat);
-  return {subjects:foundSubjects,heldYears,years:date?[date[1]]:heldYears.length?heldYears:unique(flat.replace(recruitmentYear?.[0]||'\0','').match(/(?:19|20)\d{2}/g)||[]),recruitmentYear:recruitmentYear?.[1]||recruitmentYear?.[2]||'',rank:rank?.[0]||'',exams:kind,grades:unique(flat.match(/[1-9]급/g)||[]),
-    date:date?[date[1],date[2].padStart(2,'0'),date[3].padStart(2,'0')].join('-'):'',
+  const explicitDate=date?[date[1],date[2].padStart(2,'0'),date[3].padStart(2,'0')].join('-'):'';
+  const derivedDate=explicitDate||(!heldYears.length&&filename&&kind.length===1&&foundSubjects.length===1?filenameDate(text):'');
+  return {subjects:foundSubjects,heldYears,years:derivedDate?[derivedDate.slice(0,4)]:heldYears.length?heldYears:unique(flat.replace(recruitmentYear?.[0]||'\0','').match(/(?:19|20)\d{2}/g)||[]),recruitmentYear:recruitmentYear?.[1]||recruitmentYear?.[2]||'',rank:rank?.[0]||'',exams:kind,grades:unique(flat.match(/[1-9]급/g)||[]),
+    date:derivedDate,
     round:flat.match(/(?:제)?(\d{1,2})(?:회차|회(?:시험|공채|차)?)/)?.[1]||'',
     form:(form?.[1]||'').toUpperCase(),agency:flat.match(/인사혁신처|서울특별시|국방부|육군|해군|공군|국회사무처|법원행정처|소방청|경찰청|[가-힣]{2,5}(?:광역시|특별자치도|도청)/)?.[0]||'',
     answer,explicitPaper:/문제(?:지|책)|시험지/.test(flat),combined:/통합|전과목|전체과목|공통정답/.test(flat),
@@ -43,7 +54,7 @@ export function explanationMarkers(text){
 export function classifyExam(path,{heading='',sample='',tailSample='',pages=0,scanned=false,explicitCount=0}={},examTypes=[]){
   const normalized=path.normalize('NFC'),filename=normalized.split('/').at(-1),title=filename.replace(/\.pdf$/i,'');
   const custom=examTypes.filter(name=>name&&name!=='기타'&&!commonExams.includes(name)&&!exams.some(([base])=>base===name));
-  const parts=[title,heading,normalized.split('/').slice(0,-1).join(' / ')].map(text=>extract(text,custom)),reasons=[];
+  const parts=[title,heading,normalized.split('/').slice(0,-1).join(' / ')].map((text,i)=>extract(text,custom,i===0)),reasons=[];
   function resolve(key,label){
     const values=unique(parts.flatMap(p=>Array.isArray(p[key])?p[key]:[p[key]]));
     if(values.length>1)reasons.push(label+' 불일치');

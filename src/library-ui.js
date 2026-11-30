@@ -1,6 +1,7 @@
 import {kinds,materialIndex,materialKind,answerLabel,coversSubject,setMaterialType} from './materials.js';
 import {companionButtons,chooseVariant,coverage} from './material-ui.js';
 import {subjects} from './model.js';
+import {paperDisplayTitle} from './library-labels.js';
 import {change,get,state} from './db.js';
 import {searchKey,bindSearch} from './search.js';
 import {esc,action,options,modal,notice,guard} from './ui.js';
@@ -20,16 +21,17 @@ export function resetLibrary(subject='',kind='문제지'){
 }
 export const librarySnapshot=()=>({...filters});
 export function restoreLibrary(view){Object.assign(filters,defaults,view)}
-export function paperCard(d,manage=false,group=null,inTrash=false,resources,counts){
-  const id=esc(d.id),kind=materialKind(d),p=resources?.paperFor(d),notes=resources?.notesFor(d).size;
-  const meta=[d.subject,d.year,d.exam,d.form&&d.form+'형',kind==='정답지'?answerLabel(d):'',d.lawReview].filter(Boolean);
+export function paperCard(d,manage=false,group=null,inTrash=false,resources,counts,filterable=false){
+  const id=esc(d.id),kind=materialKind(d),title=paperDisplayTitle(d),p=resources?.paperFor(d),notes=resources?.notesFor(d).size;
+  const meta=[...(title!==d.title?[]:[d.subject,d.year,d.exam]),d.form&&d.form+'형',d.date,d.round&&'제'+d.round+'회',kind==='정답지'?answerLabel(d):'',d.lawReview].filter(Boolean);
   if(d.resourceOwner)return '<article class="item material-card" data-card="'+id+'"><button class="material-title" data-doc="'+id+'"><strong>'+esc(d.title)+'</strong><small>'+esc([d.subject,d.exam,d.form&&d.form+'형'].filter(Boolean).join(' · '))+'</small></button></article>';
+  const quickFilters=filterable?[[d.year,'연도'],[d.exam,'시험']].map(([value,label],i)=>value?'<button type="button" data-card-filter="'+(i?'exam':'year')+'" aria-label="'+esc(label+': '+value+' 필터 적용')+'">'+esc(value)+'</button>':'').join(''):'';
   const secondary=p||notes;
   const groupActions=companionButtons(group,d.id,false,secondary?{answers:!!p,solutions:!!notes||!!d.bankOnly}:undefined);
   const resourceActions=resources?resourceButtons(d,resources,counts,group):'';
-  return '<article class="item material-card" data-card="'+id+'"><div class="toolbar"><button class="material-title" data-doc="'+id+'"><strong>'+esc(d.title)+'</strong><small>'+esc(meta.join(' · '))+'</small></button>'+
+  return '<article class="item material-card" data-card="'+id+'"><div class="toolbar"><button class="material-title" data-doc="'+id+'"><strong>'+esc(title)+'</strong>'+(meta.length?'<small>'+esc(meta.join(' · '))+'</small>':'')+'</button>'+
     (manage&&!inTrash&&!d.bankOnly?'<button data-favorite="'+id+'" aria-label="'+esc(d.title)+' 즐겨찾기" aria-pressed="'+!!d.favorite+'">'+(d.favorite?'★':'☆')+'</button>':'')+'</div>'+
-    (manage?'<div class="row material-actions">'+(inTrash?'<button data-restore-one="'+id+'">복원</button><button class="danger" data-purge-one="'+id+'">영구 삭제</button>':groupActions+resourceActions)+
+    (manage?'<div class="row material-actions">'+quickFilters+(inTrash?'<button data-restore-one="'+id+'">복원</button><button class="danger" data-purge-one="'+id+'">영구 삭제</button>':groupActions+resourceActions)+
     (d.bankOnly?'':'<button data-edit="'+id+'">자료 관리</button>')+'</div>':'')+'</article>';
 }
 export function spaceStats(s){
@@ -62,11 +64,14 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
       for(const group of [k,'전체 자료']){const key=group+'|'+sub;subjectCounts.set(key,(subjectCounts.get(key)||0)+1)}
     }
   }
-  const rows=docs.map(d=>({d,year:String(d.year||''),text:searchKey([d.title,d.filename,d.tags,d.agency,d.form].filter(Boolean).join(' '))}));
+  const rows=docs.map(d=>{
+    const label=paperDisplayTitle(d);
+    return {d,label,year:String(d.year||''),text:searchKey([label,d.title,d.filename,d.tags,d.agency,d.form].filter(Boolean).join(' '))};
+  });
   const sorted=new Map();
   function ordered(order){
     if(!sorted.has(order)){
-      const title=(a,b)=>titleOrder.compare(a.d.title||'',b.d.title||'');
+      const title=(a,b)=>titleOrder.compare(a.label,b.label);
       const year=(a,b)=>b.year.localeCompare(a.year)||title(a,b);
       const favorite=(a,b)=>Number(!!b.d.favorite)-Number(!!a.d.favorite)||year(a,b);
       const recent=(a,b)=>String(b.d.opened||'').localeCompare(String(a.d.opened||''))||favorite(a,b);
@@ -129,7 +134,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   function paint(){
     const max=Math.max(1,Math.ceil(current.length/pageSize));page=Math.max(0,Math.min(page,max-1));
     f.page=page;const slice=current.slice(page*pageSize,(page+1)*pageSize);
-    results.innerHTML=slice.length?slice.map(({d})=>editing||f.trash?'<div class="library-pick"><input type="checkbox" aria-label="'+esc(d.title)+' 선택" data-select="'+esc(d.id)+'" '+(selected.has(d.id)?'checked':'')+'>'+paperCard(d,true,index.groupFor(d.id),f.trash,resources,counts)+'</div>':paperCard(d,true,index.groupFor(d.id),f.trash,resources,counts)).join(''):'<p class="empty">표시할 자료가 없습니다.</p>';
+    results.innerHTML=slice.length?slice.map(({d})=>editing||f.trash?'<div class="library-pick"><input type="checkbox" aria-label="'+esc(d.title)+' 선택" data-select="'+esc(d.id)+'" '+(selected.has(d.id)?'checked':'')+'>'+paperCard(d,true,index.groupFor(d.id),f.trash,resources,counts)+'</div>':paperCard(d,true,index.groupFor(d.id),f.trash,resources,counts,true)).join(''):'<p class="empty">표시할 자료가 없습니다.</p>';
     const token=++drawId,pending=slice.map(r=>resources.paperFor(r.d)).filter(p=>p&&!counts.has(p.contentHash));
     if(pending.length)fillSummaries(pending,counts,()=>results.isConnected&&token===drawId).then(()=>{
       if(results.isConnected&&token===drawId)paint();
@@ -168,6 +173,15 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     const b=e.target.closest('button'),card=e.target.closest('[data-card]');
     if(!card||e.target.closest('input,a'))return;
     const id=card.dataset.card,d=byId.get(id),g=index.groupFor(id);
+    if(b?.dataset.cardFilter&&!editing){
+      const key=b.dataset.cardFilter,value=String(d[key]||'');
+      if(!value)return;
+      checkpoint();f[key]=f[key]===value?'':value;at(key).selectedIndex=0;
+      if(f[key])at(key).value=f[key];
+      if(!filterPanel.open){f.filterOpen=true;filterPanel.open=true}
+      draw();at(key).focus({preventScroll:true});return;
+    }
+    if(b?.dataset.cardFilter)return;
     if(d.resourceOwner)return showResource(d.resourceOwner,d.resourceView,open);
     if(b?.dataset.resource)return showResource(d,b.dataset.resource,open);
     if(d.bankOnly&&(!b||b.dataset.doc||b.dataset.openMaterial===id))return openBank(resources.paperFor(d));
