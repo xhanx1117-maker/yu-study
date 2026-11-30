@@ -49,13 +49,20 @@ try{
   step('offline cache installation');
   // An install that fails leaves serviceWorker.ready pending indefinitely.
   // Verify the actual cached entry for this release before cutting the network.
+  let registration;
   try{
-    await page.waitForFunction(async()=>{
-      const build=document.querySelector('meta[name="yu-study-build"]').content;
-      const name='yu-study-shell-'+build,reg=await navigator.serviceWorker.getRegistration();
-      if(reg?.active?.state!=='activated'||!await caches.has(name))return false;
-      return Boolean(await (await caches.open(name)).match(new URL('index.html',document.baseURI)));
-    },null,{timeout:90000,polling:500});
+    const until=Date.now()+90000;
+    while(!registration&&Date.now()<until){
+      registration=await page.evaluate(async()=>{
+        const build=document.querySelector('meta[name="yu-study-build"]').content;
+        const name='yu-study-shell-'+build,reg=await navigator.serviceWorker.getRegistration();
+        if(reg?.active?.state!=='activated'||!await caches.has(name))return null;
+        const entry=await (await caches.open(name)).match(new URL('index.html',document.baseURI));
+        return entry?.ok?{scope:reg.scope,script:reg.active.scriptURL}:null;
+      });
+      if(!registration)await new Promise(resolve=>setTimeout(resolve,500));
+    }
+    assert.ok(registration,'Published shell did not finish installing');
   }catch(error){
     const state=await page.evaluate(async()=>{
       const reg=await navigator.serviceWorker.getRegistration(),counts={};
@@ -65,9 +72,6 @@ try{
     });
     console.error('Offline install state',JSON.stringify({state,failed,errors}));throw error;
   }
-  const registration=await page.evaluate(async()=>{
-    const r=await navigator.serviceWorker.getRegistration();return {scope:r.scope,script:r.active.scriptURL};
-  });
   const manifest=await page.evaluate(async()=>{
     const href=document.querySelector('link[rel=manifest]').href,data=await (await fetch(href)).json();
     return {name:data.name,start:new URL(data.start_url,href).href,scope:new URL(data.scope,href).href,display:data.display};
