@@ -14,6 +14,14 @@ test('same-subject recommendation respects actual files, sitting, completion and
   assert.deepEqual(result.map(r=>r.d.id),['fresh','older']);assert.equal(result[1].status,'재풀이');
   assert.ok(nextPapers(s,from,docs,files,index,{expanded:true}).some(r=>r.d.id==='higher'));
 });
+
+test('official sitting IDs keep separate examinations in the same year and collapse their booklets',()=>{
+  const from=doc('from',2026),first=doc('one',2025),otherForm=doc('two',2025),additional=doc('three',2025);
+  const docs=[from,first,otherForm,additional];
+  const index={paperFor:d=>({examId:d===additional?'additional':d===from?'current':'regular'}),notesFor:()=>new Map()};
+  const result=nextPapers({},from,docs,new Set(docs.map(d=>d.hash)),index);
+  assert.equal(result.length,2);assert.ok(result.some(r=>r.d===additional));
+});
 test('extraction requires an explicit boundary and matching original choice order',()=>{
   const q={number:1,parts:['','충분한 길이의 가상 문항입니다','','첫째 선택지','둘째 선택지']};
   const block='1. 충분한 길이의 가상 문항입니다\n① 첫째 선택지\n② 둘째 선택지\n[해설] 이 문항에 대한 출판 자료의 설명입니다.';

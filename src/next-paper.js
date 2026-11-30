@@ -14,7 +14,17 @@ function key(d){
 }
 const dayNumber=time=>Date.parse(studyDay(time)+'T00:00:00Z')/86400000;
 export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date()}={}){
-  const scopeKey=key(source),day=dayNumber(now),byDoc=new Map(papers.map(d=>[d.id,d]));
+  const day=dayNumber(now),byDoc=new Map(papers.map(d=>[d.id,d]));
+  const knownSittings=new Map();
+  for(const d of papers){const exam=index.paperFor(d)?.examId;if(!exam)continue;
+    const scope=key(d);if(!knownSittings.has(scope))knownSittings.set(scope,new Set());knownSittings.get(scope).add(exam);
+  }
+  function sitting(d){
+    const scope=key(d),known=knownSittings.get(scope);
+    const exam=index.paperFor(d)?.examId||(known?.size===1?[...known][0]:null);
+    return exam?JSON.stringify([exam,d.subject]):scope+(known?.size>1?'|'+d.id:'');
+  }
+  const scopeKey=sitting(source);
   const classified=new Map(),weak=new Map(),covered=new Set(),history=new Map();
   function add(doc,n,tags){
     if(!classified.has(doc))classified.set(doc,new Map());
@@ -39,7 +49,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
   for(const a of s.sessions||[]){
     const d=byDoc.get(a.doc);if(!d||d.subject!==source.subject||a.kind==='worksheet')continue;
     const complete=a.grading?a.grading.confirmed:Boolean(a.solvedAt);
-    const k=key(d);
+    const k=sitting(d);
     if(complete){const when=dayNumber(a.solvedAt||a.grading.updated);history.set(k,Math.max(history.get(k)??-Infinity,when))}
     else if(a.grading?.wrong?.length||Object.keys(a.grading?.details||{}).length||legacy.get(a.id)?.size)partial.add(k);
     const age=day-dayNumber(a.solvedAt||a.date);
@@ -57,7 +67,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
   const best=new Map();
   for(const d of papers){
     if(d.deleted||d.subject!==source.subject||materialKind(d)!=='문제지'||!files.has(d.hash)||d.hash===source.hash)continue;
-    const k=key(d),eligible=target(dimensions(d));if(k===scopeKey||!expanded&&!eligible)continue;
+    const k=sitting(d),eligible=target(dimensions(d));if(k===scopeKey||!expanded&&!eligible)continue;
     const seen=history.has(k),age=day-history.get(k),tags=mapping(d);
     let matches=0,breadth=0,strength=0;
     for(const ts of tags.values()){
