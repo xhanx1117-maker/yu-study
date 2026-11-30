@@ -37,11 +37,15 @@ const seed=async(page,data,files)=>page.evaluate(async({data,files})=>{
 const snapshot=page=>page.evaluate(async()=>(await import('/proof-src/db.js')).state());
 const server=testServer({sourceModules:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port,webKit=process.env.YU_TEST_ENGINE==='webkit';
-let browser,page;
+const contexts=[],engine=webKit?webkit:chromium;
+async function openDevice(){
+  const context=await engine.launchPersistentContext('',{headless:true,...(!webKit&&{executablePath:process.env.YU_BROWSER}),
+    viewport:{width:1024,height:715},acceptDownloads:true,hasTouch:true,reducedMotion:'reduce'});
+  contexts.push(context);return context.newPage();
+}
+let page;
 try{
-  browser=await (webKit?webkit:chromium).launch({headless:true,...(!webKit&&{executablePath:process.env.YU_BROWSER})});
-  const context=await browser.newContext({viewport:{width:1024,height:715},acceptDownloads:true,hasTouch:true,reducedMotion:'reduce'});
-  page=await context.newPage();page.setDefaultTimeout(20000);
+  page=await openDevice();page.setDefaultTimeout(20000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin+'/yu-study/proof.html');await seed(page,s,assets);
   const aborted=await page.evaluate(async()=>{
@@ -113,7 +117,7 @@ try{
     const pkg=await transferPackage();return {hashes:pkg.manifest.files,zip:[...new Uint8Array(await pkg.blob.arrayBuffer())]};
   });
   assert.equal(copy.hashes.filter(k=>k===first.hash).length,1);
-  const device=await browser.newContext(),receiver=await device.newPage();await receiver.goto(origin+'/yu-study/proof.html');
+  const receiver=await openDevice();await receiver.goto(origin+'/yu-study/proof.html');
   const original=structuredClone(s);delete original.officialPapers;
   await seed(receiver,original,assets.filter(a=>a.type==='application/pdf'));
   await receiver.evaluate(async bytes=>{
@@ -142,4 +146,4 @@ try{
 }catch(e){
   if(page)console.error(await page.locator('#notice,#mock-status,#print-status').allTextContents());
   throw e;
-}finally{await browser?.close();server.close()}
+}finally{await Promise.all(contexts.map(context=>context.close()));server.close()}
