@@ -2,7 +2,7 @@
 
 ## v0.11.0 · 화면 전환과 종이 학습 도구
 
-공통 조작 규칙은 src/interaction.css 및 src/motion.js에 있다. WebKit의 기본 대화상자가 시작 스타일을 건너뛰는 현상을 재현해, 같은 패널과 배경을 Web Animations API로 직접 전환하도록 수정했다. scripts/interaction-test.mjs는 실제 프레임에서 화면, 시트, 펼침의 중간 위치와 빠른 반전, 동작 줄이기를 검사한다. scripts/resource-ui-test.mjs의 YU_CAPTURE_DIR로 25개 학습 화면을 기기 크기 및 색상별로 캡처할 수 있다. scripts/design-bench.mjs는 동일한 250개 시험·2,000개 오답·252개 테마로 이전 버전과 비교한다. 기존 설치 업데이트, PDF 출력 번호와 재채점, 두 엔진 및 운영 주소 확인 결과는 main의 Pages 실행에 기록된다. iOS 홈 화면에 표시되는 아이콘의 갱신 시점과 실제 기기의 터치 감각은 실기기에서 확인할 항목이다.
+공통 조작 규칙은 src/interaction.css 및 src/motion.js에 있다. 기본 대화상자의 같은 패널과 배경을 Web Animations API로 전환한다. 배포용 CSS에서 240ms가 .24s로 압축되어 모션이 첫 프레임에서 끝나는 현상을 확인했다. 초와 밀리초를 모두 해석하고 두 브라우저에서 실제 210·215·240ms와 중간 프레임을 검사한다. scripts/interaction-test.mjs는 실제 프레임에서 화면, 시트, 펼침의 중간 위치와 빠른 반전, 동작 줄이기를 검사한다. scripts/resource-ui-test.mjs의 YU_CAPTURE_DIR로 25개 학습 화면을 기기 크기 및 색상별로 캡처할 수 있다. scripts/design-bench.mjs는 동일한 250개 시험·2,000개 오답·252개 테마로 이전 버전과 비교한다. 기존 설치 업데이트, PDF 출력 번호와 재채점, 두 엔진 및 운영 주소 확인 결과는 main의 Pages 실행에 기록된다. iOS 홈 화면에 표시되는 아이콘의 갱신 시점과 실제 기기의 터치 감각은 실기기에서 확인할 항목이다.
 
 ## v0.10.1 · 공식 책형 미리보기와 오답노트 필터
 

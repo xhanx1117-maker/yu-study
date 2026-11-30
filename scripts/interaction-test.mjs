@@ -14,6 +14,11 @@ try{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin);await page.locator('#home-search').waitFor();
   const trace={};
+  // Mix valid CSS units as a release minifier can do on different hosts.
+  await page.evaluate(()=>{
+    const root=document.documentElement.style;
+    root.setProperty('--time-route','0.21s');root.setProperty('--time-fold','215ms');root.setProperty('--time-dialog','.24s');
+  });
   if(folder)await mkdir(folder,{recursive:true});
   async function sample(name,button,selector,action='click'){
     const run=page.evaluate(async({button,selector,action,name})=>{
@@ -23,7 +28,7 @@ try{
       function read(){
         const node=q();if(!node)return;
         const css=getComputedStyle(node),r=node.getBoundingClientRect();
-        frames.push({ms:Math.round(performance.now()-time),opacity:+(+css.opacity).toFixed(3),y:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m42.toFixed(2),h:+r.height.toFixed(1)});
+        frames.push({ms:Math.round(performance.now()-time),duration:node.getAnimations()[0]?.effect.getTiming().duration??0,opacity:+(+css.opacity).toFixed(3),y:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m42.toFixed(2),h:+r.height.toFixed(1)});
       }
       read();if(action==='back')history.back();else document.querySelector(button).click();
       while(started?performance.now()-first<600:performance.now()-time<4000){
@@ -40,18 +45,18 @@ try{
     const frames=await run;trace[name]=frames;return frames;
   }
   const route=await sample('route','[data-menu="2"]','#app');
-  assert.ok(route.some(f=>f.opacity>.79&&f.opacity<.995&&f.y>0),'route moves real workspace');
+  assert.ok(route.some(f=>f.duration===210&&f.opacity>.82&&f.opacity<.995&&f.y>0),'route moves real workspace over 210ms');
   const panel=page.locator('#filters'),summary=panel.locator(':scope>summary');
   const height=await panel.evaluate(el=>el.getBoundingClientRect().height);assert.ok(height>=44&&height<=48);
   const opened=await sample('fold-open','#filters>summary','#filters');
-  assert.ok(new Set(opened.map(f=>f.h)).size>=3,'intermediate disclosure height');
+  assert.ok(opened.some(f=>f.duration===215)&&new Set(opened.map(f=>f.h)).size>=3,'intermediate disclosure height over 215ms');
   const closed=await sample('fold-close','#filters>summary','#filters');
   assert.ok(closed.some(f=>f.h>height)&&closed.at(-1).h===height);
   await page.evaluate(()=>{const s=document.querySelector('#filters>summary');s.click();s.click();s.click()});
   await page.waitForFunction(()=>document.querySelector('#filters').open&&!document.querySelector('#filters').hasAttribute('data-fold'));
   await summary.focus();await page.keyboard.press('Space');await page.waitForFunction(()=>!document.querySelector('#filters').open);
   async function checkSheet(label,frames){
-    if(frames.some(f=>f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0))return;
+    if(frames.some(f=>f.duration===240&&f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0))return;
     const state=await page.locator('#modal').evaluate(d=>({open:d.open,presentation:d.dataset.presentation,visual:d.dataset.visual,
       duration:getComputedStyle(d).getPropertyValue('--time-dialog'),message:document.querySelector('#notice')?.textContent}));
     assert.fail(engine.name()+' '+label+' '+JSON.stringify({state,errors,frames:frames.filter((f,i)=>!i||f.h!==frames[i-1].h||f.opacity!==frames[i-1].opacity||f.y!==frames[i-1].y)}));

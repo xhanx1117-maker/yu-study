@@ -44,6 +44,14 @@ const media=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const folds=new Map();
 const canRevealClosed=globalThis.CSS?.supports('selector(details::details-content)');
 let viewAnimation;
+function timingFor(node,token){
+  const css=getComputedStyle(node);
+  // CSS optimizers may serialize the same duration as 240ms or .24s.
+  // Web Animations expects a number of milliseconds in both cases.
+  const time=css.getPropertyValue(token).trim();
+  const duration=parseFloat(time)*(time.endsWith('ms')?1:1000);
+  return {duration,easing:css.getPropertyValue('--ease-settle').trim()};
+}
 function visible(el){
   const rect=el.getBoundingClientRect();
   return rect.bottom>0&&rect.top<document.documentElement.clientHeight;
@@ -51,10 +59,9 @@ function visible(el){
 export function enterView(main,direction='forward'){
   viewAnimation?.cancel();
   if(media.matches||!main.animate)return;
-  const css=getComputedStyle(main);
   const delta=direction==='back'?'translateY(-5px)':direction==='tab'?'translateY(4px)':'translateY(7px)';
   viewAnimation=main.animate([{opacity:.82,transform:delta},{opacity:1,transform:'none'}],
-    {duration:parseFloat(css.getPropertyValue('--time-route')),easing:css.getPropertyValue('--ease-settle').trim()});
+    timingFor(main,'--time-route'));
 }
 export function pendingView(main){
   viewAnimation?.cancel();
@@ -78,8 +85,7 @@ export function moveDialog(dialog,open){
   if(media.matches||!panel.animate){settle();return}
   // Opening a native top-layer element can skip CSS starting styles in WebKit.
   // Explicit endpoints also let a reopen start at the current painted position.
-  const css=getComputedStyle(dialog);
-  const timing={duration:parseFloat(css.getPropertyValue('--time-dialog')),easing:css.getPropertyValue('--ease-settle').trim()};
+  const timing=timingFor(dialog,'--time-dialog');
   const end=open?{opacity:1,transform:'none'}:{opacity:0,transform:folded};
   const surface=panel.animate([start,end],timing);
   const veil=shade.animate([{opacity:shadeStart},{opacity:end.opacity}],timing);
@@ -116,9 +122,7 @@ export function setDisclosure(node,open){
   // one short clip; older engines need the open flag until the clip finishes.
   node.dataset.fold=open?'opening':'closing';
   if(!open&&!canRevealClosed)node.open=true;
-  const css=getComputedStyle(node);
-  const animation=node.animate([{height:start+'px'},{height:end+'px'}],
-    {duration:parseFloat(css.getPropertyValue('--time-fold')),easing:css.getPropertyValue('--ease-settle').trim()});
+  const animation=node.animate([{height:start+'px'},{height:end+'px'}],timingFor(node,'--time-fold'));
   folds.set(node,{open,animation});
   animation.onfinish=()=>{if(folds.get(node)?.animation===animation)finishFold(node)};
 }
