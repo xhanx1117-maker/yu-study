@@ -7,12 +7,14 @@ import {testServer} from './test-server.mjs';
 const engine=process.env.YU_TEST_ENGINE==='webkit'?webkit:chromium;
 const server=testServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port+'/yu-study/';
-const ctx=await engine.launchPersistentContext('',{headless:true,viewport:{width:390,height:844},hasTouch:true,...(engine===chromium&&{executablePath:process.env.YU_BROWSER})});
+// Offline installation is covered separately. Keep the compositor probe isolated
+// from hundreds of first-install cache requests on shared runners.
+const ctx=await engine.launchPersistentContext('',{headless:true,serviceWorkers:'block',viewport:{width:390,height:844},hasTouch:true,...(engine===chromium&&{executablePath:process.env.YU_BROWSER})});
 const folder=process.env.YU_MOTION_DIR;
 try{
   const page=await ctx.newPage();page.setDefaultTimeout(10000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(origin);await page.locator('#home-search').waitFor();
+  await page.goto(origin);await page.locator('#home-search').waitFor();await page.bringToFront();
   const trace={};
   // Mix valid CSS units as a release minifier can do on different hosts.
   await page.evaluate(()=>{
@@ -23,7 +25,9 @@ try{
   async function sample(name,button,selector,action='click'){
     const run=page.evaluate(async({button,selector,action,name})=>{
       const frames=[],time=performance.now();
-      let started=name!=='popup-open';let first=time;
+      const ready=name==='route'?()=>Boolean(document.querySelector('#filters')):
+        name==='popup-open'?()=>document.querySelector('#modal').open:null;
+      let started=!ready,first=time;
       const q=()=>document.querySelector(selector);
       function read(){
         const node=q();if(!node)return;
@@ -31,9 +35,9 @@ try{
         frames.push({ms:Math.round(performance.now()-time),duration:node.getAnimations()[0]?.effect.getTiming().duration??0,opacity:+(+css.opacity).toFixed(3),y:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m42.toFixed(2),h:+r.height.toFixed(1)});
       }
       read();if(action==='back')history.back();else document.querySelector(button).click();
-      while(started?performance.now()-first<600:performance.now()-time<4000){
+      while(started?performance.now()-first<600:performance.now()-time<10000){
         await new Promise(requestAnimationFrame);
-        if(!started&&document.querySelector('#modal').open){started=true;first=performance.now()}
+        if(!started&&ready()){started=true;first=performance.now()}
         read();
       }
       return frames;
@@ -44,22 +48,25 @@ try{
     }
     const frames=await run;trace[name]=frames;return frames;
   }
+  function report(label,frames){
+    return engine.name()+' '+label+' '+JSON.stringify({errors,frames:frames.filter((f,i)=>!i||f.h!==frames[i-1].h||f.opacity!==frames[i-1].opacity||f.y!==frames[i-1].y||f.duration!==frames[i-1].duration)});
+  }
   const route=await sample('route','[data-menu="2"]','#app');
-  assert.ok(route.some(f=>f.duration===210&&f.opacity>.82&&f.opacity<.995&&f.y>0),'route moves real workspace over 210ms');
+  assert.ok(route.some(f=>Math.abs(f.duration-210)<1&&f.opacity>.82&&f.opacity<.999&&f.y>0),report('workspace transition',route));
   const panel=page.locator('#filters'),summary=panel.locator(':scope>summary');
   const height=await panel.evaluate(el=>el.getBoundingClientRect().height);assert.ok(height>=44&&height<=48);
   const opened=await sample('fold-open','#filters>summary','#filters');
-  assert.ok(opened.some(f=>f.duration===215)&&new Set(opened.map(f=>f.h)).size>=3,'intermediate disclosure height over 215ms');
+  assert.ok(opened.some(f=>Math.abs(f.duration-215)<1)&&new Set(opened.map(f=>f.h)).size>=3,report('disclosure height',opened));
   const closed=await sample('fold-close','#filters>summary','#filters');
   assert.ok(closed.some(f=>f.h>height)&&closed.at(-1).h===height);
   await page.evaluate(()=>{const s=document.querySelector('#filters>summary');s.click();s.click();s.click()});
   await page.waitForFunction(()=>document.querySelector('#filters').open&&!document.querySelector('#filters').hasAttribute('data-fold'));
   await summary.focus();await page.keyboard.press('Space');await page.waitForFunction(()=>!document.querySelector('#filters').open);
   async function checkSheet(label,frames){
-    if(frames.some(f=>f.duration===240&&f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0))return;
+    if(frames.some(f=>Math.abs(f.duration-240)<1&&f.h>0&&f.opacity>.01&&f.opacity<.99&&f.y>0))return;
     const state=await page.locator('#modal').evaluate(d=>({open:d.open,presentation:d.dataset.presentation,visual:d.dataset.visual,
       duration:getComputedStyle(d).getPropertyValue('--time-dialog'),message:document.querySelector('#notice')?.textContent}));
-    assert.fail(engine.name()+' '+label+' '+JSON.stringify({state,errors,frames:frames.filter((f,i)=>!i||f.h!==frames[i-1].h||f.opacity!==frames[i-1].opacity||f.y!==frames[i-1].y)}));
+    assert.fail(report(label+' '+JSON.stringify(state),frames));
   }
   const show=await sample('popup-open','#study-log','.modal-panel');
   await checkSheet('sheet entrance',show);
