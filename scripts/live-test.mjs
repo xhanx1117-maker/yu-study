@@ -7,7 +7,9 @@ const Zip=require('jszip');
 const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const url=process.env.YU_LIVE_URL||'https://xhanx1117-maker.github.io/yu-study/';
 assert.equal(url,'https://xhanx1117-maker.github.io/yu-study/');
-const deadline=setTimeout(()=>{console.error('Live verification exceeded 180 seconds.');process.exit(1)},180000);
+let phase='launch';
+function step(name){phase=name;console.log('Live check: '+name)}
+const deadline=setTimeout(()=>{console.error('Live verification exceeded 180 seconds during '+phase);process.exit(1)},180000);
 deadline.unref();
 let browser;
 try{
@@ -24,7 +26,11 @@ try{
     try{await page.getByText('기기 저장 · v'+version).waitFor({timeout:3000});break}
     catch(error){await context.close();if(attempt===9)throw error;await new Promise(resolve=>setTimeout(resolve,5000))}
   }
-  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  step('published version '+version+' · import and grade');
+  const errors=[],failed=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  context.on('requestfailed',req=>{if(req.url().startsWith(url)&&failed.length<12)failed.push([new URL(req.url()).pathname,req.failure()?.errorText])});
+  context.on('response',res=>{if(res.status()>=400&&res.url().startsWith(url)&&failed.length<12)failed.push([new URL(res.url()).pathname,res.status()])});
   await page.getByRole('button',{name:'홈',exact:true}).click();
   const pdf=await PDFDocument.create();
   pdf.addPage([595,842]).drawText('1. Fictional deployment check',{x:40,y:720});
@@ -40,10 +46,32 @@ try{
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('#finish-grade').click();
   await page.waitForFunction(()=>document.querySelector('#paper-score')?.textContent.includes('점') && !document.querySelector('#paper-score')?.textContent.includes('표시'));
-  const registration=await page.evaluate(async()=>{
-    const r=await navigator.serviceWorker.ready;
-    return {scope:r.scope,script:r.active.scriptURL};
-  });
+  step('offline cache installation');
+  // An install that fails leaves serviceWorker.ready pending indefinitely.
+  // Verify the actual cached entry for this release before cutting the network.
+  let registration;
+  try{
+    const until=Date.now()+90000;
+    while(!registration&&Date.now()<until){
+      registration=await page.evaluate(async()=>{
+        const build=document.querySelector('meta[name="yu-study-build"]').content;
+        const name='yu-study-shell-'+build,reg=await navigator.serviceWorker.getRegistration();
+        if(reg?.active?.state!=='activated'||!await caches.has(name))return null;
+        const entry=await (await caches.open(name)).match(new URL('index.html',document.baseURI));
+        return entry?.ok?{scope:reg.scope,script:reg.active.scriptURL}:null;
+      });
+      if(!registration)await new Promise(resolve=>setTimeout(resolve,500));
+    }
+    assert.ok(registration,'Published shell did not finish installing');
+  }catch(error){
+    const state=await page.evaluate(async()=>{
+      const reg=await navigator.serviceWorker.getRegistration(),counts={};
+      for(const k of (await caches.keys()).filter(k=>k.startsWith('yu-study-shell-')))counts[k]=(await (await caches.open(k)).keys()).length;
+      return {build:document.querySelector('meta[name="yu-study-build"]').content,installing:reg?.installing?.state,
+        waiting:reg?.waiting?.state,active:reg?.active?.state,controller:navigator.serviceWorker.controller?.state,counts};
+    });
+    console.error('Offline install state',JSON.stringify({state,failed,errors}));throw error;
+  }
   const manifest=await page.evaluate(async()=>{
     const href=document.querySelector('link[rel=manifest]').href,data=await (await fetch(href)).json();
     return {name:data.name,start:new URL(data.start_url,href).href,scope:new URL(data.scope,href).href,display:data.display};
@@ -52,6 +80,7 @@ try{
   assert.equal(registration.scope,url);
   assert.equal(registration.script,url+'sw.js');
   await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+  step('offline relaunch and study report');
   await context.setOffline(true);
   const offline=await page.reload();
   assert.equal(offline.fromServiceWorker(),true);
@@ -70,6 +99,7 @@ try{
   await page.locator('[data-subject="영어"]').click();
   await page.locator('#filters > summary').click();
   const search=page.locator('#f-search');await search.focus();
+  step('offline composition and question viewer');
   const ime=await context.newCDPSession(page);
   await search.evaluate(el=>{window.releaseInput=el});
   await ime.send('Input.imeSetComposition',{text:'ㄱ',selectionStart:1,selectionEnd:1});
@@ -86,6 +116,7 @@ try{
   await page.locator('.crops canvas').waitFor();
   assert.ok(await page.evaluate(()=>document.elementFromPoint(5,5)?.classList.contains('modal-backdrop')));
   await page.touchscreen.tap(5,5);await page.locator('#modal').waitFor({state:'hidden'});
+  step('offline A4 preview');
   await page.locator('#print').click();await page.locator('#make-proof').click();
   await page.locator('#proof-canvas canvas').waitFor();
   assert.equal(await page.locator('[data-q]').count(),1);
@@ -95,6 +126,7 @@ try{
   await page.locator('#link-coverage').click();
   await page.locator('#audit-run').waitFor();await page.locator('#missing-json').waitFor();
   await page.locator('#modal form button').click();
+  step('offline ZIP import and study routes');
   await page.locator('#bring').click();
   const corpus=await PDFDocument.create();
   corpus.addPage([728,1031]).drawText('1. Fictional offline archive question',{x:32,y:902});
