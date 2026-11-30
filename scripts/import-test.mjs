@@ -238,7 +238,9 @@ try{
   const ready=page.waitForEvent('download');
   await filtered.getByRole('button',{name:'원본 PDF 저장',exact:true}).click();
   const savedPdf=await ready;
-  assert.equal(savedPdf.suggestedFilename(),name);
+  // WebKit may replace spaces in its download suggestion; the stored name stays unchanged.
+  const downloadName=savedPdf.suggestedFilename();
+  assert.ok(downloadName===name||engine==='webkit'&&downloadName===name.replaceAll(' ','_'),downloadName);
   assert.deepEqual(await readFile(await savedPdf.path()),fixture.buffer);
   assert.equal(await page.locator('#library-result-count').isVisible(),true);
   await page.locator('#query').fill('없는합성문제');
