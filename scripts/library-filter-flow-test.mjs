@@ -23,18 +23,18 @@ try{
       return route.fulfill({path:path.join(src,name),contentType:name.endsWith('.css')?'text/css':'text/javascript'});
     });
   }
-  const bytes=await fixturePaper(4),paperId='PRB-1234567890ABCDEF';
+  const bytes=await fixturePaper(4),localBytes=await fixturePaper(5),paperId='PRB-1234567890ABCDEF';
   const questions=[['의미를 고르시오.','가상 조건 A'],['가상 조건 B가 성립하는가?','선지 B'],['가상 조건 C','선지 C'],['별도 질문','선지 D']]
     .map(([stem,option],i)=>({id:paperId+'-Q'+(i+1),number:i+1,parts:['',stem,'',option,'선지 2','선지 3','선지 4',''],answer:'1',source:'가상 정답',status:'공개 정답',warnings:[],group:''}));
   const p={id:paperId,examId:'EXM-2026-01',subjectCode:'01',subjectName:'행정학개론',subject:'행정학',year:'2026',exam:'국가직 9급',sourceExam:'가상',form:'가',count:4,available:4,title:'공식연습',pdfHash:hash(bytes),contentHash:hash(JSON.stringify(questions)),answerHash:''};
   await page.goto(origin+'/yu-study/proof.html');
-  await page.evaluate(async({p,questions,bytes})=>{
+  await page.evaluate(async({p,questions,bytes,localBytes,localHash})=>{
     const {change}=await import('/proof-src/db.js');
     await change(s=>{
       const meta={subject:p.subject,exam:'국가직',year:p.year,grade:'9급',date:'2026-04-01',type:'기출문제지',count:4,scanned:true};
       s.books.push({id:'book',subject:p.subject,title:'가상 교재',themes:['red','blue','other'].map(id=>({id,title:id}))});
       function document(id,changes={}){
-        const d={...meta,id,session:id+'-session',hash:id.padEnd(64,'0'),title:'가상 '+id,filename:id+'.pdf',...changes};
+        const d={...meta,id,session:id+'-session',hash:s.documents.length.toString(16).padStart(64,'0'),title:'가상 '+id,filename:id+'.pdf',...changes};
         s.documents.push(d);s.sessions.push({id:d.session,doc:d.id,date:'2020-01-01'});return d;
       }
       document('official',{hash:p.pdfHash,officialPaperId:p.id,title:p.title,form:p.form});s.officialPapers=[p];s.bankTags=[];
@@ -44,13 +44,13 @@ try{
         s.questions.push({id:id+'#1',doc:id,number:1,theme,secondary:[],text:'가상 조건을 다룬 연습',regions:[],status:'미복습',memo:''});
         return d;
       }
-      for(let i=0;i<60;i++)local('sample-'+String(i).padStart(2,'0'),{date:i%2?'2026-04-01':'2026-05-31'},i%2?'red':'blue');
+      for(let i=0;i<60;i++)local('sample-'+String(i).padStart(2,'0'),{date:i%2?'2026-04-01':'2026-05-31',...(i===58?{hash:localHash,count:5}:{})},i%2?'red':'blue');
       local('wrong-grade',{grade:'7급'});local('too-early',{date:'2026-03-31'});local('too-late',{date:'2026-06-01'});
       local('no-date',{date:''});local('wrong-subject',{subject:'국어'});local('wrong-theme',{},'other');
       const split=local('different-questions',{},'other');
       s.questions.push({id:split.id+'#2',doc:split.id,number:2,theme:'red',secondary:[],text:'주제만 일치',regions:[],status:'미복습',memo:''});
-    },[[p.pdfHash,new Blob([Uint8Array.from(bytes)],{type:'application/pdf'})],[p.contentHash,new Blob([JSON.stringify(questions)],{type:'application/json'})]]);
-  },{p,questions,bytes:[...bytes]});
+    },[[p.pdfHash,new Blob([Uint8Array.from(bytes)],{type:'application/pdf'})],[localHash,new Blob([Uint8Array.from(localBytes)],{type:'application/pdf'})],[p.contentHash,new Blob([JSON.stringify(questions)],{type:'application/json'})]]);
+  },{p,questions,bytes:[...bytes],localBytes:[...localBytes],localHash:hash(localBytes)});
   await page.goto(origin+'/yu-study/');
   const nav=n=>page.locator('[data-menu="'+n+'"]').click();
   await nav(1);await page.locator('[data-lib-sub="행정학"]').click();
@@ -78,6 +78,11 @@ try{
   await page.locator('#library-question-form details>summary').click();
   await page.locator('#library-question-form [value="red"]').waitFor();
   assert.deepEqual(await page.locator('#library-question-form input:checked').evaluateAll(nodes=>nodes.map(n=>n.value)),['red','blue']);
+  const paper=page.locator('[data-doc="sample-58"]');await paper.scrollIntoViewIfNeeded();
+  const beforeReader=await page.evaluate(()=>window.scrollY);await paper.click();
+  await page.locator('.paper canvas').waitFor();await page.locator('#view-back').click();await count('61건 · 2 / 2쪽');
+  const afterReader=await page.evaluate(()=>window.scrollY);
+  assert.ok(Math.abs(beforeReader-afterReader)<=4,'reader returned to '+afterReader+' vs '+beforeReader);
   await page.locator('#query').fill('공식연습');await count('1건');
   assert.deepEqual(await page.locator('[data-hit-doc="official"]').evaluateAll(nodes=>nodes.map(n=>n.dataset.hitNumber)),['1','2']);
   await page.locator('[data-hit-doc="official"][data-hit-number="2"]').click();await page.locator('#res-number').waitFor();

@@ -45,7 +45,7 @@ try{
     const db=await import('/proof-src/db.js');await db.change(()=>s,files.map(([h,b])=>[h,new Blob([new Uint8Array(b)],{type:'application/pdf'})]));
   },{s,files});
   await p.goto(url);await p.locator('nav').getByRole('button',{name:'자료실',exact:true}).click();
-  await p.locator('.library-filters summary').click();await p.locator('#link-coverage').click();await p.locator('#audit-review').waitFor();
+  await p.locator('.library-filters > summary').click();await p.locator('#link-coverage').click();await p.locator('#audit-review').waitFor();
   const repair=Buffer.from(JSON.stringify({format:'yu-study-link-repair',version:1,files:claims}));
   p.on('dialog',dialog=>dialog.accept());
   await p.locator('#audit-repair').setInputFiles({name:'연결복구.json',mimeType:'application/json',buffer:repair});
@@ -72,7 +72,7 @@ try{
   });
   assert.deepEqual(checkpoint,[false,5]);await p.reload();
   await p.locator('nav').getByRole('button',{name:'자료실',exact:true}).click();
-  if(!await p.locator('#link-coverage').isVisible())await p.locator('.library-filters summary').click();
+  if(!await p.locator('#link-coverage').isVisible())await p.locator('.library-filters > summary').click();
   await p.locator('#link-coverage').click();await p.getByRole('button',{name:/점검 재개/}).click();
   await p.waitForFunction(()=>document.querySelector('#audit-note')?.textContent.includes('기존 자료 점검을 마쳤습니다.'));
   result=await report();assert.equal(result.집계.중복후보쌍,1);assert.equal(result.집계.정답지.원본누락,1);
