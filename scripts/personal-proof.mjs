@@ -47,22 +47,30 @@ try{
     const duplicate=await inspectPersonalPackage(zip);
     const finished=await db.state(),oldFileRemoved=!(await db.get('files',pureHash)),keyPresent=Boolean(await db.get('files',answerHash));
     validate(finished);
+    const {resourceIndex}=await import('/proof-src/study-resources.js');
+    const slot=resourceIndex(finished).notesFor(finished.documents.find(d=>d.id==='paper')).get(1);
+    const visibleManual=[...slot.values()].some(n=>n.origin==='사용자'&&n.body==='구해설');
     const historyCount=(await history()).length;
-    const recovery=new File([await recoveryZip()],'recovery.zip');
+    const recovery=new File([await (await recoveryZip()).arrayBuffer()],'recovery.zip');
     await db.transaction(['meta'],'readwrite',({meta})=>{
       for(const key of ['personal-history:','personal-recovery:','personal-file:'])meta.delete(IDBKeyRange.bound(key,key+'\uffff'));
     });
     const imported=await personalRecoveryFile(recovery);await imported.install();await imported.install();
     await undoLastReplacement();await undoLastReplacement();const restored=await db.state();validate(restored);
-    return {plan:[plan.added,plan.changed],partial:partial.studyNotes.filter(n=>n.personalExplanation).length,firstPDF:Boolean(firstPDF),
+    await db.change(a=>{Object.assign(a.studyNotes.find(n=>n.id==='old'),{editedByUser:true,body:'기억할 판단 근거',revision:'edited-revision'})});
+    const protectedPlan=await inspectPersonalPackage(zip);await applyPersonalPackage(protectedPlan);
+    const afterEdit=await db.state();
+    return {editHeld:protectedPlan.issues.some(reason=>reason.includes('직접 수정')),editBody:afterEdit.studyNotes.find(n=>n.id==='old')?.body,
+      plan:[plan.added,plan.changed],partial:partial.studyNotes.filter(n=>n.personalExplanation).length,firstPDF:Boolean(firstPDF),
       stored,duplicate:duplicate.duplicate,historyCount,removed:!finished.documents.some(d=>d.id==='pure'),mixed:finished.documents.some(d=>d.id==='mixed'),
-      oldFileRemoved,keyPresent,question:finished.questions[0],oldRestored:restored.studyNotes.some(n=>n.id==='old'),card:finished.studyNotes.some(n=>n.id==='card'),
+      oldFileRemoved,keyPresent,visibleManual,question:finished.questions[0],oldRestored:restored.studyNotes.some(n=>n.id==='old'),card:finished.studyNotes.some(n=>n.id==='card'),
       events:finished.events.length,restoredLink:restored.questions[0].solution.doc,restoredPDF:await (await db.get('files',pureHash)).text()};
   });
   assert.deepEqual(result.plan,[1,1]);assert.equal(result.partial,1);assert.ok(result.firstPDF);
   assert.equal(result.stored.added,1);assert.equal(result.duplicate,2);assert.equal(result.historyCount,2);
   for(const key of ['removed','mixed','oldFileRemoved','keyPresent','oldRestored','card'])assert.ok(result[key],key);
-  assert.equal(result.question.memo,'보존 메모');assert.equal(result.question.solution.answer,'1');assert.equal(result.question.solution.text,undefined);
+  assert.equal(result.question.memo,'보존 메모');assert.equal(result.question.solution.answer,'1');assert.equal(result.question.solution.text,'구해설');
+  assert.ok(result.visibleManual);assert.ok(result.editHeld);assert.equal(result.editBody,'기억할 판단 근거');
   assert.equal(result.events,1);assert.equal(result.restoredLink,'pure');assert.equal(result.restoredPDF,'synthetic solution-only PDF');
   console.log('private package ZIP, exact binding, interrupted resume, atomic old PDF backup/recovery, retained mixed/key/memo/history and duplicate import verified');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve))}

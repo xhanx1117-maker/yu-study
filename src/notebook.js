@@ -221,7 +221,13 @@ export function mountNotebook(app,archive,hooks){
     modal('<h2>선택 '+rows.length+'문항의 주 테마</h2><select id="bulk-target">'+selectOptions(index.catalog.filter(t=>t.subject===sub).map(t=>[t.id,t.path+' · '+themeName(t)]),'','테마 연결 모두 해제')+'</select>'+button('bulk-apply','적용','primary'),{protectEdits:true});
     on('bulk-apply',async()=>{const id=$('#bulk-target').value;await change(s=>{assignTheme(s,rows.map(r=>r.id),id)});$('#modal').close();await hooks.refresh()});
   });
-  on('print',()=>openPrint(archive,list,filters));on('bulk-print',()=>openPrint(archive,selected(),filters));
+  let printRequest=0;
+  async function printNotebook(onlySelected){
+    const request=++printRequest;
+    const resources=archive.officialPapers?.length?await (await import('./resource-store.js')).resourcesFor(archive):null;
+    if(request===printRequest&&cards.isConnected)openPrint(archive,onlySelected?selected():list,filters,{wrongPeriods:true,resources});
+  }
+  on('print',()=>printNotebook(false));on('bulk-print',()=>printNotebook(true));
   on('mistake-trash',()=>openTrash(archive,hooks.refresh));
   on('nb-prev',()=>{page--;drawList();app.scrollIntoView()});on('nb-next',()=>{page++;drawList();app.scrollIntoView()});
   bindAnalysis(archive,()=>list,()=>scope.catalog,hooks.refresh);

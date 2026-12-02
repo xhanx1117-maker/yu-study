@@ -8,11 +8,12 @@ export async function buildApp(portable=true){
   if(portable) await rm(dist,{recursive:true,force:true});
   await mkdir(dist,{recursive:true});
   const copy=(from,to)=>cp(from,path.join(dist,to),{recursive:true});
-  const icons=['icon-192.png','icon-512.png','apple-touch-icon.png','brand-v11-96.png','brand-v11-48.png','manifest.webmanifest'];
-  for(const name of icons)await copy(path.join(root,'public',name),name);
-  // Stable old bookmarks and fresh install-time icon URLs share the same artwork.
-  for(const [size,name] of [[192,'icon-192.png'],[512,'icon-512.png'],['touch-180','apple-touch-icon.png']])
-    await copy(path.join(root,'public',name),'yu-v11-'+size+'.png');
+  const installIcons=[[192,'icon-192.png'],[512,'icon-512.png'],['touch-180','apple-touch-icon.png']];
+  const legacyIcons=['brand-v11-96.png','brand-v11-48.png',...installIcons.flatMap(([size,name])=>[name,'yu-v11-'+size+'.png'])];
+  for(const name of ['brand-v14-96.png','brand-v14-48.png','manifest.webmanifest'])
+    await copy(path.join(root,'public',name),name);
+  for(const [size,name] of installIcons)
+    await copy(path.join(root,'public',name),'yu-v14-'+size+'.png');
   if(portable){
     await copy(path.join(root,'src'),'src');
     await copy(path.join(root,'index.html'),'index.html');
@@ -46,7 +47,7 @@ export async function buildApp(portable=true){
   async function list(dir){let out=[];for(const e of await readdir(dir,{withFileTypes:true})){const f=path.join(dir,e.name);out.push(...(e.isDirectory()?await list(f):[path.relative(dist,f).split(path.sep).join('/')]));}return out;}
   await copy(path.join(mods,'pdf-lib/dist/pdf-lib.min.js'),'vendor/pdf-lib.min.js');
   await copy(path.join(mods,'pdf-lib/LICENSE.md'),'vendor/pdf-lib-LICENSE.txt');
-  const files=(await list(dist)).filter(x=>x!=='sw.js').sort();
+  const files=(await list(dist)).filter(x=>x!=='sw.js'&&!legacyIcons.includes(x)).sort();
   const hash=createHash('sha256').update('verified-shell-v3');
   for(const f of files)hash.update(f).update(await readFile(path.join(dist,f)));
   const build=hash.digest('hex').slice(0,16),cache='yu-study-shell-'+build;
@@ -65,6 +66,12 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
 self.addEventListener('message',e=>{if(e.data?.type==='APPLY_UPDATE')e.waitUntil((async()=>{const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});if(windows.filter(c=>c.url.startsWith(self.registration.scope)).length>1){e.ports[0]?.postMessage({applied:false});return}await self.skipWaiting();e.ports[0]?.postMessage({applied:true})})())});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(names=>Promise.all(names.filter(n=>n.startsWith('yu-study-shell-')&&n!==cache).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||!e.request.url.startsWith(self.registration.scope))return;const url=e.request.mode==='navigate'?new URL('index.html',self.registration.scope).href:e.request.url;if(assets.has(url))e.respondWith(caches.open(cache).then(c=>c.match(url)).then(r=>r||fetch(e.request)));});`);
+  // Existing installation URLs still resolve, while the new shell caches each icon size once.
+  for(const name of ['brand-v11-96.png','brand-v11-48.png'])await copy(path.join(root,'public',name),name);
+  for(const [size,name] of installIcons){
+    await copy(path.join(root,'public',name),name);
+    await copy(path.join(root,'public',name),'yu-v11-'+size+'.png');
+  }
   console.log('Built',files.length,'static resources:',cache);
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))await buildApp();

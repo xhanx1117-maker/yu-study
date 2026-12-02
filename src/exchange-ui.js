@@ -4,7 +4,7 @@ import {buildRequest,parseResponse,resultTypes,lawContext} from './study-exchang
 import {change,state,hash} from './db.js';
 import {regionRecord} from './region-records.js';
 import {reviewGenerated} from './generated-model.js';
-import {explanationLines} from './explanation-presentation.js';
+import {explanationBlocks} from './explanation-presentation.js';
 import {readingHtml} from './question-reading.js';
 
 export function officialSource(p,q){
@@ -52,9 +52,16 @@ export async function openExchange(sources,defaultKind='explanation',response=''
   let preview=null;
   input.oninput=()=>{preview=null;field('save').disabled=true;field('preview-list').textContent='';status.textContent=''};
   let previewVersion=0;
+  const questions=new Map();
+  for(const q of sources){
+    const key={answer:q.answer,status:q.answerStatus};
+    questions.set(q.id,key);
+    if(q.officialId)questions.set(q.officialId,key);
+  }
+  const linkedHtml=n=>noteHtml(n,questions.get(n.questionIds[0])||questions.get(n.officialIds?.[0]));
   field('preview').onclick=guard(async()=>{
     const version=++previewVersion;
-    try{preview=parseResponse(input.value,sources);field('preview-list').innerHTML=preview.map(noteHtml).join('');
+    try{preview=parseResponse(input.value,sources);field('preview-list').innerHTML=preview.map(n=>linkedHtml({...n,origin:n.origin||'ChatGPT'})).join('');
       field('save').disabled=true;const current=preview,archive=await state();
       const ids=new Set((archive.studyNotes||[]).map(n=>n.id));const hashes=await Promise.all(current.map(n=>hash(new Blob([JSON.stringify(n)]))));
       if(!panel.isConnected||version!==previewVersion||current!==preview)return;
@@ -67,7 +74,7 @@ export async function openExchange(sources,defaultKind='explanation',response=''
   async function existing(){
     const s=await state();if(!panel.isConnected)return;
     const items=(s.studyNotes||[]).filter(n=>!n.hiddenAt&&[...n.questionIds,...(n.officialIds||[])].some(id=>sourceIds.has(id)));
-    field('existing').innerHTML=items.length?'<h3>저장된 결과</h3>'+items.map(noteHtml).join(''):'';
+    field('existing').innerHTML=items.length?'<h3>저장된 결과</h3>'+items.map(linkedHtml).join(''):'';
   }
   field('save').onclick=guard(async()=>{
     if(!preview)return;field('save').disabled=true;
@@ -124,8 +131,8 @@ export async function importExplanations(file){
   return openExchange(sources,'explanation',JSON.stringify({...data,items:valid}),issues.length?{importIssues:issues}:undefined);
 }
 
-export function noteHtml(n){
-  if(n.personalExplanation)return readingHtml(null,[n],'',{original:false});
+export function noteHtml(n,question){
+  if(n.kind==='explanation')return readingHtml(question,[n],'',{original:false});
   return '<article class="insight-row"><small>'+esc(n.origin||'ChatGPT')+' · '+esc(resultTypes[n.kind])+' · '+(n.verified?'사용자 검토 완료':'검토 필요')+'</small><h3>'+esc(n.title)+'</h3>'+
     '<p class="question-text">'+esc(n.body)+'</p>'+
     (n.options||[]).map(o=>'<p>'+o.number+'번 · <b>'+esc(o.ox)+'</b> '+esc(o.reason)+'</p>').join('')+
@@ -191,7 +198,7 @@ export function mountNotes(app,s,refresh){
       n.parents=[...(n.parents||[]),n.revision];n.revision=crypto.randomUUID();n.updated=now();n.hiddenAt=n.hiddenAt?'':n.updated});await refresh();
   });
   $('#note-print').onclick=guard(async()=>{
-    const entries=list.map(n=>n.personalExplanation?{heading:n.title,original:n,lines:explanationLines(n)}:({heading:n.title,lines:[resultTypes[n.kind]+' · '+n.origin,n.body,...(n.choices||[]).map((c,i)=>(i+1)+'번 '+c),
+    const entries=list.map(n=>n.kind==='explanation'?{heading:resultTypes[n.kind],original:n,lines:explanationBlocks(n)}:({heading:n.title,lines:[resultTypes[n.kind]+' · '+n.origin,n.body,...(n.choices||[]).map((c,i)=>(i+1)+'번 '+c),
       ...(n.kind==='mockQuestion'?['정답 '+n.answer+'번',n.solution||'정답 근거 미입력',...(n.optionReasons||[]).map((r,i)=>(i+1)+'번 근거 · '+r)]:[]),
       ...(n.options||[]).map(o=>o.number+'번 '+o.ox+' · '+o.reason),...(n.sources||[])]}));
     const {handout}=await import('./handout.js'),{download}=await import('./backup.js');

@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {libraryQuestionMatches} from '../src/library-question-search.js';
+const d={id:'pdf',detected:{1:{text:'행정입법'},2:{text:'행정행위'}}};
+const state={questions:[{doc:'pdf',number:2,theme:'book-B'}],bankTags:[{id:'Q1',theme:'book-A'}]};
+const indexed=async()=>[{id:'Q1',number:1,text:'행정입법'}];
+const find=(query,themes)=>libraryQuestionMatches([d],state,{paperFor:()=>({})},query,themes,()=>true,indexed);
+assert.deepEqual((await find('행정',['book-A','book-B'])).get('pdf'),[1,2]);
+assert.equal((await find('입법',['book-B'])).size,0);
+assert.deepEqual((await find('행위',[])).get('pdf'),[2]);
+assert.equal(await libraryQuestionMatches([d],state,{},'',[],()=>false,indexed),undefined);
+console.log('자료실 PDF·문항은행 원문 및 문항 단위 복수 테마 결합 검색 통과');

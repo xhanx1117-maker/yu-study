@@ -2,11 +2,17 @@ import {loadLibrary,labelImage} from './export.js';
 import {loadPrintFont,printFont} from './print-font.js';
 import {A4,wrapLines} from './workbook-layout.js';
 
+// Print sizes are in points. Keep circles for answer numbers and literal O/X for the choices.
+const styles={
+  heading:{size:12,bold:true}, stem:{size:10.5}, answer:{size:9,bold:true,space:3},
+  concept:{size:12.5,bold:true,space:3}, label:{size:10,bold:true,space:4},
+  body:{size:10.5}, choice:{size:10,bold:true,space:2}, reason:{size:10,indent:12}, meta:{size:8.5}
+};
 export async function handout(title,entries){
   if(!entries.length)throw Error('출력할 내용이 없습니다.');
   const library=await loadLibrary(),pdf=await library.PDFDocument.create(),font=await pdf.embedFont(library.StandardFonts.Helvetica);
   pdf.setTitle(title);pdf.setCreator('Yu: study');
-  await loadPrintFont(title+entries.map(r=>r.heading+r.lines.join('')).join(''));
+  await loadPrintFont(title+entries.map(r=>r.heading+r.lines.map(line=>typeof line==='string'?line:line?.text||'').join('')).join(''));
   const ctx=document.createElement('canvas').getContext('2d'),margin=34,width=A4.width-2*margin;
   const measure=(t,size)=>{ctx.font=size+'px '+printFont;return ctx.measureText(t).width};
   const header=async()=>{
@@ -17,6 +23,30 @@ export async function handout(title,entries){
   };
   let page=await header(),y=64,originalPdf,sourceKey;
   const bottom=A4.height-margin-14;
+  async function writeBlock(block){
+    const style=styles[block.kind]||styles.body;
+    const {size,bold=false,indent=0,space=0}=style;
+    if(y>64)y+=space;
+    const badges=block.kind==='answer'?block.numbers:[];
+    if(badges?.length){
+      if(y+22>bottom){page=await header();y=64}
+      let x=margin;
+      for(const n of badges){
+        page.drawCircle({x:x+8,y:A4.height-y-8,size:8,color:library.rgb(.12,.36,.25)});
+        page.drawText(n,{x:x+8-font.widthOfTextAtSize(n,9)/2,y:A4.height-y-11,size:9,font,color:library.rgb(1,1,1)});
+        x+=19;
+      }
+      await labelImage(pdf,page,'정답 · '+block.label,x+3,y+2,size,width-(x+3-margin),A4.height,true);
+      y+=22;return;
+    }
+    const lines=wrapLines(block.text,width-indent,measure,size);
+    for(const [i,line] of lines.entries()){
+      const keepNext=(block.kind==='label'||block.kind==='choice')&&i===lines.length-1;
+      if(y+size+5+(keepNext?16:0)>bottom){page=await header();y=64}
+      await labelImage(pdf,page,line,margin+indent,y,size,width-indent,A4.height,bold);
+      y+=size+(block.kind==='meta'?3.5:5.5);
+    }
+  }
   async function drawOriginal(note){
     if(!note?.originalRegions?.length)return;
     const [{get},{openPdf,paint}]=await Promise.all([import('./db.js'),import('./pdf.js')]);
@@ -44,14 +74,9 @@ export async function handout(title,entries){
   try{
     for(const entry of entries){
       if(y>A4.height-margin-68){page=await header();y=64}
-      for(const [i,value] of [entry.heading,...entry.lines].entries()){
-        const size=i?10.5:12;
-        for(const line of wrapLines(value,width,measure,size)){
-          if(y+size+5>bottom){page=await header();y=64}
-          await labelImage(pdf,page,line,margin,y,size,width,A4.height,i===0);y+=size+6;
-        }
-        if(i===0)await drawOriginal(entry.original);
-      }
+      await writeBlock({kind:'heading',text:entry.heading});
+      await drawOriginal(entry.original);
+      for(const line of entry.lines)if(line)await writeBlock(typeof line==='string'?{kind:'body',text:line}:line);
       y+=9;
     }
   }finally{if(originalPdf)await originalPdf.destroy()}

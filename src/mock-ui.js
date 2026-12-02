@@ -62,7 +62,8 @@ export async function printable(questions,active,status,customTitle,options={}){
     const doc=index.docs.get(docId(item)),id=doc.id+'#'+item.number;
     const q=printQuestion(doc.id,item.number);
     const row=index.byId.get(id)||{id,doc,question:q,linked:[],events:[],count:0,latest:''};
-    return {...row,question:q,linked:item.themeIds?item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean):row.linked};
+    return {...row,question:q,linked:item.themeIds?item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean):row.linked,
+      ...(item.occurrence?{printOccurrence:item.occurrence,wrongDay:item.wrongDay,wrongSession:item.wrongSession}:{})};
   });
   const type=generated.length===questions.length?'검토한 신규·변형':generated.length?'기출·신규 혼합':'기출 재구성';
   openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources},{origin,onStored,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});

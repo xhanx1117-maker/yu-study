@@ -41,6 +41,26 @@ try{
   const home=async id=>{await nav(0);await page.locator('#'+id).click()};
   const close=async()=>{if(await page.locator('#modal[open]').isVisible())await page.getByRole('button',{name:'닫기',exact:true}).click()};
   const saved=async(page,file)=>{const event=page.waitForEvent('download');await page.locator(file).click();return await event};
+  if(process.env.YU_READING_CAPTURE_DIR){
+    const directory=process.env.YU_READING_CAPTURE_DIR;await mkdir(directory,{recursive:true});
+    await nav(1);await page.locator('[data-resource="notes"]').first().click();
+    await page.locator('#res-number').selectOption('2');
+    for(const [device,width,height] of [['iphone',390,844],['ipad',820,1180],['ipad-landscape',1180,820]]){
+      await page.setViewportSize({width,height});
+      for(const mode of ['light','dark']){
+        await page.emulateMedia({colorScheme:mode,reducedMotion:'reduce'});
+        await page.evaluate(async mode=>(await import('/proof-src/interface.js')).useAppearance(mode),mode);
+        await page.locator('.reading-answer').evaluate(el=>el.scrollIntoView({block:'start'}));
+        assert.equal(await page.locator('.correct-number').textContent(),'1');
+        assert.deepEqual(await page.locator('.option-verdict b').allTextContents(),['O','X','X','X']);
+        const note=page.locator('.reading-note');
+        assert.deepEqual(await note.evaluate(el=>[getComputedStyle(el.querySelector('h3')).fontSize,getComputedStyle(el.querySelector('p')).fontSize,getComputedStyle(el.querySelector('.source-line')).fontSize]),['17px','15px','12px']);
+        assert.ok(await page.locator('.modal-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await page.screenshot({path:path.join(directory,'explanation-'+device+'-'+mode+'.png'),animations:'disabled'});
+      }
+    }
+    await close();
+  }
   const sizes=target?[[390,844,'dark'],[820,1180,'dark'],[1180,820,'dark'],[390,844,'light'],[820,1180,'light'],[1180,820,'light'],[375,715,'light']]:[[820,1180,'dark']];
   for(const [width,height,scheme] of sizes){
     await page.setViewportSize({width,height});await page.emulateMedia({colorScheme:scheme,reducedMotion:'reduce'});
@@ -74,7 +94,7 @@ try{
       const pdf=await saved(page,'#res-print');
       assert.ok((await PDFDocument.load(await readFile(await pdf.path()))).getPageCount()>0);
       const printed=await page.evaluate(()=>window.printedLines.join('\n'));
-      for(const line of ['공개 정답 · 1','내가 고른 3번','시간 부족','사용자 · 검토 완료','비교 조건을 확인한다.','환경 변화가 결과에 영향을 줄 수 있습니다.'])assert.ok(printed.includes(line),line);
+      for(const line of ['정답 · 공개 정답','내가 고른 3번','시간 부족','사용자 · 검토 완료','비교 조건을 확인한다.','환경 변화가 결과에 영향을 줄 수 있습니다.'])assert.ok(printed.includes(line),line);
       await page.locator('#res-related').click();await page.locator('#res-related-list').getByText(/찾지 못했습니다/).waitFor();
       await page.locator('[data-note-card]').first().click();await page.locator('#note-title').fill('연습 진단 카드');await page.locator('#note-save').click();
       await page.locator('#res-number').waitFor();

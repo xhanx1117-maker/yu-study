@@ -1,32 +1,26 @@
 import {esc} from './ui.js';
-import {explanationView} from './explanation-presentation.js';
+import {displayedAnswer,explanationView} from './explanation-presentation.js';
 
 function renderNote(note, i, cards){
   const v=explanationView(note);
-  const options=v.options.length ? '<details open><summary>선지별 해설</summary>'+v.options.map(o=>
-    '<p><strong>'+esc(o.number)+'번 선지 · '+esc(o.ox)+'</strong> '+esc(o.reason)+'</p>').join('')+'</details>' : '';
-  const references=[...v.dates,...v.sources];
-  return '<article class="reading-note"><small>'+esc(v.credit)+'</small><h3>'+esc(v.title)+'</h3><p>'+esc(v.body)+'</p>'+
-    options+v.law.map(line=>'<p>'+esc(line)+'</p>').join('')+
-    (v.takeaway?'<h4>학습 정리</h4><p>'+esc(v.takeaway)+'</p>':'')+
-    (references.length?'<details'+(v.personal?'':' open')+'><summary>근거와 검토 정보</summary>'+references.map(t=>'<small class="source-line">'+esc(t)+'</small>').join('')+'</details>':'')+
+  const options=v.options.length ? '<details open class="reading-options"><summary>선지별 해설</summary><ol role="list">'+v.options.map(o=>
+    '<li><div class="option-verdict"><span>'+esc(o.number)+'번</span><b aria-label="'+esc(o.ox==='O'?'옳은 진술':o.ox==='X'?'틀린 진술':o.ox)+'">'+esc(o.ox)+'</b></div><p>'+esc(o.reason)+'</p></li>').join('')+'</ol></details>' : '';
+  const references=[v.credit,...v.dates,...v.sources];
+  return '<article class="reading-note"><header class="reading-concept"><small>핵심 개념</small><h3>'+esc(v.title)+'</h3></header>'+
+    '<h4>정답 근거</h4><p class="reading-reason">'+esc(v.body)+'</p>'+
+    options+(v.takeaway?'<h4>핵심 정리</h4><p>'+esc(v.takeaway)+'</p>':'')+
+    (v.law.length?'<details class="reading-law"><summary>출제 당시와 기준일</summary>'+v.law.map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'')+
+    '<details class="reading-sources"><summary>출처 및 검토 정보</summary>'+references.map(t=>'<small class="source-line">'+esc(t)+'</small>').join('')+'</details>'+
     (cards?'<button data-note-card="'+i+'">개념카드로 저장</button>':'')+'</article>';
 }
 
 export function readingHtml(question, notes, emptyState, {cards=false,original=true}={}){
   const personal=notes.find(n=>n.personalExplanation);
-  const reviewedKey=personal?.answerComparison&&personal.answer===question?.answer;
-  const proposed=question?.status==='검토 필요'?null:notes.find(n=>n.answer);
-  const official=question?.answer, raw=String(official||proposed?.answer||'').trim();
-  const status=question?.status||'';
-  const label=reviewedKey?'출제 당시 정답 · 원본 대조':official?status||'공식 정답':proposed?.personalExplanation?'제작 시 대조한 출제 당시 정답':proposed?(proposed.origin||'사용자')+' 제시 답':status||'정답 미확보';
-  const normalized=raw.normalize('NFKC');
-  const numeric=/^[1-9](?:\s*[,·/및와과+ ]\s*[1-9])*$/.test(normalized);
-  const answer=numeric?[...new Set(normalized.match(/[1-9]/g))].map(n=>'<b class="correct-number">'+n+'</b>').join(' '):esc(raw);
+  const {value,label,numbers}=displayedAnswer(question,notes);
+  const answer=numbers.length?numbers.map(n=>'<b class="correct-number">'+n+'</b>').join(' '):esc(value);
   const regions=original&&personal?.sourceFileHash&&personal.originalRegions?.length?
     '<details class="reading-original" open><summary>원본 지문·그림</summary><div class="crops" data-reading-original role="status">원본을 불러오는 중…</div></details>':'';
   return regions+'<div class="reading-answer"><strong>정답</strong> '+answer+' <small>'+esc(label)+'</small></div>'+
-    (personal?'':'<p class="sub">개인 해설 미등록'+(notes.length?' · 아래는 기존 해설입니다.':'')+'</p>')+
     (notes.length?notes.map((n,i)=>renderNote(n,i,cards)).join(''):'<p class="sub">'+esc(emptyState)+'</p>');
 }
 

@@ -94,8 +94,13 @@ export async function inspectPersonalPackage(file,{signal,progress=()=>{}}={}){
   }
   let added=0,duplicate=0,changed=0;
   const signatures=legacyFingerprint(s,allKeys,canonical);
+  const editedKeys=new Set((s.studyNotes||[]).filter(n=>n.kind==='explanation'&&(n.editedByUser||n.origin==='사용자'))
+    .flatMap(n=>[...(n.questionIds||[]),...(n.officialIds||[])].map(canonical)));
   for(const rows of batches)for(const row of rows){
     row.held=duplicates.has(row.key);if(row.held){issues.push(label(row.id)+' · 같은 패키지에 문항 중복');continue}
+    if(editedKeys.has(row.key)&&!present.has(row.note.id)){
+      row.held=true;issues.push(label(row.id)+' · 직접 수정한 해설을 유지합니다.');continue;
+    }
     row.expected=signatures.get(row.key)||'';
     if(present.has(row.note.id))duplicate++;
     else if(row.expected)changed++;
@@ -145,7 +150,7 @@ export async function applyPersonalPackage(plan,{signal,progress=()=>{}}={}){
         const newKeys=new Set(incoming.map(r=>r.key)),covered=new Set(notes.filter(n=>n.personalExplanation&&!n.hiddenAt).flatMap(n=>[...n.questionIds,...(n.officialIds||[])].map(canonical)));
         for(const k of newKeys)covered.add(k);
         const obsolete=new Set(retiredNotes(notes,covered,canonical).filter(n=>[...n.questionIds,...(n.officialIds||[])].some(id=>newKeys.has(canonical(id)))));
-        for(const n of notes)if(n.personalExplanation&&[...n.questionIds,...(n.officialIds||[])].some(id=>newKeys.has(canonical(id))))obsolete.add(n);
+        for(const n of notes)if(n.personalExplanation&&!n.editedByUser&&[...n.questionIds,...(n.officialIds||[])].some(id=>newKeys.has(canonical(id))))obsolete.add(n);
         journal.notes=[...obsolete];s.studyNotes=notes.filter(n=>!obsolete.has(n));
         for(const {note} of incoming){
           const n={...note,revision:note.id,parents:[],created:at,updated:at};
@@ -155,9 +160,8 @@ export async function applyPersonalPackage(plan,{signal,progress=()=>{}}={}){
         for(const q of s.questions)if(q.solution&&newKeys.has(canonical(q.id))){
           const old=q.solution,after={...old},linked=docs.get(old.doc);
           const detach=dedicatedSolution(linked)&&answerProofs.get(index.local.get(q.doc)?.p.answerHash);
-          if(!old.text?.trim()&&!detach)continue;
-          if(old.text?.trim()){delete after.text;stats.removedTexts++}
-          if(detach){delete after.doc;delete after.page}
+          if(!detach)continue;
+          delete after.doc;delete after.page;
           journal.questions.push({id:q.id,before:old,after,...(detach?{detachedHash:linked.hash}:{})});q.solution=after;
         }
         const heldDocuments=cleanDocuments(s,index,covered,newKeys,canonical,journal,answerProofs,Boolean(bulk));

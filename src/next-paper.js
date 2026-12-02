@@ -13,18 +13,37 @@ function key(d){
   return scope.year&&scope.exam&&scope.grade?JSON.stringify(scope):d.hash||d.id;
 }
 const dayNumber=time=>Date.parse(studyDay(time)+'T00:00:00Z')/86400000;
-export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date()}={}){
+export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date(),offered=new Map()}={}){
   const day=dayNumber(now),byDoc=new Map(papers.map(d=>[d.id,d]));
-  const knownSittings=new Map();
-  for(const d of papers){const exam=index.paperFor(d)?.examId;if(!exam)continue;
-    const scope=key(d);if(!knownSittings.has(scope))knownSittings.set(scope,new Set());knownSittings.get(scope).add(exam);
+  const knownSittings=new Map(),knownFiles=new Map(),fileScope=new Map();
+  function remember(map,key,exam){
+    if(!map.has(key))map.set(key,new Set());
+    map.get(key).add(exam);
   }
+  const originals=papers.filter(d=>d.subject===source.subject&&materialKind(d)==='문제지');
+  for(const d of originals){
+    const exam=index.paperFor(d)?.examId;
+    if(exam){remember(knownSittings,key(d),exam);if(d.hash)remember(knownFiles,d.hash,exam)}
+    if(!d.hash)continue;
+    const candidate=key(d),previous=fileScope.get(d.hash);
+    // A fully classified copy supplies the sitting for another copy with missing metadata.
+    if(previous===undefined||previous===d.hash||candidate!==d.hash&&candidate<previous)fileScope.set(d.hash,candidate);
+  }
+  const identities=new Map();
   function sitting(d){
-    const scope=key(d),known=knownSittings.get(scope);
-    const exam=index.paperFor(d)?.examId||(known?.size===1?[...known][0]:null);
-    return exam?JSON.stringify([exam,d.subject]):scope+(known?.size>1?'|'+d.id:'');
+    if(identities.has(d.id))return identities.get(d.id);
+    const hashIds=knownFiles.get(d.hash);
+    const scope=hashIds?.size>1?key(d):fileScope.get(d.hash)||key(d),known=knownSittings.get(scope);
+    const exam=index.paperFor(d)?.examId||(hashIds?.size===1?[...hashIds][0]:null)||(known?.size===1?[...known][0]:null);
+    const id=exam?JSON.stringify(['시험',d.subject,exam]):JSON.stringify(['분류',d.subject,scope,known?.size>1?d.hash||d.id:'']);
+    const keys=[id];
+    if(!known||known.size<=1)keys.push(JSON.stringify(['분류',d.subject,scope,'']));
+    if(d.hash&&(!hashIds||hashIds.size===1))keys.push(JSON.stringify(['파일',d.subject,d.hash]));
+    const item={id,keys:[...new Set(keys)]};
+    identities.set(d.id,item);return item;
   }
-  const scopeKey=sitting(source);
+  const scopeKey=source.id?sitting(source).id:null;
+  const excluded=new Set((s.nextPaperPreferences||[]).filter(r=>r.subject===source.subject&&r.mode!=='available').flatMap(r=>r.keys));
   const classified=new Map(),weak=new Map(),covered=new Set(),history=new Map();
   function add(doc,n,tags){
     if(!classified.has(doc))classified.set(doc,new Map());
@@ -43,43 +62,67 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     for(const [n,t] of local||[])result.set(n,new Set([...(result.get(n)||[]),...t]));
     return result;
   }
-  const partial=new Set(),legacy=new Map();
-  for(const e of s.events||[]){if(!legacy.has(e.session))legacy.set(e.session,new Set());legacy.get(e.session).add(e.number)}
+  const partial=new Set(),events=new Map(),repeats=new Map(),repeatTags=new Set();
+  for(const e of s.events||[]){
+    if(!events.has(e.session))events.set(e.session,new Map());
+    events.get(e.session).set(e.number,e);
+  }
 
   for(const a of s.sessions||[]){
-    const d=byDoc.get(a.doc);if(!d||d.subject!==source.subject||a.kind==='worksheet')continue;
+    const d=byDoc.get(a.doc);if(!d||d.subject!==source.subject)continue;
     const complete=a.grading?a.grading.confirmed:Boolean(a.solvedAt);
-    const k=sitting(d);
-    if(complete){const when=dayNumber(a.solvedAt||a.grading.updated);history.set(k,Math.max(history.get(k)??-Infinity,when))}
-    else if(a.grading?.wrong?.length||Object.keys(a.grading?.details||{}).length||legacy.get(a.id)?.size)partial.add(k);
+    const k=sitting(d).id,marks=events.get(a.id);
+    if(a.kind!=='worksheet'){
+      if(complete){const when=dayNumber(a.solvedAt||a.grading?.updated||a.date);history.set(k,Math.max(history.get(k)??-Infinity,when))}
+      else if(a.grading?.wrong?.length||Object.keys(a.grading?.details||{}).length||marks?.size)partial.add(k);
+    }
     const age=day-dayNumber(a.solvedAt||a.date);
-    if(!(age>=0&&age<90))continue;
-    const misses=new Set(a.grading?.wrong||legacy.get(a.id)||[]);
+    const misses=new Set(a.grading?.wrong||marks?.keys()||[]);
     for(const [n,tags] of mapping(d)){
       const wrong=misses.has(n),correct=!wrong&&(a.grading?.confirmed||a.grading?.details?.[n]?.state==='정답');
-      if(!wrong&&!correct)continue;
+      const missTime=marks?.get(n)?.date,observedAge=wrong&&missTime?day-dayNumber(missTime):age;
+      if((!wrong&&!correct)||!(observedAge>=0&&observedAge<90))continue;
+      const itemId=JSON.stringify([index.paperFor(d)?.id||d.id,n]);
+      const prior=repeats.get(itemId)||0;if(wrong)repeats.set(itemId,prior+1);
       for(const tag of tags){
-        if(age<30)covered.add(tag);
-        weak.set(tag,(weak.get(tag)||0)+(wrong?(age<30?1:.35)*(d.id===source.id?1.25:1):age<30?-.6:0));
+        if(observedAge<30)covered.add(tag);
+        if(wrong&&prior)repeatTags.add(tag);
+        weak.set(tag,(weak.get(tag)||0)+(wrong?(observedAge<30?1:.35)*(d.id===source.id?1.25:1):observedAge<30?-.6:0));
       }
     }
   }
+  for(const d of originals){
+    if(['풀이 완료','복습 필요','복습 완료'].includes(d.studyState)&&!history.has(sitting(d).id))history.set(sitting(d).id,-Infinity);
+  }
+  const goals=[s.targetExam?.name,s.targetExam?.secondary?.name].filter(Boolean);
   const best=new Map();
-  for(const d of papers){
-    if(d.deleted||d.subject!==source.subject||materialKind(d)!=='문제지'||!files.has(d.hash)||d.hash===source.hash)continue;
-    const k=sitting(d),eligible=target(dimensions(d));if(k===scopeKey||!expanded&&!eligible)continue;
+  for(const d of originals){
+    if(d.deleted||!files.has(d.hash)||d.hash===source.hash)continue;
+    const {id:k,keys}=sitting(d),scope=dimensions(d),eligible=target(scope);
+    if(k===scopeKey||keys.some(key=>excluded.has(key))||!expanded&&!eligible)continue;
     const seen=history.has(k),age=day-history.get(k),tags=mapping(d);
-    let matches=0,breadth=0,strength=0;
+    let matches=0,breadth=0,strength=0,repeated=0;
     for(const ts of tags.values()){
       const weight=Math.max(0,...[...ts].map(t=>weak.get(t)||0));
       if(weight){matches++;strength+=Math.min(1,weight/2)}
+      if([...ts].some(t=>repeatTags.has(t)))repeated++;
       if(ts.size&&[...ts].some(t=>!covered.has(t)))breadth++;
     }
-    const score=40*Math.min(1,strength/Math.max(1,d.count*.25))+(seen?0:partial.has(k)?12:25)+(eligible?20:0)+15*breadth/Math.max(1,d.count);
+    const targetMatch=scope.exam&&goals.some(name=>name.includes(scope.exam)&&(!gradeOf(name)||scope.grade===gradeOf(name)));
+    const lastOffered=offered.get(k);
+    const recentOffer=lastOffered&&day-dayNumber(lastOffered)<7?5:0;
+    const priority=eligible&&['국가직','지방직'].includes(scope.exam)?3:0;
+    const score=40*Math.min(1,strength/Math.max(1,d.count*.25))+(seen?0:partial.has(k)?12:25)+(eligible?20:0)+priority+
+      15*breadth/Math.max(1,d.count)+Math.min(6,2*repeated)+(targetMatch?6:0)-recentOffer;
     const status=seen?'재풀이':partial.has(k)?'부분 풀이':'완료 기록 없음';
-    const item={d,status,matches,score,tier:seen?(age<7?2:1):0,notes:index.notesFor(d).size};
+    const item={d,id:k,keys,status,matches,repeated,breadth,targetMatch,score,tier:seen?(age<7?2:1):0,notes:index.notesFor(d).size};
     const old=best.get(k);if(!old||compare(item,old)<0)best.set(k,item);
   }
   function compare(a,b){return a.tier-b.tier||b.score-a.score||b.notes-a.notes||Number(b.d.year||0)-Number(a.d.year||0)||a.d.id.localeCompare(b.d.id)}
-  return [...best.values()].sort(compare);
+  const filesShown=new Set();
+  return [...best.values()].sort(compare).filter(item=>{
+    const hash=item.d.hash;
+    if(filesShown.has(hash))return false;
+    filesShown.add(hash);return true;
+  });
 }

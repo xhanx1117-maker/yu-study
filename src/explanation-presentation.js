@@ -18,21 +18,32 @@ export function explanationView(note) {
     options: note.options || [], sources: note.sources || [], takeaway: note.takeaway || ''};
 }
 
-export function explanationLines(note, question, {includeStem = false, grade = ''} = {}) {
+export function displayedAnswer(question, notes) {
+  const official=question?.answer;
+  const personal=notes.find(n=>n.personalExplanation);
+  const proposed=question?.status==='검토 필요'?null:notes.find(n=>n.answer);
+  const value=String(official||proposed?.answer||'').trim();
+  let label=question?.status||'정답 미확보';
+  if(official)label=personal?.answerComparison&&personal.answer===official?'출제 당시 정답 · 원본 대조':question.status||'공식 정답';
+  else if(proposed)label=proposed.personalExplanation?'제작 시 대조한 출제 당시 정답':(proposed.origin||'사용자')+' 제시 답';
+  const normalized=value.normalize('NFKC');
+  const numbers=/^[1-9](?:\s*[,·/및와과+ ]\s*[1-9])*$/.test(normalized)?[...new Set(normalized.match(/[1-9]/g))]:[];
+  return {value,label,numbers};
+}
+
+export function explanationBlocks(note, question, {includeStem = false, grade = ''} = {}) {
   const v = explanationView(note);
-  const official = question?.answer;
-  const lines = [
-    includeStem && question?.parts?.[1],
-    official ? [note.answerComparison && official === note.answer ? '출제 당시 정답 · 원본 대조' : question.status || '출제 당시 정답', official].join(' · ')
-      : note.answer && (v.personal ? '제작 시 대조한 출제 당시 정답 · ' : '해설에 적힌 정답 · ') + note.answer,
-    grade, v.credit, v.body,
-  ].filter(Boolean);
+  const answer=displayedAnswer(question,[note]), blocks=[];
+  if(includeStem&&question?.parts?.[1])blocks.push({kind:'stem',text:question.parts[1]});
+  blocks.push({kind:'answer',text:answer.label+(answer.value?' · '+answer.value:''),...answer},
+    {kind:'concept',text:v.title},{kind:'label',text:'정답 근거'},{kind:'body',text:v.body});
+  if(v.options.length)blocks.push({kind:'label',text:'선지별 해설'});
   for (const o of v.options) {
     const choice = question?.parts?.[o.number + 2];
-    lines.push([o.number + '번 선지', o.ox, choice].filter(Boolean).join(' · '), o.reason);
+    blocks.push({kind:'choice',text:[o.number+'번 선지',o.ox,choice].filter(Boolean).join(' · ')},{kind:'reason',text:o.reason});
   }
-  lines.push(...v.law);
-  if (v.takeaway) lines.push('학습 정리 · ' + v.takeaway);
-  if (v.dates.length || v.sources.length) lines.push('근거와 검토 정보', ...v.dates, ...v.sources);
-  return lines;
+  if(v.takeaway)blocks.push({kind:'label',text:'핵심 정리'},{kind:'body',text:v.takeaway});
+  if(v.law.length)blocks.push({kind:'label',text:'출제 당시와 기준일'},...v.law.map(text=>({kind:'body',text})));
+  blocks.push({kind:'label',text:'출처 및 검토 정보'},...[v.credit,...v.dates,...v.sources,grade].filter(Boolean).map(text=>({kind:'meta',text})));
+  return blocks;
 }

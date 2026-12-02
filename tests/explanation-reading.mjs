@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {displayedAnswer,explanationBlocks} from '../src/explanation-presentation.js';
+import {readingHtml} from '../src/question-reading.js';
+
+const note={title:'기준 비교',body:'올바르지 않은 진술을 고른다.',origin:'사용자',answer:'2',
+  options:[{number:1,ox:'O',reason:'첫 번째 이유'},{number:2,ox:'X',reason:'두 번째 이유'}],
+  takeaway:'기준일을 확인한다.',sources:['저장한 자료 <1>'],asOf:'2026-11-30',
+  law:{atExam:'당시의 판단',current:'기준일의 판단'}};
+
+test('negative stem retains an X verdict for the official answer on screen and in print',()=>{
+  const q={answer:'2',status:'공개 정답',parts:['','옳지 않은 것은?','','첫째','둘째']};
+  const html=readingHtml(q,[note],'해설 자료 미보유');
+  for(const [pattern,count] of [[/class="correct-number">2/g,1],[/aria-label="틀린 진술">X/g,1],[/해설 자료 미보유/g,0]])assert.equal([...html.matchAll(pattern)].length,count);
+  assert.ok(html.indexOf('정답 근거')<html.indexOf('선지별 해설'));
+  assert.ok(html.indexOf('선지별 해설')<html.indexOf('출제 당시와 기준일'));
+  assert.ok(html.includes('&lt;1&gt;'));
+  const blocks=explanationBlocks(note,q,{includeStem:true});
+  assert.equal(blocks[0].text,q.parts[1]);
+  assert.deepEqual(blocks[1].numbers,['2']);
+  assert.deepEqual(blocks.filter(b=>b.kind==='choice').map(b=>b.text),['1번 선지 · O · 첫째','2번 선지 · X · 둘째']);
+  assert.ok(blocks.some(b=>b.text==='2026-11-30 기준 · 기준일의 판단'));
+});
+
+test('multiple official answers keep separate badges and an unresolved conflict overrides a proposed key',()=>{
+  assert.deepEqual(displayedAnswer({answer:'②,④'},[note]).numbers,['2','4']);
+  assert.deepEqual(displayedAnswer({status:'검토 필요'},[note]),{value:'',label:'검토 필요',numbers:[]});
+  assert.match(readingHtml(undefined,[],'해설 PDF 보유'),/해설 PDF 보유/);
+  assert.equal(displayedAnswer(undefined,[note]).label,'사용자 제시 답');
+});

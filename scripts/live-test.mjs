@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 const require=createRequire(import.meta.url);
@@ -77,6 +78,25 @@ try{
     return {name:data.name,start:new URL(data.start_url,href).href,scope:new URL(data.scope,href).href,display:data.display};
   });
   assert.deepEqual(manifest,{name:'Yu: study',start:url,scope:url,display:'standalone'});
+  step('published install, touch, favicon and navigation artwork');
+  const iconUrls=await page.evaluate(async()=>{
+    const manifestUrl=document.querySelector('link[rel=manifest]').href;
+    const {icons}=await (await fetch(manifestUrl)).json();
+    return [...icons.map(icon=>new URL(icon.src,manifestUrl).href),
+      document.querySelector('link[rel="apple-touch-icon"]').href,
+      document.querySelector('link[rel="icon"]').href,document.querySelector('#brand-home img').src];
+  });
+  const sources=['icon-192.png','icon-512.png','apple-touch-icon.png','brand-v14-48.png','brand-v14-96.png'];
+  assert.equal(iconUrls.length,sources.length);
+  await Promise.all(sources.map(async(source,i)=>{
+    assert.ok(iconUrls[i].startsWith(url),'Icon must resolve within the installed app');
+    const response=await context.request.get(iconUrls[i]);
+    assert.equal(response.status(),200,iconUrls[i]);
+    const expected=await readFile(new URL('../public/'+source,import.meta.url));
+    const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+    assert.equal(sha(await response.body()),sha(expected),'Published artwork '+source);
+    console.log('Verified public icon',iconUrls[i],sha(expected));
+  }));
   assert.equal(registration.scope,url);
   assert.equal(registration.script,url+'sw.js');
   await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');

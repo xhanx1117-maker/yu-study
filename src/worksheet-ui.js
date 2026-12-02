@@ -9,7 +9,8 @@ import {bookletLabel} from './exam-identity.js';
 import {resourcesFor} from './resource-store.js';
 import {logOutput} from './output-log.js';
 import {studyDay} from './study-events.js';
-import {explanationLines} from './explanation-presentation.js';
+import {explanationBlocks} from './explanation-presentation.js';
+import {localAnswers,readingAnswer} from './reading-answers.js';
 
 export async function storeWorksheet(title,file,refs,origin){
   const key=await hash(file),identity=origin?[key,refs,origin.planId,origin.volumeNumber]:[key,refs];
@@ -37,7 +38,7 @@ export function listWorksheets(app,s,refresh){
 
 export async function companion(s,sheet,docs,type){
   const resources=await resourcesFor(s),cache=new Map(),keys=new Map(),links=materialIndex(s.documents),qs=new Map(s.questions.map(q=>[q.id,q]));
-  const entries=[];
+  const entries=[],mappedByDoc=new Map();
   for(const [i,r] of sheet.refs.entries()){
     const d=docs.get(r.doc);if(!d)throw Error('문항의 원본 자료를 찾을 수 없습니다.');
     const p=resources.paperFor(d);
@@ -64,9 +65,12 @@ export async function companion(s,sheet,docs,type){
     }
     else{
       if(created)lines.push('ChatGPT '+created.variant+' · 사용자 검토 완료',created.solution,...created.optionReasons.map((r,i)=>(i+1)+'번 근거 · '+r),...created.sources,...(created.asOf?['기준일 '+created.asOf]:[]));
-      for(const n of resources.notesFor(d).get(r.number)?.values()||[]){
+      const notes=resources.notesFor(d).get(r.number);
+      if(notes?.size&&!official?.answer&&!mappedByDoc.has(d.id))mappedByDoc.set(d.id,await localAnswers(d,group).catch(()=>new Map()));
+      const resolved=readingAnswer(official,mappedByDoc.get(d.id)?.get(r.number),question?.solution?.answer,created);
+      for(const n of notes?.values()||[]){
         if(n.originalRegions?.length)original=n;
-        lines.push(n.title,...explanationLines(n,official));
+        lines.push(...explanationBlocks(n,{...official,...resolved}));
       }
       const source=question?.solution?.doc&&docs.get(question.solution.doc);
       if(source)lines.push('연결한 해설 원본 · '+source.title+' · '+question.solution.page+'쪽');

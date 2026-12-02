@@ -114,7 +114,7 @@ export function resourceIndex(s,proofs=new Set()){
   // Prefer the checked personal text only in the individual reading slot.
   for(const table of rawNotes.values())for(const slot of table.values()){
     if(slot.size<2||![...slot.values()].some(n=>n.personalExplanation))continue;
-    for(const [id,note] of slot)if(!note.personalExplanation)slot.delete(id);
+    for(const [id,note] of slot)if(!note.personalExplanation&&!note.editedByUser&&note.origin!=='사용자')slot.delete(id);
   }
   const virtual=bank.filter(p=>!members.has(p.id)&&!trashedPapers.has(p.id)).map(p=>({...p,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true}));
   const aliases=new Map();

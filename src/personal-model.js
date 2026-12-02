@@ -70,7 +70,7 @@ export function replacementKeys(s,index){
 // Only explanation rows entirely covered by verified new explanations may be removed.
 export function retiredNotes(notes,covered,canonical){
   return notes.filter(n=>{
-    if(n.kind!=='explanation'||n.personalExplanation)return false;
+    if(n.kind!=='explanation'||n.personalExplanation||n.editedByUser||n.origin==='사용자')return false;
     const keys=[...new Set([...(n.questionIds||[]),...(n.officialIds||[])])];
     return keys.length&&keys.every(id=>covered.has(canonical(id)));
   });

@@ -167,3 +167,8 @@
     .evidence-rows button{display:grid}.custom-range label{min-width:0;flex:1}.custom-range input{width:100%}
   }
 }
+
+.lib-theme-list{display:grid;gap:.3rem;max-height:15rem;overflow:auto;padding:.5rem;max-width:min(34rem,80vw)}
+.lib-theme-list label{display:flex;align-items:center;gap:.5rem}
+.library-filters #library-question-form{margin-top:.6rem;align-items:end}
+.lib-question-hits{margin:.25rem 0 .65rem}

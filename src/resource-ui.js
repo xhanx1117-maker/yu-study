@@ -10,7 +10,7 @@ import {resourcesFor,summaries,fillSummaries,verifyOrders} from './resource-stor
 import {materialIndex,materialKind} from './materials.js';
 import {publicSolution} from './public-solutions.js';
 import {answerCoverage} from './study-resources.js';
-import {explanationLines} from './explanation-presentation.js';
+import {explanationBlocks} from './explanation-presentation.js';
 import {sourceHtml} from './question-markup.js';
 
 export function resourceButtons(d,index,counts,group){
@@ -54,6 +54,8 @@ export async function showResource(d,mode,open,initial=0){
   const title=(p||d).title,form=(p||d).form;
   const localIds=new Set([d.id,...(p?index.members.get(p.id)||[]:[]).map(doc=>doc.id)]);
   if(p)localIds.add(p.id);
+  const localQuestions=new Map();
+  for(const q of s.questions)if(localIds.has(q.doc)&&!localQuestions.has(q.number))localQuestions.set(q.number,q);
   const attempts=s.sessions.filter(a=>localIds.has(a.doc)&&a.grading).sort((a,b)=>b.grading.updated.localeCompare(a.grading.updated));
   const latestGrade=n=>lastGradeText(attempts.find(a=>a.grading.confirmed||a.grading.wrong.includes(n)||a.grading.details?.[n]),n);
   const available=Array.from({length:p?.count||d.count},(_,i)=>i+1);
@@ -75,7 +77,7 @@ export async function showResource(d,mode,open,initial=0){
     }else{
       const q=byNum.get(number),items=[...(notes.get(number)?.values()||[])];
       const gradeText=latestGrade(number),tag=q&&s.bankTags?.find(t=>t.id===q.id);
-      const local=s.questions.find(t=>t.number===number&&localIds.has(t.doc)),crop=local||d.detected?.[number],theme=themeList.get(tag?.theme||local?.theme);
+      const local=localQuestions.get(number),crop=local||d.detected?.[number],theme=themeList.get(tag?.theme||local?.theme);
       const labels=[theme&&[theme.number,theme.title].filter(Boolean).join(' '),tag?.concept,tag?.difficulty].filter(Boolean);
       body.innerHTML='<label>문항 선택<select id="res-number">'+available.map(n=>'<option value="'+n+'" '+(n===number?'selected':'')+'>'+n+'번'+(notes.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
         (labels.length?'<p class="section-meta">'+esc(labels.join(' · '))+'</p>':'')+
@@ -96,7 +98,9 @@ export async function showResource(d,mode,open,initial=0){
       const print=body.querySelector('#res-print');
       if(print)print.onclick=guard(()=>{
         const entries=[...notes].sort(([a],[b])=>a-b).flatMap(([n,items])=>
-          [...items.values()].map(item=>({heading:n+'번 · '+item.title,original:item,lines:explanationLines(item,byNum.get(n),{includeStem:true,grade:latestGrade(n)})})));
+          [...items.values()].map(item=>({heading:n+'번',original:item,lines:explanationBlocks(item,
+            {...byNum.get(n),...readingAnswer(byNum.get(n),mapped.get(n),localQuestions.get(n)?.solution?.answer,d.generatedItem)},
+            {includeStem:true,grade:latestGrade(n)})})));
         const covered=new Set([...notes].filter(([,slot])=>[...slot.values()].some(n=>n.personalExplanation)).map(([n])=>n));
         const pending=available.filter(n=>!covered.has(n));
         if(pending.length)entries.unshift({heading:'개인 해설 수록 범위',lines:['전체 '+available.length+'문항 중 개인 해설 '+covered.size+'문항',

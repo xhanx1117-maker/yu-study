@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import JSZip from 'jszip';
-import {explanationView} from '../src/explanation-presentation.js';
+import {displayedAnswer,explanationView} from '../src/explanation-presentation.js';
 import {comparisonDate, packageItems} from '../src/personal-model.js';
 import {sourceHtml} from '../src/question-markup.js';
 
@@ -51,7 +51,9 @@ const css = `
   .eyebrow,.meta,.refs{font-size:8.5pt;color:#4e4957}.meta{margin-top:4pt}
   article+article{border-top:.55pt solid #cdc9d2;margin-top:14pt;padding-top:12pt}
   .lead{font-weight:600;margin:5pt 0;break-after:avoid}.passage{border-left:2pt solid #b7adca;padding-left:8pt;margin:5pt 0}
-  .key{font-weight:700;color:#29563e;margin:5pt 0;break-after:avoid}.body{margin-bottom:5pt}
+  .key{display:flex;align-items:center;gap:4pt;font-size:9pt;font-weight:700;margin:6pt 0;break-after:avoid}
+  .answer-number{display:inline-grid;place-items:center;width:16pt;height:16pt;border-radius:50%;background:#23674d;color:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .concept{font-size:12.5pt;margin-bottom:4pt}.body{font-size:10.5pt;margin-bottom:5pt}
   .choice{margin:4pt 0}.choice strong{font-size:9.5pt}.choice p{margin:1pt 0 2pt 13pt}
   .correction,.takeaway{margin-top:6pt}.refs{margin-top:5pt}.date{font-variant-numeric:tabular-nums}
   .question-table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:9.5pt}
@@ -61,14 +63,17 @@ const css = `
 `;
 function article(item,figure){
   const n=explanationView({...item,personalExplanation:true,origin:'개인 학습 해설'});
+  const answer=displayedAnswer({answer:item.answer},[]);
+  const key=answer.numbers.length?answer.numbers.map(v=>'<b class="answer-number">'+escape(v)+'</b>').join(' '):escape(answer.value);
   const parts=item.sourceParts||[], choices=parts.length?parts.slice(3):item.sourceChoices||[];
   const block=(value,cls)=>value?'<div class="'+cls+'">'+sourceHtml(value,Boolean(figure))+'</div>':'';
-  return '<article><h2>'+escape(item.number)+'번 · '+escape(n.title)+'</h2>'+
+  return '<article><h2>'+escape(item.number)+'번</h2>'+
     block(parts[0],'passage')+block(parts[1]||item.sourceText,'lead')+block(parts[2],'passage')+(figure||'')+
-    paragraph('출제 당시 공식 정답　'+item.answer,'key')+paragraph(n.body,'body')+
+    '<div class="key">출제 당시 공식 정답 '+key+'</div><h3 class="concept">'+escape(n.title)+'</h3><h3>정답 근거</h3>'+paragraph(n.body,'body')+
+    (n.options.length?'<h3>선지별 해설</h3>':'')+
     n.options.map(o=>'<div class="choice"><strong>'+escape(o.number+'번 선지 · '+o.ox)+(choices[o.number-1]?' · '+sourceHtml(choices[o.number-1]):'')+'</strong>'+paragraph(o.reason)+'</div>').join('')+
-    n.law.map(l=>paragraph(l,'correction')).join('')+
-    (n.takeaway?'<div class="takeaway"><h3>학습 정리</h3>'+paragraph(n.takeaway)+'</div>':'')+
+    (n.takeaway?'<div class="takeaway"><h3>핵심 정리</h3>'+paragraph(n.takeaway)+'</div>':'')+
+    (n.law.length?'<h3>출제 당시와 기준일</h3>':'')+n.law.map(l=>paragraph(l,'correction')).join('')+
     '<div class="refs"><h3>근거와 검토 정보</h3>'+paragraph(n.dates.join(' · '),'date')+n.sources.map(v=>paragraph(v)).join('')+'</div></article>';
 }
 const browser=await chromium.launch({headless:true,executablePath:process.env.YU_CHROME_PATH||undefined});

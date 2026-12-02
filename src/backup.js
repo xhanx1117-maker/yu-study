@@ -15,6 +15,7 @@ import {mergeTags} from './topic-model.js';
 import {projectId,currentProfile} from './project-context.js';
 import {mergeEdits,mergeBooks,versioned} from './replica.js';
 import {mergeRetirements} from './personal-sync.js';
+import {mergeNextPreferences} from './next-paper-preferences.js';
 
 export function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
@@ -77,6 +78,7 @@ export function checkInventory(raw){
 }
 function mergeRecords(existing,incoming,choices,map,proofs){
   mergeEdits(existing,incoming,'archive','프로젝트',choices);
+  if(incoming.nextPaperPreferences)existing.nextPaperPreferences=mergeNextPreferences(existing.nextPaperPreferences,incoming.nextPaperPreferences,choices);
   if(incoming.officialPapers)existing.officialPapers=mergeCatalog(existing.officialPapers||[],incoming.officialPapers);
   if(incoming.bankTags)existing.bankTags=mergeTags(existing.bankTags||[],incoming.bankTags,choices);
   const byHash=new Map(),byId=new Map(existing.documents.map(d=>[d.id,d])),matches=new Map();

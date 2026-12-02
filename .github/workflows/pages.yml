@@ -108,6 +108,10 @@ jobs:
           YU_TEST_ENGINE=webkit node scripts/paper-study-test.mjs
           node scripts/sync-test.mjs
           YU_TEST_ENGINE=webkit node scripts/sync-test.mjs
+          for script in notebook-period-test next-paper-test library-filter-flow-test; do
+            node "scripts/$script.mjs"
+            YU_TEST_ENGINE=webkit node "scripts/$script.mjs"
+          done
           node scripts/study-test.mjs
           YU_TEST_ENGINE=webkit node scripts/study-test.mjs
           node scripts/motion-test.mjs

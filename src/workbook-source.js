@@ -7,6 +7,7 @@ import {sortRows} from './notebook-model.js';
 import {sheetSize,MM,planWorkbook,printSettings} from './workbook-layout.js';
 import {regionVersion} from './exam-regions.js';
 import {loadPrintFont,printFont} from './print-font.js';
+import {workbookRowKey} from './workbook-selection.js';
 
 // Cache only compact coordinates/text keyed by the immutable source, never PDF pages or bitmaps.
 const repairedSources=new Map();
@@ -75,6 +76,7 @@ function labelsFor(row,options,seq,indexTheme) {
   const source=options.source?[examLabel,bookletLabel(doc.form)].filter(Boolean).join(' · '):'';
   const line=[options.serial?'문항 '+seq:'',source,options.number?'원문 '+q.number+'번':''].filter(Boolean).join(' · ');
   if(line)labels.push({role:'source',text:line});
+  if(row.printOccurrence)labels.push({role:'detail',text:row.wrongDay?'오답 기록 · '+row.wrongDay:'오답 기록 · 날짜 미상'});
   const themes=indexTheme?[indexTheme,...linked.filter(t=>t!==indexTheme)]:linked;
   const details=[];
   if(options.theme)details.push(...themes.map(t=>[t.number,t.title].filter(Boolean).join(' ')));
@@ -109,8 +111,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   const tags=new Map((archive.bankTags||[]).map(t=>[t.id,t]));
   let unique=rows.filter(row=>{
     if(materialKind(row.doc)!=='문제지')return false;
-    const p=resources?.paperFor(row.doc),official=p&&p.id+'-Q'+row.question.number;
-    const key=filters.preserveSources?row.id:official?row.doc.subject+'|'+(tags.get(official)?.group||official):row.id;
+    const key=workbookRowKey(row,resources,tags,filters.preserveSources);
     if(seen.has(key))return false;seen.add(key);return true;
   });
   const repaired=new Map();
@@ -192,7 +193,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     }
     if(options.mode==='original'){
       for(const n of new Set(q.regions.map(r=>r.page))){
-        const key=doc.hash+'#'+n;
+        const key=JSON.stringify([doc.hash,n,row.wrongSession||row.printOccurrence||'']);
         if(originalPages.has(key)){originalPages.get(key).labels.push(...labels);continue}
         const item={id:key,labels:[...labels],parts:[register(doc,{page:n,...fullPage},{wholePage:true})],full:true};
         items.push(item);originalPages.set(key,item);
@@ -202,18 +203,18 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
       const isPassage=r=>knownShared.has(regionId(doc.hash,r));
       for(const r of [...q.regions.filter(isPassage),...q.regions.filter(r=>!isPassage(r))]){
         if(isPassage(r)){
-          const key=regionId(doc.hash,r);
+          const key=JSON.stringify([regionId(doc.hash,r),row.wrongSession||row.printOccurrence||'']);
           if(shared.has(key))continue;
           shared.add(key);
         }
         const trim=q.reviewed===false;
         for(const area of trim&&!isPassage(r)?withoutPassages(r,passagesByDoc.get(doc.id)||[]):[r])parts.push(register(doc,area,{trim,measured:trim&&q.regionVersion===regionVersion}));
       }
-      items.push({id:q.id,labels,parts});
+      items.push({id:row.printOccurrence||q.id,labels,parts});
     }
     if(options.answers&&q.solution&&(q.solution.text||q.solution.doc)){
       const label=[doc.title,'원문 '+q.number+'번',options.serial?'문항 '+seq:''].filter(Boolean).join(' · ');
-      const entry={id:'answer-'+q.id,full:true,labels:[{role:'source',text:label}],parts:[]};
+      const entry={id:'answer-'+(row.printOccurrence||q.id),full:true,labels:[{role:'source',text:label}],parts:[]};
       if(q.solution.text)entry.labels.push({role:'memo',text:q.solution.text});
       if(q.solution.doc){
         const linked=docs.get(q.solution.doc);
@@ -261,6 +262,6 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   const ctx=document.createElement('canvas').getContext('2d');
   const measure=(text,size)=>{ctx.font=size+'px '+printFont;return ctx.measureText(text).width};
   const references=options.serial?unique.map((r,i)=>(i+1)+' = '+[r.doc.year,r.doc.exam,r.doc.title,bookletLabel(r.doc.form),'원문 '+r.question.number+'번'].filter(Boolean).join(' · ')).join('\n'):'';
-  const questionOrder=unique.map(r=>({doc:r.doc.id,number:r.question.number}));
+  const questionOrder=unique.map(r=>({doc:r.doc.id,number:r.question.number,...(r.printOccurrence?{occurrence:r.printOccurrence,wrongDay:r.wrongDay||'',wrongSession:r.wrongSession||''}:{})}));
   return {options,plan:planWorkbook(items,options,measure),questionCount:unique.length,questionOrder,references};
 }
