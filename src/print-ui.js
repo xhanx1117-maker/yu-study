@@ -18,7 +18,7 @@ function select(id,values,current){
   return '<select id="'+id+'">'+Object.entries(values).map(([key,name])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+name+'</option>').join('')+'</select>';
 }
 
-export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,wrongPeriods=false,resources}={}){
+export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,wrongPeriods=false,resources,keepOnOutput=false}={}){
   const excluded=rows.filter(row=>materialKind(row.doc)!=='문제지').length;
   rows=rows.filter(row=>materialKind(row.doc)==='문제지');
   if(!rows.length)return notice(excluded?'현재 선택에는 순수 문제지 문항이 없습니다.':'출력할 문항이 없습니다.');
@@ -151,13 +151,24 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result').innerHTML='<div class="row"><button id="proof-prev">이전 쪽</button><span id="proof-page"></span><button id="proof-next">다음 쪽</button></div>'+
         '<div id="proof-canvas" class="proof"></div><div class="row"><button id="pdfsave" class="primary">PDF 파일 저장</button><button id="pdfshare">공유</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>';
+      let keeping;
+      async function keepForGrading(){
+        if(!keeping){
+          const {storeWorksheet}=await import('./worksheet-ui.js');
+          keeping??=storeWorksheet(title,file,book.questionOrder).catch(error=>{keeping=null;throw error});
+        }
+        await keeping;
+        const button=$('#proof-keep',section);if(button&&readyFile===file){button.disabled=true;button.textContent=keepOnOutput?'보관됨 · 출력 번호로 채점':'보관됨 · 맞춤 문제지에서 채점'}
+      }
       const log=async()=>{
+        if(keepOnOutput)await keepForGrading();
         if(!saveSettings)return;
         const {resourcesFor}=await import('./resource-store.js'),r=await resourcesFor(archive),docs=new Map(archive.documents.map(d=>[d.id,d]));
         const ids=book.questionOrder.flatMap(q=>{const p=r.paperFor(docs.get(q.doc));return [q.doc+'#'+q.number,...(p?[p.id+'-Q'+q.number]:[])]});
         await logOutput('문제지',book.questionOrder.length,book.questionOrder.map(q=>docs.get(q.doc)?.subject),ids);
       };
       $('#pdfpreview').href=url;on('pdfsave',async()=>{download(file,file.name);await log()});on('pdfshare',async()=>{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else download(file,file.name);await log()});
+      if(keepOnOutput)$('#pdfpreview').addEventListener('click',()=>keepForGrading().catch(error=>notice(error.message,'error')));
       if(saveSettings){
         $('#proof-result .row:last-child',section).insertAdjacentHTML('beforeend','<button id="proof-keep">재출력·채점용으로 보관</button><button id="proof-key">정답표 PDF</button><button id="proof-notes">문항·선지 해설 PDF</button>');
         const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder},new Map(archive.documents.map(d=>[d.id,d])),type)};
@@ -166,8 +177,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         on('proof-keep',async()=>{
           const button=$('#proof-keep',section);button.disabled=true;
           try{
-            const {storeWorksheet}=await import('./worksheet-ui.js');
-            await storeWorksheet(title,file,book.questionOrder);button.textContent='보관됨 · 맞춤 문제지에서 채점';
+            await keepForGrading();
           }catch(error){button.disabled=false;throw error}
         });
       }

@@ -47,11 +47,14 @@ try{
     fire('touchstart',4,80);fire('touchmove',4+dx,80+dy);fire('touchend',4+dx,80+dy,true);
   },{dx,dy});
   await nav('자료실');assert.equal(await page.locator('[data-doc]').count(),3);
-  await page.locator('[data-kind="해설지"]').click();assert.equal(await page.locator('[data-doc]').count(),1);
-  await page.locator('[data-kind="정답지"]').click();await page.locator('[data-lib-sub="행정학"]').click();
+  assert.equal(await page.locator('#kind-tabs,#file-kind').count(),0);
+  const card=page.locator('[data-card="paper"]');assert.deepEqual(await card.locator('.material-actions button').allTextContents(),['문제지','정답','해설','더보기']);
+  await card.locator('[data-card-more]').click();await page.locator('#modal [data-save-paper]').waitFor();await page.locator('#modal form button').click();
+  await page.locator('.library-management>summary').click();await click('manage-originals');await page.locator('#file-kind').selectOption('해설지');assert.equal(await page.locator('[data-doc]').count(),1);
+  await page.locator('#file-kind').selectOption('정답지');await page.locator('[data-lib-sub="행정학"]').click();
   assert.deepEqual(await page.locator('[data-doc]').evaluateAll(bs=>bs.map(b=>b.dataset.doc)),['key']);
   await click('scope-back');await page.locator('[data-lib-sub=""][aria-pressed=true]').waitFor();
-  assert.equal(await page.locator('[data-kind="정답지"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#file-kind').count(),0);
   // Re-selecting a primary tab keeps the same input element and history entry.
   const sameTab=await page.evaluate(()=>{const field=document.querySelector('#query'),at=history.state.at;
     document.querySelector('nav [aria-current]').click();return field===document.querySelector('#query')&&!field.closest('[inert]')&&history.state.at===at});
@@ -71,9 +74,8 @@ try{
   const staleInteractive=await page.locator('#query').evaluate(el=>{el.focus();return document.activeElement===el});
   if(staleInteractive)await page.locator('#query').fill('보존되어야 할 입력');
   await page.evaluate(()=>{window.releaseLibraryRead();delete window.releaseLibraryRead});
-  await heading('오답노트');await nav('자료실');
-  await page.locator('[data-kind="정답지"][aria-pressed=true]').waitFor();
-  await page.locator('[data-kind="문제지"]').click();
+  await heading('오답노트');await page.locator('nav').getByRole('button',{name:'자료실',exact:true}).click();
+  await heading('자료실');assert.equal(await page.locator('#file-kind').count(),0);
   assert.equal(staleInteractive,false,'Stale library accepted input before remount; remaining value: '+await page.locator('#query').inputValue());
   await page.locator('[data-lib-sub="행정법"]').click();await page.locator('#query').fill('가상 행정법');
   await page.waitForFunction(()=>document.querySelectorAll('[data-card]').length===1);
@@ -94,12 +96,12 @@ try{
   await page.locator('[data-detail="paper#2"]').click();await click('goto-solution');await heading(sol.title);await loaded();
   assert.equal(await page.locator('#pg').inputValue(),'2');await click('view-back');await page.locator('#modal #goto-original').waitFor();
   await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
-  await nav('자료실');assert.equal(await page.locator('#query').inputValue(),'가상 행정법');await click('clear-quick-library');await click('library-edit');await page.locator('[data-select="old"]').check();await click('edit-selected');
+  await page.locator('nav').getByRole('button',{name:'자료실',exact:true}).click();await heading('자료실');assert.equal(await page.locator('#query').inputValue(),'가상 행정법');await click('clear-quick-library');await click('library-edit');await page.locator('[data-select="old"]').check();await click('edit-selected');
   await page.locator('#bulk-kind').selectOption('해설지');page.once('dialog',d=>d.accept());await click('apply-batch');
   await page.waitForFunction(()=>!document.querySelector('#modal').open);
   let a=await snapshot();assert.equal(a.documents.find(d=>d.id==='old').hash,wrong.hash);assert.equal(a.questions.find(q=>q.doc==='old').memo,'보존');assert.equal(a.events.length,2);
   await click('trash');await heading('자료실 휴지통');await swipe(125,5);await heading('자료실');
-  await click('trash');await nav('자료실');await heading('자료실');assert.equal(await page.locator('[data-kind="문제지"]').getAttribute('aria-pressed'),'true');
+  await click('trash');await page.locator('nav').getByRole('button',{name:'자료실',exact:true}).click();await heading('자료실');assert.equal(await page.locator('#file-kind').count(),0);
   await click('trash');await click('empty-library-trash');await click('stop-purge');
   assert.equal((await snapshot()).documents.length,s.documents.length);
   await click('empty-library-trash');
@@ -128,14 +130,14 @@ try{
   await page.locator('#bulk-files').setInputFiles({name:'연습.zip',mimeType:'application/zip',buffer:await zip.generateAsync({type:'nodebuffer'})});
   await page.locator('#bulk-register').waitFor();assert.match(await page.locator('#modal').innerText(),/해설지 2/);await click('bulk-register');await click('bulk-library');
   const imported=(await snapshot()).documents.find(d=>d.title.includes('추가'));assert.equal(imported.type,'문제·해설 혼합');assert.equal(imported.analysisState,'off');
-  await page.locator('[data-kind="해설지"][aria-pressed=true]').waitFor();
+  await page.locator('#file-kind').waitFor();assert.equal(await page.locator('#file-kind').inputValue(),'해설지');
   const mixed=(await snapshot()).documents.find(d=>d.title==='행정학_시험지');assert.equal(mixed.type,'문제·해설 혼합');assert.equal(mixed.analysisState,'off');
   async function single(name,tag,override){
     await nav('홈');await page.locator('#pdf-files').setInputFiles({name,mimeType:'application/pdf',buffer:Buffer.concat([await appended.save(),Buffer.from('\n%'+tag)])});
     await page.locator('#add').waitFor();
     if(override){await page.locator('#type').selectOption('정답지');await page.locator('#title').fill('직접 수정한 정답표')}
     await click('add');await page.locator('#modal').waitFor({state:'hidden'});
-    await page.locator('[data-kind="'+(override?'정답지':'해설지')+'"][aria-pressed=true]').waitFor();
+    await page.locator('#file-kind').waitFor();assert.equal(await page.locator('#file-kind').inputValue(),override?'정답지':'해설지');
     return (await snapshot()).documents.find(d=>d.filename===name);
   }
   assert.equal((await single('2024_국가직9급_행정학.pdf','single')).type,'문제·해설 혼합');

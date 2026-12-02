@@ -110,7 +110,7 @@ try{
   }
 
   assert.deepEqual((await saved()).events,archive.events);
-  await page.getByRole('button',{name:'국어 자료 1 · 오답 1'}).click();
+  const koreanShelf=page.getByRole('button',{name:'국어',exact:true});assert.equal(await koreanShelf.locator('small').count(),0);await koreanShelf.click();
   await page.locator('.library-filters > summary').click();
   await page.locator('#year').selectOption('2023');
   const english=await pdfFile('2026 영어.pdf','1. New question','');
@@ -222,13 +222,13 @@ try{
   assert.equal(await page.locator('.library-management').getAttribute('open'),null);
   const filtered=page.locator('.material-card').filter({hasText:'2026 지방직 9급 행정학'});
   assert.equal(await filtered.locator('strong').textContent(),'2026 지방직 9급 행정학');
-  await filtered.getByRole('button',{name:'연도: 2026 필터 적용',exact:true}).click();
+  await page.locator('#year').selectOption('2026');
   assert.equal(await page.locator('#year').inputValue(),'2026');
   assert.equal(await page.locator('.material-card').count(),2);
-  await filtered.getByRole('button',{name:'시험: 지방직 9급 필터 적용',exact:true}).click();
+  await page.locator('#exam').selectOption('지방직 9급');
   assert.equal(await page.locator('#exam').inputValue(),'지방직 9급');
   assert.equal(await page.locator('.material-card').count(),1);
-  assert.match(await page.locator('#library-result-count').textContent(),/2026년.*지방직 9급.*1건/);
+  assert.match(await page.locator('#library-result-count').textContent(),/2026년.*지방직 9급.*시험지 1개/);
   for(const [width,height] of [[390,844],[834,1194]]){
     await page.setViewportSize({width,height});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -236,8 +236,9 @@ try{
     if(process.env.YU_UX_CAPTURE)await page.screenshot({path:process.env.YU_UX_CAPTURE+'-'+width+'.png',fullPage:true});
   }
   const ready=page.waitForEvent('download');
-  await filtered.getByRole('button',{name:'원본 PDF 저장',exact:true}).click();
-  const savedPdf=await ready;
+  await filtered.locator('[data-card-more]').click();
+  await page.locator('#modal [data-save-paper]').click();
+  const savedPdf=await ready;await page.locator('#modal form button').click();
   // WebKit may replace spaces in its download suggestion; the stored name stays unchanged.
   const downloadName=savedPdf.suggestedFilename();
   assert.ok(downloadName===name||engine==='webkit'&&downloadName===name.replaceAll(' ','_'),downloadName);

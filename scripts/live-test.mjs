@@ -100,6 +100,17 @@ try{
   assert.equal(registration.scope,url);
   assert.equal(registration.script,url+'sw.js');
   await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+  step('published version, network update check and apply with no pending release');
+  const release=await (await context.request.get(new URL('version.json',url).href)).json();
+  const loadedBuild=await page.locator('meta[name="yu-study-build"]').getAttribute('content');
+  assert.equal(await page.locator('meta[name="yu-study-version"]').getAttribute('content'),version);
+  assert.deepEqual(release,{version,build:loadedBuild});
+  await page.getByRole('button',{name:'설정',exact:true}).click();
+  for(const id of ['check-update','apply-update']){
+    await page.locator('#'+id).click();
+    await page.waitForFunction(()=>document.querySelector('#update-result')?.dataset.state==='current');
+    assert.ok((await page.locator('#update-result').innerText()).includes('v'+version));
+  }
   step('offline relaunch and study report');
   await context.setOffline(true);
   const offline=await page.reload();
@@ -159,8 +170,30 @@ try{
   await page.waitForFunction(()=>document.querySelector('#scan-counts')?.textContent.includes('분석 완료 1'));
   await page.locator('#bulk-library').click();
   await page.waitForFunction(()=>document.querySelectorAll('[data-doc]').length===2);
-  await page.locator('[data-kind="해설지"]').click();await page.getByText('표시할 자료가 없습니다.').waitFor();
-  await page.locator('[data-kind="문제지"]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-doc]').length===2);
+  assert.equal(await page.locator('#kind-tabs').count(),0);
+  await page.locator('.library-management>summary').click();await page.locator('#manage-originals').click();
+  await page.locator('#file-kind').selectOption('해설지');await page.getByText('표시할 자료가 없습니다.').waitFor();
+  await page.locator('#scope-back').click();await page.waitForFunction(()=>!document.querySelector('#file-kind')&&document.querySelectorAll('[data-doc]').length===2);
+  step('offline question search, selection and A4 output');
+  await page.locator('.library-filters > summary').click();
+  await page.locator('#lib-question').fill('offline archive');
+  await page.locator('#library-question-form button[type=submit]').click();
+  const hit=page.locator('.search-question');
+  await hit.locator('mark').waitFor();
+  assert.equal(await hit.count(),1);
+  assert.match(await page.locator('#library-result-count').innerText(),/시험지 1개 · 일치 문항 1개/);
+  await hit.locator('[data-search-check]').check();
+  await page.locator('#print-search-selection').click();
+  await page.locator('#make-proof').click();
+  await page.locator('#proof-canvas canvas').waitFor();
+  const sheetDownload=page.waitForEvent('download');
+  await page.locator('#pdfsave').click();
+  const saved=await PDFDocument.load(await readFile(await (await sheetDownload).path()));
+  const {width,height}=saved.getPage(0).getSize();
+  assert.equal(saved.getPageCount(),1);
+  assert.ok(Math.abs(width-595.28)<1&&Math.abs(height-841.89)<1);
+  await page.locator('#modal form button').click();
+  assert.ok(await hit.locator('[data-search-check]').isChecked());
   await page.getByRole('button',{name:'설정',exact:true}).click();
   assert.equal(await page.locator('main > footer').textContent(),'Made by Yuchan.');
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-weak').click();
@@ -169,7 +202,7 @@ try{
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
   await page.locator('#collect-total').waitFor();await page.locator('[data-workspace="legacy"]').click();await page.locator('#mock-sub').selectOption('all');assert.equal(await page.locator('#mock-sub').inputValue(),'all');
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({version,url,status:response.status(),registration,manifest,verified:['native PDF picker','local PDF storage','question extraction','wrong-answer record','offline reload','offline notebook rendering','subject tab','offline native Korean composition and committed search','offline detail backdrop tap','offline workbook preview','offline nested ZIP import, deduplication and question analysis','offline material role tabs and settings footer','subject-period diagnosis and four-subject mock configuration']}));
+  console.log(JSON.stringify({version,url,status:response.status(),registration,manifest,verified:['native PDF picker','local PDF storage','question extraction','wrong-answer record','offline reload','offline notebook rendering','subject tab','offline native Korean composition and committed search','offline detail backdrop tap','offline workbook preview','offline nested ZIP import, deduplication and question analysis','offline unified exam list, original file management and settings footer','subject-period diagnosis and four-subject mock configuration']}));
 }finally{
   await browser?.close();
   clearTimeout(deadline);

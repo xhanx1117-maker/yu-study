@@ -42,13 +42,30 @@ export async function verifyPrintCrops(resources,rows,signal){
 }
 export async function summaries(){return new Map((await entries(summaryPrefix)).map(v=>[v.hash,v]))}
 export async function fillSummaries(papers,map,active=()=>true){
-  const pending=papers.filter(p=>!map.has(p.contentHash));
-  for(let i=0;i<pending.length&&active();i+=6){
-    const batch=await Promise.all(pending.slice(i,i+6).map(async p=>{
-      try{return {hash:p.contentHash,...answerCoverage(await bankQuestions(p))}}catch{return {hash:p.contentHash,unreadable:true}}
-    }));
-    for(const item of batch)map.set(item.hash,item);
-    await transaction(['meta'],'readwrite',({meta})=>{for(const item of batch)if(!item.unreadable)meta.put(item,summaryPrefix+item.hash)});
+  const pending=[...new Map(papers.filter(p=>!map.has(p.contentHash)).map(p=>[p.contentHash,p])).values()];
+  for(let start=0;start<pending.length&&active();start+=48){
+    const visible=pending.slice(start,start+48);
+    // One readonly transaction for the displayed cards. The audit also calls
+    // this with a whole catalog, so bound the number of outstanding requests.
+    await transaction(['meta'],'readonly',({meta},read)=>{
+      for(const paper of visible)read(meta.get(summaryPrefix+paper.contentHash),stored=>{
+        if(stored&&(!stored.review||Number.isInteger(stored.present)))map.set(paper.contentHash,stored);
+      });
+    });
+    const missing=visible.filter(p=>!map.has(p.contentHash));
+    for(let i=0;i<missing.length&&active();i+=6){
+      const batch=await Promise.all(missing.slice(i,i+6).map(async p=>{
+        try{
+          const rows=await bankQuestions(p);
+          return {hash:p.contentHash,present:rows.filter(q=>q.answer).length,...answerCoverage(rows)};
+        }catch{return {hash:p.contentHash,unreadable:true}}
+      }));
+      for(const item of batch)map.set(item.hash,item);
+      const writes=batch.filter(item=>!item.unreadable);
+      if(writes.length)await transaction(['meta'],'readwrite',({meta})=>{
+        for(const item of writes)meta.put(item,summaryPrefix+item.hash);
+      });
+    }
   }
 }
 export async function verifyOrders(s,{scan=false,ids,active=()=>true,progress=()=>{}}={}){

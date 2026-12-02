@@ -39,7 +39,7 @@ try{
       await nav.click();const card=page.locator('.material-card'),title=card.locator('.material-title');
       await title.hover();await page.waitForFunction(()=>getComputedStyle(document.querySelector('.material-title')).transform.includes('-1)'));
       assert.equal(await card.evaluate(transform),'none');
-      const manage=card.getByRole('button',{name:'자료 관리'});await manage.hover();
+      const manage=card.getByRole('button',{name:'더보기',exact:true});await manage.hover();
       await page.waitForFunction(()=>getComputedStyle(document.querySelector('.material-title')).transform==='none');
       assert.equal(await card.evaluate(transform),'none');
       await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.matches(':focus-visible')),true);
@@ -53,7 +53,7 @@ try{
   const tablet=await start(true);
   try{
     const page=await setup(tablet),nav=page.getByRole('button',{name:'자료실',exact:true});
-    await nav.tap();const card=page.locator('.material-card'),title=card.locator('.material-title'),manage=card.getByRole('button',{name:'자료 관리'});
+    await nav.tap();const card=page.locator('.material-card'),title=card.locator('.material-title'),manage=card.getByRole('button',{name:'더보기',exact:true});
     await send(manage,'pointerdown');assert.ok(await manage.evaluate(el=>el.hasAttribute('data-pressed')));
     assert.equal(await card.evaluate(transform),'none');assert.equal(await title.evaluate(transform),'none');
     await send(manage,'pointermove',{clientY:76});assert.equal(await manage.getAttribute('data-pressed'),null);

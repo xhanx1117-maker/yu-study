@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const dist=path.join(root,'dist');
 export async function buildApp(portable=true){
+  const {version}=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
   if(portable) await rm(dist,{recursive:true,force:true});
   await mkdir(dist,{recursive:true});
   const copy=(from,to)=>cp(from,path.join(dist,to),{recursive:true});
@@ -48,18 +49,31 @@ export async function buildApp(portable=true){
   async function list(dir){let out=[];for(const e of await readdir(dir,{withFileTypes:true})){const f=path.join(dir,e.name);out.push(...(e.isDirectory()?await list(f):[path.relative(dist,f).split(path.sep).join('/')]));}return out;}
   await copy(path.join(mods,'pdf-lib/dist/pdf-lib.min.js'),'vendor/pdf-lib.min.js');
   await copy(path.join(mods,'pdf-lib/LICENSE.md'),'vendor/pdf-lib-LICENSE.txt');
-  const files=(await list(dist)).filter(x=>x!=='sw.js'&&!legacyIcons.includes(x)).sort();
-  const hash=createHash('sha256').update('verified-shell-v4').update(installShell.toString());
+  const files=(await list(dist)).filter(x=>x!=='sw.js'&&x!=='version.json'&&!legacyIcons.includes(x)).sort();
+  const hash=createHash('sha256').update('verified-shell-v4').update(version).update(installShell.toString());
   for(const f of files)hash.update(f).update(await readFile(path.join(dist,f)));
   const build=hash.digest('hex').slice(0,16),cache='yu-study-shell-'+build;
   const indexPath=path.join(dist,'index.html'),html=await readFile(indexPath,'utf8');
   const marker='<meta name="yu-study-build" content="'+build+'">';
-  await writeFile(indexPath,html.replace('</head>',marker+'</head>'));
+  const versionMarker='<meta name="yu-study-version" content="'+version+'">';
+  await writeFile(indexPath,html.replace('</head>',marker+versionMarker+'</head>'));
+  await writeFile(path.join(dist,'version.json'),JSON.stringify({version,build}));
   await writeFile(path.join(dist,'sw.js'),`const cache=${JSON.stringify(cache)}, files=${JSON.stringify(files)}.map(p=>new URL(p,self.registration.scope).href);
 const assets=new Set(files),indexURL=new URL('index.html',self.registration.scope).href;
 ${installShell.toString()}
 self.addEventListener('install',event=>event.waitUntil(installShell(cache,files,indexURL,${JSON.stringify(marker)})));
-self.addEventListener('message',e=>{if(e.data?.type==='APPLY_UPDATE')e.waitUntil((async()=>{const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});if(windows.filter(c=>c.url.startsWith(self.registration.scope)).length>1){e.ports[0]?.postMessage({applied:false});return}await self.skipWaiting();e.ports[0]?.postMessage({applied:true})})())});
+self.addEventListener('message',event=>{
+  const reply=event.ports[0];
+  if(event.data?.type==='SHELL_BUILD'){reply?.postMessage({build:${JSON.stringify(build)}});return}
+  if(event.data?.type!=='APPLY_UPDATE')return;
+  event.waitUntil((async()=>{
+    const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    if(clients.filter(client=>client.url.startsWith(self.registration.scope)).length>1){
+      reply?.postMessage({applied:false});return;
+    }
+    await self.skipWaiting();reply?.postMessage({applied:true});
+  })());
+});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(names=>Promise.all(names.filter(n=>n.startsWith('yu-study-shell-')&&n!==cache).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||!e.request.url.startsWith(self.registration.scope))return;const url=e.request.mode==='navigate'?new URL('index.html',self.registration.scope).href:e.request.url;if(assets.has(url))e.respondWith(caches.open(cache).then(c=>c.match(url)).then(r=>r||fetch(e.request)));});`);
   // Existing installation URLs still resolve, while the new shell caches each icon size once.

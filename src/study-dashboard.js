@@ -9,22 +9,21 @@ import {subjects,record} from './model.js';
 import {openStudyLog} from './study-ui.js';
 
 const metric=(value,label)=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>';
-export function homeWrongSummary(s,documents){
-  const docs=new Map(documents.map(d=>[d.id,d])),latest=new Map(),counts=new Map(),recentWrong=[];
+export function recentHomeWrong(s,documents){
+  const docs=new Map(documents.map(d=>[d.id,d])),latest=new Map(),recentWrong=[];
   for(const event of s.events){
     if(!latest.has(event.q)||event.date>latest.get(event.q))latest.set(event.q,event.date||'');
   }
   for(const question of s.questions){
     const doc=docs.get(question.doc);
     if(!doc||!latest.has(question.id))continue;
-    counts.set(doc.subject,(counts.get(doc.subject)||0)+1);
     const at=latest.get(question.id);
     if(recentWrong.length===3&&at<=recentWrong[2].at)continue;
     const before=recentWrong.findIndex(row=>row.at<at);
     recentWrong.splice(before<0?recentWrong.length:before,0,{doc,question,at});
     if(recentWrong.length>3)recentWrong.pop();
   }
-  return {recentWrong,counts};
+  return recentWrong;
 }
 export function homeOverview(log){
   const today=studyDay(new Date()),current=log.filter(r=>r.day===today);

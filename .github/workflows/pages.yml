@@ -122,12 +122,20 @@ jobs:
           YU_TEST_ENGINE=webkit node scripts/interaction-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome
+          YU_RELEASE_CAPTURE: ${{ runner.temp }}/release-screens
       - name: Check linked official resources, handouts and 25 screens
         run: |
           node scripts/resource-ui-test.mjs
           YU_TEST_ENGINE=webkit node scripts/resource-ui-test.mjs
         env:
           YU_BROWSER: /usr/bin/google-chrome
+          YU_RELEASE_CAPTURE: ${{ runner.temp }}/release-screens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yu-study-release-screens
+          path: ${{ runner.temp }}/release-screens/*.png
+          if-no-files-found: error
+          retention-days: 30
       - name: Verify theme volumes, shared booklet PDFs, serial grading and notebook controls in both engines
         run: |
           node scripts/theme-collection-test.mjs
@@ -218,6 +226,20 @@ jobs:
           YU_BROWSER: /usr/bin/google-chrome
           YU_PREVIOUS_VERSION: 0.15.0
           YU_PREVIOUS_DIST: deployed-v0150/dist
+      - uses: actions/checkout@v4
+        with:
+          ref: 79543e3a3975bf701e829d83383530e2e97843d7
+          path: deployed-v0160
+      - name: Upgrade an installed v0.16.0 archive and verify its original files in both engines
+        run: |
+          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v0160/node_modules
+          npm --prefix deployed-v0160 run build
+          node scripts/browser-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/browser-test.mjs
+        env:
+          YU_BROWSER: /usr/bin/google-chrome
+          YU_PREVIOUS_VERSION: 0.16.0
+          YU_PREVIOUS_DIST: deployed-v0160/dist
   performance:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

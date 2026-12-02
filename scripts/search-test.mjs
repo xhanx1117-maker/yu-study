@@ -148,7 +148,7 @@ try{
   await libField.fill('');await waitCount('[data-doc]',22);
   assert.equal(await transactions(),libReads);
 
-  await page.locator('[data-edit="d0"]').click();
+  await page.locator('[data-card="d0"] [data-card-more]').click();await page.locator('[data-edit="d0"]').click();
   await observeTextEdits('#title');await observeTextEdits('#tags');await observeTextEdits('#et');
   await page.locator('#apply').click();await page.locator('#modal').waitFor({state:'hidden'});
   await page.locator('#query').fill('한 b');await waitCount('[data-doc]',1);

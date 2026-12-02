@@ -1,8 +1,29 @@
 import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';const require=createRequire(import.meta.url);const {chromium,webkit}=require('playwright'),{PDFDocument,StandardFonts}=require('pdf-lib');
 const latest=path.resolve('dist'),previous=process.env.YU_PREVIOUS_DIST?path.resolve(process.env.YU_PREVIOUS_DIST):null;
-let upgrade=false;
-const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://localhost');if(u.pathname==='/observe-update.html'){res.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Update observer</title>');return}if(!u.pathname.startsWith('/yu-study/')){res.writeHead(404).end();return}const root=upgrade||!previous?latest:previous;const f=path.resolve(root,u.pathname.slice(10)||'index.html');if(!f.startsWith(root+path.sep)||!fs.existsSync(f)){res.writeHead(404).end();return}res.setHeader('Content-Type',({'.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.html':'text/html','.wasm':'application/wasm','.webmanifest':'application/manifest+json'})[path.extname(f)]||'application/octet-stream');if(path.basename(f)==='index.html'){const page=fs.readFileSync(f,'utf8');res.end(page.replace('</head>','<meta name="synthetic-client-tag" content="on"></head>'));return}if(upgrade&&!previous&&path.basename(f)==='sw.js'){res.end(fs.readFileSync(f,'utf8') .replace('yu-study-shell-','yu-study-shell-upgrade-'));return}fs.createReadStream(f).pipe(res)});
+let upgrade=false,releaseReply=null;
+const server=http.createServer((req,res)=>{
+  const url=new URL(req.url,'http://localhost');
+  if(releaseReply&&url.pathname==='/yu-study/version.json'){releaseReply(res);return}
+  if(url.pathname==='/observe-update.html'){
+    res.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Update observer</title>');return;
+  }
+  if(!url.pathname.startsWith('/yu-study/')){res.writeHead(404).end();return}
+  const root=upgrade||!previous?latest:previous;
+  const file=path.resolve(root,url.pathname.slice(10)||'index.html');
+  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)){res.writeHead(404).end();return}
+  const mime={'.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.json':'application/json',
+    '.html':'text/html','.wasm':'application/wasm','.webmanifest':'application/manifest+json'};
+  res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');
+  if(path.basename(file)==='index.html'){
+    const page=fs.readFileSync(file,'utf8');
+    res.end(page.replace('</head>','<meta name="synthetic-client-tag" content="on"></head>'));return;
+  }
+  if(upgrade&&!previous&&path.basename(file)==='sw.js'){
+    res.end(fs.readFileSync(file,'utf8').replace('yu-study-shell-','yu-study-shell-upgrade-'));return;
+  }
+  fs.createReadStream(file).pipe(res);
+});
 async function waitForStorage(page,test,arg){
   const deadline=Date.now()+30000;
   while(Date.now()<deadline){
@@ -59,6 +80,38 @@ assert.equal(before.original,before.archive.documents[0].hash);
 await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
 const oldCaches=await p.evaluate(async()=>(await caches.keys()).filter(k=>k.startsWith('yu-study-shell-')));assert.ok(oldCaches.length);
 if(previous)await p.getByText('기기 저장 · v'+(process.env.YU_PREVIOUS_VERSION||'0.4.1'),{exact:true}).waitFor();
+if(!previous){
+  // Hold one network check while exercising both controls and a settings remount.
+  let releaseResponse,requests=0;
+  const requestReceived=new Promise(resolve=>{releaseReply=res=>{requests++;releaseResponse=res;resolve()}});
+  await p.locator('#check-update').click();
+  await requestReceived;
+  assert.equal(await p.locator('#update-result').getAttribute('data-state'),'checking');
+  assert.ok(await p.locator('#apply-update').isDisabled());
+  await p.getByRole('button',{name:'홈',exact:true}).click();
+  await p.getByRole('button',{name:'설정',exact:true}).click();
+  assert.ok(await p.locator('#check-update').isDisabled());
+  releaseResponse.end(fs.readFileSync(path.join(latest,'version.json')));
+  const state=kind=>p.waitForFunction(kind=>document.querySelector('#update-result')?.dataset.state===kind,kind);
+  await state('current');assert.equal(requests,1);releaseReply=null;
+  releaseReply=res=>res.writeHead(503).end();
+  await p.locator('#check-update').click();await state('check-error');
+  assert.match(await p.locator('#update-result').innerText(),/503/);
+  releaseReply=res=>res.end(JSON.stringify({build:'1212121212121212',version:'99.0.0'}));
+  await p.locator('#check-update').click();await state('pending');
+  releaseReply=null;
+  const marker=p.locator('meta[name="yu-study-build"]'),originalBuild=await marker.getAttribute('content');
+  await marker.evaluate(node=>{node.content='older-document'});
+  await p.locator('#check-update').click();await state('ready');
+  await marker.evaluate((node,value)=>{node.content=value},originalBuild);
+  await p.locator('#apply-update').click();await state('current');
+  await context.setOffline(true);
+  try{
+    await p.waitForFunction(()=>!navigator.onLine);
+    await p.locator('#check-update').click();await state('offline');
+  }finally{await context.setOffline(false)}
+  console.log('PASS: delayed check, settings remount, HTTP failure, unprepared server build, apply with no update, offline check');
+}
 upgrade=true;
 await p.evaluate(async()=>{const reg=await navigator.serviceWorker.ready;await reg.update()});
 await waitForStorage(p,async()=>(await navigator.serviceWorker.getRegistration())?.waiting?.state==='installed');
@@ -97,6 +150,7 @@ const previousSchema=previous&&['0.4.1','0.6.1'].includes(process.env.YU_PREVIOU
 assert.equal(before.database,previousSchema);assert.equal(after.database,2);
 if(before.log)assert.deepEqual(after.log,before.log);
 assert.deepEqual(after.archive,before.archive);assert.equal(after.original,before.original);
+console.log('PASS: activated release and exact archive, original PDF hash and study history across restart');
 if(previous){
   await reopened.getByRole('button',{name:'오답노트',exact:true}).click();await reopened.locator('#study-log').click();
   await reopened.waitForFunction(()=>document.querySelector('#study-summary')?.textContent.includes('고유 오답 2문항'));

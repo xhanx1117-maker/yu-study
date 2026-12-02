@@ -60,6 +60,8 @@
   .home-actions{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:9px 0 20px;gap:0;border-bottom:1px solid var(--edge);padding-bottom:8px}
   .home-actions button,.home-actions button:first-child{padding:8px 2px;min-width:0;gap:5px;min-height:55px;flex-direction:column;font-size:13px;color:var(--ink);border:0;background:transparent}
   .home-actions svg{color:var(--accent)}
+  .subject-shelf{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(7.5rem,100%),1fr));gap:6px}
+  .subject-shelf button{justify-content:flex-start;min-height:44px;padding:8px 14px;font-weight:600}
   .grid{gap:7px}.card{min-height:62px;justify-content:center;gap:1px;background:var(--surface);border:1px solid var(--edge)}
   .card strong{font-size:16px}.card small{font-size:12px}.empty{color:var(--muted);padding:17px 12px;border:1px dashed var(--edge);border-radius:10px}
   #library-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-items:start;gap:10px;margin-top:14px}
@@ -67,9 +69,9 @@
   .material-title,.material-title:hover{color:var(--ink);background:transparent;border:0;align-items:flex-start;line-height:1.42;min-width:0}
   .material-title strong{font-size:16px;overflow-wrap:anywhere}.material-title small{font-size:12px;color:var(--muted)}
   .material-card [data-favorite]{flex:none;width:44px;min-height:44px;padding:0}
-  .material-actions{gap:2px 6px;border-top:1px solid var(--edge);margin-top:8px;padding-top:2px}
-  .material-actions button{font-size:12px;padding:3px 3px;background:transparent;border:0;color:var(--accent);min-height:44px}
-  .material-actions button:disabled,.resource-missing{color:var(--muted);font-size:12px}.material-actions [data-edit]{margin-left:auto;color:var(--muted)}
+  .material-actions{gap:2px 4px;margin-top:2px;padding:0}
+  .material-actions button{font-size:.83rem;font-weight:550;line-height:1.2;padding:4px 7px;background:transparent;border:0;color:var(--accent);min-height:44px;min-width:44px}
+  .material-actions button:disabled{opacity:.92;color:var(--muted)}.resource-missing{color:var(--muted);font-size:12px}.material-actions [data-card-more]{margin-inline-start:auto;color:var(--muted)}
   .material-actions .resource-missing{padding:3px}
   .workspace{align-items:start}.workspace>div:first-child>.row{margin:0 0 8px}.sheet{background:var(--soft);border:1px solid var(--edge);border-radius:8px}
   .workspace-tabs button,.workspace button{font-size:14px}.question-text{color:var(--ink)}

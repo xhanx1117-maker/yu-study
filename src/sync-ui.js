@@ -60,7 +60,7 @@ function offerFile(blob,name,detail){
 }
 export const readSyncStatus=()=>get('meta','drive:sync-state');
 export function syncTools(app,mergeFile,last){
-  const el=document.createElement('div');app.append(el);
+  const el=document.createElement('section');el.className='settings-group settings-sync';app.append(el);
   const pref=config();
   el.innerHTML='<h2>아이폰·아이패드 동기화</h2><details class="box" data-settings-panel="file-sync"><summary>파일 앱 · AirDrop</summary><ol><li>받는 기기에서 파일 목록을 저장해 보냅니다.</li><li>보내는 기기에서 그 목록을 선택해 변경분 ZIP을 만듭니다.</li><li>받는 기기에서 ZIP을 병합합니다.</li></ol><div class="row">'+action('sync-list','이 기기 파일 목록')+action('sync-delta','변경분 ZIP 만들기')+action('sync-records','기록만 내보내기')+action('sync-merge','받은 ZIP 병합')+'</div><p class="sub">두 기기의 원본이 같으면 학습 기록만 옮길 수 있어요.</p></details>'+
     '<details class="box" data-settings-panel="drive"><summary>Google Drive 동기화</summary><p>연결한 계정의 앱 전용 공간에 이 프로젝트의 PDF와 학습 기록을 저장합니다.</p>'+

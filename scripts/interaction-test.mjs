@@ -144,6 +144,17 @@ try{
   });
   assert.deepEqual(icons,[[192,192],[512,512],[180,180],[48,48]]);
   await page.emulateMedia({reducedMotion:'no-preference'});
+  const shelf=page.locator('.subject-shelf');
+  assert.deepEqual(await shelf.locator('button').allTextContents(),['국어','영어','행정법','행정학']);
+  assert.ok(await shelf.locator('button').first().evaluate(el=>el.getBoundingClientRect().height>=44));
+  await shelf.getByRole('button',{name:'행정법',exact:true}).click();
+  await page.locator('#lib-subjects [data-lib-sub="행정법"][aria-pressed="true"]').waitFor();
+  await page.goBack();await page.locator('#home-search').waitFor();
+  await page.locator('#home-query').fill('국가직');
+  await page.locator('#home-search button').click();
+  await page.locator('#query').waitFor();
+  assert.equal(await page.locator('#query').inputValue(),'국가직');
+  await page.goBack();await page.locator('#home-search').waitFor();
   await inspectTabGestures(page);
   if(engine===chromium)await nativeTouchGesture(page);
   assert.deepEqual(errors,[]);

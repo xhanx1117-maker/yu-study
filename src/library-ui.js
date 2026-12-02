@@ -1,44 +1,34 @@
-import {kinds,materialIndex,materialKind,answerLabel,coversSubject,setMaterialType} from './materials.js';
-import {companionButtons,chooseVariant,coverage} from './material-ui.js';
+import {kinds,materialIndex,materialKind,coversSubject,setMaterialType} from './materials.js';
+import {chooseVariant,coverage} from './material-ui.js';
 import {subjects} from './model.js';
-import {gradeOf,bookletLabel} from './exam-identity.js';
-import {searchBook} from './bank-search.js';
-import {libraryQuestionMatches} from './library-question-search.js';
+import {gradeOf} from './exam-identity.js';
+import {searchLibraryQuestions} from './library-question-search.js';
+import {searchView} from './library-search-view.js';
+import {paperCard,cardDetails,answerButton,linkedCardGroup} from './library-card.js';
 import {paperDisplayTitle} from './library-labels.js';
-import {change,get,state} from './db.js';
+import {change,get} from './db.js';
 import {searchKey,bindSearch} from './search.js';
 import {esc,action,options,modal,notice,guard} from './ui.js';
 import {commonExams,studyStats} from './exam-catalog.js';
 import {changeDocumentSubject} from './notebook-model.js';
 import {download} from './backup.js';
 import {makeZip} from './archive-zip.js';
-import {resourceButtons,resourceAnswerTitle,showResource,showResourceAudit} from './resource-ui.js';
+import {showResource,showResourceAudit} from './resource-ui.js';
 import {fillSummaries} from './resource-store.js';
 
-const defaults={subject:'',year:'',exam:'',query:'',grade:'',question:'',questionDraft:null,trash:false,kind:'문제지',page:0,filterOpen:false};
+const defaults={subject:'',year:'',exam:'',query:'',grade:'',question:'',questionDraft:null,questionView:'questions',questionSelected:[],questionOnly:false,trash:false,files:false,kind:'문제지',page:0,filterOpen:false};
 const filters={...defaults};
-let beforeTrash;
+let beforeTrash,beforeFiles;
 export function leaveLibraryTrash(){if(filters.trash)restoreLibrary(beforeTrash?.view||defaults);return beforeTrash?.y||0}
 export function resetLibrary(subject='',kind='문제지'){
-  Object.assign(filters,defaults,{subject,kind});
+  beforeFiles=null;
+  Object.assign(filters,defaults,{subject,kind,files:kind!=='문제지'});
 }
 export const librarySnapshot=()=>({...filters});
 export function restoreLibrary(view){
   for(const key of Object.keys(defaults))filters[key]=view?.[key]??defaults[key];
-}
-export function paperCard(d,manage=false,group=null,inTrash=false,resources,counts,filterable=false,title=paperDisplayTitle(d)){
-  const id=esc(d.id),kind=materialKind(d),p=resources?.paperFor(d),notes=resources?.notesFor(d).size;
-  const meta=[...(title!==d.title?[]:[d.subject,d.year,d.exam]),d.form&&bookletLabel(d.form),d.date,d.round&&'제'+d.round+'회',kind==='정답지'?answerLabel(d):'',d.lawReview].filter(Boolean);
-  if(d.resourceOwner)return '<article class="item material-card" data-card="'+id+'"><button class="material-title" data-doc="'+id+'"><strong>'+esc(d.title)+'</strong><small>'+esc([d.subject,d.exam,d.form&&bookletLabel(d.form)].filter(Boolean).join(' · '))+'</small></button></article>';
-  const quickFilters=filterable?[[d.year,'연도'],[d.exam,'시험']].map(([value,label],i)=>value?'<button type="button" data-card-filter="'+(i?'exam':'year')+'" aria-label="'+esc(label+': '+value+' 필터 적용')+'">'+esc(value)+'</button>':'').join(''):'';
-  const original=filterable&&!d.bankOnly&&kind==='문제지'?'<button data-save-paper>원본 PDF 저장</button>':'';
-  const secondary=p||notes;
-  const groupActions=companionButtons(group,d.id,false,secondary?{answers:!!p,solutions:!!notes||!!d.bankOnly}:undefined);
-  const resourceActions=resources?resourceButtons(d,resources,counts,group):'';
-  return '<article class="item material-card" data-card="'+id+'"><div class="toolbar"><button class="material-title" data-doc="'+id+'"><strong>'+esc(title)+'</strong>'+(meta.length?'<small>'+esc(meta.join(' · '))+'</small>':'')+'</button>'+
-    (manage&&!inTrash&&!d.bankOnly?'<button data-favorite="'+id+'" aria-label="'+esc(d.title)+' 즐겨찾기" aria-pressed="'+!!d.favorite+'">'+(d.favorite?'★':'☆')+'</button>':'')+'</div>'+
-    (manage?'<div class="row material-actions">'+quickFilters+(inTrash?'<button data-restore-one="'+id+'">복원</button><button class="danger" data-purge-one="'+id+'">영구 삭제</button>':original+groupActions+resourceActions)+
-    (d.bankOnly?'':'<button data-edit="'+id+'">자료 관리</button>')+'</div>':'')+'</article>';
+  if(!filters.trash&&view?.files===undefined&&filters.kind!=='문제지')filters.files=true;
+  if(!filters.files&&!filters.trash)filters.kind='문제지';
 }
 export function spaceStats(s){
   const byHash=new Map(),bySubject=new Map();let bytes=0,keyBytes=0,unknown=0;
@@ -50,79 +40,95 @@ export function spaceStats(s){
   return {byHash,bySubject,bytes,keyBytes,unknown};
 }
 const pageSize=48,titleOrder=new Intl.Collator('ko',{numeric:true});
-function libraryCatalogue(s,resources,trash){
-  const papers=[...s.documents,...resources.virtual],index=materialIndex(papers);
-  const structured=papers.filter(d=>!d.deleted&&materialKind(d)==='문제지'&&!resources.aliases.has(d.id)).flatMap(d=>{
-    const p=resources.paperFor(d),notes=resources.notesFor(d).size;
-    return [[p,'answers','정답지','문항별 정답표'],[notes,'notes','해설지','문항별 해설']].filter(r=>r[0]).map(([,view,type,label])=>({
-      ...d,id:'resource-'+view+'-'+d.id,title:d.title+' · '+label,type,bankOnly:true,resourceOwner:d,resourceView:view
-    }));
-  });
-  const docs=[...papers,...structured],byId=new Map(docs.map(d=>[d.id,d]));
+function libraryCatalogue(s,resources,f){
+  const docs=[...s.documents,...resources.virtual];
+  let links;
+  const linkIndex=()=>links??=materialIndex(docs);
+  const hasCompanions=docs.some(d=>!d.deleted&&['정답지','해설지'].includes(materialKind(d)));
+  const byId=new Map(docs.map(d=>[d.id,d]));
+  const groupFor=id=>hasCompanions?linkedCardGroup(byId.get(id),resources,linkIndex()):null;
   const kindCounts=new Map(),subjectCounts=new Map(),years=new Set(),exams=new Set(s.examTypes),grades=new Set();
   const namedSubjects=[...new Set(['',...subjects,'통합','미분류'])];
-  const rows=docs.filter(d=>!!d.deleted===trash).map(d=>{
+  const rows=docs.filter(d=>!!d.deleted===f.trash&&(f.trash||(f.files?!d.bankOnly:materialKind(d)==='문제지'))).map(d=>{
     const label=paperDisplayTitle(d),kind=materialKind(d),year=String(d.year||''),grade=gradeOf(d.grade||d.exam)||gradeOf(d.title);
     if(year)years.add(year);if(d.exam)exams.add(d.exam);if(grade)grades.add(grade);
-    if(!resources.aliases.has(d.id)){
+    if(f.files||!resources.aliases.has(d.id)&&!resources.exactCopies.has(d.id)){
       const covered=namedSubjects.filter(sub=>coversSubject(d,sub));
       for(const group of [kind,'전체 자료']){
         kindCounts.set(group,(kindCounts.get(group)||0)+1);
         for(const sub of covered){const key=group+'|'+sub;subjectCounts.set(key,(subjectCounts.get(key)||0)+1)}
       }
     }
-    return {d,label,kind,year,grade,text:searchKey([label,d.title,d.filename,d.originalFilename,d.tags,d.agency,d.form].filter(Boolean).join(' '))};
+    const originals=f.files||f.trash?[d]:resources.originalsFor(d);
+    const names=originals.flatMap(doc=>[doc.title,doc.filename,doc.originalFilename,doc.tags]);
+    return {d,label,kind,year,grade,text:searchKey([label,...names,d.agency,d.form].filter(Boolean).join(' '))};
   });
   rows.sort((a,b)=>titleOrder.compare(b.year,a.year)||titleOrder.compare(a.d.exam||'',b.d.exam||'')||
     titleOrder.compare(a.label,b.label)||titleOrder.compare(a.d.title||'',b.d.title||'')||titleOrder.compare(a.d.id,b.d.id));
-  return {docs,byId,rows,index,kindCounts,subjectCounts,years,exams,grades};
+  return {docs,byId,rows,linkIndex,groupFor,kindCounts,subjectCounts,years,exams,grades};
 }
 export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,counts,openBank,checkpoint=()=>{},back}){
-  const f=filters,{docs,byId,rows,index,kindCounts,subjectCounts,years,exams,grades}=libraryCatalogue(s,resources,f.trash);
+  const f=filters,{docs,byId,rows,linkIndex,groupFor,kindCounts,subjectCounts,years,exams,grades}=libraryCatalogue(s,resources,f);
   const choices=(items,selected,reverse=false)=>{
     const values=new Set(items);if(selected)values.add(selected);
     const sorted=[...values].sort(titleOrder.compare);return reverse?sorted.reverse():sorted;
   };
   const advanced='<form id="library-question-form" class="row filters"><label>급수<select id="lib-grade">'+options(['전체 급수',...choices(grades,f.grade)],f.grade)+'</select></label>'+
-    '<label>문항 본문·선지<input id="lib-question" type="search" value="'+esc(f.questionDraft??f.question)+'"></label><button type="submit">문항 검색</button></form>';
-  app.innerHTML='<div class="toolbar catalog-heading"><h1>'+(f.trash?'자료실 휴지통':'자료실')+'</h1>'+action(f.trash?'trash-back':'scope-back',f.trash?'‹ 자료실':'‹ 뒤로')+'<div class="row">'+action('bring','자료 가져오기','primary')+action('library-edit','편집')+action('trash',f.trash?'자료실 보기':'휴지통')+'<details class="library-management"><summary>자료 관리 도구</summary><div class="row">'+action('resource-audit','연결 현황')+action('class-preview','분류 미리보기')+action('import-explanations','해설 가져오기')+action('convert-solutions','해설 PDF 변환')+action('inventory','보유 현황')+'</div></details>'+'</div></div>'+
-    '<div class="library-discover"><div id="kind-tabs" class="subject-tabs" aria-label="자료 유형"></div><div id="lib-subjects" class="subject-tabs" aria-label="자료 과목"></div>'+
+    (!f.trash&&!f.files?'<label>문항 본문·선지<input id="lib-question" type="search" value="'+esc(f.questionDraft??f.question)+'"></label><button type="submit">문항 검색</button>':'')+'</form>';
+  app.innerHTML='<div class="toolbar catalog-heading"><h1>'+(f.trash?'자료실 휴지통':f.files?'원본 파일 관리':'자료실')+'</h1>'+action(f.trash?'trash-back':'scope-back',f.trash||f.files?'‹ 자료실':'‹ 뒤로')+'<div class="row">'+action('bring','자료 가져오기','primary')+action('library-edit','편집')+action('trash',f.trash?'자료실 보기':'휴지통')+'<details class="library-management"><summary>자료 관리 도구</summary><div class="row">'+action('manage-originals','원본 파일 관리')+action('resource-audit','연결 현황')+action('class-preview','분류 미리보기')+action('import-explanations','해설 가져오기')+action('convert-solutions','해설 PDF 변환')+action('inventory','보유 현황')+'</div></details>'+'</div></div>'+
+    '<div class="library-discover">'+(f.files||f.trash?'<label>파일 유형<select id="file-kind">'+options(['전체 자료',...kinds,'기타 자료'],f.kind)+'</select></label>':'')+'<div id="lib-subjects" class="subject-tabs" aria-label="자료 과목"></div>'+
     '<div class="library-primary-filters"><label class="library-query">제목·태그 검색<input id="query" type="search" value="'+esc(f.query)+'" placeholder="예: 2026 지방직 9급 행정학"></label>'+
     '<label>시험 연도<select id="year">'+options(['전체 연도',...choices(years,f.year,true)],f.year)+'</select></label>'+
     '<label>시험 종류<select id="exam">'+options(['전체 시험',...choices(exams,f.exam)],f.exam)+'</select></label></div>'+
     '<details class="box library-filters" '+(f.filterOpen?'open':'')+'><summary>검색 조건</summary>'+advanced+'</details></div><div id="trash-actions" class="row"></div>'+
-    '<div id="library-batch" class="box" hidden></div><div class="row library-results-head"><p id="library-result-count" role="status" aria-atomic="true"></p>'+action('clear-quick-library','검색 조건 지우기')+'</div><div id="library-results"></div><div class="row" id="library-pages"></div>';
+    '<div id="library-batch" class="box" hidden></div><div class="row library-results-head"><p id="library-result-count" role="status" aria-atomic="true"></p>'+action('clear-quick-library','검색 조건 지우기')+'</div><div id="question-search-tools" hidden></div><div id="library-results"></div><div class="row" id="library-pages"></div>';
   const at=id=>app.querySelector('#'+id),results=at('library-results'),pages=at('library-pages'),tools=at('library-batch');
   let current=[],page=f.page,editing=false,selected=new Set(),drawId=0;
-  let questionHits=null,request=0,searchPending=false,searchError='';
+  let questionHits=null,request=0,searchPending=false,searchError='',missingText=0;
+  const questions=searchView({controls:at('question-search-tools'),results,pages,count:at('library-result-count'),filters:f,open,
+    detail:(doc,n)=>showResource(doc,'notes',open,n),redraw:()=>paint(),pageTo:value=>{page=value;paint()}});
+  let searchKeys;
   const matchesScope=({d,year,grade})=>(!f.year||f.year===year)&&(!f.exam||f.exam===d.exam)&&(!f.grade||f.grade===grade)&&coversSubject(d,f.subject);
   async function findQuestions(reset){
     const token=++request;
     const active=()=>results.isConnected&&token===request;
-    searchPending=!!f.question;searchError='';questionHits=null;
+    searchPending=!!f.question&&!f.trash&&!f.files;searchError='';questionHits=null;questions.hide();
     if(!searchPending){draw(reset);return}
     tabs();
     if(reset)page=0;
     at('library-result-count').textContent='저장된 문항을 검색하는 중…';
     results.replaceChildren();pages.replaceChildren();
     try{
-      const list=rows.filter(row=>row.kind==='문제지'&&!resources.aliases.has(row.d.id)&&matchesScope(row)).map(row=>row.d);
-      const found=await libraryQuestionMatches(list,s,resources,f.question,active,searchBook,d=>get('meta','auto-regions:'+d.id+':'+d.hash));
+      const list=rows.filter(row=>row.kind==='문제지'&&!resources.aliases.has(row.d.id)&&!resources.exactCopies?.has(row.d.id));
+      const [{bankQuestions},{fileKeys},{transaction}]=await Promise.all([import('./official-bank.js'),import('./collection-store.js'),import('./db.js')]);
+      searchKeys??=Promise.all([fileKeys(),transaction(['meta'],'readonly',({meta},read,done)=>read(meta.getAllKeys(IDBKeyRange.bound('auto-regions:','auto-regions:\\uffff')),done))])
+        .then(([files,regions])=>({files:new Set(files),regionKeys:new Set(regions)})).catch(error=>{searchKeys=null;throw error});
+      const {files,regionKeys}=await searchKeys;
+      const found=await searchLibraryQuestions(list.map(r=>r.d),s,resources,f.question,{active,files,regionKeys,loadBook:bankQuestions,
+        selected:f.questionSelected,scope:new Set(list.filter(matchesScope).map(r=>r.d.id)),loadRegions:d=>get('meta','auto-regions:'+d.id+':'+d.hash)});
       if(active())questionHits=found;
-    }catch(e){if(active()){questionHits=new Map();searchError='문항 검색을 완료하지 못했습니다. '+e.message}}
+    }catch(e){if(active()){questionHits={hits:new Map(),byId:new Map(),unindexed:new Map()};searchError='문항 검색을 완료하지 못했습니다. '+e.message}}
     if(active()){searchPending=false;draw(reset)}
   }
   const advancedForm=at('library-question-form');
-  at('lib-question').oninput=e=>{f.questionDraft=e.target.value===f.question?null:e.target.value};
+  const bodyInput=at('lib-question');let composing=false;
+  if(bodyInput){
+    bodyInput.oncompositionstart=()=>{composing=true};bodyInput.oncompositionend=()=>{composing=false};
+    bodyInput.onkeydown=e=>{if(e.key==='Enter'&&(composing||e.isComposing||e.keyCode===229))e.preventDefault()};
+    bodyInput.oninput=e=>{f.questionDraft=e.target.value===f.question?null:e.target.value};
+  }
   advancedForm.onsubmit=e=>{
-    e.preventDefault();checkpoint();f.question=at('lib-question').value.trim();f.questionDraft=null;findQuestions(true);
+    e.preventDefault();if(!bodyInput||composing)return;
+    checkpoint();if(f.question!==bodyInput.value.trim()){f.questionView='questions';f.questionOnly=false}
+    f.question=bodyInput.value.trim();f.questionDraft=null;findQuestions(true);
   };
   at('convert-solutions').onclick=guard(async()=>{const {batchCommentary}=await import('./explanation-batch.js');await batchCommentary()});
   at('import-explanations').onclick=guard(async()=>{const {openPersonalImport}=await import('./personal-ui.js');await openPersonalImport()});
   at('clear-quick-library').onclick=guard(()=>{
-    checkpoint();const {kind,trash,filterOpen}=f;
-    Object.assign(f,defaults,{kind,trash,filterOpen});return refresh();
+    checkpoint();const {kind,trash,files,filterOpen}=f;
+    Object.assign(f,defaults,{kind,trash,files,filterOpen});return refresh();
   });
+  at('manage-originals').onclick=guard(()=>{if(f.files)return;beforeFiles={view:librarySnapshot(),y:window.scrollY};checkpoint();Object.assign(f,defaults,{files:true,kind:'전체 자료'});return refresh()});
   at('resource-audit').onclick=guard(()=>showResourceAudit(refresh));
   at('class-preview').onclick=guard(async()=>{const {previewClassifications}=await import('./classification-review-ui.js');return previewClassifications(edit)});
   const trashActions=at('trash-actions');
@@ -130,12 +136,9 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   let paintedTabs;
   function tabs(){
     const scopeBack=at('scope-back');
-    if(scopeBack)scopeBack.hidden=!(f.kind!=='문제지'||f.subject||f.year||f.exam||f.query||f.grade||f.question||f.filterOpen);
+    if(scopeBack)scopeBack.hidden=!(f.files||f.kind!=='문제지'||f.subject||f.year||f.exam||f.query||f.grade||f.question||f.filterOpen);
     const tabState=[f.kind,f.subject].join('|');
     if(tabState===paintedTabs)return;paintedTabs=tabState;
-    const types=f.trash?['전체 자료',...kinds]:[...kinds];
-    if(kindCounts.has('기타 자료')||f.kind==='기타 자료')types.push('기타 자료');
-    at('kind-tabs').innerHTML=types.map(k=>'<button data-kind="'+k+'" aria-pressed="'+(k===f.kind)+'">'+k+' '+(kindCounts.get(k)||0)+'</button>').join('');
     const visibleSubjects=new Set(['',...subjects]);
     for(const sub of ['통합','미분류',f.subject])if(sub&&(sub===f.subject||subjectCounts.has(f.kind+'|'+sub)))visibleSubjects.add(sub);
     at('lib-subjects').innerHTML=[...visibleSubjects].map(sub=>'<button data-lib-sub="'+esc(sub)+'" aria-pressed="'+(sub===f.subject)+'">'+esc(sub||'전체')+' '+(subjectCounts.get(f.kind+'|'+sub)||0)+'</button>').join('');
@@ -158,7 +161,8 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     if(b.id==='resume-purge')return purge();
     if(b.id==='cancel-pending'){await (await import('./trash-ui.js')).cancelPending(journal.id);return refresh()}
   });
-  at('kind-tabs').onclick=e=>{const b=e.target.closest('[data-kind]');if(!b||b.dataset.kind===f.kind)return;checkpoint();f.kind=b.dataset.kind;draw()};
+  const fileKind=at('file-kind');
+  if(fileKind)fileKind.onchange=e=>{f.kind=e.target.value;draw()};
   at('lib-subjects').onclick=e=>{const b=e.target.closest('[data-lib-sub]');if(!b||b.dataset.libSub===f.subject)return;checkpoint();f.subject=b.dataset.libSub;findQuestions(true)};
   const filterPanel=app.querySelector('.library-filters');
   filterPanel.querySelector('summary').addEventListener('click',()=>{if(!filterPanel.open)checkpoint()});
@@ -170,28 +174,37 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   }
   function resultCard({d,label}){
     const selectable=editing||f.trash;
-    const card=paperCard(d,true,index.groupFor(d.id),f.trash,resources,counts,!selectable,label);
+    const card=paperCard(d,groupFor(d.id),f.trash,resources,counts,label);
     if(selectable)return '<div class="library-pick"><input type="checkbox" aria-label="'+esc(d.title)+' 선택" data-select="'+esc(d.id)+'" '+(selected.has(d.id)?'checked':'')+'>'+card+'</div>';
     if(!questionHits)return card;
     const owner=(d.resourceOwner||d).id;
-    const hits=questionHits.get(owner).map(n=>'<button data-hit-doc="'+esc(owner)+'" data-hit-number="'+n+'">'+n+'번</button>').join('');
+    const hits=questionHits.hits.get(owner).map(({number:n})=>'<button data-hit-doc="'+esc(owner)+'" data-hit-number="'+n+'">'+n+'번</button>').join('');
     return '<div>'+card+'<div class="row lib-question-hits" aria-label="일치한 문항">'+hits+'</div></div>';
   }
   function paint(){
+    let searchLabel='';
+    if(questionHits&&!editing&&!searchError){
+      const display=questions.render(questionHits,current,page,value=>{page=f.page=value},missingText);searchLabel=display.prefix;
+      at('clear-quick-library').hidden=false;
+      if(!display.papers){drawId++;editBar();trashBar();return}
+    }else questions.hide();
     const max=Math.max(1,Math.ceil(current.length/pageSize));page=Math.max(0,Math.min(page,max-1));
     f.page=page;const slice=current.slice(page*pageSize,(page+1)*pageSize);
     const scope=[f.subject,f.year&&f.year+'년',f.exam,f.grade,f.query.trim(),f.question].filter(Boolean);
     const filterApplied=scope.length>0;
-    const label=(scope.length?scope.join(' · ')+'  |  ':'')+current.length+'건'+(max>1?' · '+(page+1)+' / '+max+'쪽':'');
+    const label=(scope.length?scope.join(' · ')+'  |  ':'')+(searchLabel||(f.files||f.trash?'파일 ':'시험지 ')+current.length+'개')+(max>1?' · '+(page+1)+' / '+max+'쪽':'');
     const count=at('library-result-count');if(count.textContent!==(searchError||label))count.textContent=searchError||label;
     at('clear-quick-library').hidden=!filterApplied;
     results.innerHTML=slice.length?slice.map(resultCard).join(''):'<p class="empty">'+(filterApplied?'현재 조건에 맞는 자료가 없습니다. 검색어를 줄이거나 조건을 지워 보세요.':'표시할 자료가 없습니다.')+'</p>';
     const token=++drawId,pending=slice.map(r=>resources.paperFor(r.d)).filter(p=>p&&!counts.has(p.contentHash));
     if(pending.length)fillSummaries(pending,counts,()=>results.isConnected&&token===drawId).then(()=>{
       if(!results.isConnected||token!==drawId)return;
-      for(const button of results.querySelectorAll('[data-resource="answers"]')){
+      for(const button of results.querySelectorAll('[data-bank-key]')){
         const owner=byId.get(button.closest('[data-card]').dataset.card),paper=resources.paperFor(owner);
-        if(paper)button.textContent=resourceAnswerTitle(counts.get(paper.contentHash),paper.count||owner.count);
+        if(paper){
+          const resolved=answerButton(paper,counts.get(paper.contentHash),groupFor(owner.id)?.answers,resources.hasManualAnswers(owner));
+          if(!resolved.includes('data-bank-key'))button.outerHTML=resolved;
+        }
       }
     }).catch(e=>{if(results.isConnected)notice(e.message)});
     pages.innerHTML=max>1?'<span class="sub">'+(page+1)+' / '+max+'쪽</span>'+
@@ -201,8 +214,13 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   function draw(reset=true){
     tabs();if(searchPending)return;
     const needle=searchKey(f.query).trim();
-    current=rows.filter(row=>(editing?!row.d.bankOnly:!resources.aliases.has(row.d.id))&&
-      (f.kind==='전체 자료'||row.kind===f.kind)&&matchesScope(row)&&row.text.includes(needle)&&(!questionHits||questionHits.has((row.d.resourceOwner||row.d).id)));
+    missingText=0;
+    current=rows.filter(row=>(editing?!row.d.bankOnly:f.files||!resources.aliases.has(row.d.id)&&!resources.exactCopies.has(row.d.id))&&
+      (f.kind==='전체 자료'||row.kind===f.kind)&&matchesScope(row)&&row.text.includes(needle));
+    if(questionHits){
+      for(const row of current)missingText+=questionHits.unindexed.get(row.d.id)||0;
+      current=current.filter(row=>questionHits.hits.has(row.d.id));
+    }
     if(reset)page=0;selected.clear();paint();
   }
   const search=bindSearch(at('query'),value=>{if(!f.query&&value)checkpoint();f.query=value;draw()});
@@ -210,34 +228,40 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     checkpoint();f[key]=e.target.selectedIndex?e.target.value:'';findQuestions(true);
   };
   at('bring').onclick=guard(()=>bring());
-  at('inventory').onclick=guard(()=>inventory(f.subject));at('trash').onclick=guard(()=>{if(f.trash&&back)return back();beforeTrash={view:librarySnapshot(),y:window.scrollY};checkpoint();Object.assign(f,defaults,{trash:!f.trash,kind:f.trash?'문제지':'전체 자료'});return refresh()});at(f.trash?'trash-back':'scope-back').onclick=back;
+  at('inventory').onclick=guard(()=>inventory(f.subject));at('trash').onclick=guard(()=>{if(f.trash&&back)return back();beforeTrash={view:librarySnapshot(),y:window.scrollY};checkpoint();Object.assign(f,defaults,{trash:!f.trash,kind:f.trash?'문제지':'전체 자료'});return refresh()});at(f.trash?'trash-back':'scope-back').onclick=f.files&&!f.trash?guard(async()=>{
+    const previous=beforeFiles;restoreLibrary(previous?.view||defaults);beforeFiles=null;await refresh();window.scrollTo(0,previous?.y||0);
+  }):back;
   at('library-edit').onclick=()=>{editing=!editing;at('library-edit').textContent=editing?'편집 마침':'편집';selected.clear();draw(false)};
   pages.onclick=e=>{const b=e.target.closest('button');if(!b)return;page+=b.id==='list-next'?1:-1;paint();results.scrollIntoView({block:'start'})};
-  results.onchange=e=>{const id=e.target.dataset.select;if(!id)return;if(e.target.checked)selected.add(id);else selected.delete(id);editBar();trashBar()};
+  results.onchange=e=>{if(questions.checked(e.target))return;const id=e.target.dataset.select;if(!id)return;if(e.target.checked)selected.add(id);else selected.delete(id);editBar();trashBar()};
   results.onclick=guard(async e=>{
     const b=e.target.closest('button'),card=e.target.closest('[data-card]');
-    if(b?.dataset.hitDoc){const owner=byId.get(b.dataset.hitDoc);return showResource(owner,'notes',open,Number(b.dataset.hitNumber))}
+    if(b?.dataset.searchDetail||b?.dataset.searchOriginal||b?.dataset.searchCrop)return questions.click(b);
+    if(b?.dataset.hitDoc){const n=Number(b.dataset.hitNumber),hit=questionHits?.hits.get(b.dataset.hitDoc)?.find(h=>h.number===n);if(hit)return showResource(hit.detailDoc,'notes',open,n)}
     if(!card||e.target.closest('input,a'))return;
-    const id=card.dataset.card,d=byId.get(id),g=index.groupFor(id);
-    if(b?.dataset.cardFilter&&!editing){
-      const key=b.dataset.cardFilter,value=String(d[key]||'');
-      if(!value)return;
-      checkpoint();f[key]=f[key]===value?'':value;at(key).selectedIndex=0;
-      if(f[key])at(key).value=f[key];
-      findQuestions(true);at(key).focus({preventScroll:true});return;
+    const id=card.dataset.card,d=byId.get(id),g=groupFor(id);
+    function openLinked(target,owner=g?.paper?.id){
+      if(owner===d.id&&target!==d.id){
+        const parents=linkIndex().parents.get(target)||[];
+        const copies=resources.originalsFor(d);
+        owner=parents.find(p=>p.id===owner)?.id||parents.find(p=>copies.some(copy=>copy.id===p.id))?.id;
+      }
+      return open(target,owner);
     }
-    if(b?.dataset.cardFilter)return;
-    if(b?.hasAttribute('data-save-paper')){
-      const blob=await get('files',d.hash);
-      if(!blob)throw Error('이 기기에 원본 PDF가 없습니다.');
-      if(!results.isConnected)return;
-      download(blob,d.filename||d.title+'.pdf');return;
-    }
-    if(d.resourceOwner)return showResource(d.resourceOwner,d.resourceView,open);
+    if(b?.hasAttribute('data-card-more'))return cardDetails(d,g||linkIndex().groupFor(d.id),resources,{
+      open:openLinked,edit:()=>edit(s,d),read:()=>showResource(d,'notes',open),review:()=>coverage(linkIndex(),f.subject,refresh,d.id),
+      save:async(hash,name)=>{const blob=await get('files',hash);if(!blob)throw Error('이 기기에 원본 PDF가 없습니다.');download(blob,name)}
+    });
     if(b?.dataset.resource)return showResource(d,b.dataset.resource,open);
-    if(d.bankOnly&&(!b||b.dataset.doc||b.dataset.openMaterial===id))return openBank(resources.paperFor(d));
-    if(b?.dataset.linkReview)return coverage(index,f.subject,refresh,b.dataset.linkReview);
-    if(b?.dataset.edit)return edit(s,d);
+    if(b?.dataset.variants)return chooseVariant(g[b.dataset.variants],openLinked);
+    if(d.bankOnly&&(!b||b.dataset.doc||b.dataset.openMaterial===id)){
+      const paper=resources.paperFor(d);
+      if(!paper.pdfHash)return openBank(paper);
+      const {registerBankPaper}=await import('./official-bank.js');
+      const registered=await registerBankPaper(paper);
+      if(results.isConnected)return open(registered);
+      return;
+    }
     if(b?.dataset.restoreOne)return restoreIds(new Set([id]));
     if(b?.dataset.purgeOne)return purge([id]);
     if(b?.dataset.favorite){
@@ -245,8 +269,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
       d.favorite=value;
       b.textContent=value?'★':'☆';b.setAttribute('aria-pressed',String(value));return;
     }
-    if(b?.dataset.variants)return chooseVariant(g[b.dataset.variants],next=>open(next,g.paper?.id));
-    if(!f.trash&&!editing||b?.dataset.doc||b?.dataset.openMaterial)return open(b?.dataset.openMaterial||id,g?.paper?.id);
+    if(!f.trash&&!editing||b?.dataset.doc||b?.dataset.openMaterial)return openLinked(b?.dataset.openMaterial||id);
   });
   tools.onclick=guard(async e=>{
     const b=e.target.closest('button');if(!b)return;
@@ -277,7 +300,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   let mounted=true;
   if(resources.holds.size)import('./resource-store.js').then(({verifyOrders})=>verifyOrders(s,{active:()=>mounted})).then(r=>{if(mounted&&r.found)updated()}).catch(e=>{if(mounted)notice(e.message)});
   const ready=findQuestions(false);
-  const dispose=()=>{mounted=false;request++;app.removeEventListener('yu-leave-list',remember);window.removeEventListener('yu-study-resources-changed',updated);drawId++;app.ondrop=app.ondragover=null;search.dispose()};
+  const dispose=()=>{mounted=false;request++;questions.hide();app.removeEventListener('yu-leave-list',remember);window.removeEventListener('yu-study-resources-changed',updated);drawId++;app.ondrop=app.ondragover=null;search.dispose()};
   return Object.assign(dispose,{ready});
 }
 export function confirmTrash(docs,s){

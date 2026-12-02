@@ -48,8 +48,8 @@ try{
     const nav=()=>page.locator('nav').getByRole('button',{name:'자료실',exact:true}).click();
     metrics.libraryMs=await time(async()=>{await nav();await page.locator('[data-card]').first().waitFor()});
     assert.ok(await page.locator('[data-card]').count()<=48);
-    metrics.typeTabMs=await time(async()=>{await page.locator('[data-kind="해설지"]').click();await page.locator('[data-kind="해설지"][aria-pressed=true]').waitFor()});
-    await page.locator('[data-kind="문제지"]').click();
+    metrics.moreMs=await time(async()=>{await page.locator('[data-card-more]').first().click();await page.locator('#modal [data-save-paper]').waitFor()});
+    await page.locator('#modal form button').click();
     metrics.subjectTabMs=await time(async()=>{await page.locator('[data-lib-sub="행정법"]').click();await page.locator('[data-lib-sub="행정법"][aria-pressed=true]').waitFor()});
     metrics.searchMs=await time(async()=>{await page.locator('#query').fill('0000');await page.waitForFunction(()=>document.querySelectorAll('[data-card]').length===1)});
     const paper=docs[0],key=docs[1],sol=docs[2],loaded=()=>page.waitForFunction(()=>document.querySelector('.paper canvas')?.width>350);

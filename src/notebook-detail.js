@@ -124,7 +124,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
       cropArea.innerHTML=official?'<article class="question-read">'+official.parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t)+'</div>').join('')+'<ol>'+official.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol></article>':'<p class="question-text">'+esc(q.text)+'</p>';
     }
     const reading=section.querySelector('#detail-reading'),notes=[...(lookup.notesFor(doc).get(q.number)?.values()||[])];
-    reading.innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,doc.generatedItem),notes,explanationState(lookup,doc,group,solution));
+    reading.innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,doc.generatedItem),notes,explanationState(lookup,doc,group,solution),{parts:official?.parts,text:q.text||''});
     void paintReadingOriginal(reading,notes);
     const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,id=>openOriginal(id,q.number,doc.id),q.number)})};
     if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');

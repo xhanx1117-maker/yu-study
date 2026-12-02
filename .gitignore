@@ -20,6 +20,7 @@
 !src/interface.css
 !src/collection.css
 !src/interaction.css
+!src/library-search.css
 !scripts/*.mjs
 !scripts/build-official-bank.py
 !tests/*.mjs

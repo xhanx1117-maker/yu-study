@@ -13,7 +13,7 @@ const browser=await (webKit?webkit:chromium).launchPersistentContext('',{headles
 const target=process.env.YU_CAPTURE_DIR;
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const pdf=await fixturePaper(5),paperId='PRB-1234567890ABCDEF';
-const questions=['사업의 성과를 평가하는 지표를 고르시오.','정책 시행 전후의 변화를 비교할 때 확인할 요소는?','비교 집단을 활용하는 이유는?','조직 목표를 확인할 수 있는 지표는?','자료를 해석하는 방법으로 적절한 것은?'].map((t,i)=>({id:paperId+'-Q'+(i+1),number:i+1,parts:['',t,'','비교 조건을 확인한다.','측정값을 생략한다.','모든 환경이 같다고 가정한다.','측정 시점을 기록하지 않는다.',''],answer:'1',source:'가상 정답표',status:'공개 정답',warnings:[],group:'fixture-'+i}));
+const questions=['사업의 성과를 평가하는 지표를 고르시오.','정책 시행 전후의 변화를 비교할 때 확인할 요소는?','비교 집단을 활용하는 이유는?','조직 목표를 확인할 수 있는 지표는?','자료를 해석하는 방법으로 적절한 것은?'].map((t,i)=>({id:paperId+'-Q'+(i+1),number:i+1,parts:['',t,'','비교 조건을 확인한다.','측정값을 생략한다.','모든 환경이 같다고 가정한다.','측정 시점을 기록하지 않는다.',''],answer:'1',source:'가상 정답표',status:['공개 정답','공개 정답','공개 정답','가답안','검토 필요'][i],warnings:[],group:'fixture-'+i}));
 const raw=Buffer.from(JSON.stringify(questions));
 const p={id:paperId,examId:'EXM-2026-01',subjectCode:'01',subjectName:'행정학개론',subject:'행정학',year:'2026',exam:'국가직 9급',sourceExam:'가상 시험',form:'가',count:5,available:5,title:'2026 행정학 · 정책평가 연습',pdfHash:hash(pdf),contentHash:hash(raw),answerHash:''};
 const panels=['home','library','management','notebook','history','reader','grading','answers','explanations','weakness','worksheet','mock','cards','settings','sync','bank','target','notebook-filter','wrong-detail','library-trash','coverage','collection-sample','collection-all','mock-styles','backup'];
@@ -54,7 +54,10 @@ try{
         assert.equal(await page.locator('.correct-number').textContent(),'1');
         assert.deepEqual(await page.locator('.option-verdict b').allTextContents(),['O','X','X','X']);
         const note=page.locator('.reading-note');
-        assert.deepEqual(await note.evaluate(el=>[getComputedStyle(el.querySelector('h3')).fontSize,getComputedStyle(el.querySelector('p')).fontSize,getComputedStyle(el.querySelector('.source-line')).fontSize]),['17px','15px','12px']);
+        assert.deepEqual(await note.evaluate(el=>[getComputedStyle(el.querySelector('h3')).fontSize,getComputedStyle(el.querySelector('p')).fontSize,getComputedStyle(el.querySelector('.source-line')).fontSize]),['16px','15px','13px']);
+        assert.deepEqual(await note.locator('.option-source').allTextContents(),questions[1].parts.slice(3).filter(Boolean));
+        const starts=await note.locator('.option-content').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().x));
+        assert.ok(Math.max(...starts)-Math.min(...starts)<1);
         assert.ok(await page.locator('.modal-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
         await page.screenshot({path:path.join(directory,'explanation-'+device+'-'+mode+'.png'),animations:'disabled'});
       }
@@ -72,15 +75,24 @@ try{
       const modal=page.locator('#modal[open] .modal-panel');
       if(await modal.count())assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1),name+' dialog overflows its viewport');
       if(target)await page.screenshot({path:path.join(target,name+'-'+width+(scheme==='light'?'-light':'')+'.png'),animations:'disabled'});
+      const captures=webKit&&process.env.YU_RELEASE_CAPTURE;
+      const names={home:'01-home',library:'02-library',explanations:'03-explanation',settings:'04-settings'};
+      if(captures&&width===820&&scheme==='dark'&&names[name]){
+        await mkdir(captures,{recursive:true});
+        await page.screenshot({path:path.join(captures,names[name]+'-ipad.png'),animations:'disabled'});
+      }
       shots.add(name);
     }
     await nav(0);await page.locator('#home-search').waitFor();await shot('home');
     await page.locator('#home-target').click();await page.locator('#modal[open] h2').waitFor();await shot('target');await close();
     await home('home-bank');await page.locator('#bank-search').waitFor();await shot('bank');await nav(0);
     await page.locator('#home-query').fill('정책평가');await page.locator('#home-search button').click();await page.locator('[data-card="paper-old"]').waitFor();
-    assert.equal(await page.locator('#library-results article').count(),1);await page.locator('[data-resource="answers"]').filter({hasText:'공식 정답 5/5'}).waitFor();await shot('library');
+    assert.equal(await page.locator('#library-results article').count(),1);await page.locator('[data-resource="answers"]').filter({hasText:/^정답$/}).waitFor();await shot('library');
     await page.locator('.library-management > summary').click();await page.locator('#resource-audit').click();await page.locator('#res-diagnostic').waitFor();assert.match(await page.locator('#modal').innerText(),/기존 원본 연결 1개/);await shot('management');await close();
-    await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();await shot('answers');
+    await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();
+    assert.deepEqual(await page.locator('.answer-grid button span').allTextContents(),['공개 정답','공개 정답','공개 정답','가답안','검토 필요']);
+    assert.deepEqual(await page.locator('.answer-grid button strong').allTextContents(),['1','1','1','1','1']);
+    assert.match(await page.locator('#res-body details').first().textContent(),/5번 · 검토 필요 · 가상 정답표/);await shot('answers');
     if(width===820&&scheme==='dark'){const dl=await saved(page,'#res-print');assert.ok((await PDFDocument.load(await readFile(await dl.path()))).getPageCount()>0)}
     await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);await shot('explanations');
     if(width===820&&scheme==='dark'){

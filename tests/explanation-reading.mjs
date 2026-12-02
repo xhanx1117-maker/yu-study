@@ -28,3 +28,15 @@ test('multiple official answers keep separate badges and an unresolved conflict 
   assert.match(readingHtml(undefined,[],'해설 PDF 보유'),/해설 PDF 보유/);
   assert.equal(displayedAnswer(undefined,[note]).label,'사용자 제시 답');
 });
+
+test('explicit combinations show the final choice and keep each recorded verdict with its source wording',()=>{
+  const q={answer:'2',status:'공개 정답',parts:['','보기 조합','ㄱ, ㄴ, ㄷ','ㄱ, ㄴ','ㄴ, ㄷ']};
+  const html=readingHtml(q,[note],'');
+  assert.match(html,/class="reading-final-combination">ㄴ, ㄷ</);
+  assert.match(html,/class="option-source">ㄱ, ㄴ<\/div><p>첫 번째 이유<\/p>/);
+  assert.match(html,/aria-label="틀린 진술">X<\/b><\/div><div class="option-content"><div class="option-source">ㄴ, ㄷ</);
+  const local=readingHtml({answer:'2'},[note],'',{text:'다음의 판단은? ① ㄱ, ㄴ ② ㄴ, ㄷ'});
+  assert.match(local,/class="reading-final-combination">ㄴ, ㄷ</);
+  const regular=readingHtml({...q,parts:['','','','ㄱ을 검토한다.','ㄴ을 검토한다.']},[note],'');
+  assert.doesNotMatch(regular,/reading-final-combination/);
+});

@@ -1,5 +1,21 @@
-export const compact=value=>String(value??'').normalize('NFKC').replace(/[\s\p{P}\p{S}]+/gu,'').toUpperCase();
-export const subjectName=value=>({행정법총론:'행정법',행정학개론:'행정학'}[compact(value)]||compact(value));
+// Exam catalogues repeat the same labels in file names, local PDFs and
+// official papers. Keys depend only on the exact text, never on saved state.
+const labels=new Map();
+const normalize=raw=>raw.normalize('NFKC').replace(/[\s\p{P}\p{S}]+/gu,'').toUpperCase();
+export function compact(value){
+  const raw=String(value??'');
+  if(!raw||raw.length>128)return normalize(raw);
+  const known=labels.get(raw);
+  if(known!==undefined)return known;
+  const normalized=normalize(raw);
+  if(labels.size>=1024)labels.delete(labels.keys().next().value);
+  labels.set(raw,normalized);
+  return normalized;
+}
+export function subjectName(value){
+  const key=compact(value);
+  return {행정법총론:'행정법',행정학개론:'행정학'}[key]||key;
+}
 export const specificExams=[['경찰간부',/경찰간부|경위(?:공개경쟁|공채)/],['소방간부',/소방간부/],['법원행정고등고시',/법원행정(?:고등)?고시/],['입법고시',/입법고시/],['행정사',/행정사(?:제?[12]차|시험|자격시험)|^행정사$/],['변호사시험',/변호사시험/],['사회복지직',/사회복지직/]];
 export function family(value){
   const text=compact(value);
@@ -28,7 +44,8 @@ export function sitting(text){
 export function identity(d){
   const name=[d.filename,d.title,d.sitting].filter(Boolean).join(' '),info=sitting(name);
   let exam=family(d.exam);
-  const specific=specificExams.find(([,re])=>re.test(compact(name)))?.[0];
+  const key=compact(name);
+  const specific=specificExams.find(([,re])=>re.test(key))?.[0];
   if(!d.classificationLocked&&specific&&(!exam||specific.startsWith(exam)||exam==='법원직'&&specific.startsWith('법원')))exam=specific;
   return {exam,subject:subjectName(d.subject),year:String(d.year||''),grade:gradeOf(d.grade||d.exam),cohort:String(d.cohort||info.cohort),
     schedule:d.schedule||info.schedule||'',round:compact(d.round).replace(/^(?:제)?(\d+)회(?:차)?$/,'$1'),
@@ -36,6 +53,14 @@ export function identity(d){
     forms:[...new Set([d.form,...(Array.isArray(d.forms)?d.forms:[])].map(booklet).filter(Boolean))]};
 }
 export const timeKeys=i=>[...new Set([i.year&&'y'+i.year,i.cohort&&'c'+i.cohort,i.recruitmentYear&&'y'+i.recruitmentYear].filter(Boolean))];
+// Only collapse local copies whose bytes and identified sitting/booklet all agree.
+export function exactLocalPaperKey(doc){
+  if(!doc.hash||!doc.year||!doc.exam||!doc.subject||!doc.count||doc.reviewReasons?.length)return '';
+  const d=identity(doc);
+  if(d.forms.length!==1||['미분류','기타','통합'].includes(d.subject)||['미분류','기타'].includes(d.exam))return '';
+  return JSON.stringify([doc.hash,d.subject,d.year,d.exam,d.grade,d.cohort,d.schedule,d.round,d.date,d.recruitmentYear,d.agency,d.rank,d.forms[0],doc.count]);
+}
+
 export function conflict(a,b){
   for(const [field,label] of [['exam','시험'],['grade','급수'],['cohort','기수'],['round','회차'],['date','시행일'],['rank','계급'],['agency','기관'],['recruitmentYear','선발연도'],['schedule','채용 구분']]){
     if(a[field]&&b[field]&&a[field]!==b[field])return label+' 불일치';

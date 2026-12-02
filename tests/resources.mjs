@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resourceIndex,orderedQuestionsMatch,answerCoverage} from '../src/study-resources.js';
 import {relatedEntries,recoveryEvidence,topicWords} from '../src/related-study.js';
+import {answerButton,linkedCardGroup} from '../src/library-card.js';
+import {materialIndex} from '../src/materials.js';
 import {lawContext} from '../src/study-exchange.js';
 const hash='a'.repeat(64),other='b'.repeat(64),id='PRB-1000000000000000',today='2026-02-10T00:00:00Z';
 const p={id,examId:'EXM-2026-1',subject:'행정학',exam:'국가직 9급',year:'2026',form:'가',count:2,pdfHash:hash,contentHash:other};
@@ -65,4 +67,37 @@ test('related questions exclude the source sitting and other subjects; repeat ma
   assert.deepEqual(recoveryEvidence(s,rows,resourceIndex(s)),{same:1,transfer:0,total:1});
   s.sessions[0].grading.confirmed=true;assert.equal(recoveryEvidence(s,rows,resourceIndex(s)).transfer,1);
   d2.year=doc.year;s.officialPapers=[p];assert.equal(recoveryEvidence(s,rows,resourceIndex(s)).transfer,0);
+});
+
+test('compact answer action preserves mixed verification, missing originals and manual answers',()=>{
+  const label=html=>html.match(/>([^<>]+)<\/button>/)[1];
+  assert.equal(label(answerButton(p,{present:20,final:14,review:6})), '정답');
+  assert.equal(label(answerButton(p,{present:1,preliminary:1})), '정답');
+  assert.equal(label(answerButton(p,{present:0,review:6})), '정답 미등록');
+  assert.equal(label(answerButton(null,null,[],true)), '정답');
+  assert.equal(label(answerButton(p,{unreadable:true})), '정답 확인');
+  assert.match(answerButton(p,{present:0},[{id:'key'}]), /data-open-material="key"/);
+});
+
+test('byte-identical local copies share display information only with matching exam and booklet',()=>{
+  const first={...doc,id:'first',form:'가',count:2},second={...first,id:'second'},other={...first,id:'other',form:'나'};
+  const noBooklet={...first,id:'no-booklet',form:''},s=base([first,second,other,noBooklet],[]);
+  s.questions.push({id:'second#1',doc:'second',number:1,solution:{answer:'2',text:'저장한 해설'}});
+  const r=resourceIndex(s);
+  assert.deepEqual([...r.exactCopies],[['second','first']]);
+  assert.deepEqual(r.originalsFor(first),[first,second]);
+  assert.equal(r.hasManualAnswers(first),true);
+  assert.equal(r.hasManualAnswers(other),false);
+  assert.equal(r.notesFor(first).get(1).size,1);
+  assert.equal(s.questions[0].id,'second#1');
+});
+
+test('a verified copy can supply the original answer PDF while explicit unlink overrides it',()=>{
+  const first={...doc,id:'first',form:'가',count:2},copy={...first,id:'copy',answerIds:['key']};
+  const key={...first,id:'key',type:'정답지',hash:'c'.repeat(64)},s=base([first,copy,key],[]);
+  const r=resourceIndex(s);
+  assert.deepEqual(linkedCardGroup(first,r,materialIndex(s.documents)).answers,[key]);
+  first.answerIds=[];
+  assert.deepEqual(linkedCardGroup(first,r,materialIndex(s.documents)).answers,[]);
+  assert.deepEqual(copy.answerIds,['key']);
 });

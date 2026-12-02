@@ -1,4 +1,4 @@
-import {identity,conflict,compact,subjectName} from './exam-identity.js';
+import {identity,conflict,compact,subjectName,exactLocalPaperKey} from './exam-identity.js';
 import {materialKind} from './materials.js';
 
 function append(map,key,value){
@@ -86,7 +86,21 @@ export function resourceIndex(s,proofs=new Set()){
       holds.set(d.id,{reason:best.length>1?'여러 공식 책형이 같은 조건에 해당':review.length?'책형 또는 문항·선지 순서 확인 필요':'같은 PDF의 시험·책형 정보 불일치',candidates:best.length?best.map(x=>x.p):review.length?review:sameHash});
     }
   }
-  const rawNotes=new Map(),emptyNotes=new Map(),questionMap=new Map();
+  // A matching title alone says nothing about two stored PDFs' question order.
+  // Only evaluate identities for repeated bytes; keep every physical file and its study ID.
+  const byLocalHash=new Map(),exactCopies=new Map(),exactGroups=new Map();
+  for(const d of paperDocs)if(!d.deleted&&!local.has(d.id)&&d.hash)append(byLocalHash,d.hash,d);
+  for(const copies of byLocalHash.values()){
+    if(copies.length<2)continue;
+    const sets=new Map();
+    for(const d of copies)append(sets,exactLocalPaperKey(d),d);
+    for(const matches of sets.values())if(matches.length>1){
+      exactGroups.set(matches[0].id,matches);
+      for(const copy of matches.slice(1))exactCopies.set(copy.id,matches[0].id);
+    }
+  }
+  const localOwner=id=>exactCopies.get(id)||id;
+  const manualKeys=new Set(),rawNotes=new Map(),emptyNotes=new Map(),questionMap=new Map();
   const notes=(s.studyNotes||[]).filter(n=>!n.hiddenAt&&n.kind==='explanation');
   const needed=new Set(notes.flatMap(n=>n.questionIds||[]));
   function addNote(key,n,note){
@@ -96,10 +110,11 @@ export function resourceIndex(s,proofs=new Set()){
     table.get(n).set(note.id,note);
   }
   function place(doc,n,note){
-    addNote(doc,n,note);
+    addNote(localOwner(doc),n,note);
     const p=local.get(doc)?.p;if(p)addNote(p.id,n,note);
   }
   for(const q of s.questions||[]){
+    if(q.solution?.answer){manualKeys.add(localOwner(q.doc));const paper=local.get(q.doc)?.p;if(paper)manualKeys.add(paper.id)}
     if(needed.has(q.id))questionMap.set(q.id,q);
     if(q.solution?.text?.trim())place(q.doc,q.number,{id:q.id,kind:'explanation',origin:'사용자',title:q.number+'번 해설',body:q.solution.text,questionIds:[q.id],options:[]});
   }
@@ -122,10 +137,12 @@ export function resourceIndex(s,proofs=new Set()){
     const preferred=list.find(d=>d.officialPaperId===id)||list[0];
     for(const d of list)if(d!==preferred)aliases.set(d.id,preferred.id);
   }
-  return {byPaper,local,members,holds,virtual,aliases,trashedPapers,
+  return {byPaper,local,members,holds,virtual,aliases,trashedPapers,exactCopies,
+    originalsFor:d=>members.get(local.get(d.id)?.p.id||d.id)||exactGroups.get(localOwner(d.id))||[d],
     papersForFile:hash=>byHash.get(hash)||[],
     paperFor:d=>d&&(local.get(d.id)?.p||(d.bankOnly?byPaper.get(d.id):undefined)),
-    notesFor:d=>rawNotes.get(local.get(d.id)?.p.id||d.id)||emptyNotes,
+    hasManualAnswers:d=>Boolean(d.generatedItem?.answer)||manualKeys.has(localOwner(d.id))||manualKeys.has(local.get(d.id)?.p.id),
+    notesFor:d=>rawNotes.get(local.get(d.id)?.p.id||localOwner(d.id))||emptyNotes,
     originalFor:p=>(members.get(p.id)||[]).find(d=>!aliases.has(d.id)),
     candidatesFor:d=>byScope.get([String(d.year||''),subjectName(d.subject),catalogIdentity(d).exam].join('|'))||[]};
 }

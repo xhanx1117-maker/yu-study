@@ -275,9 +275,9 @@ try{
   await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장'));
   await nav('오답노트');await tab('행정법');await hasCount(9);
   await detail('law#8');await click('remove-all');await click('confirm-remove');await hasCount(8);
-  await nav('자료실');await page.locator('[data-edit="older"]').click();await page.locator('#sub').selectOption('영어');await click('apply');
+  await nav('자료실');await page.locator('[data-card="older"] [data-card-more]').click();await page.locator('[data-edit="older"]').click();await page.locator('#sub').selectOption('영어');await click('apply');
   await nav('오답노트');await tab('영어');await hasCount(2);
-  await nav('자료실');await page.locator('[data-edit="older"]').click();await page.locator('#sub').selectOption('행정법');await click('apply');
+  await nav('자료실');await page.locator('[data-card="older"] [data-card-more]').click();await page.locator('[data-edit="older"]').click();await page.locator('#sub').selectOption('행정법');await click('apply');
   await nav('오답노트');await tab('행정법');await hasCount(8);
   await click('print');await click('make-proof');await click('stop-print');
   await page.waitForFunction(()=>document.querySelector('#print-status')?.textContent.includes('취소'));await close();
