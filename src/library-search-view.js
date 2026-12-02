@@ -44,9 +44,10 @@ function card(h,selected,needle){
     (h.visual&&h.crop?'<button class="search-crop-button" data-search-crop="'+key+'" aria-expanded="false">문항 원본 영역 펼치기</button><div class="search-crops" hidden></div>':'')+'</article>';
 }
 
-export function searchView({controls,results,pages,count,filters,open,detail,redraw,pageTo}){
+export function searchView({controls,dock,results,pages,count,filters,open,detail,redraw,pageTo}){
   let model,visible=[],selected,task;
   const crops=new Map();
+  const printButton=dock.querySelector('button'),progress=dock.querySelector('[data-print-progress]');
   function releaseCrops(){for(const request of crops.values())request.abort();crops.clear()}
   const ref=h=>({key:h.key,owner:h.owner,number:h.number});
   const selectedHits=()=>filters.questionSelected.map(r=>model.byId.get(r.key)).filter(Boolean);
@@ -55,18 +56,20 @@ export function searchView({controls,results,pages,count,filters,open,detail,red
     if(!model)return;
     const n=selected.size;
     controls.querySelector('[data-selected-count]').textContent='선택 '+n+'문항';
-    controls.querySelector('#print-search-selection').disabled=!n||!!task;
+    dock.hidden=!n;
+    printButton.disabled=!n||!!task;
+    printButton.textContent='선택 '+n+'문항 · PDF 출력';
     controls.querySelector('#clear-search-selection').disabled=!n;
     controls.querySelector('#search-selected-only').setAttribute('aria-pressed',String(filters.questionOnly));
   }
   function renderControls(missingText){
     controls.hidden=false;
     controls.innerHTML='<div class="search-view-switch" aria-label="검색 결과 표시"><button data-search-view="questions" aria-pressed="'+(filters.questionView!=='papers')+'">문항별 보기</button><button data-search-view="papers" aria-pressed="'+(filters.questionView==='papers')+'">시험지별 보기</button></div>'+
-      (filters.questionView==='papers'?'':'<div class="search-selection-bar"><span data-selected-count></span><button id="select-search-results">검색 결과 전체 선택</button><button id="clear-search-selection">선택 해제</button><button id="search-selected-only">선택한 문항만 보기</button><button id="print-search-selection" class="primary">선택 문항 PDF 출력</button></div><p class="sub" data-print-progress role="status"></p>');
+      (filters.questionView==='papers'?'':'<div class="search-selection-bar"><span data-selected-count></span><button id="select-search-results">검색 결과 전체 선택</button><button id="clear-search-selection">선택 해제</button><button id="search-selected-only">선택한 문항만 보기</button></div>');
     if(missingText){
       const info=document.createElement('small');info.className='quiet';info.textContent='본문 텍스트 미확보 '+missingText+'문항 · 시험지 제목으로 원본을 찾을 수 있습니다.';controls.append(info);
     }
-    if(filters.questionView!=='papers'){controls.querySelector('#select-search-results').disabled=!visible.length;sync()}
+    if(filters.questionView!=='papers'){controls.querySelector('#select-search-results').disabled=!visible.length;sync()}else dock.hidden=true;
   }
   function render(found,papers,page,resetPage,missingText){
     releaseCrops();model=found;selected=new Set(filters.questionSelected.map(r=>r.key));
@@ -76,7 +79,7 @@ export function searchView({controls,results,pages,count,filters,open,detail,red
     if(filters.questionView==='papers')return {papers:true,prefix};
     const displayed=filters.questionOnly?selectedHits():visible,max=Math.max(1,Math.ceil(displayed.length/pageSize));
     page=Math.min(page,max-1);resetPage(page);
-    count.textContent=prefix+(max>1?' · '+(page+1)+' / '+max+'쪽':'');
+    count.textContent=(filters.questionOnly?'선택한 '+displayed.length+'문항':prefix)+(max>1?' · '+(page+1)+' / '+max+'쪽':'');
     const lost=filters.questionOnly?filters.questionSelected.length-displayed.length:0;
     const slice=displayed.slice(page*pageSize,(page+1)*pageSize);
     results.innerHTML=(lost?'<p class="sub">선택한 '+lost+'문항의 원본을 현재 자료에서 찾을 수 없습니다. 선택을 해제하거나 자료를 복원하세요.</p>':'')+
@@ -96,15 +99,20 @@ export function searchView({controls,results,pages,count,filters,open,detail,red
       remember([...choices.values()]);redraw();return;
     }
     if(button.id==='clear-search-selection'){remember([]);filters.questionOnly=false;pageTo(0);return}
-    if(button.id==='print-search-selection'){
-      if(task)return;
-      const hits=selectedHits();
-      if(hits.length!==filters.questionSelected.length){notice('현재 찾을 수 없는 선택 문항이 있습니다. 선택을 해제하거나 원본을 복원하세요.');return}
-      const work=new AbortController();task=work;sync();
-      const progress=msg=>{const area=controls.querySelector('[data-print-progress]');if(area)area.textContent=msg};
-      try{progress('선택한 원본 PDF와 문항 영역을 확인하는 중…');await (await import('./library-search-print.js')).printSearchQuestions(hits,filters.question,work.signal,progress,open)}
-      catch(error){if(!work.signal.aborted)throw error}
-      finally{task=null;if(controls.isConnected&&controls.querySelector('[data-selected-count]')){progress('');sync()}}
+  });
+  printButton.onclick=guard(async()=>{
+    if(!model||task||!selected.size)return;
+    const hits=selectedHits();
+    if(hits.length!==filters.questionSelected.length){notice('현재 찾을 수 없는 선택 문항이 있습니다. 선택을 해제하거나 원본을 복원하세요.');return}
+    const work=new AbortController();task=work;sync();
+    const showProgress=msg=>{if(task===work)progress.textContent=msg};
+    try{showProgress('원본 PDF와 문항 영역 확인 중…');await (await import('./library-search-print.js')).printSearchQuestions(hits,filters.question,work.signal,showProgress,open)}
+    catch(error){if(!work.signal.aborted)throw error}
+    finally{
+      if(task===work){
+        showProgress('');task=null;
+        if(controls.isConnected&&controls.querySelector('[data-selected-count]'))sync();
+      }
     }
   });
   function checked(input){
@@ -138,6 +146,6 @@ export function searchView({controls,results,pages,count,filters,open,detail,red
     const id=hit.doc.bankOnly?await (await import('./official-bank.js')).registerBankPaper(hit.paper):hit.doc.id;
     if(results.isConnected)return open(id,null,hit.number);
   }
-  function hide(){releaseCrops();task?.abort();model=null;if(!controls.hidden){controls.hidden=true;controls.replaceChildren()}}
+  function hide(){releaseCrops();task?.abort();task=null;progress.textContent='';dock.hidden=true;model=null;if(!controls.hidden){controls.hidden=true;controls.replaceChildren()}}
   return {render,click,checked,hide};
 }

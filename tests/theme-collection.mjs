@@ -88,7 +88,8 @@ test('Korean midnight, exam day, past exams and undated targets',()=>{
   assert.equal(targetCountdown(target,'2027-04-02T14:59:59Z').days,1);
   assert.equal(targetCountdown(target,'2027-04-02T15:00:00Z').label,'D-day');
   assert.equal(targetCountdown(target,'2027-04-03T15:00:01Z').state,'시험 경과');
-  assert.match(targetBanner({...target,secondary:{name:'두 번째 일정',day:'2027-04-05'}},'2027-04-02T15:00:00Z'),/두 번째 일정 · D−2/);
+  const banner=targetBanner({...target,secondary:{name:'두 번째 일정',day:'2027-04-05'}},'2027-04-02T15:00:00Z');
+  assert.doesNotMatch(banner,/두 번째 일정/);assert.match(banner,/D-day/);assert.match(banner,/2027\.04\.03/);
   assert.match(targetBanner({name:'목표'}),/목표시험 날짜 설정/);
 });
 test('30000 cached candidates can be searched without reading additional PDFs',()=>{

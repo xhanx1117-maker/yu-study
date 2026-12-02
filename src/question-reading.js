@@ -18,7 +18,7 @@ function renderNote(note,i,cards,choices,combined){
   const rows=v.options.map(o=>{
     const source=choices[o.number-1]||note.originalChoices?.[o.number-1];
     const verdict=o.ox==='O'?'옳은 진술':o.ox==='X'?'틀린 진술':o.ox;
-    return '<li><div class="option-verdict"><span>'+esc(o.number)+'번</span><b aria-label="'+esc(verdict)+'">'+esc(o.ox)+'</b></div>'+
+    return '<li><div class="option-verdict"><span>'+esc(o.number)+'.</span><b data-verdict="'+esc(o.ox)+'" aria-label="'+esc(verdict)+'">'+esc(o.ox)+'</b></div>'+
       '<div class="option-content">'+(source?'<div class="option-source">'+sourceHtml(source)+'</div>':'')+'<p>'+esc(o.reason)+'</p></div></li>';
   });
   const options=rows.length?'<details open class="reading-options"><summary>선지별 해설</summary>'+
@@ -33,7 +33,7 @@ function renderNote(note,i,cards,choices,combined){
     (cards?'<button data-note-card="'+i+'">개념카드로 저장</button>':'')+'</article>';
 }
 
-export function readingHtml(question, notes, emptyState, {cards=false,original=true,parts=question?.parts,text=''}={}){
+export function readingHtml(question, notes, emptyState, {cards=false,original=true,originalContent=null,parts=question?.parts,text=''}={}){
   const personal=notes.find(n=>n.personalExplanation);
   const bankChoices=parts?.slice(3);
   const savedChoices=Array.isArray(personal?.originalChoices)?personal.originalChoices:[];
@@ -43,8 +43,10 @@ export function readingHtml(question, notes, emptyState, {cards=false,original=t
   const combined=hasCombinations(choices);
   const combinations=combined&&numbers.length?numbers.map(n=>choices[Number(n)-1]).filter(Boolean):[];
   const regions=original&&personal?.sourceFileHash&&personal.originalRegions?.length?
-    '<details class="reading-original" open><summary>원본 지문·그림</summary><div class="crops" data-reading-original role="status">원본을 불러오는 중…</div></details>':'';
-  return regions+'<div class="reading-answer"><strong>정답</strong> '+answer+
+    '<div class="crops" data-reading-original role="status">원본을 불러오는 중…</div>':'';
+  const source=originalContent!==null?'<details class="reading-original"><summary>원본 문제 보기</summary>'+originalContent+regions+'</details>':
+    regions?'<details class="reading-original" open><summary>원본 지문·그림</summary>'+regions+'</details>':'';
+  return source+'<div class="reading-answer"><strong>정답</strong> '+answer+
     (combinations.length?'<span class="reading-final-combination">'+combinations.map(esc).join(' / ')+'</span>':'')+' <small>'+esc(label)+'</small></div>'+
     (notes.length?notes.map((n,i)=>renderNote(n,i,cards,choices,combined)).join(''):'<p class="sub">'+esc(emptyState)+'</p>');
 }

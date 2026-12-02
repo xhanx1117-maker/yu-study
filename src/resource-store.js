@@ -1,5 +1,6 @@
 import {entries,get,putMeta,transaction} from './db.js';
 import {bankQuestions} from './official-bank.js';
+import {currentAnswerSummary} from './official-corrections.js';
 import {bookletLabel} from './exam-identity.js';
 import {resourceIndex,answerCoverage,orderedQuestionsMatch,matchesPrintedQuestion} from './study-resources.js';
 
@@ -40,7 +41,7 @@ export async function verifyPrintCrops(resources,rows,signal){
     }
   }
 }
-export async function summaries(){return new Map((await entries(summaryPrefix)).map(v=>[v.hash,v]))}
+export async function summaries(){return new Map((await entries(summaryPrefix)).filter(currentAnswerSummary).map(v=>[v.hash,v]))}
 export async function fillSummaries(papers,map,active=()=>true){
   const pending=[...new Map(papers.filter(p=>!map.has(p.contentHash)).map(p=>[p.contentHash,p])).values()];
   for(let start=0;start<pending.length&&active();start+=48){
@@ -49,7 +50,7 @@ export async function fillSummaries(papers,map,active=()=>true){
     // this with a whole catalog, so bound the number of outstanding requests.
     await transaction(['meta'],'readonly',({meta},read)=>{
       for(const paper of visible)read(meta.get(summaryPrefix+paper.contentHash),stored=>{
-        if(stored&&(!stored.review||Number.isInteger(stored.present)))map.set(paper.contentHash,stored);
+        if(stored&&currentAnswerSummary(stored)&&(!stored.review||Number.isInteger(stored.present)))map.set(paper.contentHash,stored);
       });
     });
     const missing=visible.filter(p=>!map.has(p.contentHash));

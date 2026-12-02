@@ -8,6 +8,14 @@ const source={id:'q',paperId:'p',number:1,subject:'국어',form:'가',parts,answ
 const row={kind:'explanation',questionIds:['q'],paperId:'p',number:1,subject:'국어',form:'가',sourceParts:parts,answer:'2',title:'표현 대조',body:'문맥과의 관계',
   options:[{number:1,ox:'O',reason:'지문의 기준을 충족한다.'},{number:2,ox:'X',reason:'지문의 조건과 반대이다.'}],sources:['시험지 지문'],checkedAt:'2026-12-01',asOf:comparisonDate};
 
+test('add-only supplements retain their review date and reject inconsistent dates',()=>{
+  const item={...row,asOf:'2026-12-02',checkedAt:'2026-12-02',onlyIfMissing:true};
+  const batch={format:'yu-study-personal-explanations',version:1,items:[item],asOf:item.asOf};
+  assert.equal(boundExplanation(packageItems(batch)[0],source).asOf,item.asOf);
+  assert.throws(()=>packageItems({...batch,asOf:comparisonDate}));
+  assert.throws(()=>boundExplanation({...item,checkedAt:'2026-12-01'},source));
+});
+
 test('personal replacement binds the original, key, all choices and fixed comparison date',()=>{
   assert.equal(packageItems({format:'yu-study-personal-explanations',version:1,items:[row],asOf:comparisonDate}).length,1);
   assert.throws(()=>packageItems({format:'yu-study-response',version:1,items:[row],asOf:comparisonDate}));

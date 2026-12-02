@@ -14,7 +14,9 @@ try{
   page=await context.newPage();page.setDefaultTimeout(20000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin+'/yu-study/proof.html');
   await page.evaluate(async({s,assets})=>{
+    s.documents[0].opened=new Date().toISOString();s.documents[0].favorite=true;
     const {change}=await import('/proof-src/db.js');await change(()=>s,assets.map(a=>[a.key,new Blob([Uint8Array.from(a.data)],{type:a.type})]),true);
+    await (await import('/proof-src/reader-memory.js')).viewed(s.documents[0]);
   },{s,assets});
   await page.goto(origin+'/yu-study/');
   const button=selector=>page.locator(selector),close=()=>button('#modal form button').click();
@@ -22,15 +24,60 @@ try{
   const input=async(id,value)=>{await button(id).fill(value);await button(id).blur()};
   const current=()=>page.evaluate(async()=>(await import('/proof-src/db.js')).state());
   const capture=async(label)=>{if(!process.env.YU_CAPTURE_DIR)return;await mkdir(process.env.YU_CAPTURE_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.YU_CAPTURE_DIR,label+'.png'),animations:'disabled'})};
+  const saved=await current();delete saved.documents[0].opened;
+  for(const width of [390,820]){
+    await page.setViewportSize({width,height:width===390?844:1180});
+    const clear=button('#clear-recent');await clear.scrollIntoViewIfNeeded();
+    assert.ok(await clear.evaluate(b=>{
+      const title=b.previousElementSibling.getBoundingClientRect(),row=b.parentElement.getBoundingClientRect(),target=b.getBoundingClientRect();
+      return title.right<=target.left&&Math.abs(row.right-target.right)<2&&target.height>=44&&Math.abs((title.top+title.bottom-target.top-target.bottom)/2)<2;
+    }),'recent history header alignment '+width);
+    await capture('home-recent-'+width);
+  }
+  await button('#clear-recent').click();await button('#clear-recent').waitFor({state:'detached'});
+  assert.deepEqual(await current(),saved);
+  assert.equal(await page.evaluate(async key=>{
+    const db=await import('/proof-src/db.js');
+    return !await db.get('meta','library:recent')&&await db.hash(await db.get('files',key))===key;
+  },s.documents[0].hash),true);
   await button('#home-target').waitFor();assert.match(await button('#home-target').innerText(),/날짜 설정/);
   await button('#home-target').click();await button('#target-name').fill('가상 국가직 9급');await button('#target-day').fill('2027-04-03');
   await page.locator('#modal details summary').click();await button('#target-second-name').fill('가상 지방직');await button('#target-second-day').fill('2027-06-19');
-  await button('#target-save').click();await page.waitForFunction(()=>document.querySelector('#home-target')?.textContent.includes('가상 지방직'));
+  await button('#target-save').click();await button('#home-target').getByText('가상 국가직 9급',{exact:true}).waitFor();
+  assert.doesNotMatch(await button('#home-target').innerText(),/지방직/);
   const waking=await context.newPage();await waking.clock.install({time:new Date('2027-04-02T14:58:00Z')});
+  await waking.clock.pauseAt(new Date('2027-04-02T14:59:59Z'));
   await waking.goto(origin+'/yu-study/');await waking.locator('#home-target').getByText('D−1',{exact:true}).waitFor();
-  await waking.clock.fastForward(121000);await waking.locator('#home-target').getByText('D-day',{exact:true}).waitFor();
+  await waking.clock.runFor(1100);await waking.locator('#home-target').getByText('D-day',{exact:true}).waitFor();
   await waking.clock.setSystemTime(new Date('2027-04-03T16:00:00Z'));await waking.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
-  await waking.locator('#home-target').getByText('D+1',{exact:true}).waitFor();await waking.close();
+  const card=waking.locator('#home-target'),cardName=card.locator('.exam-banner-name');
+  await card.getByText('D+1',{exact:true}).waitFor();
+  await waking.clock.runFor(3000);assert.equal(await cardName.innerText(),'가상 지방직');
+  const {x,y,width,height}=await card.boundingBox(),middle=x+width/2,cy=y+height/2;
+  async function drag(from,to){
+    await waking.mouse.move(from,cy);await waking.mouse.down();await waking.mouse.move(to,cy,{steps:4});await waking.mouse.up();
+    assert.equal(await waking.locator('#modal[open]').count(),0);
+    assert.equal(await waking.locator('nav [aria-current]').getAttribute('data-menu'),'0');
+  }
+  await waking.clock.runFor(2850);await drag(middle+24,middle-24);assert.equal(await cardName.innerText(),'가상 국가직 9급');
+  await waking.clock.runFor(250);assert.equal(await cardName.innerText(),'가상 국가직 9급');
+  await drag(middle-24,middle+24);assert.equal(await cardName.innerText(),'가상 지방직');
+  if(!isWebKit){
+    const touch=await context.newCDPSession(waking);
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:middle+24,y:cy}]});
+    await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:middle-24,y:cy}]});
+    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    assert.equal(await cardName.innerText(),'가상 국가직 9급');
+    assert.equal(await waking.locator('#modal[open]').count(),0);
+    assert.equal(await waking.locator('nav [aria-current]').getAttribute('data-menu'),'0');
+    await touch.detach();
+  }
+  const lastName=await cardName.innerText();
+  await waking.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  await waking.clock.runFor(3500);assert.equal(await cardName.innerText(),lastName);
+  await waking.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+  await waking.clock.runFor(3000);assert.notEqual(await cardName.innerText(),lastName);
+  await waking.clock.resume();await waking.close();
   for(const mode of ['light','dark']){
     await page.evaluate(mode=>localStorage.setItem('yu-study:appearance',mode),mode);await page.reload();
     for(const [width,height] of [[390,844],[844,390],[820,1180],[1180,820]]){

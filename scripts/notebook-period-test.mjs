@@ -108,8 +108,16 @@ try{
       await page.screenshot({path:path.join(process.env.YU_CAPTURE_DIR,'notebook-'+name+'.png')});
     }
   }
+  assert.equal(await page.locator('#print').innerText(),'현재 목록 2문항 출력');
   await click('edit-notebook');await page.locator('[data-pick="law#2"]').check();
-  await click('bulk-print');await count(1);await select('print-period','오늘');await count(0);
+  assert.equal(await page.locator('#print').innerText(),'선택한 1문항 출력');
+  await click('print-list');await count(2);await page.locator('dialog form button').click();
+  await click('print');await count(1);await click('make-proof');
+  await page.waitForFunction(()=>/^1문항 · \d+쪽$/.test(document.getElementById('print-status')?.textContent),null,{timeout:75000});
+  const selectedDownload=page.waitForEvent('download');await click('pdfsave');
+  const selectedPdf=await PDFDocument.load(await readFile(await (await selectedDownload).path()));
+  assert.match(selectedPdf.getSubject(),/^1 = [^\n]*원문 2번$/);
+  await select('print-period','오늘');await count(0);
   await select('print-period','어제');await count(1);
   assert.deepEqual(errors,[]);
   console.log('Notebook period, combined filters, selected rows, repeated A4 file, stored serial references and original records passed.');

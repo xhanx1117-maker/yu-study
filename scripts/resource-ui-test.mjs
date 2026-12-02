@@ -58,6 +58,13 @@ try{
         assert.deepEqual(await note.locator('.option-source').allTextContents(),questions[1].parts.slice(3).filter(Boolean));
         const starts=await note.locator('.option-content').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().x));
         assert.ok(Math.max(...starts)-Math.min(...starts)<1);
+        const appearance=await note.evaluate(el=>{
+          const style=selector=>getComputedStyle(el.querySelector(selector));
+          return {yes:style('[data-verdict="O"]').color,no:style('[data-verdict="X"]').color,
+            line:style('.reading-options li+li').borderTopColor,body:style('.option-content p').fontSize};
+        });
+        assert.equal(new Set([appearance.yes,appearance.no,appearance.line]).size,3);
+        assert.equal(appearance.body,'14px');
         assert.ok(await page.locator('.modal-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
         await page.screenshot({path:path.join(directory,'explanation-'+device+'-'+mode+'.png'),animations:'disabled'});
       }
@@ -94,7 +101,14 @@ try{
     assert.deepEqual(await page.locator('.answer-grid button strong').allTextContents(),['1','1','1','1','1']);
     assert.match(await page.locator('#res-body details').first().textContent(),/5번 · 검토 필요 · 가상 정답표/);await shot('answers');
     if(width===820&&scheme==='dark'){const dl=await saved(page,'#res-print');assert.ok((await PDFDocument.load(await readFile(await dl.path()))).getPageCount()>0)}
-    await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);await shot('explanations');
+    await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);
+    const original=page.locator('#res-body .reading-original');
+    assert.equal(await original.evaluate(el=>el.open),false);
+    assert.deepEqual(await page.locator('.option-verdict span').allTextContents(),['1.','2.','3.','4.']);
+    await original.locator('summary').click();await original.locator('.question-read').waitFor();
+    await original.locator('summary').click();await original.locator('.question-read').waitFor({state:'hidden'});
+    assert.equal(await page.locator('.reading-answer').isVisible(),true);
+    await shot('explanations');
     if(width===820&&scheme==='dark'){
       await page.evaluate(()=>{
         window.printedLines=[];

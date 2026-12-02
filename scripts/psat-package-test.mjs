@@ -119,6 +119,10 @@ try{
     });
   }
   const printPages=(await PDFDocument.load(await readFile(await file.path()))).getPageCount();assert.ok(printPages>0);
+  assert.equal(await page.locator('.reading-original').evaluate(el=>el.open),false);
+  assert.equal(await page.locator('[data-reading-original] canvas').count(),0);
+  await page.locator('.reading-original > summary').click();
+  await page.locator('[data-reading-original] canvas').first().waitFor();
   await page.locator('#res-figure').click();await page.locator('.paper canvas').waitFor();await page.locator('[data-n="'+first+'"]').click();
   await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장했습니다'));
   page.once('dialog',d=>d.accept());await page.locator('#finish-grade').click();await page.locator('#paper-score').waitFor();

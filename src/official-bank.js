@@ -3,6 +3,7 @@ import {change, exclusive, get, digestBytes, state} from './db.js';
 import {bankHashes, bankSource, checkCatalog, checkQuestions, mergeCatalog} from './official-model.js';
 import {materialKind} from './materials.js';
 import {resourceIndex} from './study-resources.js';
+import {withPublishedAnswers} from './official-corrections.js';
 
 export async function importBank(file, progress = () => {}) {
   return exclusive(async () => {
@@ -55,7 +56,7 @@ export async function bankQuestions(paper){
   else entry=(async()=>{
     const blob=await get('files',paper.contentHash);
     if(!blob)throw Error('저장된 문항 자료가 없습니다. 전체 백업을 확인하세요.');
-    return checkQuestions(paper,JSON.parse(await blob.text()));
+    return withPublishedAnswers(paper,checkQuestions(paper,JSON.parse(await blob.text())));
   })();
   questionCache.set(key,entry);
   if(questionCache.size>24)questionCache.delete(questionCache.keys().next().value);

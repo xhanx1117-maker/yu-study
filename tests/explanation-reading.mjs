@@ -29,6 +29,15 @@ test('multiple official answers keep separate badges and an unresolved conflict 
   assert.equal(displayedAnswer(undefined,[note]).label,'사용자 제시 답');
 });
 
+test('explanation original starts closed and five-plus choices preserve numbering and unknown verdicts',()=>{
+  const item={...note,personalExplanation:true,sourceFileHash:'source',originalRegions:[{page:1}],
+    options:[...note.options,{number:5,ox:'',reason:'판정 미입력'},{number:10,ox:'X',reason:'장문'}]};
+  const html=readingHtml({answer:'1'},[item],'',{originalContent:'<article>원문</article>'});
+  assert.match(html,/<details class="reading-original"><summary>원본 문제 보기<\/summary><article>원문<\/article><div class="crops" data-reading-original/);
+  assert.match(html,/5\.<\/span><b data-verdict="" aria-label=""><\/b>/);
+  assert.match(html,/10\.<\/span><b data-verdict="X"/);
+});
+
 test('explicit combinations show the final choice and keep each recorded verdict with its source wording',()=>{
   const q={answer:'2',status:'공개 정답',parts:['','보기 조합','ㄱ, ㄴ, ㄷ','ㄱ, ㄴ','ㄴ, ㄷ']};
   const html=readingHtml(q,[note],'');

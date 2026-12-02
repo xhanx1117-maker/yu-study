@@ -44,7 +44,6 @@ export function paperCard(d,group,inTrash,resources,counts,title){
     d.date,d.agency,d.cohort&&!title.includes(d.cohort+'기')&&d.cohort+'기',
     original&&d.count&&(d.countKnown||d.countLocked||paper||d.scanned)?d.count+'문항':'',
     !original&&kind,kind==='정답지'&&answerLabel(d)].filter(value=>value&&!title.includes(value));
-  const star=!inTrash&&!d.bankOnly?'<button data-favorite="'+id+'" aria-label="'+esc(title)+' 즐겨찾기" aria-pressed="'+!!d.favorite+'">'+(d.favorite?'★':'☆')+'</button>':'';
   let actions='';
   if(inTrash)actions='<button data-restore-one="'+id+'">복원</button><button class="danger" data-purge-one="'+id+'">영구 삭제</button>';
   else if(original){
@@ -56,7 +55,7 @@ export function paperCard(d,group,inTrash,resources,counts,title){
   }else actions=openButton(d,'원본 열람');
   if(!inTrash)actions+='<button data-card-more aria-haspopup="dialog">더보기</button>';
   return '<article class="item material-card" data-card="'+id+'"><div class="toolbar"><button class="material-title" data-doc="'+id+'"><strong>'+esc(title)+'</strong>'+
-    (details.length?'<small>'+esc([...new Set(details)].join(' · '))+'</small>':'')+'</button>'+star+'</div>'+
+    (details.length?'<small>'+esc([...new Set(details)].join(' · '))+'</small>':'')+'</button></div>'+
     (actions?'<div class="row material-actions">'+actions+'</div>':'')+'</article>';
 }
 

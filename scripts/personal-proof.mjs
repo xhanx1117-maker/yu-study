@@ -57,6 +57,14 @@ try{
     });
     const imported=await personalRecoveryFile(recovery);await imported.install();await imported.install();
     await undoLastReplacement();await undoLastReplacement();const restored=await db.state();validate(restored);
+    const supplement=new File([encode(rows.map(q=>({...item(q),onlyIfMissing:true})))],'supplement.json');
+    const supplementalPlan=await inspectPersonalPackage(supplement);
+    const supplementalResult=await applyPersonalPackage(supplementalPlan);
+    const supplemented=await db.state(),repeat=await inspectPersonalPackage(supplement);
+    if(supplementalResult.added!==1||supplementalResult.held!==1||supplementalResult.removedDocuments||
+       supplementalResult.removedNotes||repeat.duplicate!==1||supplementalPlan.changed||
+       !supplemented.studyNotes.some(n=>n.id==='old')||supplemented.questions[0].solution.doc!=='pure'||
+       !await db.get('files',pureHash))throw Error('누락 전용 해설 추가·기존 자료 보존 검사 실패');
     await db.change(a=>{Object.assign(a.studyNotes.find(n=>n.id==='old'),{editedByUser:true,body:'기억할 판단 근거',revision:'edited-revision'})});
     const protectedPlan=await inspectPersonalPackage(zip);await applyPersonalPackage(protectedPlan);
     const afterEdit=await db.state();

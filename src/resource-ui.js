@@ -117,22 +117,29 @@ export async function showResource(d,mode,open,initial=0){
       const crop=local?.regions?.length?local:detected?.regions?.length?detected:local?.text?local:detected;
       const theme=themeList.get(tag?.theme||local?.theme);
       const labels=[theme&&[theme.number,theme.title].filter(Boolean).join(' '),tag?.concept,tag?.difficulty].filter(Boolean);
+      const originalContent=q?'<article class="question-read"><h3>'+number+'번</h3>'+q.parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t,items.some(n=>n.originalRegions?.length))+'</div>').join('')+
+        '<ol>'+q.parts.slice(3).map((t,i)=>t||items.find(n=>n.originalChoices?.[i])?.originalChoices[i]).map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol>'+(q.visual&&(d.hash||p?.pdfHash)?'<button id="res-figure">그림·표가 있는 원본 열기</button>':'')+'</article>':
+        crop?.regions?.length?'<div class="crops" id="res-crop"></div>':crop?.text?'<p class="reading-note">'+esc(crop.text)+'</p>':'<p class="sub">문제 원문은 연결된 PDF에서 확인하세요.</p>';
       body.innerHTML='<label>문항 선택<select id="res-number">'+available.map(n=>'<option value="'+n+'" '+(n===number?'selected':'')+'>'+n+'번'+(notes.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
         (labels.length?'<p class="section-meta">'+esc(labels.join(' · '))+'</p>':'')+
-        (q?'<article class="question-read"><h3>'+number+'번</h3>'+q.parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t,items.some(n=>n.originalRegions?.length))+'</div>').join('')+
-        '<ol>'+q.parts.slice(3).map((t,i)=>t||items.find(n=>n.originalChoices?.[i])?.originalChoices[i]).map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol>'+(q.visual&&(d.hash||p?.pdfHash)?'<button id="res-figure">그림·표가 있는 원본 열기</button>':'')+'</article>':crop?.regions?.length?'<div class="crops" id="res-crop"></div>':crop?.text?'<p class="reading-note">'+esc(crop.text)+'</p>':'<p class="sub">문제 원문은 연결된 PDF에서 확인하세요.</p>')+
-        readingHtml(answerAt(number),items,explanationState(index,d,group,local?.solution?.doc),{cards:true,parts:q?.parts,text:crop?.text||''})+
+        readingHtml(answerAt(number),items,explanationState(index,d,group,local?.solution?.doc),{cards:true,originalContent,parts:q?.parts,text:crop?.text||''})+
         (gradeText?'<p>'+esc(gradeText)+'</p>':'')+
         '<div class="row"><button data-move="-1" '+(number<=1?'disabled':'')+'>이전 문항</button><button data-move="1" '+(number>=available.length?'disabled':'')+'>다음 문항</button></div>'+
         '<div class="row">'+(q||local?'<button id="res-exchange">ChatGPT 해설 요청·등록</button>':'')+(q?'<button id="res-related">관련 기출 찾기</button>':'')+(group?.solutions?.length===1&&!items.some(n=>n.personalExplanation)?'<button id="res-source-pdf">해설 PDF 열기</button>':'')+(notes.size?'<button id="res-print">저장된 해설 A4 PDF</button>':'')+'</div><div id="res-related-list" role="status"></div>';
-      void paintReadingOriginal(body,items);
+      const source=body.querySelector('.reading-original');
+      source.ontoggle=()=>{
+        if(!source.open||!source.isConnected)return;
+        source.ontoggle=null;
+        void paintReadingOriginal(source,items);
+        const cropBox=source.querySelector('#res-crop');
+        if(cropBox)import('./notebook-detail.js').then(({renderRegions})=>renderRegions(cropBox,{doc:s.documents.find(d=>d.id===local?.doc)||d,question:{...crop,number}})).catch(e=>{if(cropBox.isConnected)cropBox.textContent=e.message});
+      };
       body.querySelector('#res-number').onchange=e=>{number=Number(e.target.value);display()};
       const figure=body.querySelector('#res-figure');
       if(figure)figure.onclick=guard(async()=>{
         const id=d.bankOnly?await (await import('./official-bank.js')).registerBankPaper(p):d.id;
         document.querySelector('#modal').close();return open(id,undefined,number);
       });
-      const cropBox=body.querySelector('#res-crop');if(cropBox)import('./notebook-detail.js').then(({renderRegions})=>renderRegions(cropBox,{doc:s.documents.find(d=>d.id===local?.doc)||d,question:{...crop,number}})).catch(e=>{if(cropBox.isConnected)cropBox.textContent=e.message});
       const print=body.querySelector('#res-print');
       if(print)print.onclick=guard(()=>{
         const entries=[...notes].sort(([a],[b])=>a-b).flatMap(([n,items])=>

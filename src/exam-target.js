@@ -7,26 +7,68 @@ export function targetCountdown(target,now=new Date()){
   return {name:target.name,day:target.day,days,label:days===0?'D-day':days>0?'D−'+days:'D+'+Math.abs(days),state:days===0?'시험 당일':days<0?'시험 경과':'목표시험'};
 }
 export function targetBanner(target,now=new Date()){
-  const main=targetCountdown(target,now),other=targetCountdown(target?.secondary,now);
+  const main=targetCountdown(target,now);
   if(!main)return '<span class="exam-banner-name">목표시험</span><strong class="exam-banner-empty">날짜 설정</strong><span class="sr-only">목표시험 날짜 설정</span>';
-  return '<span class="exam-banner-name">'+esc(main.name)+'</span><span class="exam-banner-count"><strong>'+main.label+'</strong><small>'+esc(main.days>0?main.day.slice(5).replace('-','.'):main.state)+'</small></span>'+
-    (other?'<span class="exam-secondary">'+esc(other.name)+' · '+other.label+'</span>':'');
+  return '<span class="exam-banner-name">'+esc(main.name)+'</span><span class="exam-banner-count"><strong>'+main.label+'</strong><time datetime="'+main.day+'">'+main.day.replaceAll('-','.')+'</time></span>';
 }
 export function observeTarget(button,target,onEdit){
   const clock=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'});
-  let timer;
+  const exams=[target,target?.secondary].filter(exam=>targetCountdown(exam));
+  const slide=document.createElement('span'),date=button.parentElement.querySelector('[data-home-date]');
+  const dialog=document.getElementById('modal'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const events=new AbortController(),options={signal:events.signal};
+  slide.className='exam-banner-slide';button.replaceChildren(slide);
+  let index=0,visible=true,midnight,rotation,animation,drag,skipClick=false;
+  const active=()=>visible&&!document.hidden&&!dialog?.open&&button.isConnected;
   function render(){
-    if(!button.isConnected)return;
-    const now=new Date();button.innerHTML=targetBanner(target,now);
-    const main=targetCountdown(target,now);button.setAttribute('aria-label',main?main.name+' '+main.label+' · 목표시험 수정':'목표시험 날짜 설정');
-    const date=button.parentElement.querySelector('[data-home-date]');if(date)date.textContent=clock.format(now);
-    clearTimeout(timer);
-    timer=setTimeout(render,Math.max(100,Date.parse(studyDay(now)+'T00:00:00+09:00')+86400000-now.getTime()+50));
+    const now=new Date(),exam=exams[index],main=targetCountdown(exam,now);
+    slide.innerHTML=targetBanner(exam,now);
+    button.setAttribute('aria-label',main?main.name+' '+main.label+' '+main.day+' · 목표시험 수정':'목표시험 날짜 설정');
+    if(date)date.textContent=clock.format(now);
   }
-  const resume=()=>{if(!document.hidden)render()};
-  button.onclick=guard(onEdit);render();
-  document.addEventListener('visibilitychange',resume);window.addEventListener('pageshow',render);window.addEventListener('focus',render);
-  return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',resume);window.removeEventListener('pageshow',render);window.removeEventListener('focus',render)};
+  function scheduleRotation(){
+    clearTimeout(rotation);
+    if(exams.length>1&&active()&&!drag)rotation=setTimeout(()=>advance(1),3000);
+  }
+  function advance(step){
+    if(!active()||exams.length<2)return;
+    index=(index+step+exams.length)%exams.length;
+    animation?.cancel();render();
+    if(!reduced.matches)animation=slide.animate([{opacity:.35,transform:'translateX('+step*7+'px)'},{opacity:1,transform:'none'}],{duration:210,easing:'ease-out'});
+    scheduleRotation();
+  }
+  function pause(){
+    clearTimeout(midnight);clearTimeout(rotation);animation?.cancel();drag=null;
+  }
+  function refresh(){
+    pause();
+    if(!active())return;
+    render();scheduleRotation();
+    const now=new Date(),nextDay=Date.parse(studyDay(now)+'T00:00:00+09:00')+86400000;
+    midnight=setTimeout(refresh,Math.max(100,nextDay-now.getTime()+30));
+  }
+  button.addEventListener('pointerdown',e=>{
+    skipClick=false;
+    if(exams.length<2||!e.isPrimary||e.button!==0)return;
+    clearTimeout(rotation);drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+    button.setPointerCapture(e.pointerId);
+  },options);
+  button.addEventListener('pointerup',e=>{
+    if(drag?.id!==e.pointerId)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag=null;
+    skipClick=Math.max(Math.abs(dx),Math.abs(dy))>=12;
+    if(Math.abs(dx)>=28&&Math.abs(dx)>1.4*Math.abs(dy))advance(dx<0?1:-1);
+    else scheduleRotation();
+  },options);
+  button.addEventListener('lostpointercapture',()=>{if(drag){drag=null;scheduleRotation()}},options);
+  button.onclick=guard(e=>{if(!skipClick||e.detail===0)return onEdit()});
+  const observer=new IntersectionObserver(([entry])=>{if(visible!==entry.isIntersecting){visible=entry.isIntersecting;refresh()}});
+  observer.observe(button);
+  document.addEventListener('visibilitychange',refresh,options);
+  window.addEventListener('pagehide',pause,options);window.addEventListener('pageshow',refresh,options);
+  window.addEventListener('yu-dialog-open',pause,options);dialog?.addEventListener('close',refresh,options);
+  refresh();
+  return ()=>{pause();events.abort();observer.disconnect();button.onclick=null};
 }
 export function targetFields(value){
   const inputs=(secondary,target)=>{const id=secondary?'target-second':'target';

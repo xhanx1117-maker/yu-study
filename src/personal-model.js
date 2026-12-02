@@ -5,10 +5,13 @@ export const comparisonDate='2026-11-30';
 const statuses=new Set(['공개 정답','공식 최종 정답']);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const hasText=value=>typeof value==='string'&&Boolean(value.trim());
+const datedSupplement=item=>item?.onlyIfMissing===true&&validDay(item.asOf)&&item.asOf>=comparisonDate&&
+  validDay(item.checkedAt)&&item.checkedAt>=item.asOf;
 
 export function packageItems(data){
-  if(data?.format!=='yu-study-personal-explanations'||data.version!==1||data.asOf!==comparisonDate||
-      !Array.isArray(data.items)||!data.items.length||data.items.length>300)throw Error('개인 해설 형식·비교 기준일·배치 크기를 확인하세요.');
+  if(data?.format!=='yu-study-personal-explanations'||data.version!==1||
+      !Array.isArray(data.items)||!data.items.length||data.items.length>300||
+      !data.items.every(item=>item?.asOf===data.asOf&&(data.asOf===comparisonDate||datedSupplement(item))))throw Error('개인 해설 형식·비교 기준일·배치 크기를 확인하세요.');
   return data.items;
 }
 
@@ -23,7 +26,7 @@ export function boundExplanation(item,source){
     item.sourceFileHash===source.sourceFileHash&&warnings.length&&warnings.every(w=>['IMG_UNLINKED','FEW_CHOICES','ANSWER_RANGE'].includes(w)||
       w==='PUA_TEXT'&&item.originalRegions?.length>0);
   if((!statuses.has(source.answerStatus)&&!checkedPdf)||!hasText(source.answer)||item.answer!==source.answer)throw Error('출제 당시 공식 확정 정답 대조 필요');
-  if(item.asOf!==comparisonDate||!validDay(item.checkedAt)||!item.sources?.length)throw Error('비교 기준일·실제 확인일·출처 확인 필요');
+  if((item.asOf!==comparisonDate&&!datedSupplement(item))||!validDay(item.checkedAt)||!item.sources?.length)throw Error('비교 기준일·실제 확인일·출처 확인 필요');
   let choiceNumbers=[];
   if(source.parts){
     if(!same(item.sourceParts,source.parts))throw Error('문제 또는 선지 순서 변경');

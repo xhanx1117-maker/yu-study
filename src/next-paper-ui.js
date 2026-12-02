@@ -76,8 +76,8 @@ export async function mountNext(box,s,source,open,archive=null){
     }).join('');
     const manager='<details data-manager '+(managing?'open':'')+'><summary>제외한 시험 관리 · '+excluded.length+'개</summary>'+
       (excluded.length?excluded.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' · '+(r.mode==='solved'?'이미 푼 시험':'추천 제외')+'</span><button data-restore="'+i+'">제외 해제</button></div>').join(''):'<p class="sub">제외한 시험이 없습니다.</p>')+'</details>';
-    const emptyHint=excluded.length?'아래에서 제외한 시험을 확인할 수 있어요.':expanded?'자료실에 미풀이 문제지 원본을 추가해 주세요.':'다른 시험 포함을 선택해 추천 범위를 넓혀 보세요.';
-    box.innerHTML='<div class="toolbar"><h3>'+esc(source.subject)+' · 다음 시험지</h3><label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 다른 시험 포함</label></div>'+
+    const emptyHint=excluded.length?'아래에서 제외한 시험을 확인할 수 있어요.':expanded?'자료실에 미풀이 문제지 원본을 추가해 주세요.':'‘그 외 시험도 포함’을 선택해 추천 범위를 넓혀 보세요.';
+    box.innerHTML='<div class="toolbar"><div><h3>'+esc(source.subject)+' · 다음 시험지</h3><small class="sub">기본 범위 · 국가직·지방직·서울시 9급</small></div><label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 그 외 시험도 포함</label></div>'+
       (cards||'<p class="sub">현재 범위에서 추천할 '+esc(source.subject)+' 미풀이 원본이 없습니다. '+emptyHint+'</p>')+
       (ranked.length>1?'<div class="row"><button data-swap>다른 시험 추천</button><button data-more aria-expanded="'+more+'">'+(more?'대안 접기':'대안 보기')+'</button></div>':'')+manager;
     box.querySelector('[data-manager]').ontoggle=e=>{if(e.target.isConnected)managing=e.target.open};

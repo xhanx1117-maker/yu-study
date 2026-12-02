@@ -1,6 +1,7 @@
 import {state,transaction,exclusive,get,hash} from './db.js';
 import {openZip} from './archive-zip.js';
 import {bankQuestions} from './official-bank.js';
+import {sharedOriginal} from './official-corrections.js';
 import {resourcesFor,proofKeys} from './resource-store.js';
 import {resourceIndex} from './study-resources.js';
 import {materialIndex} from './materials.js';
@@ -41,11 +42,14 @@ function sourceLookup(s,index){
       if(lastPaper!==paper.id){rows=new Map((await bankQuestions(paper)).map(r=>[r.number,r]));lastPaper=paper.id}
       const row=rows.get(m?Number(m[2]):question.number);
       if(!row)return;
+      const peer=paper.pdfHash?null:sharedOriginal(paper,row.number,index);
+      const sourceFileHash=paper.pdfHash||(peer&&item.sourceFileHash===peer.pdfHash&&await matchesFile(peer.pdfHash)?peer.pdfHash:'');
       return {id,paperId:paper.id,officialId:row.id,number:row.number,form:paper.form,subject:paper.subject,parts:row.parts,
-        originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:row.status,sourceFileHash:paper.pdfHash,
+        originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:row.status,sourceFileHash,
         warnings:row.warnings,crosscheck:row.crosscheck,answerConflict:row.answerConflict,answerSource:row.source,answerPdfHash:paper.answerHash,hasMatchedOriginals:row.status==='검토 필요'&&item.answerReviewed===true&&
-          item.answerPdfHash===paper.answerHash&&item.sourceFileHash===paper.pdfHash&&await matchesFile(paper.pdfHash)&&await matchesFile(paper.answerHash),
-        guard:{bank:paper.id,contentHash:paper.contentHash,answerHash:paper.answerHash||'',pdfHash:paper.pdfHash||'',form:paper.form,subject:paper.subject,...(doc?{doc:doc.id,localHash:doc.hash}:{})}};
+          item.answerPdfHash===paper.answerHash&&item.sourceFileHash===sourceFileHash&&await matchesFile(sourceFileHash)&&await matchesFile(paper.answerHash),
+        guard:{bank:paper.id,contentHash:paper.contentHash,answerHash:paper.answerHash||'',pdfHash:paper.pdfHash||'',form:paper.form,subject:paper.subject,
+          ...(peer&&sourceFileHash?{sharedPdf:sourceFileHash,number:row.number}:{}),...(doc?{doc:doc.id,localHash:doc.hash}:{})}};
     }
     if(!doc||!question||index.holds.has(doc.id))return;
     if(answerDoc!==doc.id){
@@ -87,14 +91,17 @@ export async function inspectPersonalPackage(file,{signal,progress=()=>{}}={}){
       try{
         const source=await sourceFor(id,item);const content=boundExplanation(item,source);
         const noteId=await hash(new Blob([JSON.stringify([content,source.guard.bank||'',source.guard.contentHash||source.guard.localHash])]));
-        prepared.push({key,id,note:{...content,id:noteId},guard:source.guard});allKeys.add(key);
+        prepared.push({key,id,onlyIfMissing:item.onlyIfMissing===true,note:{...content,id:noteId},guard:source.guard});allKeys.add(key);
       }catch(e){issues.push(label(id)+' · '+e.message)}
     }
     batches.push(prepared);await later();
   }
   let added=0,duplicate=0,changed=0;
   const signatures=legacyFingerprint(s,allKeys,canonical);
-  const editedKeys=new Set((s.studyNotes||[]).filter(n=>n.kind==='explanation'&&(n.editedByUser||n.origin==='사용자'))
+  const storedExplanations=(s.studyNotes||[]).filter(n=>n.kind==='explanation');
+  const existingTexts=new Set(storedExplanations.flatMap(n=>[...(n.questionIds||[]),...(n.officialIds||[])].map(canonical)));
+  for(const q of s.questions)if(q.solution?.text?.trim())existingTexts.add(canonical(q.id));
+  const editedKeys=new Set(storedExplanations.filter(n=>n.editedByUser||n.origin==='사용자')
     .flatMap(n=>[...(n.questionIds||[]),...(n.officialIds||[])].map(canonical)));
   for(const rows of batches)for(const row of rows){
     row.held=duplicates.has(row.key);if(row.held){issues.push(label(row.id)+' · 같은 패키지에 문항 중복');continue}
@@ -103,7 +110,10 @@ export async function inspectPersonalPackage(file,{signal,progress=()=>{}}={}){
     }
     row.expected=signatures.get(row.key)||'';
     if(present.has(row.note.id))duplicate++;
-    else if(row.expected)changed++;
+    else if(row.onlyIfMissing&&existingTexts.has(row.key)){
+      row.held=true;issues.push(label(row.id)+' · 이미 등록된 문항 해설을 유지합니다.');
+    }
+    else if(row.expected&&!row.onlyIfMissing)changed++;
     else added++;
   }
   progress(files.length,files.length,'확인 완료');
@@ -114,6 +124,7 @@ function assertCurrent(s,index,row){
   if(g.doc&&(!doc||doc.hash!==g.localHash||!q||q.doc!==g.doc))throw Error('원본 시험지 연결이 변경되었습니다.');
   if(g.bank){
     const p=index.byPaper.get(g.bank);
+    if(g.sharedPdf&&(!p||sharedOriginal(p,g.number,index)?.pdfHash!==g.sharedPdf))throw Error('검증된 공통 시험지 연결이 변경되었습니다.');
     if(!p||index.trashedPapers.has(p.id)||p.contentHash!==g.contentHash||(p.pdfHash||'')!==g.pdfHash||
       (p.answerHash||'')!==g.answerHash||p.form!==g.form||p.subject!==g.subject||doc&&index.paperFor(doc)?.id!==p.id)throw Error('공식 원문·책형 또는 정답 판본이 변경되었습니다.');
   }else{
@@ -147,7 +158,8 @@ export async function applyPersonalPackage(plan,{signal,progress=()=>{}}={}){
         const stats={added:incoming.length,duplicate:rows.length-incoming.length-held.length,removedNotes:0,removedTexts:0,removedDocuments:0,preservedDocuments:0,held:held.length};
         if(!incoming.length){done({stats,held});return}
         const before=captureEdits(s),at=new Date().toISOString(),journal={id:crypto.randomUUID(),at,notes:[],questions:[],links:[],documents:[],emptySessions:[],added:[]};
-        const newKeys=new Set(incoming.map(r=>r.key)),covered=new Set(notes.filter(n=>n.personalExplanation&&!n.hiddenAt).flatMap(n=>[...n.questionIds,...(n.officialIds||[])].map(canonical)));
+        // Supplemental items may add a note, but never retire an existing note or its source PDF.
+        const newKeys=new Set(incoming.filter(r=>!r.onlyIfMissing).map(r=>r.key)),covered=new Set(notes.filter(n=>n.personalExplanation&&!n.hiddenAt).flatMap(n=>[...n.questionIds,...(n.officialIds||[])].map(canonical)));
         for(const k of newKeys)covered.add(k);
         const obsolete=new Set(retiredNotes(notes,covered,canonical).filter(n=>[...n.questionIds,...(n.officialIds||[])].some(id=>newKeys.has(canonical(id)))));
         for(const n of notes)if(n.personalExplanation&&!n.editedByUser&&[...n.questionIds,...(n.officialIds||[])].some(id=>newKeys.has(canonical(id))))obsolete.add(n);

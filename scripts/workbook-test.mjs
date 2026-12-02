@@ -230,10 +230,10 @@ try{
   }
   console.log('Rendered A4: source and output',src.strips.map(x=>x.w),ordered.map(x=>x.w),'pt; selected 7, left 4, right 3; vector checked:',hasVector);
   await click('edit-notebook');await page.locator('[data-pick="law#3"]').check();await page.locator('[data-pick="law#5"]').check();
-  await make('one','bulk-print',['serial','sections']);const selected=await saveAndInspect('selected');
+  await make('one','print',['serial','sections']);const selected=await saveAndInspect('selected');
   assert.equal(selected.length,1);assert.equal(selected[0].strips.length,2);assert.ok(selected[0].strips.every(r=>r.x<60));
   assert.equal(await page.locator('#print-status').textContent(),'2문항 · 1쪽');await close();
-  await click('bulk-print');assert.equal(await page.locator('#print-mode').inputValue(),'one');await close();
+  await click('print');assert.equal(await page.locator('#print-mode').inputValue(),'one');await close();
   await click('bulk-remove');assert.match(await page.locator('#modal section p').textContent(),/문항 2개의 오답 이력 2회/);
   await click('confirm-remove');await hasCount(5);await click('mistake-trash');await click('restore-everything');await hasCount(7);
   await detail('law#1');await page.getByText('오답 이력 2회',{exact:true}).click();
@@ -258,13 +258,13 @@ try{
   assert.deepEqual(preserved.questions.find(q=>q.id==='law#5').regions,[]);
   assert.equal(preserved.documents.find(d=>d.id==='law').detected[5].reviewed,true);
   await click('edit-notebook');await page.locator('[data-pick="law#1"]').check();await page.locator('[data-pick="law#3"]').check();
-  await make('individual','bulk-print');const singles=await saveAndInspect('individual');assert.equal(singles.length,2);
+  await make('individual','print');const singles=await saveAndInspect('individual');assert.equal(singles.length,2);
   assert.ok(singles.every(s=>s.strips.length===1));await close();
   // Filter-wide selection includes both exam years and deduplicates secondary links.
   await tab('행정법');await summary('#filters');await summary('.theme-options');
   await page.locator('[data-ft="case"]').check();await page.locator('[data-ft="example"]').check();await hasCount(8);
   await click('edit-notebook');await click('select-all');assert.equal(await page.locator('#selection-count').textContent(),'선택 8문항');
-  await make('two','bulk-print');const yearly=await saveAndInspect('theme-years');
+  await make('two','print');const yearly=await saveAndInspect('theme-years');
   assert.equal(await page.locator('#print-status').textContent(),'8문항 · 1쪽');
   if(hasVector)assert.match(yearly[0].texts.map(t=>t[0]).join(' '),/Different exam year/);
   await close();await click('bulk-master');await page.waitForFunction(()=>document.querySelector('.notebook-counts')?.textContent.includes('미숙지 0문항'));

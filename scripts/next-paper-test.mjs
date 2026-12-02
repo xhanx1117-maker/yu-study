@@ -67,6 +67,8 @@ try{
   const root=page.locator('#next-results'),card=root.locator('article').first();
   await page.getByRole('button',{name:'행정법',exact:true}).click();
   const initial=await card.locator('h3').innerText();await capture('recommendation');
+  await root.getByText('기본 범위 · 국가직·지방직·서울시 9급',{exact:true}).waitFor();
+  assert.equal(await root.getByRole('checkbox',{name:'그 외 시험도 포함'}).isChecked(),false);
   await root.locator('[data-more]').click();
   assert.equal(await root.locator('article').count(),3);
   assert.equal(new Set(await root.locator('article h3').allTextContents()).size,3);

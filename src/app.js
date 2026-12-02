@@ -182,7 +182,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const latest='<h2>최근 오답</h2>'+(recentWrong.length?'<div class="recent-wrong">'+recentWrong.map((r,i)=>'<button data-home-wrong="'+i+'"><span>'+esc(r.doc.subject)+' · '+esc(r.doc.title)+'</span><strong>'+r.question.number+'번</strong></button>').join('')+'</div>':empty('종이로 풀고 틀린 번호를 기록하면 여기에 표시됩니다.'));
  app.innerHTML=header('학습 서재',pdfPicker())+homeOverview(log)+'<h2>과목별 서재</h2><div class="subject-shelf">'+
    subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+
-   '</div><h2>최근 열람한 PDF</h2>'+recentList(docs,recent)+latest+action('home-daily-log','오늘 오답 복사·내보내기');
+   '</div><div class="recent-heading"><h2>최근 열람한 PDF</h2>'+(recent.length?action('clear-recent','열람 기록 지우기'):'')+'</div>'+recentList(docs,recent)+latest+action('home-daily-log','오늘 오답 복사·내보내기');
  for(const [id,target] of [['home-bank','공식 문제은행'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-notes','개념노트'],['home-mock','실전 모의고사']])on(id,()=>root(target));
  on('home-daily-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(()=>show('홈'),s,{compact:true})});
  cleanup=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}));
@@ -241,7 +241,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
 }
 function recentList(docs,entries){
   if(!entries.length)return empty('최근 열람한 자료가 없습니다.');
-  const byId=new Map(docs.map(d=>[d.id,d]));return entries.map(r=>{const d=byId.get(r.id),p=byId.get(r.anchor)||d,title=paperDisplayTitle(p);return '<button class="item material-title" data-doc="'+esc(d.id)+'" data-owner="'+esc(p.id)+'"><strong>'+esc(title)+'</strong><small>'+esc([...(title===p.title?[p.subject,p.year,p.exam]:[]),p.form&&p.form+'형',materialKind(d),r.time.slice(0,10)].filter(Boolean).join(' · '))+'</small></button>'}).join('')+action('clear-recent','열람 기록 지우기');
+  const byId=new Map(docs.map(d=>[d.id,d]));return entries.map(r=>{const d=byId.get(r.id),p=byId.get(r.anchor)||d,title=paperDisplayTitle(p);return '<button class="item material-title" data-doc="'+esc(d.id)+'" data-owner="'+esc(p.id)+'"><strong>'+esc(title)+'</strong><small>'+esc([...(title===p.title?[p.subject,p.year,p.exam]:[]),p.form&&p.form+'형',materialKind(d),r.time.slice(0,10)].filter(Boolean).join(' · '))+'</small></button>'}).join('');
 }
 async function runRestore(merge=false){
   const [file]=await pick('.zip');if(!file)return;

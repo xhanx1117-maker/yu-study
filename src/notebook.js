@@ -54,7 +54,7 @@ export function mountNotebook(app,archive,hooks){
     '<details class="theme-options"><summary>교재 테마</summary><label>테마 검색<input type="search" id="f-theme-search" placeholder="테마 번호, 이름"></label><div class="filter-grid theme-scope"></div><div class="check-list"></div><p id="empty-themes" hidden></p></details>'+
     '<label>문제 텍스트 검색<input id="f-search" type="search" value="'+esc(filters.search)+'" placeholder="문제 본문, 시험지명, 메모"></label>'+button('f-clear','필터 초기화')+'</details>'+
     '<details id="group-panel"><summary>'+icon('layers',18)+'분류별 현황</summary><label>분류 기준<select id="group-type"></select></label><div class="facet-list"></div></details></div>'+
-    '<div class="notebook-summary"><div><p class="notebook-counts" aria-live="polite"></p><button id="clear-facet" hidden></button></div><div class="row">'+button('study-log','학습 기록 추출')+button('edit-notebook','편집')+button('print','A4 PDF 출력','primary')+'</div></div><div class="bulk-bar" hidden><span id="selection-count"></span>'+button('select-all','현재 목록 전체 선택')+button('select-none','선택 해제')+button('bulk-theme','테마 지정')+button('bulk-master','숙지 완료')+button('bulk-print','선택 PDF')+button('bulk-exchange','ChatGPT 분석')+button('bulk-regions','영역 재분석')+button('bulk-remove','선택 제거','danger')+'</div>'+
+    '<div class="notebook-summary"><div><p class="notebook-counts" aria-live="polite"></p><button id="clear-facet" hidden></button></div><div class="row">'+button('study-log','학습 기록 추출')+button('edit-notebook','편집')+button('print','','primary')+'</div></div><div class="bulk-bar" hidden><span id="selection-count"></span>'+button('select-all','현재 목록 전체 선택')+button('select-none','선택 해제')+button('bulk-theme','테마 지정')+button('bulk-master','숙지 완료')+button('print-list','현재 목록 전체 출력')+button('bulk-exchange','ChatGPT 분석')+button('bulk-regions','영역 재분석')+button('bulk-remove','선택 제거','danger')+'</div>'+
     '<div class="notebook-list"></div><div class="row pager" hidden>'+button('nb-prev','이전')+'<span id="nb-page"></span>'+button('nb-next','다음')+'</div>'+
     '<div class="notebook-foot">'+button('mistake-trash','오답 휴지통'+(archive.removedMistakes?.length?' ('+new Set(archive.removedMistakes.flatMap(b=>b.events.map(e=>e.q))).size+')':''))+analysisControls()+'</div>';
 
@@ -77,7 +77,9 @@ export function mountNotebook(app,archive,hooks){
 
   function updateSelection(){
     $('#selection-count').textContent='선택 '+chosen.size+'문항';
-    for(const id of ['bulk-master','bulk-theme','bulk-print','bulk-exchange','bulk-regions','bulk-remove','select-none'])$('#'+id).disabled=!chosen.size;
+    $('#print').textContent=chosen.size?'선택한 '+chosen.size+'문항 출력':'현재 목록 '+list.length+'문항 출력';
+    $('#print-list').hidden=!chosen.size||chosen.size===list.length;
+    for(const id of ['bulk-master','bulk-theme','bulk-exchange','bulk-regions','bulk-remove','select-none'])$('#'+id).disabled=!chosen.size;
   }
   function drawList(){
     page=Math.max(0,Math.min(page,Math.ceil(list.length/pageSize)-1));
@@ -272,12 +274,14 @@ export function mountNotebook(app,archive,hooks){
   let printRequest=0;
   async function printNotebook(onlySelected){
     const request=++printRequest;
+    const compatible=searchRows(candidates,filters.search);
+    const rows=onlySelected?compatible.filter(row=>chosen.has(row.id)):compatible;
+    const printFilters={...filters};
     const resources=archive.officialPapers?.length?await (await import('./resource-store.js')).resourcesFor(archive):null;
     if(request!==printRequest||!cards.isConnected)return;
-    const compatible=searchRows(candidates,filters.search);
-    openPrint(archive,onlySelected?compatible.filter(row=>chosen.has(row.id)):compatible,filters,{wrongPeriods:true,resources});
+    openPrint(archive,rows,printFilters,{wrongPeriods:true,resources});
   }
-  on('print',()=>printNotebook(false));on('bulk-print',()=>printNotebook(true));
+  on('print',()=>printNotebook(chosen.size>0));on('print-list',()=>printNotebook(false));
   on('mistake-trash',()=>openTrash(archive,hooks.refresh));
   on('nb-prev',()=>{page--;drawList();app.scrollIntoView()});on('nb-next',()=>{page++;drawList();app.scrollIntoView()});
   bindAnalysis(archive,()=>list,()=>scope.catalog,hooks.refresh);

@@ -47,7 +47,7 @@ try{
         s.questions.push({id:id+'#1',doc:id,number:1,theme,secondary:[],text:'가상 조건을 다룬 연습',regions:[],status:'미복습',memo:''});
         return d;
       }
-      for(let i=0;i<60;i++)local('sample-'+String(i).padStart(2,'0'),{date:i%2?'2026-04-01':'2026-05-31',...(i===58?{hash:localHash,count:5,externalRegions:true}:{})},i%2?'red':'blue');
+      for(let i=0;i<60;i++)local('sample-'+String(i).padStart(2,'0'),{date:i%2?'2026-04-01':'2026-05-31',...(i===58?{hash:localHash,count:5,externalRegions:true,favorite:true}:{})},i%2?'red':'blue');
       local('old-year',{year:'2023',exam:'지방직'});local('other-exam',{exam:'지방직'});document('supplement',{type:'기타 자료'});
       local('wrong-grade',{grade:'7급'});local('too-early',{date:'2026-03-31'});local('too-late',{date:'2026-06-01'});
       local('no-date',{date:''});local('wrong-subject',{subject:'국어'});local('wrong-theme',{},'other');
@@ -70,6 +70,9 @@ try{
   await page.locator('#file-kind').selectOption('기타 자료');assert.equal(await page.locator('#library-results [data-card]').count(),1);
   await page.locator('#scope-back').click();await page.locator('#file-kind').waitFor({state:'detached'});
   await page.locator('[data-lib-sub="행정학"]').click();
+  const tabs=page.locator('#lib-subjects');
+  assert.deepEqual(await tabs.locator('button').allTextContents(),['전체','국어','영어','행정법','행정학']);
+  assert.ok(await tabs.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await page.locator('.library-filters>summary').click();
   assert.equal(await page.locator('#subject,#lib-from,#lib-until,#study-filter,#review-filter,#lib-extra,#lib-order,#lib-theme-panel').count(),0);
   assert.equal(await page.locator('.library-filters>summary').textContent(),'검색 조건');
@@ -83,6 +86,7 @@ try{
   assert.ok(await page.locator('.question-copy mark').count());
   assert.equal(await page.locator('.search-question .reading-answer').count(),0);
   assert.equal(await page.locator('.search-question').count(),12);
+  assert.equal(await page.locator('.search-print-dock').isVisible(),false);
   await page.locator('#query').fill('공식연습');await count('시험지 1개 · 일치 문항 3개');
   const firstCrop=page.locator('[data-search-crop]').first();await firstCrop.click();
   await page.locator('.search-crops canvas').first().waitFor();
@@ -100,6 +104,10 @@ try{
   assert.equal(await page.locator('[data-search-check]:checked').count(),12);
   await page.locator('[data-search-check]').first().uncheck();await page.locator('#search-selected-only').click();
   assert.equal(await page.locator('[data-selected-count]').textContent(),'선택 67문항');
+  await count('선택한 67문항 · 1 / 6쪽');
+  await page.locator('.search-question').last().scrollIntoViewIfNeeded();
+  const printRect=await page.locator('#print-search-selection').boundingBox(),navRect=await page.locator('nav').boundingBox();
+  assert.ok(printRect.y>=0&&printRect.y+printRect.height<=navRect.y);
   await page.locator('#select-search-results').click();
   await page.locator('#print-search-selection').click();await page.locator('#print-search-ready').waitFor();
   assert.ok((await page.locator('.search-print-issues').innerText()).includes('PDF 원본 누락'));
@@ -120,6 +128,7 @@ try{
   await page.locator('dialog form button').click();
   assert.equal(await page.locator('[data-selected-count]').textContent(),'선택 68문항');
   await page.locator('#clear-search-selection').click();
+  assert.equal(await page.locator('.search-print-dock').isVisible(),false);
   await page.locator('[data-search-view="papers"]').click();await count(paperCount+' · 1 / 2쪽');
   const first=await page.locator('#library-results [data-card]').evaluateAll(nodes=>nodes.map(n=>n.dataset.card));
   await page.locator('#list-next').click();await count(paperCount+' · 2 / 2쪽');
@@ -142,6 +151,8 @@ try{
   assert.deepEqual(await page.locator('[data-hit-doc="official"]').evaluateAll(nodes=>nodes.map(n=>n.dataset.hitNumber)),['1','2','3']);
   await page.locator('[data-hit-doc="official"][data-hit-number="2"]').click();await page.locator('#res-number').waitFor();
   assert.equal(await page.locator('#res-number').inputValue(),'2');
+  assert.equal(await page.locator('.reading-original').evaluate(n=>n.open),false);
+  await page.locator('.reading-original>summary').click();
   assert.ok((await page.locator('.question-read').innerText()).includes('가상 조건 B'));
   await page.locator('dialog form button').click();
   await page.locator('#clear-quick-library').click();await page.waitForFunction(()=>document.querySelector('#lib-question')?.value==='');
@@ -160,8 +171,7 @@ try{
   assert.equal(await page.locator('#res-number').inputValue(),'2');
   assert.equal(await page.locator('.reading-note').textContent(),'외부 저장 문항 본문');
   await page.locator('dialog form button').click();
-  const favorite=page.locator('[data-favorite="sample-58"]');
-  await favorite.click();await page.waitForFunction(()=>document.querySelector('[data-favorite="sample-58"]')?.getAttribute('aria-pressed')==='true');
+  assert.equal(await page.locator('[data-favorite]').count(),0);
   await count('시험지 1개 · 일치 문항 1개');
   const stored=await page.evaluate(async()=>{
     const {state}=await import('/proof-src/db.js'),s=await state();
