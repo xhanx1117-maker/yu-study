@@ -1,3 +1,5 @@
+import {publishedSupplementRows,staleSupplementSummary} from './official-supplement.js';
+
 // Published final table for the June 21 exam, page 3, row 35 (booklet B).
 // https://gongmuwon.gosi.kr/oprut/EvmArPrblmCransGdDtl.do?bbsId=BBSMSTR_000000000138&pstId=4742
 const local2025 = new Map([
@@ -7,9 +9,33 @@ const local2025 = new Map([
 const finalRow = '31221241143434224413';
 const local2025Pdf = 'a678f83875f0b089ef2476ddbb9c253dc7ef29e70f0969681e6b2681da5b4680';
 
+// The 2017-10-21 supplementary exam combined the grade 7 and 9 final tables.
+// The two Korean grade 7 booklets use row 6 on page 1, including Chinese characters.
+const extra2017Key = '1129b9eaa85ceef9fafb72b2a97b730a503bf781e5493b42c7005d9dfb1fa295';
+const extra2017 = new Map([
+  ['1549ca4fd6dfaff777d92e7f7d9ce5eab014b59158158655814c08cca0c5afd0',
+    {id:'PRB-2D96E417303E572D',form:'나',pdf:'748fcf28e40b2439464be006221630742d44aaf3158b2894fcecd13d3ff00405',
+     archive:'43432133413412242124',final:'21244322341413333424'}],
+  ['112b8c6dd9ed9e36e390445cafee0936b89964674c9e10d60a2447be650bb189',
+    {id:'PRB-6F053786B930E697',form:'마',pdf:'3564f89a9ed755a72a70d7b164ab49fe699074d5a5e6babf4e3a17bb4cb06fdd',
+     archive:'13422123412413243124',final:'31214332344412332424'}]
+]);
+
 export function withPublishedAnswers(paper, rows) {
+  const edition=extra2017.get(paper.contentHash);
+  if(edition && paper.id===edition.id && paper.examId==='EXM-2017-96' && paper.subject==='국어' &&
+      paper.year==='2017' && paper.count===20 && paper.form===edition.form &&
+      paper.pdfHash===edition.pdf && paper.answerHash===extra2017Key){
+    return rows.map(q=>{
+      const answer=edition.final[q.number-1];
+      if(q.answer!==edition.archive[q.number-1] || answer===q.answer || q.answerConflict ||
+          q.crosscheck!=='일치' || q.source!=='정답표')return q;
+      return {...q,answer,crosscheck:'인사혁신처 2017년 10월 21일 추가선발 최종정답표 1쪽 연번 6, 7급 국어(한문 포함) '+
+        paper.form+'책형 재대조 · 기존 자료 수록값 '+q.answer};
+    });
+  }
   if (local2025.get(paper.contentHash) !== paper.id || paper.pdfHash !== local2025Pdf ||
-      paper.form !== 'B' || paper.year !== '2025' || paper.subject !== '행정학' || paper.count !== 20) return rows;
+      paper.form !== 'B' || paper.year !== '2025' || paper.subject !== '행정학' || paper.count !== 20) return publishedSupplementRows(paper,rows);
   return rows.map(q => {
     if (q.answer || q.crosscheck || q.answerConflict || q.status !== '검토 필요' ||
         q.warnings.length !== 1 || q.warnings[0] !== 'NO_ANSWER') return q;
@@ -19,12 +45,13 @@ export function withPublishedAnswers(paper, rows) {
 }
 
 export function currentAnswerSummary(summary) {
-  return !local2025.has(summary.hash) || summary.final === 20;
+  return (!local2025.has(summary.hash) || summary.final === 20)&&!staleSupplementSummary(summary);
 }
 
 // These visual or incomplete text items have independently checked original pages,
 // final-key rows and identical numbered choices in the education-office paper.
 const local2024Key = '3a8d4bdb2783cd4ec52ab0b019465506e163f98f8a901863f17e00a8ccad3a7e';
+const local2023Key = 'eab866c9995d9059e7e4ed5fca8c6e83e4833fb58c2fafe4b2fd3705b03cdba8';
 const sharedPages = new Map([
   ['c7c7cb2d9d8e2832988c1ed5f723fc5b7c1fb2724e8a6d32f67f2119f915c6ed',
     {id:'PRB-5AFF3D6DAF2B868F', peer:'PRB-BA0B773FC6DA6EE8',
@@ -34,14 +61,19 @@ const sharedPages = new Map([
      form:'C',key:local2024Key,pdf:'4e1b58f66f787979072c9106409ef87cac50854df27ea784d578e38598a6d355', numbers:[10]}],
   ['e605553356096aff7630cae15430dd2d73ef101cc5f422a633b3c503f2be95da',
     {id:'PRB-15140AEC54202022',peer:'PRB-3DA94EF192BB39D5',form:'B',
-     key:'eab866c9995d9059e7e4ed5fca8c6e83e4833fb58c2fafe4b2fd3705b03cdba8',
-     pdf:'df518ec9f07f11603278aea0ebf08333e7fa4d498fd5e69b54d79c4824425a71',numbers:[8]}]
+     key:local2023Key,pdf:'df518ec9f07f11603278aea0ebf08333e7fa4d498fd5e69b54d79c4824425a71',numbers:[8]}],
+  ['99a436876095de9d9fe7da3c2a64255bc22a6694da81e26dc65f5572c961aace',
+    {id:'PRB-8B0D440302F9882D',peer:'PRB-D21D1C81886E5079',form:'B',key:local2023Key,
+     peerContent:'02c1756b01603480fafc5a320d3780106f3753a723376b0faf899197c1e0e89c',
+     pdf:'33f30bb4168b82b82f7435bf010bc6ddfd564dd9c05093b6bf9586c623b85414',
+     numbers:Array.from({length:20},(_,i)=>i+1)}]
 ]);
 export function sharedOriginal(paper, number, index) {
   const entry = sharedPages.get(paper.contentHash);
   if (!entry || paper.pdfHash || paper.id !== entry.id || paper.form !== entry.form || !entry.numbers.includes(number) ||
       paper.answerHash !== entry.key) return;
   const peer = index.byPaper.get(entry.peer);
-  if (peer?.pdfHash === entry.pdf && peer.form === paper.form && peer.subject === paper.subject &&
+  if (peer?.pdfHash === entry.pdf && (!entry.peerContent || peer.contentHash === entry.peerContent) &&
+      peer.form === paper.form && peer.subject === paper.subject &&
       peer.answerHash === paper.answerHash && !index.trashedPapers.has(peer.id)) return peer;
 }

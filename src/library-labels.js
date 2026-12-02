@@ -1,5 +1,5 @@
 import {isPsatVerbal} from './psat-scope.js';
-import {compact,subjectName} from './exam-identity.js';
+import {compact,subjectName,sitting,publishedExtraSitting} from './exam-identity.js';
 
 const unsafeTitle=/^(?:과목|시험|연도|시행연도|시행일|자료 유형) 불일치$|^문제지·정답지 불일치$/u;
 const aliases=new Map([
@@ -35,7 +35,7 @@ function displayExam(d,exam){
   }
   return aliases.get(key)||exam.replace(/(?<!\d)[1-9]\s*급/gu,'').trim();
 }
-export function paperDisplayTitle(d){
+export function paperDisplayTitle(d,paper){
   const original=String(d.title||d.filename||'');
   if(isPsatVerbal(d))return original;
   const year=String(d.year||'');
@@ -44,7 +44,8 @@ export function paperDisplayTitle(d){
   if(d.resourceOwner||!['기출문제지','기출문제','시험지','문제지'].includes(d.type||'기출문제지')||
     !/^(?:19|20)\d{2}$/u.test(year)||!exam||exam==='미분류'||exam==='기타'||!subject||['미분류','통합'].includes(subject)||
     d.reviewReasons?.some(value=>unsafeTitle.test(value)))return original;
-  const label=displayExam(d,exam);
+  const catalogExtra=publishedExtraSitting(d)||(paper&&publishedExtraSitting(paper));
+  const label=catalogExtra||displayExam(d,exam);
   if(!label)return original;
   const grades=[...new Set([...gradeParts(exam),...gradeParts(d.grade)])];
   const grade=grades.length===1&&!d.reviewReasons?.includes('급수 불일치')?grades[0]:'';
@@ -66,5 +67,9 @@ export function paperDisplayTitle(d){
     detail=forDisplay(ranks.test(field)?field:'',inName,'계급 불일치');
   }
   const normalized=subjectName(subject);
-  return [year,label,grade||detail,['행정학','행정법'].includes(normalized)?normalized:subject].filter(Boolean).join(' ');
+  const when=catalogExtra?'하반기':forDisplay(d.schedule,sitting(filename).schedule,'채용 구분 불일치');
+  const recruitment=forDisplay(d.recruitmentYear,sitting(filename).recruitmentYear,'선발연도 불일치');
+  const format=/혼합문제/.test(filename)?'혼합문제':null;
+  const converted=/(?:^|[\s_.()-])변환(?:본)?(?:$|[\s_.()-])/.test(filename)?'변환':null;
+  return [year,label,grade||detail,when==='정규'?'':when,recruitment&&recruitment+'년도 선발',['행정학','행정법'].includes(normalized)?normalized:subject,format,converted].filter(Boolean).join(' ');
 }

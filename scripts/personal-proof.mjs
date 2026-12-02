@@ -59,6 +59,12 @@ try{
     await undoLastReplacement();await undoLastReplacement();const restored=await db.state();validate(restored);
     const supplement=new File([encode(rows.map(q=>({...item(q),onlyIfMissing:true})))],'supplement.json');
     const supplementalPlan=await inspectPersonalPackage(supplement);
+    const badRow={...item(rows[1]),answer:'2',onlyIfMissing:true};
+    const badFile=new File([encode([item(rows[0]),badRow])],'needs-review.json');
+    const failed=await inspectPersonalPackage(badFile);
+    const retried=await inspectPersonalPackage(supplement,{retryIds:failed.retryable});
+    if(failed.retryable.size!==1||!failed.retryable.has(rows[1].id)||retried.added!==1||
+       retried.batches.flat().some(r=>r.id!==rows[1].id))throw Error('보류 문항 선택 재검사 실패');
     const supplementalResult=await applyPersonalPackage(supplementalPlan);
     const supplemented=await db.state(),repeat=await inspectPersonalPackage(supplement);
     if(supplementalResult.added!==1||supplementalResult.held!==1||supplementalResult.removedDocuments||

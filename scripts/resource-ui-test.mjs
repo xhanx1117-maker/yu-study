@@ -95,7 +95,11 @@ try{
     await home('home-bank');await page.locator('#bank-search').waitFor();await shot('bank');await nav(0);
     await page.locator('#home-query').fill('정책평가');await page.locator('#home-search button').click();await page.locator('[data-card="paper-old"]').waitFor();
     assert.equal(await page.locator('#library-results article').count(),1);await page.locator('[data-resource="answers"]').filter({hasText:/^정답$/}).waitFor();await shot('library');
-    await page.locator('.library-management > summary').click();await page.locator('#resource-audit').click();await page.locator('#res-diagnostic').waitFor();assert.match(await page.locator('#modal').innerText(),/기존 원본 연결 1개/);await shot('management');await close();
+    await page.locator('.library-management > summary').click();await page.locator('#resource-audit').click();await page.locator('#res-diagnostic').waitFor();assert.match(await page.locator('#modal').innerText(),/기존 원본 연결 1개/);await shot('management');
+    const diagnostic=await saved(page,'#res-diagnostic');
+    const report=JSON.parse(await readFile(await diagnostic.path(),'utf8')),entry=report.papers.find(r=>r.bankId===paperId);
+    assert.equal(report.version,2);assert.deepEqual(entry.answerNumbers,[1,2,3,4,5]);
+    assert.deepEqual(entry.explanationNumbers,[2]);assert.deepEqual(entry.reviewNumbers,[4,5]);await close();
     await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();
     assert.deepEqual(await page.locator('.answer-grid button span').allTextContents(),['공개 정답','공개 정답','공개 정답','가답안','검토 필요']);
     assert.deepEqual(await page.locator('.answer-grid button strong').allTextContents(),['1','1','1','1','1']);

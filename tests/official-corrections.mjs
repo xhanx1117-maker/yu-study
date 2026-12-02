@@ -37,3 +37,54 @@ test('education-office shared image requires an exact verified question and acti
   index.trashedPapers.add(peer.id);
   assert.equal(sharedOriginal(paper,10,index),undefined);
 });
+
+test('2017 special recruitment uses the printed grade-seven Korean row and preserves catalog provenance',()=>{
+  const paper={id:'PRB-2D96E417303E572D',examId:'EXM-2017-96',year:'2017',form:'나',subject:'국어',count:20,
+    contentHash:'1549ca4fd6dfaff777d92e7f7d9ce5eab014b59158158655814c08cca0c5afd0',
+    pdfHash:'748fcf28e40b2439464be006221630742d44aaf3158b2894fcecd13d3ff00405',
+    answerHash:'1129b9eaa85ceef9fafb72b2a97b730a503bf781e5493b42c7005d9dfb1fa295'};
+  const rows=[...'43432133413412242124'].map((answer,i)=>({number:i+1,answer,source:'정답표',crosscheck:'일치',warnings:[]}));
+  const applied=withPublishedAnswers(paper,rows);
+  assert.equal(applied.map(q=>q.answer).join(''),'21244322341413333424');
+  assert.match(applied[0].crosscheck,/기존 자료 수록값 4/);
+  assert.equal(rows[0].answer,'4');
+  for(const change of [{examId:'EXM-2017-08'},{form:'마'},{answerHash:''},{pdfHash:''}])assert.equal(withPublishedAnswers({...paper,...change},rows),rows);
+  const conflict={...rows[0],crosscheck:'불일치'};
+  assert.equal(withPublishedAnswers(paper,[conflict])[0],conflict);
+});
+
+test('2023 education-office English can reuse only the matching registered source booklet',()=>{
+  const paper={id:'PRB-8B0D440302F9882D',form:'B',subject:'영어',pdfHash:'',
+    contentHash:'99a436876095de9d9fe7da3c2a64255bc22a6694da81e26dc65f5572c961aace',
+    answerHash:'eab866c9995d9059e7e4ed5fca8c6e83e4833fb58c2fafe4b2fd3705b03cdba8'};
+  const peer={...paper,id:'PRB-D21D1C81886E5079',contentHash:'02c1756b01603480fafc5a320d3780106f3753a723376b0faf899197c1e0e89c',
+    pdfHash:'33f30bb4168b82b82f7435bf010bc6ddfd564dd9c05093b6bf9586c623b85414'};
+  const index={byPaper:new Map([[peer.id,peer]]),trashedPapers:new Set()};
+  for(let number=1;number<=20;number++)assert.equal(sharedOriginal(paper,number,index),peer);
+  assert.equal(sharedOriginal(paper,21,index),undefined);
+  index.byPaper.set(peer.id,{...peer,contentHash:'different'});
+  assert.equal(sharedOriginal(paper,6,index),undefined);
+});
+
+test('2017 grade-nine supplemental final verifies the matching provisional values and keeps independent review flags',()=>{
+  const paper={id:'PRB-2959478450107FE6',examId:'EXM-2017-98',year:'2017',form:'나',subject:'행정법',count:20,
+    contentHash:'9cd23251fea862c5b2990e13468c1654618be1e9fd5c026ddfe161b616a262d8',
+    pdfHash:'07352b6701e4d25e91cb0e8a6b54410eb456f69e20a377279cf6afe855e3be36'};
+  const q={id:paper.id+'-Q1',number:1,status:'가답안',source:'정답가안',answer:'2',crosscheck:'짝없음',warnings:['PROVISIONAL_ANSWER']};
+  const held={...q,status:'검토 필요',warnings:['PROVISIONAL_ANSWER','PUA_TEXT']};
+  const [accepted,review]=withPublishedAnswers(paper,[q,held]);
+  assert.equal(accepted.status,'공개 정답');
+  assert.match(accepted.source,/2쪽 연번 26 · 9급 행정법 나책형/);
+  assert.match(accepted.crosscheck,/짝없음/);
+  assert.deepEqual(review.warnings,['PUA_TEXT']);
+  assert.equal(review.status,'검토 필요');
+  assert.equal(q.status,'가답안');
+  for(const change of [{examId:'EXM-2017-96'},{form:'마'},{answerHash:'other'},{pdfHash:'other'}]){
+    assert.equal(withPublishedAnswers({...paper,...change},[q])[0],q);
+  }
+  for(const change of [{answer:'1'},{id:'other'},{answerConflict:true},{crosscheck:'불일치'}]){
+    const conflict={...q,...change};assert.equal(withPublishedAnswers(paper,[conflict])[0],conflict);
+  }
+  assert.equal(currentAnswerSummary({hash:paper.contentHash,final:0,review:0}),false);
+  assert.equal(currentAnswerSummary({hash:paper.contentHash,final:20,review:0}),true);
+});

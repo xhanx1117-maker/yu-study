@@ -18,14 +18,23 @@ export function explanationView(note) {
     options: note.options || [], sources: note.sources || [], takeaway: note.takeaway || ''};
 }
 
+export function noteAnswer(notes=[]){
+  const answers=new Map();
+  for(const n of notes){
+    const answer=String(n.answer||'').trim();
+    if(answer&&!answers.has(answer))answers.set(answer,n);
+  }
+  if(answers.size>1)return {status:'검토 필요',source:'저장한 해설의 제시 답이 서로 다릅니다.'};
+  for(const [answer,n] of answers)return {answer,status:n.personalExplanation?'제작 시 대조한 출제 당시 정답':(n.origin||'사용자')+' 제시 답',source:n.title};
+}
 export function displayedAnswer(question, notes) {
   const official=question?.answer;
   const personal=notes.find(n=>n.personalExplanation);
-  const proposed=question?.status==='검토 필요'?null:notes.find(n=>n.answer);
+  const proposed=!official&&question?.status!=='검토 필요'?noteAnswer(notes):null;
   const value=String(official||proposed?.answer||'').trim();
   let label=question?.status||'정답 미확보';
-  if(official)label=personal?.answerComparison&&personal.answer===official?'출제 당시 정답 · 원본 대조':question.status||'공식 정답';
-  else if(proposed)label=proposed.personalExplanation?'제작 시 대조한 출제 당시 정답':(proposed.origin||'사용자')+' 제시 답';
+  if(official)label=question.status==='공개 정답'&&personal?.answerComparison&&personal.answer===official?'출제 당시 정답 · 원본 대조':question.status||'공식 정답';
+  else if(proposed)label=proposed.status;
   const normalized=value.normalize('NFKC');
   const numbers=/^[1-9](?:\s*[,·/및와과+ ]\s*[1-9])*$/.test(normalized)?[...new Set(normalized.match(/[1-9]/g))]:[];
   return {value,label,numbers};

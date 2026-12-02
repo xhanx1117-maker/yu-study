@@ -8,6 +8,31 @@ const hasText=value=>typeof value==='string'&&Boolean(value.trim());
 const datedSupplement=item=>item?.onlyIfMissing===true&&validDay(item.asOf)&&item.asOf>=comparisonDate&&
   validDay(item.checkedAt)&&item.checkedAt>=item.asOf;
 
+// Some booklets print one direction above a sequence of translation items.
+// Their bank transcription attaches that direction to the preceding item's last line.
+export function sharedDirectionFrom(previous,number){
+  if(!previous||!Number.isSafeInteger(previous.number))return null;
+  for(const part of previous.parts||[]){
+    const match=/※\s*([^※\[\]\n]+?)\s*\[\s*문\s*(\d+)\.?\s*[~～–－-]\s*문\s*(\d+)\.?\s*\]\s*$/u.exec(part);
+    if(!match)continue;
+    const first=Number(match[2]),last=Number(match[3]);
+    if(first===previous.number+1&&first<last&&first<=number&&number<=last)return {first,last,text:match[1].trim()};
+  }
+  return null;
+}
+
+function reviewedSharedDirection(item,source){
+  const proof=item.sharedDirection,direction=source.sharedDirection;
+  if(!direction||!proof||item.onlyIfMissing!==true||source.warnings?.length!==1||
+    !source.parts||source.parts.slice(0,3).some(hasText)||source.parts.slice(3).filter(hasText).length<2||
+    proof.first!==direction.first||proof.last!==direction.last||proof.text!==direction.text||
+    !Number.isSafeInteger(proof.keyPage)||proof.keyPage<1||!Number.isSafeInteger(proof.keyRow)||proof.keyRow<1)return false;
+  const [header,question]=item.originalRegions||[];
+  // A few pixels of crop padding may overlap the top margin of the first question.
+  return Boolean(header&&question&&(header.page<question.page||header.page===question.page&&
+    (header.x+header.w<=question.x||header.y+header.h/2<question.y)));
+}
+
 export function packageItems(data){
   if(data?.format!=='yu-study-personal-explanations'||data.version!==1||
       !Array.isArray(data.items)||!data.items.length||data.items.length>300||
@@ -24,7 +49,7 @@ export function boundExplanation(item,source){
   const checkedPdf=source.answerStatus==='검토 필요'&&source.answerSource==='정답표'&&item.answerReviewed===true&&
     item.originalReviewed===true&&source.hasMatchedOriginals===true&&item.answerPdfHash===source.answerPdfHash&&
     item.sourceFileHash===source.sourceFileHash&&warnings.length&&warnings.every(w=>['IMG_UNLINKED','FEW_CHOICES','ANSWER_RANGE'].includes(w)||
-      w==='PUA_TEXT'&&item.originalRegions?.length>0);
+      w==='PUA_TEXT'&&item.originalRegions?.length>0||w==='NO_STEM'&&reviewedSharedDirection(item,source));
   if((!statuses.has(source.answerStatus)&&!checkedPdf)||!hasText(source.answer)||item.answer!==source.answer)throw Error('출제 당시 공식 확정 정답 대조 필요');
   if((item.asOf!==comparisonDate&&!datedSupplement(item))||!validDay(item.checkedAt)||!item.sources?.length)throw Error('비교 기준일·실제 확인일·출처 확인 필요');
   let choiceNumbers=[];
@@ -59,7 +84,8 @@ export function boundExplanation(item,source){
   return {...note,personalExplanation:true,origin:'개인 학습 해설',checkedAt:item.checkedAt,...(item.takeaway?{takeaway:item.takeaway.trim()}:{}),
     subjects:[item.subject],officialIds:source.officialId?[source.officialId]:[],verified:false,
     ...(item.originalRegions?{sourceFileHash:item.sourceFileHash,originalRegions:item.originalRegions.map(({page,x,y,w,h})=>({page,x,y,w,h}))}:{}),
-    ...(checkedPdf?{answerComparison:{sourceFileHash:item.sourceFileHash,answerPdfHash:item.answerPdfHash,checkedAt:item.checkedAt}}:{})};
+    ...(checkedPdf?{answerComparison:{sourceFileHash:item.sourceFileHash,answerPdfHash:item.answerPdfHash,checkedAt:item.checkedAt,
+      ...(warnings.includes('NO_STEM')?{sharedDirection:{...source.sharedDirection,keyPage:item.sharedDirection.keyPage,keyRow:item.sharedDirection.keyRow}}:{})}}:{})};
 }
 
 export function replacementKeys(s,index){

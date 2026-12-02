@@ -1,4 +1,4 @@
-import {identity,conflict,compact,subjectName,exactLocalPaperKey} from './exam-identity.js';
+import {identity,conflict,compact,subjectName,exactLocalPaperKey,booklet,publishedExtraSitting} from './exam-identity.js';
 import {materialKind} from './materials.js';
 
 function append(map,key,value){
@@ -7,11 +7,15 @@ function append(map,key,value){
   else map.set(key,[value]);
 }
 
-const formKey=v=>compact(v).replace(/(?:책형|책|형)$/,'');
 function catalogIdentity(item){
   const id=identity(item);
   if(!id.grade)id.grade=compact([item.exam,item.title,item.subjectName].join(' ')).match(/[1-9]급/)?.[0]||'';
-  id.forms=[...new Set([item.form,...(item.forms||[])].map(formKey).filter(Boolean))];
+  // The catalog calls the 2017 second national 9급 sitting 생활안전분야;
+  // imported originals commonly label this same sitting 하반기 or 추가선발.
+  const special=publishedExtraSitting(item);
+  if(special){id.exam=special;id.schedule='하반기'}
+  if(item.year==='2017'&&id.schedule==='추가'&&(id.exam==='국가직'&&['7급','9급'].includes(id.grade)||id.exam==='지방직'&&id.grade==='9급'))id.schedule='하반기';
+  id.forms=[...new Set([item.form,...(item.forms||[])].map(booklet).filter(Boolean))];
   return id;
 }
 
@@ -58,8 +62,12 @@ export function resourceIndex(s,proofs=new Set()){
   for(const d of bank.length?paperDocs:[]){
     const a=catalogIdentity(d),sameHash=byHash.get(d.hash)||[];
     const scoped=byScope.get([a.year,a.subject,a.exam].join('|'))||[];
-    const pool=d.officialPaperId?[byPaper.get(d.officialPaperId)].filter(Boolean):[...new Set([...sameHash,...scoped])];
+    // The bytes already belong to an official PDF. Conflicting metadata must
+    // not silently select another form solely because its label matches.
+    const pool=sameHash.length?sameHash:d.officialPaperId?[byPaper.get(d.officialPaperId)].filter(Boolean):scoped;
     const matches=[],review=[];
+    const otherSitting=!a.schedule&&!a.date&&scoped.some(p=>{const b=dims.get(p.id);return b.schedule&&b.grade===a.grade&&b.forms.some(v=>a.forms.includes(v))});
+    const converted=/혼합|문항\s*재배열|재구성|변환/.test([d.title,d.filename].join(' '));
     for(const p of pool){
       const b=dims.get(p.id),ordered=proofs.has(d.hash+'|'+p.contentHash);
       if(!agreement(d,p,a,b,ordered)){
@@ -68,7 +76,7 @@ export function resourceIndex(s,proofs=new Set()){
       }
       const sameFile=Boolean(d.hash&&d.hash===p.pdfHash);
       const explicit=d.officialPaperId===p.id;
-      const exact=a.forms.length===1&&b.forms.includes(a.forms[0])&&a.grade&&a.grade===b.grade&&d.count===p.count&&
+      const exact=!otherSitting&&!converted&&!d.reviewReasons?.some(reason=>/불일치/.test(reason))&&a.forms.length===1&&b.forms.includes(a.forms[0])&&a.grade&&a.grade===b.grade&&d.count===p.count&&
         a.exam&&a.exam===b.exam&&a.year===b.year&&['schedule','round','cohort','agency','rank','recruitmentYear','date'].every(k=>a[k]===b[k]);
       if(explicit||sameFile||ordered||exact){
         const weight=explicit?8:ordered?6:sameFile?4:2;
@@ -131,6 +139,10 @@ export function resourceIndex(s,proofs=new Set()){
     if(slot.size<2||![...slot.values()].some(n=>n.personalExplanation))continue;
     for(const [id,note] of slot)if(!note.personalExplanation&&!note.editedByUser&&note.origin!=='사용자')slot.delete(id);
   }
+  const noteKeys=new Set();
+  for(const [id,table] of rawNotes)for(const slot of table.values()){
+    if([...slot.values()].some(note=>String(note.answer||'').trim())){noteKeys.add(id);break}
+  }
   const virtual=bank.filter(p=>!members.has(p.id)&&!trashedPapers.has(p.id)).map(p=>({...p,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true}));
   const aliases=new Map();
   for(const [id,list] of members){
@@ -142,6 +154,7 @@ export function resourceIndex(s,proofs=new Set()){
     papersForFile:hash=>byHash.get(hash)||[],
     paperFor:d=>d&&(local.get(d.id)?.p||(d.bankOnly?byPaper.get(d.id):undefined)),
     hasManualAnswers:d=>Boolean(d.generatedItem?.answer)||manualKeys.has(localOwner(d.id))||manualKeys.has(local.get(d.id)?.p.id),
+    hasNoteAnswers:d=>noteKeys.has(local.get(d.id)?.p.id||localOwner(d.id)),
     notesFor:d=>rawNotes.get(local.get(d.id)?.p.id||localOwner(d.id))||emptyNotes,
     originalFor:p=>(members.get(p.id)||[]).find(d=>!aliases.has(d.id)),
     candidatesFor:d=>byScope.get([String(d.year||''),subjectName(d.subject),catalogIdentity(d).exam].join('|'))||[]};

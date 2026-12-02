@@ -8,7 +8,7 @@ import {materialIndex} from './materials.js';
 import {localAnswers} from './reading-answers.js';
 import {regionRecord} from './region-records.js';
 import {captureEdits,markEdits} from './replica.js';
-import {packageItems,boundExplanation,replacementKeys,retiredNotes} from './personal-model.js';
+import {packageItems,boundExplanation,replacementKeys,retiredNotes,sharedDirectionFrom} from './personal-model.js';
 import {cleanDocuments,dedicatedSolution,persistJournal} from './personal-recovery.js';
 
 const maxBytes=12*1024*1024;
@@ -45,6 +45,8 @@ function sourceLookup(s,index){
       const peer=paper.pdfHash?null:sharedOriginal(paper,row.number,index);
       const sourceFileHash=paper.pdfHash||(peer&&item.sourceFileHash===peer.pdfHash&&await matchesFile(peer.pdfHash)?peer.pdfHash:'');
       return {id,paperId:paper.id,officialId:row.id,number:row.number,form:paper.form,subject:paper.subject,parts:row.parts,
+        sharedDirection:row.warnings?.includes('NO_STEM')&&Number.isSafeInteger(item.sharedDirection?.first)?
+          sharedDirectionFrom(rows.get(item.sharedDirection.first-1),row.number):null,
         originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:row.status,sourceFileHash,
         warnings:row.warnings,crosscheck:row.crosscheck,answerConflict:row.answerConflict,answerSource:row.source,answerPdfHash:paper.answerHash,hasMatchedOriginals:row.status==='검토 필요'&&item.answerReviewed===true&&
           item.answerPdfHash===paper.answerHash&&item.sourceFileHash===sourceFileHash&&await matchesFile(sourceFileHash)&&await matchesFile(paper.answerHash),
@@ -77,22 +79,23 @@ function legacyFingerprint(s,ids,canonical){
   }
   return new Map([...result].map(([k,v])=>[k,JSON.stringify(v.sort((a,b)=>a[0].localeCompare(b[0])))]));
 }
-export async function inspectPersonalPackage(file,{signal,progress=()=>{}}={}){
+export async function inspectPersonalPackage(file,{signal,retryIds,progress=()=>{}}={}){
   const files=await batchFiles(file),s=await state(),index=await resourcesFor(s),sourceFor=sourceLookup(s,index);
-  const seen=new Map(),duplicates=new Set(),issues=[],batches=[];
+  const seen=new Set(),duplicates=new Set(),issues=[],retryable=new Set(),batches=[];
   const canonical=replacementKeys(s,index),allKeys=new Set(),present=new Map((s.studyNotes||[]).map(n=>[n.id,n]));
   for(const [i,batch] of files.entries()){
     signal?.throwIfAborted();progress(i,files.length,batch.name);
     const rows=await batch.load(),prepared=[];
     for(const item of rows){
       signal?.throwIfAborted();const id=item?.questionIds?.[0],key=canonical(id);
-      if(seen.has(key)){duplicates.add(key);issues.push(label(id)+' · 같은 패키지에 문항 중복');continue}
-      seen.set(key,true);
+      if(seen.has(key)){duplicates.add(key);if(!retryIds||retryIds.has(id))issues.push(label(id)+' · 같은 패키지에 문항 중복');continue}
+      seen.add(key);
+      if(retryIds&&!retryIds.has(id))continue;
       try{
         const source=await sourceFor(id,item);const content=boundExplanation(item,source);
         const noteId=await hash(new Blob([JSON.stringify([content,source.guard.bank||'',source.guard.contentHash||source.guard.localHash])]));
         prepared.push({key,id,onlyIfMissing:item.onlyIfMissing===true,note:{...content,id:noteId},guard:source.guard});allKeys.add(key);
-      }catch(e){issues.push(label(id)+' · '+e.message)}
+      }catch(e){issues.push(label(id)+' · '+e.message);if(typeof id==='string')retryable.add(id)}
     }
     batches.push(prepared);await later();
   }
@@ -117,7 +120,7 @@ export async function inspectPersonalPackage(file,{signal,progress=()=>{}}={}){
     else added++;
   }
   progress(files.length,files.length,'확인 완료');
-  return {batches,issues,added,duplicate,changed};
+  return {batches,issues,added,duplicate,changed,retryable};
 }
 function assertCurrent(s,index,row){
   const g=row.guard,q=s.questions.find(q=>q.id===row.id),doc=g.doc&&s.documents.find(d=>d.id===g.doc&&!d.deleted);
@@ -153,11 +156,16 @@ export async function applyPersonalPackage(plan,{signal,progress=()=>{}}={}){
             assertCurrent(s,index,row);
             if((signatures.get(row.key)||'')!==row.expected)throw Error('확인 후 기존 해설이 변경되었습니다.');
             incoming.push(row);
-          }catch(e){held.push(row.id+' · '+e.message)}
+          }catch(e){held.push(row.id+' · '+e.message);plan.retryable.add(row.id)}
         }
         const stats={added:incoming.length,duplicate:rows.length-incoming.length-held.length,removedNotes:0,removedTexts:0,removedDocuments:0,preservedDocuments:0,held:held.length};
         if(!incoming.length){done({stats,held});return}
-        const before=captureEdits(s),at=new Date().toISOString(),journal={id:crypto.randomUUID(),at,notes:[],questions:[],links:[],documents:[],emptySessions:[],added:[]};
+        const at=new Date().toISOString();
+        if(incoming.every(row=>row.onlyIfMissing)){
+          for(const {note} of incoming)notes.push({...note,revision:note.id,parents:[],created:at,updated:at});
+          stores.meta.put(s,'archive');done({stats,held});return;
+        }
+        const before=captureEdits(s),journal={id:crypto.randomUUID(),at,notes:[],questions:[],links:[],documents:[],emptySessions:[],added:[]};
         // Supplemental items may add a note, but never retire an existing note or its source PDF.
         const newKeys=new Set(incoming.filter(r=>!r.onlyIfMissing).map(r=>r.key)),covered=new Set(notes.filter(n=>n.personalExplanation&&!n.hiddenAt).flatMap(n=>[...n.questionIds,...(n.officialIds||[])].map(canonical)));
         for(const k of newKeys)covered.add(k);

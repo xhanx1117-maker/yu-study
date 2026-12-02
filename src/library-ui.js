@@ -49,7 +49,7 @@ function libraryCatalogue(s,resources,f){
   const groupFor=id=>hasCompanions?linkedCardGroup(byId.get(id),resources,linkIndex()):null;
   const kindCounts=new Map(),optionalSubjects=new Set(),years=new Set(),exams=new Set(s.examTypes),grades=new Set();
   const rows=docs.filter(d=>!!d.deleted===f.trash&&(f.trash||(f.files?!d.bankOnly:materialKind(d)==='문제지'))).map(d=>{
-    const label=paperDisplayTitle(d),kind=materialKind(d),year=String(d.year||''),grade=gradeOf(d.grade||d.exam)||gradeOf(d.title);
+    const label=paperDisplayTitle(d,resources.paperFor(d)),kind=materialKind(d),year=String(d.year||''),grade=gradeOf(d.grade||d.exam)||gradeOf(d.title);
     if(year)years.add(year);if(d.exam)exams.add(d.exam);if(grade)grades.add(grade);
     if(f.files||!resources.aliases.has(d.id)&&!resources.exactCopies.has(d.id)){
       const covered=['통합','미분류'].filter(sub=>coversSubject(d,sub));
@@ -202,8 +202,9 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
       for(const button of results.querySelectorAll('[data-bank-key]')){
         const owner=byId.get(button.closest('[data-card]').dataset.card),paper=resources.paperFor(owner);
         if(paper){
-          const resolved=answerButton(paper,counts.get(paper.contentHash),groupFor(owner.id)?.answers,resources.hasManualAnswers(owner));
-          if(!resolved.includes('data-bank-key'))button.outerHTML=resolved;
+          const group=groupFor(owner.id);
+          const resolved=answerButton(paper,counts.get(paper.contentHash),group?.answers,resources.hasManualAnswers(owner),resources.holds.get(owner.id),group?.status?.answers,resources.hasNoteAnswers(owner));
+          if(!resolved.endsWith('>'+button.textContent+'</button>')||!resolved.includes('data-bank-key'))button.outerHTML=resolved;
         }
       }
     }).catch(e=>{if(results.isConnected)notice(e.message)});

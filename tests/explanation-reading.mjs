@@ -27,6 +27,10 @@ test('multiple official answers keep separate badges and an unresolved conflict 
   assert.deepEqual(displayedAnswer({status:'검토 필요'},[note]),{value:'',label:'검토 필요',numbers:[]});
   assert.match(readingHtml(undefined,[],'해설 PDF 보유'),/해설 PDF 보유/);
   assert.equal(displayedAnswer(undefined,[note]).label,'사용자 제시 답');
+  assert.deepEqual(displayedAnswer(undefined,[note,{...note,answer:'3'}]),{value:'',label:'검토 필요',numbers:[]});
+  const verified={...note,answerComparison:'일치',personalExplanation:true};
+  assert.equal(displayedAnswer({answer:'2',status:'가답안'},[verified]).label,'가답안');
+  assert.equal(displayedAnswer({answer:'2',status:'검토 필요'},[verified]).label,'검토 필요');
 });
 
 test('explanation original starts closed and five-plus choices preserve numbering and unknown verdicts',()=>{

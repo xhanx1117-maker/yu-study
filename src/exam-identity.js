@@ -22,6 +22,15 @@ export function family(value){
   return specificExams.find(([,re])=>re.test(text))?.[0]||text.replace(/[1-9]급/g,'').replace(/^국가$/,'국가직').replace(/^지방$/,'지방직');
 }
 export const gradeOf=value=>compact(value).match(/[1-9]급/)?.[0]||'';
+export function publishedExtraSitting(paper){
+  if(paper.year!=='2017')return '';
+  if(paper.examId==='EXM-2017-98'&&paper.exam==='생활안전분야 9급 공개경쟁채용시험')return '국가직';
+  if(paper.examId==='EXM-2017-96'&&paper.exam==='근로감독 및 산업안전 분야 국가공무원 7급 공개경쟁채용시험')return '국가직';
+  // This local catalog exam ID includes two sittings. Identify the later
+  // sitting by the actual 2017 추가선발 final table, not the booklet letter alone.
+  if(paper.examId==='EXM-2017-33'&&paper.exam==='지방직 9급'&&paper.answerHash==='410cc0d38324122b9410902760199599ba6f370d7233f709efcbcdf594b2fa0c')return '지방직';
+  return '';
+}
 export function bookletLabel(form){
   const value=String(form||'').trim();
   return !value||/^(?:책형|책자형별)\s*\S|(?:책형|형|책)$/.test(value)?value:value+'책형';

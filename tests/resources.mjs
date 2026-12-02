@@ -72,11 +72,32 @@ test('related questions exclude the source sitting and other subjects; repeat ma
 test('compact answer action preserves mixed verification, missing originals and manual answers',()=>{
   const label=html=>html.match(/>([^<>]+)<\/button>/)[1];
   assert.equal(label(answerButton(p,{present:20,final:14,review:6})), '정답');
-  assert.equal(label(answerButton(p,{present:1,preliminary:1})), '정답');
-  assert.equal(label(answerButton(p,{present:0,review:6})), '정답 미등록');
+  assert.equal(label(answerButton(p,{present:1,preliminary:1})), '가답안');
+  assert.equal(label(answerButton(p,{present:1,final:1})), '정답 일부');
+  assert.equal(label(answerButton(p,{present:0,review:6})), '정답 검토');
+  assert.equal(label(answerButton(p,{present:0,missing:2})), '정답 미등록');
+  assert.equal(label(answerButton(null,null,[],false,{candidates:[p]})), '정답 연결 확인');
   assert.equal(label(answerButton(null,null,[],true)), '정답');
   assert.equal(label(answerButton(p,{unreadable:true})), '정답 확인');
   assert.match(answerButton(p,{present:0},[{id:'key'}]), /data-open-material="key"/);
+});
+
+test('national 2017 regular and second sitting resolve independently; conflicting bytes and converted copies stay on hold',()=>{
+  const regular={...p,year:'2017',subject:'행정법',form:'나'},extra={...regular,id:'PRB-2000000000000000',examId:'EXM-2017-98',exam:'생활안전분야 9급 공개경쟁채용시험',pdfHash:'e'.repeat(64)};
+  const regularDoc={...doc,year:'2017',subject:'행정법총론',form:'책형 나',count:2};
+  const lateDoc={...regularDoc,id:'late',hash:extra.pdfHash,filename:'2017_국가직9급_하반기_행정법총론_나형_문제.pdf'};
+  const ambiguous={...regularDoc,id:'ambiguous',hash:'c'.repeat(64)};
+  const wrong={...regularDoc,id:'wrong',hash:extra.pdfHash,form:'마'};
+  const converted={...lateDoc,id:'converted',hash:'f'.repeat(64),title:'혼합문제 변환'};
+  const metaOnly={...lateDoc,id:'meta',hash:'1'.repeat(64)};
+  const r=resourceIndex(base([regularDoc,lateDoc,ambiguous,wrong,converted,metaOnly],[regular,extra]));
+  assert.equal(r.paperFor(regularDoc),regular);assert.equal(r.paperFor(lateDoc),extra);
+  assert.equal(r.paperFor(metaOnly),extra);
+  for(const d of [ambiguous,wrong,converted]){
+    assert.equal(r.paperFor(d),undefined);assert.ok(r.holds.has(d.id));
+  }
+  const misnamed={...regularDoc,hash:extra.pdfHash,form:'나',schedule:'정규'};
+  assert.equal(resourceIndex(base([misnamed],[regular,extra])).paperFor(misnamed),undefined);
 });
 
 test('byte-identical local copies share display information only with matching exam and booklet',()=>{

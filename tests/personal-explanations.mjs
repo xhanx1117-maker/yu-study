@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {packageItems,boundExplanation,replacementKeys,retiredNotes,comparisonDate} from '../src/personal-model.js';
+import {packageItems,boundExplanation,replacementKeys,retiredNotes,comparisonDate,sharedDirectionFrom} from '../src/personal-model.js';
 import {checkRetirements,mergeRetirements} from '../src/personal-sync.js';
 
 const parts=['지문','부적절한 표현은?','','바른 표현','틀린 표현','','',''];
@@ -53,6 +53,26 @@ test('manual crop order and independent final answers are required for local-onl
   assert.ok(boundExplanation(item,local).personalExplanation);
   assert.throws(()=>boundExplanation({...item,sourceChoices:item.sourceChoices.toReversed()},local));
   assert.throws(()=>boundExplanation(item,{...local,answerStatus:'사용자 입력'}));
+});
+
+test('a shared printed direction can explain an otherwise empty bank stem only with matching originals and choices',()=>{
+  const previous={number:4,parts:['', '④ 이전 선지 ※ 우리말을 영어로 잘못 옮긴 것을 고르시오. [문 5. ～ 문 6.]']};
+  const direction=sharedDirectionFrom(previous,5);
+  assert.equal(direction.text,'우리말을 영어로 잘못 옮긴 것을 고르시오.');
+  assert.equal(sharedDirectionFrom(previous,7),null);
+  assert.equal(sharedDirectionFrom({...previous,number:3},5),null);
+  const printed=['','','','첫째 번역','둘째 번역'];
+  const imported={...source,number:5,parts:printed,answerStatus:'검토 필요',answerSource:'정답표',warnings:['NO_STEM'],
+    hasMatchedOriginals:true,sourceFileHash:'paper',answerPdfHash:'key',sharedDirection:direction};
+  const header={page:1,x:0,y:.2,w:.45,h:.03},question={page:1,x:0,y:.225,w:.45,h:.3};
+  const proved={...row,number:5,sourceParts:printed,onlyIfMissing:true,sourceFileHash:'paper',answerPdfHash:'key',
+    originalReviewed:true,answerReviewed:true,originalRegions:[header,question],sharedDirection:{...direction,keyPage:2,keyRow:20}};
+  assert.deepEqual(boundExplanation(proved,imported).answerComparison.sharedDirection,proved.sharedDirection);
+  for(const changes of [{onlyIfMissing:false},{sharedDirection:null},{sharedDirection:{...proved.sharedDirection,first:1}},
+    {sharedDirection:{...proved.sharedDirection,text:'다른 공통 지시'}},{originalRegions:[header,header]},{originalRegions:[question]},
+    {answerPdfHash:'other'}])assert.throws(()=>boundExplanation({...proved,...changes},imported));
+  for(const changes of [{warnings:['NO_STEM','ANSWER_CONFLICT']},{sharedDirection:null},{hasMatchedOriginals:false},
+    {answerStatus:'가답안'},{parts:['','','','','']}])assert.throws(()=>boundExplanation(proved,{...imported,...changes}));
 });
 test('shared old explanations survive until all questions are covered; concepts and memos survive',()=>{
   const canonical=replacementKeys({questions:[{id:'local#1',doc:'local',number:1}]},{local:new Map([['local',{p:{id:'official'}}]])});

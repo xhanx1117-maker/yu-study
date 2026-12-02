@@ -54,3 +54,21 @@ test('legacy labels show known facts without inventing a numeric grade',()=>{
   assert.equal(paperDisplayTitle({...legacy,reviewReasons:['시험 불일치']}),legacy.title);
   assert.equal(paperDisplayTitle({...base,exam:'국가직',title:'경찰간부후보생 제75기'}),'2026 국가직 행정학');
 });
+
+test('same-year recruitment and mixed/converted papers keep distinguishing labels and original filenames',()=>{
+  const classify=name=>classifyExam(name+'.pdf');
+  assert.equal(paperDisplayTitle(classify('2017_국가직9급_하반기_행정법총론_나형_문제')),'2017 국가직 9급 하반기 행정법');
+  assert.equal(paperDisplayTitle(classify('2017_국가직9급_행정법총론_나형_문제')),'2017 국가직 9급 행정법');
+  const original=classify('2017_국가직9급_행정법총론_나형_문제');
+  const late={year:'2017',examId:'EXM-2017-98',exam:'생활안전분야 9급 공개경쟁채용시험'};
+  assert.equal(paperDisplayTitle(original,late),'2017 국가직 9급 하반기 행정법');
+  const local=classify('2017_지방직9급_행정법총론_A형_문제');
+  const localBank={year:'2017',examId:'EXM-2017-33',exam:'지방직 9급'};
+  assert.equal(paperDisplayTitle(local,localBank),'2017 지방직 9급 행정법');
+  assert.equal(paperDisplayTitle(local,{...localBank,answerHash:'410cc0d38324122b9410902760199599ba6f370d7233f709efcbcdf594b2fa0c'}),'2017 지방직 9급 하반기 행정법');
+  const base='2026_경찰간부후보생_제76기_2027년도선발_행정법_';
+  const converted=classify(base+'혼합문제_변환');
+  assert.equal(paperDisplayTitle(classify(base+'문제')),'2026 경찰간부 제76기 2027년도 선발 행정법');
+  assert.equal(paperDisplayTitle(converted),'2026 경찰간부 제76기 2027년도 선발 행정법 혼합문제 변환');
+  assert.equal(converted.filename,base+'혼합문제_변환.pdf');
+});

@@ -27,14 +27,24 @@ export function linkedCardGroup(d,resources,index){
   }
   return result;
 }
-export function answerButton(paper,summary,originals,manual){
-  const haveRows=summary&&(summary.present??(summary.final||summary.site||summary.preliminary||summary.review));
-  if(paper&&(haveRows||!summary||paper.answerHash||paper.officialEvidenceHash))
-    return '<button data-bank-key data-resource="answers">정답</button>';
+function pendingLink(hold,status){
+  return hold||['판정 보류','후보 검토'].includes(status?.state);
+}
+export function answerButton(paper,summary,originals,manual,hold,status,hasNoteAnswers){
+  const haveRows=summary&&(summary.present??(summary.final||summary.site||summary.preliminary));
+  if(paper&&(haveRows||!summary)){
+    const label=!summary||summary.final===paper.count?'정답':!summary.final&&summary.preliminary===haveRows?'가답안':
+      haveRows<paper.count?'정답 일부':!summary.final&&summary.review?'정답 검토':'정답';
+    return '<button data-bank-key data-resource="answers">'+label+'</button>';
+  }
+  if(paper&&(paper.answerHash||paper.officialEvidenceHash))return '<button data-resource="answers">'+(paper.answerHash?'정답 PDF':'정답 공고')+'</button>';
   if(originals?.length>1)return '<button data-variants="answers">정답</button>';
-  if(originals?.length)return openButton(originals[0],'정답');
+  if(originals?.length)return openButton(originals[0],'정답 PDF');
   if(manual)return '<button data-resource="answers">정답</button>';
   if(summary?.unreadable)return '<button data-resource="answers">정답 확인</button>';
+  if(summary?.review)return '<button data-resource="answers">정답 검토</button>';
+  if(hasNoteAnswers)return '<button data-resource="answers">해설 제시 답</button>';
+  if(pendingLink(hold,status))return '<button data-resource="answers">정답 연결 확인</button>';
   return '<button disabled>정답 미등록</button>';
 }
 export function paperCard(d,group,inTrash,resources,counts,title){
@@ -48,8 +58,10 @@ export function paperCard(d,group,inTrash,resources,counts,title){
   if(inTrash)actions='<button data-restore-one="'+id+'">복원</button><button class="danger" data-purge-one="'+id+'">영구 삭제</button>';
   else if(original){
     const solution=group?.solutions[0],notes=resources?.notesFor(d).size;
-    const answers=answerButton(paper,paper&&counts?.get(paper.contentHash),group?.answers,resources?.hasManualAnswers(d));
-    const explanations=notes?'<button data-resource="notes">해설</button>':group?.solutions.length>1?'<button data-variants="solutions">해설</button>':solution?openButton(solution,'해설'):
+    const held=resources?.holds?.get(d.id);
+    const answers=answerButton(paper,paper&&counts?.get(paper.contentHash),group?.answers,resources?.hasManualAnswers(d),held,group?.status?.answers,resources?.hasNoteAnswers?.(d));
+    const explanations=notes?'<button data-resource="notes">'+(notes<(paper?.count||d.count)?'해설 일부':'해설')+'</button>':group?.solutions.length>1?'<button data-variants="solutions">해설 PDF</button>':solution?openButton(solution,'해설 PDF'):
+      pendingLink(held,group?.status?.solutions)?'<button data-resource="notes">해설 연결 확인</button>':
       '<button disabled>해설 미등록</button>';
     actions=(d.bankOnly&&!paper.pdfHash?openButton(d,'문항 원문'):openButton(d,'문제지'))+answers+explanations;
   }else actions=openButton(d,'원본 열람');
