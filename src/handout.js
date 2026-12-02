@@ -64,7 +64,8 @@ export async function handout(title,entries){
       if(y+h*scale>bottom){page=await header();y=64}
       const canvas=document.createElement('canvas');
       try{
-        await paint(originalPdf,region.page,canvas,1500,region);
+        // Offscreen print renders must progress even when WebKit pauses display frames.
+        await paint(originalPdf,region.page,canvas,1500,region,undefined,'print');
         const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
         if(!blob)throw Error('원문 지문·그림을 PDF에 담을 수 없습니다.');
         const embedded=await pdf.embedPng(await blob.arrayBuffer());

@@ -99,8 +99,26 @@ try{
   const noteRow=JSON.parse(await zip.file('notes/'+picked.id+'.json').async('string'))[0],first=noteRow.number;
   await page.locator('.answer-grid [data-number="'+first+'"]').click();await page.locator('.reading-note').first().waitFor();
   assert.ok((await page.locator('#res-body').innerText()).includes(noteRow.title));
-  const dl=page.waitForEvent('download',{timeout:120000});await page.locator('#res-print').click();
-  const file=await dl;const printPages=(await PDFDocument.load(await readFile(await file.path()))).getPageCount();assert.ok(printPages>0);
+  const dl=page.waitForEvent('download',{timeout:120000});
+  const pausedFrames=!process.env.YU_PSAT_PACKAGE;
+  let file;
+  try{
+    if(pausedFrames){
+      // Unattached print canvases must finish even if a background WebKit tab receives no display frames.
+      await page.evaluate(()=>{
+        window.restorePrintFrames=window.requestAnimationFrame;
+        window.requestAnimationFrame=()=>0;
+        document.querySelector('#res-print').click();
+      });
+    }else await page.locator('#res-print').click();
+    file=await dl;
+  }finally{
+    if(pausedFrames)await page.evaluate(()=>{
+      window.requestAnimationFrame=window.restorePrintFrames;
+      delete window.restorePrintFrames;
+    });
+  }
+  const printPages=(await PDFDocument.load(await readFile(await file.path()))).getPageCount();assert.ok(printPages>0);
   await page.locator('#res-figure').click();await page.locator('.paper canvas').waitFor();await page.locator('[data-n="'+first+'"]').click();
   await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장했습니다'));
   page.once('dialog',d=>d.accept());await page.locator('#finish-grade').click();await page.locator('#paper-score').waitFor();
