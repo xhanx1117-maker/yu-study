@@ -21,7 +21,7 @@ test('Korean PSAT has its own opt-in assessment pool and keeps the complete disp
   const f={subjects:['국어'],per:5,from:'2020',to:'2026',resources};
   let pool=await selectMock(s,f,read);assert.deepEqual(pool.selected.map(q=>q.p.id),['regular']);assert.equal(pool.trend[0].total,1);
   pool=await selectMock(s,{...f,exam:psat.exam},read);assert.deepEqual(pool.selected.map(q=>q.p.id),['extra']);
-  const regions=async()=>({1:{regions:[{}]}});
+  const regions=async()=>({1:{regions:[{page:1,x:0,y:0,w:.4,h:.2}]}});
   for(const [exam,wanted] of [['','regular'],[psat.exam,'extra']]){
     const result=await localPractice(s,{...f,exam},regions);assert.deepEqual(result.selected.map(r=>r.docId),[wanted]);
   }

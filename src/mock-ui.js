@@ -72,8 +72,8 @@ export async function printable(questions,active,status,customTitle,options={}){
 export async function storedRegions(doc){
   const cache='auto-regions:'+doc.id+':'+doc.hash;
   const known=Object.keys(doc.detected||{}).length;
-  if(known&&!doc.externalRegions)return doc.detected;
-  const cached=await get('meta',cache);if(cached)return cached;
+  if(known>=doc.count&&!doc.externalRegions)return doc.detected;
+  const cached=await get('meta',cache);if(cached||known)return {...cached,...doc.detected};
   if(doc.scanned||doc.fileMissing)return {};
   const file=await get('files',doc.hash);if(!file)return {};
   const pdf=await openPdf(file);try{const areas=await detect(pdf,doc.count);await putMeta(cache,areas);return areas}finally{await pdf.destroy()}

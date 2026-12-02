@@ -94,7 +94,7 @@ try{
   await page.locator('[data-detail="paper#2"]').click();await click('goto-solution');await heading(sol.title);await loaded();
   assert.equal(await page.locator('#pg').inputValue(),'2');await click('view-back');await page.locator('#modal #goto-original').waitFor();
   await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
-  await nav('자료실');assert.equal(await page.locator('#query').inputValue(),'가상 행정법');await page.locator('.library-filters > summary').click();await click('clear-library');await click('library-edit');await page.locator('[data-select="old"]').check();await click('edit-selected');
+  await nav('자료실');assert.equal(await page.locator('#query').inputValue(),'가상 행정법');await click('clear-quick-library');await click('library-edit');await page.locator('[data-select="old"]').check();await click('edit-selected');
   await page.locator('#bulk-kind').selectOption('해설지');page.once('dialog',d=>d.accept());await click('apply-batch');
   await page.waitForFunction(()=>!document.querySelector('#modal').open);
   let a=await snapshot();assert.equal(a.documents.find(d=>d.id==='old').hash,wrong.hash);assert.equal(a.questions.find(q=>q.doc==='old').memo,'보존');assert.equal(a.events.length,2);

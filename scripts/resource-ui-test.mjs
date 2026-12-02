@@ -114,6 +114,12 @@ try{
     assert.equal(await page.locator('#study-period').inputValue(),'직접 날짜 지정');assert.equal(await page.locator('#study-subject').inputValue(),'행정법');
     assert.equal(await page.locator('#study-from').inputValue(),'2025-01-02');assert.equal(await page.locator('#study-to').inputValue(),'2025-01-29');
     await close();
+    await historyDates.first().fill('2026-03-01');
+    await page.locator('[data-period="7일"]').click();
+    await page.locator('#history-more-period').selectOption('직접 지정');
+    assert.equal(await historyDates.first().isVisible(),true);
+    assert.equal(await historyDates.first().inputValue(),'2025-01-02');
+    assert.equal(await historyDates.last().inputValue(),'2025-01-29');
     await home('home-weak');await page.getByRole('heading',{name:'다시 풀어 확인한 문항'}).waitFor();await page.locator('#diag-stats').getByText('60%',{exact:true}).waitFor();await shot('weakness');
     await page.locator('#coverage-filter').scrollIntoViewIfNeeded();await shot('coverage');
     await page.locator('[data-subject="영어"]').click();assert.match(await page.locator('#diag-stats').innerText(),/0회/);

@@ -26,8 +26,8 @@
   .home-actions {display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 22px}
   .home-actions button {border:1px solid var(--edge);background:var(--surface);padding:7px 15px;font-size:15px}
   .home-actions button:first-child {background:#234534;color:#c5f2d6}
-  .bank-filters {display:flex;align-items:end;flex-wrap:wrap;gap:10px;margin:16px 0}
-  .bank-filters label {font-size:14px}.bank-filters label:has(input[type=search]) {flex:1;min-width:160px}
+  .bank-filters {display:flex;align-items:end;flex-wrap:wrap;gap:8px 10px;margin:10px 0}
+  .bank-filters label:has(input[type=search]) {flex:1;min-width:160px}
   .bank-tools {margin:6px 0 15px}.bank-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .bank-row {display:grid;justify-content:stretch;text-align:left;gap:3px;min-width:0;font-size:16px;padding:12px 16px}
   .bank-row span,.bank-row small,.study-rows span {font-size:13px}
@@ -40,7 +40,7 @@
   .source-line {display:block;overflow-wrap:anywhere}
 .source-block{margin:.5em 0;overflow-wrap:anywhere}
 .question-table{border-collapse:collapse;table-layout:fixed;width:100%;margin:.5em 0}
-.question-table td{border:1px solid var(--line);padding:.35em .55em;vertical-align:top;overflow-wrap:anywhere}
+.question-table td{border:1px solid var(--edge);padding:.35em .55em;vertical-align:top;overflow-wrap:anywhere}
   .week-chart>div {display:flex;min-height:92px;flex-direction:column;justify-content:end;align-items:center;gap:3px}
   .week-chart i {width:min(22px,45%);border-radius:4px 4px 0 0;background:var(--accent)}
   .study-rows>div,.insight-row {padding:12px 2px;border-bottom:1px solid var(--edge)}

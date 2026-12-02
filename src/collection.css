@@ -11,24 +11,22 @@
   .collection-hero .paper-cover{width:65px;min-height:80px;margin:0 9px 2px 0}.collection-hero .paper-cover strong{font-size:12px;white-space:nowrap}.collection-hero .paper-cover i {display:block;width:95%;height:11px;border:0;background:repeating-linear-gradient(to bottom,#a598b1 0 1px,transparent 1px 4px);mask-image:linear-gradient(to right,#000 46%,transparent 46% 54%,#000 54%)}
   .collect-filters,.collect-results,.collect-plans {min-width:0;border:1px solid var(--edge);background:var(--surface);border-radius:14px;padding:clamp(12px,2.5vw,19px);margin:12px 0}
   .collect-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:9px}
-  .collect-filters label,.collect-plans label {color:var(--muted);font-size:13px;font-weight:600}
-  .collect-fields input,.collect-fields select,.collect-query input,.collect-years input,.collect-picker input[type=search],#plan-pick {width:100%;min-width:0;max-width:100%;margin:3px 0 0}
-  .collect-filters select,.collect-filters input:not([type=checkbox]),#plan-pick {min-height:42px;border:1px solid var(--edge);background:var(--base);border-radius:8px}
+  .collect-fields input,.collect-fields select,.collect-query input,.collect-years input,.collect-picker input[type=search],#plan-pick {width:100%;min-width:0;max-width:100%}
   .collect-years,.collect-filters fieldset {border:0;padding:0;min-width:0;margin:12px 0}
   .collect-years {display:grid;grid-template-columns:minmax(0,108px) auto minmax(0,108px) 1fr;align-items:center;gap:7px}
-  .collect-years legend,.collect-filters legend {font-size:13px;color:var(--muted);font-weight:650;padding:0}.collect-years small {font-size:11px;line-height:1.35}
+  .collect-filters legend {padding:0}.collect-years small {font-size:11px;line-height:1.35}
   .collect-picker,.collect-options {border-top:1px solid var(--edge);padding:0 2px}
-  .collect-picker summary,.collect-options summary,#collect-tree summary {cursor:pointer;padding:10px 0;font-weight:650;min-height:42px}
-  .collect-options[open] {padding-bottom:10px}.collect-query {display:block;margin:7px 0 12px}#sample-options {margin:10px 0}
+  .collect-picker summary,.collect-options summary,#collect-tree summary {cursor:pointer;padding:10px 0;font-weight:650;min-height:var(--hit)}
+  .collect-options[open] {padding-bottom:10px}.collect-query {display:grid;margin:7px 0 12px}#sample-options {margin:10px 0}
   #collect-tree {max-height:340px;overflow-y:auto;overscroll-behavior:contain;padding-inline:2px}#collect-tree details {margin:3px 0;background:var(--base);border-radius:6px;padding:0 7px}
   #collect-tree details details {margin-left:8px;border-left:2px solid var(--edge)}#collect-tree summary {font-size:13px}
   .group-pick,.collect-chips,.collect-toolbar,.collect-pager,.plan-ranges {display:flex;align-items:center;flex-wrap:wrap;gap:5px}
-  .group-pick button,.theme-chip,.collect-chips button,.collect-toolbar button,.collect-pager button,.candidate-list .swap {font-size:12px;padding:4px 9px;min-height:36px}
+  .group-pick button,.theme-chip,.collect-chips button,.collect-toolbar button,.collect-pager button,.candidate-list .swap {font-size:var(--field-label);padding:4px 9px;min-height:var(--field-height)}
   .collect-chiprow {display:flex;align-items:center;justify-content:space-between;gap:4px}.collect-chiprow #collect-jump {flex:none;border:0;background:transparent;color:var(--accent);padding:4px 0 4px 6px;font-size:13px}.candidate-serial {margin-right:5px;color:var(--accent)}
   .collect-chips {font-size:12px;color:var(--accent);margin:4px 0 9px}.theme-chip {background:var(--wash);border-color:transparent;color:var(--accent)}
-  .theme-choice {display:flex!important;align-items:center;gap:8px;min-height:40px;cursor:pointer;margin:0}.theme-choice b {color:var(--accent);font-variant-numeric:tabular-nums}.theme-choice span {color:var(--ink)}
-  .theme-choice input,.candidate-list input {width:18px;height:18px;min-height:0;margin:0;flex:none;accent-color:var(--accent)}
-  #collect-exams {display:flex;flex-wrap:wrap;gap:0 12px}.collect-filters .tick {min-height:36px;align-items:center;margin:0}
+  .theme-choice {display:flex;align-items:center;gap:8px;cursor:pointer;margin:0}.theme-choice b {color:var(--accent);font-variant-numeric:tabular-nums}.theme-choice span {color:var(--ink)}
+  .candidate-list input {width:18px;height:18px;min-height:0;margin:0;flex:none;accent-color:var(--accent)}
+  #collect-exams {display:flex;flex-wrap:wrap;gap:0 12px}.collect-filters .tick {margin:0}
   .collect-results header,.collection-confirm {display:flex;justify-content:space-between;gap:8px;align-items:center}
   .collect-results h2,.collect-plans h2 {margin:0 0 3px;font-size:19px}#collect-total {font-size:14px;color:var(--accent)}
   .collect-results .quiet,#sample-feedback,#collect-progress,#issues-detail,#volume-progress {font-size:12px;color:var(--muted);overflow-wrap:anywhere}

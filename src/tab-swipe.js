@@ -20,14 +20,15 @@ export function bindTabSwipe(main,{index,count,go,move,release}){
   }
   function start(e){
     if(drag)cancel();
-    const at=index(),finger=e.touches[0],target=e.target;
-    if(at<0||e.touches.length!==1||!main.contains(target)||!main.firstElementChild||
+    const finger=e.touches[0],target=e.target;
+    if(e.touches.length!==1||!main.contains(target)||!main.firstElementChild||
       !target.closest||target.closest(interactive)||window.visualViewport?.scale>1.01||
       finger.clientX<30||finger.clientX>document.documentElement.clientWidth-30||
       document.activeElement?.matches('textarea,input:not([type=checkbox]):not([type=radio]),[contenteditable=true]')||
       main.querySelector('.paper.edit,#library-batch:not([hidden]),.bulk-bar:not([hidden])')||
-      String(getSelection()||'')||scrollsAcross(target,main))return;
-    drag={id:finger.identifier,x:finger.clientX,y:finger.clientY,at,offset:0,
+      String(getSelection()||''))return;
+    const at=index();if(at<0)return;
+    drag={target,id:finger.identifier,x:finger.clientX,y:finger.clientY,at,offset:0,
       lastX:finger.clientX,lastTime:e.timeStamp,velocity:0,locked:false};
     document.addEventListener('touchmove',track,{passive:false});
   }
@@ -38,12 +39,12 @@ export function bindTabSwipe(main,{index,count,go,move,release}){
     const dx=finger.clientX-drag.x,dy=finger.clientY-drag.y;
     if(!drag.locked){
       if(Math.max(Math.abs(dx),Math.abs(dy))<8)return;
-      if(Math.abs(dy)*1.45>=Math.abs(dx)||String(getSelection()||'')){cancel();return}
+      if(Math.abs(dy)*1.45>=Math.abs(dx)||String(getSelection()||'')||scrollsAcross(drag.target,main)){cancel();return}
       drag.locked=true;
     }
     const direction=Math.sign(dx),next=drag.at+direction;
     // A reversal may move away from a boundary without starting another gesture.
-    const distance=next<0||next>=count?0:105*Math.tanh(Math.abs(dx)/105)*direction;
+    const distance=next<0||next>=count?0:42*Math.tanh(Math.abs(dx)/80)*direction;
     e.preventDefault();
     const dt=e.timeStamp-drag.lastTime;
     if(dt>=1)drag.velocity=(finger.clientX-drag.lastX)/dt;

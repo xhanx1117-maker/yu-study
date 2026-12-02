@@ -16,6 +16,9 @@ export function bindPress(){
   }
   // No pointer capture or synthetic clicks. Native scrolling, pinching and PDF
   // selection retain their defaults; only a currently pressed control tracks movement.
+  prepareTabSurface();
+  window.addEventListener('yu-dialog-open',stopTab);
+  window.addEventListener('resize',stopTab);
   document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse')mode('mouse')},passive);
   document.addEventListener('pointerdown',e=>{
     clear();mode(e.pointerType==='mouse'?'mouse':'touch');
@@ -35,7 +38,7 @@ export function bindPress(){
   document.addEventListener('animationcancel',clearChoice);
   media.addEventListener('change',()=>{
     if(!media.matches)return;
-    viewAnimation?.cancel();
+    stopTab();viewAnimation?.cancel();
     for(const [node] of folds)finishFold(node);
     const dialog=document.querySelector('#modal[data-present]');if(dialog)moveDialog(dialog,dialog.open);
   });
@@ -43,7 +46,7 @@ export function bindPress(){
 const media=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const folds=new Map();
 const canRevealClosed=globalThis.CSS?.supports('selector(details::details-content)');
-let viewAnimation;
+let viewAnimation,tabSurface,tabFlight;
 function timingFor(node,token){
   const css=getComputedStyle(node);
   // CSS optimizers may serialize the same duration as 240ms or .24s.
@@ -66,6 +69,7 @@ export function enterView(main,direction='forward'){
     timingFor(main,'--time-route'));
 }
 export function dragView(main,offset){
+  stopTab();
   viewAnimation?.cancel();viewAnimation=undefined;
   if(offset&&!media.matches)main.style.transform='translateX('+offset+'px)';
   else main.style.removeProperty('transform');
@@ -77,12 +81,89 @@ export function releaseView(main,offset,settle){
   }
 }
 export function departTab(main,direction,offset){
-  const start=viewAnimation?.playState==='running'?getComputedStyle(main).transform:main.style.transform||'none';
+  const start=offset?'translateX('+offset+'px)':
+    viewAnimation?.playState==='running'?getComputedStyle(main).transform:'none';
   releaseView(main,0,false);
   if(media.matches||!main.animate)return;
-  const end=(Math.max(6,Math.abs(offset)+4)*direction);
+  const end=offset+6*direction;
   viewAnimation=main.animate([{transform:start},{transform:'translateX('+end+'px)'}],
-    {...timingFor(main,'--time-route'),fill:'forwards'});
+    {...timingFor(main,'--time-choice'),fill:'forwards'});
+}
+// One short-lived outgoing tree, isolated from document selectors, form
+// controls and accessibility. The same nodes move here; nothing is cloned.
+// Reader routes never use this surface. Stylesheets are shared HTTP resources.
+function prepareTabSurface(){
+  const host=document.createElement('div');
+  host.className='tab-outgoing';host.hidden=true;host.inert=true;
+  host.setAttribute('aria-hidden','true');
+  const shadow=host.attachShadow({mode:'closed'});
+  const pane=document.createElement('main');pane.id='app';
+  pane.style.cssText='position:absolute;max-width:none;margin:0';
+  const sheets=[...document.querySelectorAll('head link[rel=stylesheet],head style')];
+  const ready=Promise.all(sheets.map(source=>{
+    const copy=source.cloneNode(true);
+    const loaded=copy.tagName==='LINK'?new Promise(resolve=>{
+      copy.onload=()=>resolve(true);copy.onerror=()=>resolve(false);
+    }):Promise.resolve(true);
+    shadow.append(copy);return loaded;
+  }));
+  shadow.append(pane);document.body.append(host);
+  tabSurface={host,pane,ready:false};
+  ready.then(results=>{tabSurface.ready=results.every(Boolean)});
+}
+function keepVisibleRows(main){
+  const list=main.querySelector('#library-results,.notebook-list');
+  if(!list||list.childElementCount<8)return;
+  const box=list.getBoundingClientRect(),height=document.documentElement.clientHeight;
+  const visible=[];
+  for(const row of list.children){
+    const rect=row.getBoundingClientRect();
+    if(rect.top>height+12)break;
+    if(rect.bottom>=-12)visible.push({row,rect});
+  }
+  // Preserve the exact former positions even when leaving a deeply scrolled
+  // page. Only the visible cards need a second style calculation on exit.
+  list.style.position='relative';list.style.height=box.height+'px';
+  list.replaceChildren(...visible.map(item=>item.row));
+  for(const {row,rect} of visible){
+    row.style.position='absolute';row.style.margin='0';
+    row.style.left=(rect.left-box.left)+'px';row.style.top=(rect.top-box.top)+'px';row.style.width=rect.width+'px';
+  }
+}
+export function stopTab(){
+  if(!tabFlight)return;
+  tabFlight.exit?.cancel();tabFlight=null;
+  tabSurface.host.hidden=true;tabSurface.pane.replaceChildren();
+  delete document.documentElement.dataset.tabDirection;
+}
+export async function switchTab(main,direction,commit,active){
+  if(media.matches||!main.animate||!tabSurface?.ready||document.visibilityState!=='visible'){
+    await commit();
+    if(active())enterView(main,direction);
+    return;
+  }
+  const {host,pane}=tabSurface,rect=main.getBoundingClientRect();
+  const timing=timingFor(main,'--time-route');
+  // Read the old geometry once, before the destination changes width/height
+  // or restores scroll. Keep the old paint pinned in viewport coordinates.
+  pane.style.left=rect.left+'px';pane.style.top=rect.top+'px';pane.style.width=rect.width+'px';
+  pane.dataset.section=main.dataset.section;pane.dataset.layout=main.dataset.layout;
+  keepVisibleRows(main);
+  pane.replaceChildren(...main.childNodes);
+  host.hidden=false;releaseView(main,0,false);
+  document.documentElement.dataset.tabDirection=direction>0?'next':'previous';
+  const flight={};tabFlight=flight;
+  try{
+    await commit();
+    if(!active()||tabFlight!==flight)return;
+    viewAnimation=main.animate([{opacity:.94,transform:'translateX('+(-9*direction)+'px)'},{opacity:1,transform:'none'}],timing);
+    flight.exit=host.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateX('+(9*direction)+'px)'}],timing);
+    const finish=()=>{if(tabFlight===flight)stopTab()};
+    flight.exit.finished.then(finish,finish);
+  }catch(error){
+    if(tabFlight===flight)stopTab();
+    throw error;
+  }
 }
 export function pendingView(main){
   // Keep content readable while a slow read runs. Fast navigation never shows this state.

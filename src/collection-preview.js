@@ -1,6 +1,6 @@
 import {modal,esc,guard} from './ui.js';
 import {get} from './db.js';
-import {regionRecord} from './region-records.js';
+import {cropProblem,regionRecord} from './region-records.js';
 import {openPdf} from './pdf.js';
 import {renderArea} from './workbook-source.js';
 
@@ -32,16 +32,18 @@ export function previewQuestion(s,r,themeMap,openReader){
   area.querySelector('[data-crop]').onclick=guard(async e=>{
     const button=e.currentTarget,display=area.querySelector('[data-original]');button.disabled=true;
     try{
-      const file=(r.doc&&await get('files',r.doc.hash))||(r.paper?.pdfHash&&await get('files',r.paper.pdfHash));
+      const local=r.doc&&await get('files',r.doc.hash),file=local||(r.paper?.pdfHash&&await get('files',r.paper.pdfHash));
       if(!file){display.textContent='연결된 원본 PDF가 없습니다.';return}
       if(!area.isConnected)return;
-      const d=r.doc,known=d&&s.questions.find(q=>q.doc===d.id&&q.number===r.number);
+      const d=local?r.doc:null,known=d&&s.questions.find(q=>q.doc===d.id&&q.number===r.number);
       const cached=d&&await get('meta','auto-regions:'+d.id+':'+d.hash);
-      const record=d?regionRecord({...d,detected:{...cached,...d.detected}},known||{number:r.number}):{};
+      const source=d&&{...d,detected:{...cached,...d.detected}},record=source?regionRecord(source,known||{number:r.number}):{};
+      if(controller.signal.aborted||!area.isConnected)return;
       url=URL.createObjectURL(file);
       display.innerHTML='<p><a class="btn" target="_blank" rel="noopener">원본 PDF 열기</a></p>';
       display.querySelector('a').href=url+(record.regions?.length?'#page='+record.regions[0].page:'');
-      if(!record.regions?.length){display.insertAdjacentHTML('beforeend','<p class="quiet">문항 영역 확인이 필요합니다. 원본을 열어 확인할 수 있습니다.</p>');return}
+      const issue=source?cropProblem(source,r.number,record):'문항 영역 확인 필요';
+      if(issue){display.insertAdjacentHTML('beforeend','<p class="quiet">'+esc(issue)+'. 원본 PDF에서 확인하세요.</p>');return}
       const pdf=await openPdf(file);
       try{for(const region of record.regions){if(!area.isConnected)return;const page=await pdf.getPage(region.page);
         const canvas=await renderArea(page,region,1.2,controller.signal,1300000);if(!area.isConnected)return;

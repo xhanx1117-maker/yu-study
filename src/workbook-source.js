@@ -2,7 +2,7 @@ import {materialKind} from './materials.js';
 import {bookletLabel} from './exam-identity.js';
 import {get} from './db.js';
 import {openPdf,detect} from './pdf.js';
-import {needsRepair,regionRecord} from './region-records.js';
+import {cropProblem,needsRepair,regionRecord,usableRegion} from './region-records.js';
 import {sortRows} from './notebook-model.js';
 import {sheetSize,MM,planWorkbook,printSettings} from './workbook-layout.js';
 import {regionVersion} from './exam-regions.js';
@@ -31,7 +31,7 @@ export async function renderArea(page, region, scale, signal, maxPixels=7500000)
 }
 const fullPage={x:0,y:0,w:1,h:1};
 function checkedRegion(r){
-  if(![r.x,r.y,r.w,r.h].every(Number.isFinite)||!Number.isInteger(r.page)||r.page<1||r.w<=0||r.h<=0||r.x<0||r.y<0||r.x+r.w>1.00001||r.y+r.h>1.00001)
+  if(!usableRegion(r))
     throw Error('문항 영역을 원본 시험지에서 확인하세요.');
   return {...r,w:Math.min(r.w,1-r.x),h:Math.min(r.h,1-r.y)};
 }
@@ -136,7 +136,9 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   }
   unique=unique.map(row=>{
     const previous=regionRecord(row.doc,row.question),next=repaired.get(row.doc.id)?.[row.question.number];
-    const crop=needsRepair(previous)&&next?.regions.length?next:previous;
+    const useRepair=needsRepair(previous)&&next?.regions.length,crop=useRepair?next:previous;
+    const problem=options.mode!=='original'&&cropProblem(row.doc,row.question.number,crop,useRepair?repaired.get(row.doc.id):row.doc.detected);
+    if(problem)throw Error(row.doc.title+' · 원문 '+row.question.number+'번 · '+problem);
     return {...row,question:{...row.question,regions:crop.regions||[],reviewed:crop.reviewed,regionVersion:crop.regionVersion,text:crop.text}};
   });
   if(resources)await (await import('./resource-store.js')).verifyPrintCrops(resources,unique,signal);
@@ -165,7 +167,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   }
   for(const doc of new Set(unique.map(row=>row.doc))){
     for(const q of Object.values(doc.detected||{}))if(!needsRepair(q))
-      for(const r of q.regions||[])if(r.shared)mark(doc,r);
+      for(const r of q.regions||[])if(r.shared&&usableRegion(r))mark(doc,r);
   }
   for(const {doc,question} of unique){
     for(const r of question.regions){

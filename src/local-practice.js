@@ -1,6 +1,6 @@
 import {inPracticeScope} from './psat-scope.js';
 import {materialKind} from './materials.js';
-import {regionRecord} from './region-records.js';
+import {cropProblem,regionRecord} from './region-records.js';
 import {attemptEvidence} from './mock-model.js';
 
 // Only selectable original regions can be printed; one source question may have several booklet IDs.
@@ -15,7 +15,7 @@ export async function localPractice(s,f,loadRegions,progress=()=>{},random=Math.
     const regions=await loadRegions(d),doc={...d,detected:{...regions,...d.detected}},p=f.resources?.paperFor(d);
     for(let n=1;n<=d.count;n++){
       const id=d.id+'#'+n,off=p&&p.id+'-Q'+n,q=qs.get(id)||{id,number:n},record=regionRecord(doc,q);
-      if(!record.regions?.length)continue;
+      if(cropProblem(doc,n,record))continue;
       const tag=tags.get(off),theme=q.theme||tag?.theme,concept=tag?.concept,key=tag?.group||off||d.hash+'#'+n;
       if(f.excludeIds?.has(id)||f.excludeIds?.has(off)||f.excludeKeys?.has(key)||f.theme&&f.theme!==theme||
         f.concept&&f.concept!==concept||f.difficulty&&tag?.difficulty!==f.difficulty||

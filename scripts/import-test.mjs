@@ -118,7 +118,7 @@ try{
   await page.locator('#add').click();
   await registered(2);
   console.log(engine+': native picker and empty MIME PDF imported');
-  assert.equal(await page.locator('#subject').inputValue(),'전체 과목');
+  assert.equal(await page.locator('[data-lib-sub=""]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#year').inputValue(),'전체 연도');
   assert.deepEqual((await saved()).questions,archive.questions);
 

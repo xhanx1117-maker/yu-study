@@ -71,6 +71,20 @@ try{
     assert.equal(await page.locator('#app h1').textContent(),'오답노트');assert.equal(await page.locator('[data-pressed]').count(),0);
     await page.emulateMedia({reducedMotion:'reduce'});
     const study=page.locator('#study-log');await send(study,'pointerdown');assert.equal(await study.evaluate(transform),'none');await send(study,'pointerup');
+    await page.setViewportSize({width:390,height:844});
+    const category=page.locator('#group-panel>summary');
+    await category.scrollIntoViewIfNeeded();
+    const closed=await category.boundingBox();
+    await category.tap();
+    const opened=await category.boundingBox();
+    assert.ok(Math.abs(opened.x-closed.x)<1&&Math.abs(opened.y-closed.y)<1,'disclosure stays under the finger');
+    const size=()=>page.locator('#group-type').evaluate(el=>({
+      height:el.getBoundingClientRect().height,font:parseFloat(getComputedStyle(el).fontSize)
+    }));
+    const normal=await size();
+    assert.ok(normal.height>=44&&normal.font>=16,'compact controls keep their touch and text size');
+    await page.evaluate(()=>document.documentElement.style.fontSize='125%');
+    assert.ok((await size()).font>normal.font,'picker text follows the larger root text size');
     console.log(engine.name()+': control-only press, scroll/pinch cancellation, touch tap, tablet rotation, popup dismissal and reduced motion passed.');
   }finally{await tablet.close()}
 }finally{await new Promise(resolve=>server.close(resolve))}

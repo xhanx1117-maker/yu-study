@@ -8,6 +8,23 @@ export function regionRecord(doc,question){
   if(question.regions?.length || question.reviewed===true)return question;
   return detected || question;
 }
+export function usableRegion(r){
+  return Number.isInteger(r?.page)&&r.page>0&&[r.x,r.y,r.w,r.h].every(Number.isFinite)&&
+    r.x>=0&&r.y>=0&&r.w>0&&r.h>0&&r.x+r.w<=1.00001&&r.y+r.h<=1.00001;
+}
+
+// The detector closes a question at the next number it recognizes. A gap can
+// put two questions inside the first rectangle, including in older caches.
+export function cropProblem(doc,number,record,detected=doc.detected){
+  if(!record?.regions?.length)return '본문 영역 미지정';
+  if(!record.regions.every(usableRegion))return '원본 좌표 확인 필요';
+  if(record.regions.every(r=>r.shared))return '공통 지문만 지정됨';
+  if(record.reviewed===false&&number<doc.count&&!detected?.[number+1]&&
+    (doc.countKnown||doc.countLocked||Object.keys(detected||{}).some(n=>Number(n)>number+1))){
+    return '다음 문항과의 경계 확인 필요';
+  }
+  return '';
+}
 export const protectedRegion=row=>row?.reviewed===true || Boolean(row?.regions?.length && row.reviewed!==false);
 export const needsRepair=row=>!protectedRegion(row) && row?.regionVersion!==regionVersion;
 export const regionStamp=row=>JSON.stringify([row?.reviewed??null,row?.regionVersion??null,row?.regions||[]]);

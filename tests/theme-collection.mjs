@@ -48,6 +48,18 @@ test('cross-sitting repetition is opt-in to merge; shared prompts retain distinc
   assert.equal(collapsed.matches.filter(r=>r.number===2).length,1);
   assert.equal(find().matches.length,75);
 });
+test('only the questionable crop is held for review and unconfirmed themes cannot leak into a selected book',async()=>{
+  const copy=structuredClone(s),doc=copy.documents.find(d=>d.id==='fixture-2025');
+  doc.detected[5].reviewed=false;delete doc.detected[6];
+  doc.detected[7].regions[0].shared=true;
+  copy.questions.find(q=>q.id===doc.id+'#8').classificationNeedsReview=true;
+  const rows=await collectionIndex(copy,'행정법',{resources:resourceIndex(copy),files:new Set(assets.map(a=>a.key)),readBank:p=>bank.get(p.id),readRegions:()=>null});
+  const selected=filterCollection(rows,{...f,from:'2025',to:'2025'},catalog);
+  assert.equal(selected.matches.length,24);
+  assert.deepEqual(selected.pending.map(r=>[r.number,r.cropMessage]),[[5,'다음 문항과의 경계 확인 필요'],[6,'본문 영역 미지정'],[7,'공통 지문만 지정됨']]);
+  assert.deepEqual(selected.unclassified.map(r=>r.number),[8]);
+  assert.ok(selected.matches.find(r=>r.number===9).ready==='ready');
+});
 test('date evidence and unclassified reasons stay separate from study dates',()=>{
   assert.equal(find({yearBasis:'held'}).unknownYear,78);
   assert.deepEqual(yearInfo(null,{year:'2027',date:'2026-11-07',recruitmentYear:'2027'}),{held:'2026',examYear:'2026',listed:'2027',recruitment:'2027'});

@@ -54,6 +54,7 @@ export async function readPrintedPages(key){
   try{
     for(let n=1;n<=pdf.numPages;n++){
       const p=await pdf.getPage(n),view=p.getViewport({scale:1}),canvas=document.createElement('canvas');
+      if(Math.abs(view.width-595.28)>.1||Math.abs(view.height-841.89)>.1)throw Error('Expected a portrait A4 sheet.');
       canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height);
       const ctx=canvas.getContext('2d',{willReadFrequently:true});await p.render({canvasContext:ctx,viewport:view}).promise;
       const {data}=ctx.getImageData(0,0,canvas.width,canvas.height),markers=new Map();

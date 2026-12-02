@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
 import {initial} from '../src/model.js';
 import {notebookIndex} from '../src/notebook-model.js';
-import {diagnosisIndex,rangeFor} from '../src/diagnosis-model.js';
+import {diagnosisIndex,historyCounts,rangeFor} from '../src/diagnosis-model.js';
 
 const s=initial(),subjects=['국어','영어','행정법','행정학'],today='2026-11-30';
 const date=(days)=>new Date(Date.parse(today+'T03:00:00Z')-days*86400000).toISOString();
@@ -26,5 +26,16 @@ function measure(rounds){
   }
   return samples.sort((a,b)=>a-b);
 }
-const cold=measure(1),hot=measure(20),p95=a=>Number(a[Math.ceil(a.length*.95)-1].toFixed(3));
+const cold=measure(1),previousMs=indexed+cold.reduce((sum,v)=>sum+v,0),hot=measure(20),p95=a=>Number(a[Math.ceil(a.length*.95)-1].toFixed(3));
 console.log(JSON.stringify({engine:process.version,papers:400,questions:10000,confirmedMarks:120000,wrongEvents:19200,buildMs:+indexed.toFixed(1),coldP95Ms:p95(cold),cachedP95Ms:p95(hot)}));
+
+// Compare the previous and current history paths on the same stored answers.
+const docs=new Map(s.documents.map(d=>[d.id,d]));
+const startHistory=performance.now(),history=historyCounts(s,docs);
+const results=cases.map(([subject,period])=>history(subject,...rangeFor(period,today)));
+const historyMs=performance.now()-startHistory;
+for(const [i,[subject,period]] of cases.entries()){
+  const range=rangeFor(period,today),a=results[i],b=model.select(subject,...range);
+  assert.deepEqual([a.total.wrong,a.total.tested,a.total.correct,a.accuracy],[b.total.wrong,b.total.tested,b.total.correct,b.accuracy]);
+}
+console.log(JSON.stringify({historyBuildAndSixQueriesMs:+historyMs.toFixed(1),previousBuildAndSixQueriesMs:+previousMs.toFixed(1)}));

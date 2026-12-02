@@ -8,7 +8,7 @@ import {printSettings,layouts} from './workbook-layout.js';
 import {prepareWorkbook,renderArea} from './workbook-source.js';
 import {writeWorkbook} from './export.js';
 import {openPdf} from './pdf.js';
-import {regionRecord} from './region-records.js';
+import {cropProblem,regionRecord,usableRegion} from './region-records.js';
 import {wrongPeriods as periodChoices,wrongDateRange,datedNotebookRows,workbookRowKey} from './workbook-selection.js';
 import {studyDay} from './study-events.js';
 
@@ -25,7 +25,10 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   const fixed=Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
   if(fixed)Object.assign(opts,{mode:'two',orientation:'portrait',order:'current',divider:true,number:true,source:true,memo:false,serial:true,sections:false,answers:false});
   const tags=new Map((archive.bankTags||[]).map(t=>[t.id,t]));
-  const cropByQuestion=wrongPeriods?new Map(rows.map(row=>[row.id,Boolean(regionRecord(row.doc,row.question).regions?.length)])):null;
+  const crops=new Map(rows.map(row=>{
+    const record=regionRecord(row.doc,row.question);
+    return [row.id,{issue:cropProblem(row.doc,row.question.number,record),pages:record.regions?.length&&record.regions.every(usableRegion)}];
+  }));
   let targets=[],missing=[];
   const subjects=[...new Set(rows.map(r=>r.doc.subject).filter(Boolean))];
   const themes=rows.flatMap(r=>r.linked),theme=filters.themeIds?.length===1 && themes.find(t=>t.id===filters.themeIds[0]);
@@ -44,7 +47,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     '<details class="print-more"><summary>출력 세부 설정</summary><div class="print-grid"><label>용지 방향'+select('print-orientation',{portrait:'세로',landscape:'가로'},opts.orientation)+'</label><label>페이지 여백 (mm)<input id="print-margin" type="number" min="5" max="24" value="'+opts.margin+'"></label>'+
     '<label>문항 간격'+select('print-gap',Object.fromEntries([...new Set([2,3,6,opts.gap])].sort((a,b)=>a-b).map(n=>[n,({2:'좁게',3:'기본',6:'넓게'}[n]||'사용자 지정')+' · '+n+' mm'])),String(opts.gap))+'</label><label>정렬'+select('print-order',fixed?{current:'확정한 문항 순서'}:{current:'현재 목록 순서',...orders},opts.order)+'</label></div>'+
     '<div class="print-checks">'+Object.entries(toggles).filter(([k])=>!fixed||!['sections','answers','serial'].includes(k)).map(([k,v])=>'<label><input data-option="'+k+'" type="checkbox" '+(opts[k]?'checked':'')+'> '+v+'</label>').join('')+'</div></details>'+
-    '<div id="print-missing" hidden>'+(fixed?'<p id="missing-label"></p>':'<label class="tick"><input id="skip-missing" type="checkbox"><span id="missing-label"></span></label><small id="missing-examples"></small>')+'</div>'+
+    '<div id="print-missing" hidden>'+(fixed?'<p id="missing-label"></p>':'<label class="tick"><input id="skip-missing" type="checkbox"><span id="missing-label"></span></label>')+'<small id="missing-examples"></small></div>'+
     '<div class="row"><button id="make-proof" class="primary">미리보기 생성</button><button id="stop-print" hidden>생성 취소</button></div>'+
     '<p id="print-status" role="status"></p><progress id="print-meter" hidden></progress><div id="proof-result"></div>',{protectEdits:true});
   const dialog=$('#modal');
@@ -67,9 +70,9 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       if($('#print-repeats',section).value==='each')selection=datedNotebookRows(selection,range,true);
     }
     targets=[];missing=[];
-    const seen=new Map();
+    const seen=new Map(),original=$('#print-mode',section).value==='original';
     for(const row of selection){
-      const hasRegion=cropByQuestion?cropByQuestion.get(row.id):regionRecord(row.doc,row.question).regions?.length;
+      const crop=crops.get(row.id),hasRegion=original?crop.pages:!crop.issue;
       if(!wrongPeriods){(hasRegion?targets:missing).push(row);continue}
       const key=workbookRowKey(row,resources,tags,false);
       const previous=seen.get(key);
@@ -81,9 +84,9 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     const shown=skip?targets.length:total;
     $('#print-count',section).textContent=(wrongPeriods?period+(range?' ('+range.join(' ~ ')+')':'')+' · 고유 '+unique+'문항 · 오답 발생 '+occurrences+'회 · ':'')+'출력 대상 '+shown+'문항';
     $('#print-missing',section).hidden=!missing.length;
-    $('#missing-label',section).textContent=fixed?'문항 영역 확인 필요 · '+missing.length+'문항. 원본에서 영역을 지정한 뒤 이 권을 다시 여세요.':'영역 미지정 '+missing.length+'문항 제외';
-    if(!fixed)$('#missing-examples',section).textContent=missing.slice(0,4).map(r=>r.doc.title+' '+r.question.number+'번').join(', ');
-    $('#make-proof',section).disabled=!total||Boolean(skip&&!targets.length);
+    $('#missing-label',section).textContent=fixed?'문항 영역 확인 필요 · '+missing.length+'문항. 원본에서 영역을 지정한 뒤 이 권을 다시 여세요.':'원문 영역 확인이 필요한 '+missing.length+'문항 제외';
+    $('#missing-examples',section).textContent=missing.map(r=>r.doc.title+' '+r.question.number+'번 ('+crops.get(r.id).issue+')').join(', ');
+    $('#make-proof',section).disabled=!targets.length||Boolean(missing.length&&(fixed||!skip));
   }
   updateSelection();
   function discard(){
@@ -96,7 +99,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   dialog.addEventListener('close',abort,{once:true});
   function optionChanged(e){
     if(readyFile){discard();$('#print-status').textContent='설정이 변경되었습니다. 미리보기를 다시 생성하세요.'}
-    if(['print-period','print-start','print-end','print-repeats','skip-missing'].includes(e.target.id))updateSelection();
+    if(['print-period','print-start','print-end','print-repeats','skip-missing','print-mode'].includes(e.target.id))updateSelection();
   }
   function dateInput(e){
     if(e.target.id==='print-start'||e.target.id==='print-end')optionChanged(e);

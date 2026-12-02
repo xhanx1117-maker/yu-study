@@ -10,24 +10,30 @@ const explanations={top:'기록한 오답 횟수 순',repeat:'이전에도 틀�
 const fmt=(correct,total)=>total?Math.round(100*correct/total)+'%':'—';
 export function rangeControls(prefix,period){
   return '<div class="period-strip" aria-label="분석 기간">'+periods.slice(0,4).map(p=>'<button type="button" data-period="'+p+'" aria-pressed="'+(p===period)+'">'+p+'</button>').join('')+
-    '<label class="period-other"><span class="sr-only">다른 기간</span><select id="'+prefix+'-more-period"><option value="">다른 기간</option>'+periods.slice(4).map(p=>'<option>'+p+'</option>').join('')+'</select></label></div>'+
+    '<label class="period-other"><span class="sr-only">다른 기간</span><select id="'+prefix+'-more-period"><option value="" disabled>다른 기간</option>'+periods.slice(4).map(p=>'<option>'+p+'</option>').join('')+'</select></label></div>'+
     '<div class="custom-range" id="'+prefix+'-dates" hidden><label>시작일<input type="date"></label><label>종료일<input type="date"></label><button type="button">적용</button></div>';
 }
 export function bindRange(root,prefix,initial,onChange,customRange){
   const custom=root.querySelector('#'+prefix+'-dates'),more=root.querySelector('#'+prefix+'-more-period'),dates=[...custom.querySelectorAll('input')],buttons=[...root.querySelectorAll('[data-period]')];
   const today=studyDay(new Date());const fallback=rangeFor(initial,today,customRange);
   dates[0].value=fallback[0]||today;dates[1].value=fallback[1]||today;
+  let appliedCustom=dates.map(input=>input.value);
   custom.hidden=initial!=='직접 지정';more.value=periods.slice(4).includes(initial)?initial:'';
   function pick(period){
     if(!period)return;
     const range=rangeFor(period,today,dates.map(i=>i.value));
+    if(period==='직접 지정')appliedCustom=range;
     custom.hidden=period!=='직접 지정';
     buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.period===period)));
     more.value=periods.slice(4).includes(period)?period:'';
     onChange(period,range);
   }
   buttons.forEach(b=>b.onclick=()=>pick(b.dataset.period));
-  more.onchange=guard(()=>pick(more.value));custom.querySelector('button').onclick=guard(()=>pick('직접 지정'));
+  more.onchange=guard(()=>{
+    if(more.value==='직접 지정')dates.forEach((input,i)=>{input.value=appliedCustom[i]});
+    pick(more.value);
+  });
+  custom.querySelector('button').onclick=guard(()=>pick('직접 지정'));
 }
 export function trendChart(days,from,to){
   const first=from||days.keys().next().value;if(!first)return '<p class="quiet">기간 내 학습 기록이 없습니다.</p>';

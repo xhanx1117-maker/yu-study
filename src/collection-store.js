@@ -8,7 +8,7 @@ import {collectionIndex} from './collection-model.js';
 export const fileKeys=()=>transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done));
 export async function loadCollection(s,subject,signal,progress,catalog){
   const [resources,keys]=await Promise.all([resourcesFor(s),fileKeys()]);
-  const readRegions=d=>d.externalRegions||!Object.keys(d.detected||{}).length?get('meta','auto-regions:'+d.id+':'+d.hash):null;
+  const readRegions=d=>d.externalRegions||Object.keys(d.detected||{}).length<d.count?get('meta','auto-regions:'+d.id+':'+d.hash):null;
   return collectionIndex(s,subject,{resources,files:new Set(keys),readBank:bankQuestions,readRegions,
     links:materialIndex(s.documents.filter(d=>!d.deleted)),catalog,signal,progress});
 }

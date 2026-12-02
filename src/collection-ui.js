@@ -32,7 +32,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
     '<div class="collect-fields"><label>모음집 정렬<select id="collect-sort">'+option('theme','교재 테마 순서')+option('year','연도 순서')+option('exam','시험 순서')+option('random','무작위 순서')+'</select></label><label>권당 최대 문항 수<input type="number" min="1" id="collect-volume"></label></div></details>'+
     '<details class="collect-options"><summary>출제 조건 저장·불러오기</summary><div class="collect-fields"><label>조건 이름<input id="preset-title" maxlength="80" placeholder="예: 행정법 집중 복습"></label><button id="preset-save">이름 붙여 저장</button></div><div class="collect-fields"><select id="preset-list" aria-label="저장한 출제 조건"></select><button id="preset-load">불러오기</button></div></details></div>'+
     '<section class="collect-results"><header><div><h2>기출 후보</h2><strong id="collect-total" aria-live="polite"></strong></div><button id="index-cancel" hidden>검색 준비 취소</button></header><p id="collect-progress" role="status"></p><p class="quiet" id="conditions"></p>'+
-    '<div class="collect-toolbar"><button id="collect-all">결과 전체 선택</button><button id="collect-available" hidden>원본 있는 문항 선택</button><button id="collect-clear">선택 해제</button><button id="collect-only" aria-pressed="false">선택한 문항만</button><button id="collect-sample">자동 선별</button></div><p id="sample-feedback" aria-live="polite"></p>'+
+    '<div class="collect-toolbar"><button id="collect-all">결과 전체 선택</button><button id="collect-available" hidden>인쇄 가능한 문항 선택</button><button id="collect-clear">선택 해제</button><button id="collect-only" aria-pressed="false">선택한 문항만</button><button id="collect-sample">자동 선별</button></div><p id="sample-feedback" aria-live="polite"></p>'+
     '<div class="candidate-list" id="collect-list"></div><div class="collect-pager" id="collect-pager"></div>'+
     '<details class="collect-options" id="collect-issues"><summary id="issues-title">미분류·인쇄 준비 확인</summary><p id="issues-detail"></p><div class="collect-toolbar"><button data-review="unclassified">미분류 확인</button><button data-review="pending">인쇄 준비 확인</button></div><div id="review-list"></div><div class="collect-pager" id="review-pager"></div><div id="review-gpt">'+analysisControls(true)+'</div></details>'+
     '<div class="collection-confirm"><div><strong id="compose-title"></strong><small id="volume-hint"></small></div><button class="primary" id="collect-confirm">선택 순서 확정</button></div></section>'+
@@ -73,7 +73,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
   function card(r,review=false,serial=0){
     const tags=r.themeIds.map(id=>themeMap.get(id)).filter(Boolean),summary=tags.slice(0,2).map(t=>[t.number,t.title].join(' ')).join(' · ')+(tags.length>2?' 외 '+(tags.length-2):'');
     return '<article data-result-id="'+esc(r.id)+'">'+(review?'':'<label class="candidate-pick"><input type="checkbox" aria-label="'+esc(sourceCaption(r)+' 선택')+'" data-check="'+esc(r.id)+'" '+(chosen.has(r.id)?'checked':'')+'></label>')+
-      '<div><button class="candidate-title" data-preview="'+esc(r.id)+'">'+(serial?'<span class="candidate-serial">'+serial+'번</span>':'')+esc(sourceCaption(r))+'</button><small>'+esc(yearCaption(r))+' · '+esc(summary||'테마 미분류')+'</small><p>'+esc(r.excerpt.slice(0,110)||'저장된 문항 본문 없음')+'</p><span class="candidate-state">'+esc(readyText[r.ready])+' · '+esc(r.answer)+' · '+(r.explanation?'해설 연결':'해설 미등록')+'</span></div>'+
+      '<div><button class="candidate-title" data-preview="'+esc(r.id)+'">'+(serial?'<span class="candidate-serial">'+serial+'번</span>':'')+esc(sourceCaption(r))+'</button><small>'+esc(yearCaption(r))+' · '+esc(summary||'테마 미분류')+'</small><p>'+esc(r.excerpt.slice(0,110)||'저장된 문항 본문 없음')+'</p><span class="candidate-state">'+esc(r.cropMessage||readyText[r.ready])+' · '+esc(r.answer)+' · '+(r.explanation?'해설 연결':'해설 미등록')+'</span></div>'+
       (!review&&f.mode==='mock'&&chosen.has(r.id)?'<button class="swap" data-swap="'+esc(r.id)+'">교체</button>':'')+'</article>';
   }
   function reviewRows(){return (tab==='pending'?result?.pending:result?.unclassified)||[]}
@@ -98,7 +98,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
     const volume=Number(f.volume);
     el('volume-hint').textContent=selected.length&&Number.isSafeInteger(volume)&&volume>0?'전체 '+selected.length+'문항 · '+volumeRanges(selected.length,volume).length+'권 · 권당 최대 '+volume+'문항':'인쇄할 문항을 선택하세요.';
     for(const id of ['collect-all','collect-clear','collect-only','collect-sample'])el(id).disabled=!loaded;
-    el('collect-available').hidden=!loaded||!sorted.some(r=>r.ready==='missing');
+    el('collect-available').hidden=!loaded||!result.pending.length;
     el('collect-confirm').disabled=!loaded||!selected.length;drawReview();
   }
   async function build(reset=false){
@@ -119,7 +119,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
   for(const k of ['count','volume','draw'])el('collect-'+k).oninput=e=>{f[k]=k==='draw'?e.target.value:Number(e.target.value);el('sample-feedback').textContent='';draw()};
   el('collect-exams').onchange=()=>{f.exams=[...el('collect-exams').querySelectorAll(':checked')].map(b=>b.dataset.exam);refresh(true)};
   el('collect-all').onclick=()=>{if(!search.flush())return;chosen=new Set(sorted.map(r=>r.id));draw()};
-  el('collect-available').onclick=()=>{if(!search.flush())return;chosen=new Set(sorted.filter(r=>r.ready!=='missing').map(r=>r.id));draw()};
+  el('collect-available').onclick=()=>{if(!search.flush())return;chosen=new Set(sorted.filter(r=>r.ready==='ready').map(r=>r.id));draw()};
   el('collect-clear').onclick=()=>{chosen.clear();draw()};
   el('collect-only').onclick=()=>{selectedOnly=!selectedOnly;page=0;draw()};
   el('collect-list').onchange=e=>{const b=e.target.closest('[data-check]');if(!b)return;if(b.checked)chosen.add(b.dataset.check);else chosen.delete(b.dataset.check);draw()};

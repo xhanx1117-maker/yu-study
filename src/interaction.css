@@ -5,12 +5,44 @@
   :root {
     --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px;
     --radius-control:9px; --radius-panel:14px; --hit:44px;
-    --time-press:85ms; --time-choice:165ms; --time-route:210ms; --time-fold:215ms; --time-dialog:240ms;
+    --time-press:85ms; --time-choice:165ms; --time-route:280ms; --time-fold:215ms; --time-dialog:240ms;
     --ease-settle:cubic-bezier(.2,.72,.25,1);
+    --field-title:.90625rem; --field-label:.8125rem; --field-value:.9375rem; --field-note:.75rem;
+    --field-height:2.5rem;
     --rule:color-mix(in srgb,var(--edge) 74%,var(--surface));
     --tool:color-mix(in srgb,var(--soft) 56%,var(--base));
     --danger:light-dark(#943849,#efacb6);
   }
+  /* The label, native picker and keyboard keep the same target at larger text sizes. */
+  @media(any-pointer:coarse){:root{--field-value:max(16px,1rem);--field-height:max(44px,2.75rem)}}
+  :is(.library-discover,.library-filters,.notebook-tools,.bank-filters,.study-fields,.custom-range,
+      .collect-filters,.collect-plans,.modal-panel,.print-grid,.print-checks,.panel-heading) :is(label:where(:not(.btn)),legend),
+  label.appearance-setting {
+    min-width:0;gap:4px;color:var(--muted);font-size:var(--field-label);line-height:1.4;font-weight:580;
+  }
+  :is(.library-discover,.library-filters,.notebook-tools,.bank-filters,.study-fields,.custom-range,
+      .collect-filters,.collect-plans,.modal-panel,.print-grid,.panel-heading,.period-other,.appearance-setting)
+      :is(select,input:where(:not([type]),[type=text],[type=search],[type=number],[type=date])) {
+    min-width:0;max-width:100%;min-height:var(--field-height);padding:5px 10px;margin:0;
+    border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--surface);color:var(--ink);
+    font-family:inherit;font-size:var(--field-value);line-height:1.35;font-weight:450;
+  }
+  :is(.library-discover,.library-filters,.notebook-tools,.bank-filters,.study-fields,.custom-range,
+      .collect-filters,.collect-plans,.modal-panel,.print-grid,.panel-heading,.period-other,.appearance-setting) select {
+    appearance:none;-webkit-appearance:none;padding-inline-end:1.9em;text-overflow:ellipsis;
+    background-image:linear-gradient(45deg,transparent 48%,var(--muted) 51%),linear-gradient(135deg,var(--muted) 48%,transparent 51%);
+    background-size:5px 5px;background-position:right 15px center,right 10px center;background-repeat:no-repeat;
+  }
+  @media(forced-colors:active){select{appearance:auto!important;background-image:none!important}}
+  :is(.check-list,.print-checks) label,.tick,.theme-choice,.audit-pick,#next-results label:has([type=checkbox]) {
+    display:flex;align-items:center;gap:8px;min-height:var(--field-height);color:var(--ink);cursor:pointer;
+  }
+  label input:is([type=checkbox],[type=radio]){flex:none;width:1.125rem;height:1.125rem;min-height:0;margin:0;accent-color:var(--accent)}
+  .audit-pick{flex-wrap:wrap}
+  .audit-pick small{flex-basis:100%}
+  .library-results-head,.notebook-counts,#collect-total{font-size:var(--field-label);font-weight:600;font-variant-numeric:tabular-nums}
+  :is(#f-clear,#clear-quick-library){margin:0;padding-inline:8px;min-height:var(--hit);font-size:var(--field-label);color:var(--accent);border:0;background:transparent}
+  :is(.library-filters,.notebook-tools,.collect-filters) :is(.sub,small,.quiet){font-size:var(--field-note);line-height:1.45}
   :where(button,label.btn,summary) {
     -webkit-tap-highlight-color:transparent;
     transition:color var(--time-choice),background-color var(--time-choice),border-color var(--time-choice),transform var(--time-press) var(--ease-settle);
@@ -52,7 +84,7 @@
 
   details>summary {
     list-style:none;display:flex;align-items:center;gap:var(--space-2);min-height:var(--hit);
-    padding:6px 0;font-size:14px;font-weight:630;line-height:1.45;cursor:pointer;
+    padding:6px 0;font-size:var(--field-title);font-weight:630;line-height:1.45;cursor:pointer;
   }
   details>summary::-webkit-details-marker{display:none}
   details>summary::marker{content:""}
@@ -80,7 +112,6 @@
   .notebook-tools>details>summary>svg{color:var(--muted);flex:none}
   .notebook-tools>details>summary,details.box>summary,.analysis-tools>summary,.print-more>summary{margin-inline:calc(-1 * var(--space-3));padding-inline:var(--space-3)}
   .notebook-tools .filter-grid{margin:4px 0 8px}
-  .notebook-tools label,.collect-fields label{font-size:13px;color:var(--muted)}
   .notebook-tools .theme-options,.notebook-tools .facet-list button+button{border-top:1px solid var(--rule)}
   .notebook-tools .facet-list{gap:0}
   .notebook-tools .facet-list button{border:0;border-radius:0;background:transparent;padding:7px 2px}
@@ -98,6 +129,8 @@
 
   /* A closed native dialog releases focus and browser history immediately.
      Its same, inert surface paints the short exit without retaining a canvas copy. */
+  html:has(#modal[open]){overflow:hidden}
+  @media(pointer:fine){html{scrollbar-gutter:stable}}
   #modal{background:transparent;z-index:6}
   #modal[data-present]:not([open]){display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;pointer-events:none}
   #modal:not([open]) *{pointer-events:none}
@@ -141,8 +174,7 @@
     #modal[data-presentation=document] .modal-panel{max-height:93dvh;width:calc(100% - 12px);padding:12px;border-radius:13px}
     :is(.subject-tabs,.diag-subjects,.collection-modes) button{padding-inline:4px;font-size:13px}
     .collection-modes button{font-size:12px;text-wrap:balance;word-break:keep-all}
-    .notebook-tools{gap:5px}.notebook-tools:has(>details[open]){grid-template-columns:1fr}
-    .notebook-tools>details>summary{font-size:13px}
+    .notebook-tools{grid-template-columns:1fr;gap:5px}
   }
   @media(max-height:480px){#modal .modal-panel,#modal[data-presentation=sheet] .modal-panel{max-height:95dvh}}
   @media(prefers-reduced-motion:reduce){
@@ -184,7 +216,7 @@
 @media screen {
   nav[data-active]{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;isolation:isolate}
   nav[data-active]::before{content:"";grid-row:1;grid-column:1;background:var(--wash);border-radius:var(--radius-control);
-    transform:translateX(calc(var(--active-tab) * 100%));transition:transform var(--time-choice) var(--ease-settle);pointer-events:none}
+    transform:translateX(calc(var(--active-tab) * 100%));transition:transform var(--time-route) var(--ease-settle);pointer-events:none}
   nav[data-active] button{grid-row:1;position:relative;background:transparent;white-space:nowrap}
   nav[data-active] button[aria-current]{background:transparent}
   .today-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -192,3 +224,9 @@
   #next-results .reading-note{margin-block:.6rem}
 }
 @media (prefers-reduced-motion:reduce){nav[data-active]::before{transition:none}}
+
+/* Clip the departing tree to the viewport, beneath the sticky navigation.
+   No outgoing control can receive input or participate in document layout. */
+.tab-outgoing{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:1;
+  contain:strict;background:var(--base)}
+@media print{.tab-outgoing{display:none}}

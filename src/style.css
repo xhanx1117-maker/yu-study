@@ -20,7 +20,7 @@ dialog form{display:flex;justify-content:end}dialog section{display:grid;gap:12p
 .notebook-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:.7rem;align-items:start}
 .notebook-tools>details,.analysis-tools,.print-more{min-width:0}
 .notebook-tools summary,.analysis-tools summary{font-weight:600}
-.filter-grid,.print-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:.7rem;margin:.6rem 0}
+.filter-grid,.print-grid{display:grid;align-items:end;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));gap:8px 10px;margin:.5rem 0}
 .notebook-tools>details,.notebook-tools label{min-width:0}
 .notebook-tools .filter-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr))}
 .notebook-tools label{grid-template-columns:minmax(0,1fr)}
@@ -48,14 +48,14 @@ input[type=checkbox]{width:19px;height:19px;min-height:0;padding:0;accent-color:
 .region-comparison .crops{min-width:0}
 @media(max-width:520px){.region-comparison{grid-template-columns:1fr}}
 .library-pick{display:grid;grid-template-columns:2rem 1fr;gap:.35rem;align-items:center}
-.library-pick .item{min-width:0}.library-pick input,.filters input[type=checkbox]{width:1.15rem;height:1.15rem}
+.library-pick .item{min-width:0}.library-pick input{width:1.15rem;height:1.15rem}
 #library-results article strong,#bulk-file{overflow-wrap:anywhere}
 #library-batch{margin-block:.7rem}.holdings-scroll{overflow:auto;max-height:55vh}
 .holdings-scroll th,.holdings-scroll td{padding:.3rem;white-space:nowrap;text-align:center}
 #bulk-meter{width:100%}#bulk-counts{font-weight:650}
 .material-card{padding:12px 16px;cursor:pointer}.material-title{flex:1 1 10em;min-width:0;align-items:flex-start;flex-direction:column;background:transparent;border:0;text-align:left;padding:4px;overflow-wrap:anywhere}
 .material-actions{margin-top:8px;gap:6px}.material-actions button,.workspace-tabs button{min-height:44px}.material-actions button:disabled,.workspace-tabs button:disabled{opacity:.55}
-.material-actions [data-card-filter]{min-height:44px;padding:3px 10px;font-size:.84em}.library-filters{margin:12px 0}.material-card [data-favorite]{min-width:44px}.material-card [aria-pressed=true],.workspace-tabs [aria-pressed=true]{color:#153323;background:#b5d9ae}
+.library-filters{margin:12px 0}.material-card [data-favorite]{min-width:44px}.material-card [aria-pressed=true],.workspace-tabs [aria-pressed=true]{color:#153323;background:#b5d9ae}
 #empty-library-trash{margin-left:auto}.visually-absent{display:none}.settings-credit{text-align:right;color:#fff;font-size:.75rem;margin:28px 0 max(8px,env(safe-area-inset-bottom))}
 button.brand{background:transparent;border:0;border-radius:6px;padding:0;justify-content:flex-start;min-height:44px;text-align:left}.workspace-tabs{margin:0 0 14px}
 
@@ -68,15 +68,14 @@ button.brand{background:transparent;border:0;border-radius:6px;padding:0;justify
 
 /* Keep common browsing controls visible without giving secondary tools a full row. */
 .library-discover>.subject-tabs{margin:0 0 .28rem;padding-bottom:.28rem;gap:.28rem}
-.library-primary-filters{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,.6fr) minmax(0,1fr);gap:.5rem;margin-block:.5rem}
+.library-primary-filters{display:grid;align-items:end;grid-template-columns:minmax(0,1.55fr) minmax(0,.6fr) minmax(0,1fr);gap:.5rem;margin-block:.5rem}
 .library-primary-filters>label,.library-primary-filters :is(input,select){min-width:0;width:100%}
 .library-primary-filters select{text-overflow:ellipsis}
 .library-management summary{font-size:.88rem;padding:10px;white-space:nowrap}
 .library-management[open]{flex-basis:100%}
 .library-management .row{gap:.35rem;margin-block:.2rem}
 .library-results-head{justify-content:space-between;gap:.4rem}
-#library-result-count{font-weight:650;font-variant-numeric:tabular-nums}
-#clear-quick-library{font-size:.82rem;padding-inline:.65rem}
+
 @media(max-width:600px){.library-primary-filters{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}.library-query{grid-column:1/-1}}
 
 #f-custom-dates{display:flex;flex-wrap:wrap;gap:.4rem .75rem;grid-column:1/-1}

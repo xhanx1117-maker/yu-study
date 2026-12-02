@@ -84,8 +84,11 @@ export function canDismissForBack(){
 export function modal(html,policy={}){
   const d=$('#modal');
   if(!d.dataset.bound){d.dataset.bound='true';bindDialog(d)}
+  const previous=d.querySelector('.modal-panel > section'),panel=d.querySelector('.modal-panel');
+  const previousTitle=previous.querySelector('h2')?.textContent;
+  const focus=d.open&&previous.contains(document.activeElement)?document.activeElement:null;
   const section=document.createElement('section');section.innerHTML=html;
-  d.querySelector('section').replaceWith(section);
+  previous.replaceWith(section);
   const heading=section.querySelector('h2');
   if(heading){heading.id||='modal-heading';d.setAttribute('aria-labelledby',heading.id)}
   else d.removeAttribute('aria-labelledby');
@@ -95,7 +98,15 @@ export function modal(html,policy={}){
   if(!d.open){
     d.inert=false;d.removeAttribute('aria-hidden');
     window.dispatchEvent(new CustomEvent('yu-dialog-open',{detail:document.activeElement?.id||''}));
-    d.dataset.present='';d.showModal();moveDialog(d,true);d.querySelector('.modal-panel').scrollTop=0;
+    d.dataset.present='';d.showModal();moveDialog(d,true);panel.scrollTop=0;
+  }else{
+    const sameTitle=Boolean(previousTitle)&&previousTitle===heading?.textContent;
+    if(!sameTitle)panel.scrollTop=0;
+    if(focus){
+      const control=sameTitle&&focus.id?section.querySelector('#'+CSS.escape(focus.id)):null;
+      if(control&&!control.disabled)control.focus({preventScroll:true});
+      else if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true})}
+    }
   }
   return section;
 }

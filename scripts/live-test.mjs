@@ -142,8 +142,8 @@ try{
   assert.equal(await page.locator('[data-q]').count(),1);
   await page.locator('#modal form button').click();
   await page.getByRole('button',{name:'자료실',exact:true}).click();
-  await page.locator('.library-filters > summary').click();
-  await page.locator('#link-coverage').click();
+  await page.locator('.library-management>summary').click();
+  await page.locator('#resource-audit').click();await page.locator('#res-legacy').click();
   await page.locator('#audit-run').waitFor();await page.locator('#missing-json').waitFor();
   await page.locator('#modal form button').click();
   step('offline ZIP import and study routes');

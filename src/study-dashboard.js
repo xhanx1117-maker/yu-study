@@ -40,11 +40,11 @@ const historyView={subject:'',period:'7일',custom:[],limit:30};
 export const historySnapshot=()=>({...historyView,custom:[...historyView.custom]});
 export function restoreHistory(saved){if(saved)Object.assign(historyView,saved)}
 export async function mountHistory(app,s,hooks){
-  const [{diagnosisIndex,rangeFor},{bindRange,rangeControls,trendChart},{notebookIndex},{resourcesFor}]=await Promise.all([
-    import('./diagnosis-model.js'),import('./diagnosis-ui.js'),import('./notebook-model.js'),import('./resource-store.js')]);
+  const [{historyCounts,rangeFor},{bindRange,rangeControls,trendChart},{resourcesFor}]=await Promise.all([
+    import('./diagnosis-model.js'),import('./diagnosis-ui.js'),import('./resource-store.js')]);
   const resources=await resourcesFor(s);if(!hooks.active())return;
-  const index=notebookIndex(s),data=diagnosisIndex(s,index,resources),today=studyDay(new Date());
-  const docs=index.docs,attempts=[];
+  const docs=new Map(s.documents.map(d=>[d.id,d])),attempts=[];
+  const selectCounts=historyCounts(s,docs,resources),today=studyDay(new Date());
   for(const a of s.sessions)if(a.grading||a.solvedAt){
     const d=docs.get(a.doc);if(!d||d.deleted)continue;
     const grade=gradeSummary(a);
@@ -62,7 +62,7 @@ export async function mountHistory(app,s,hooks){
     '<section class="analysis-section"><h2>기간별 오답 변화</h2><div id="history-chart"></div></section><h2>풀이 회차</h2><div id="history-attempts" class="study-rows"></div><button id="history-more">회차 더 보기</button>';
   function draw(){
     Object.assign(historyView,{subject,period,limit,custom:period==='직접 지정'?range:[]});
-    const result=data.select(subject,...range),m=result.total,inside=v=>v.day>=range[0]&&v.day<=range[1]&&(!subject||v.subjects.includes(subject));
+    const result=selectCounts(subject,...range),m=result.total,inside=v=>v.day>=range[0]&&v.day<=range[1]&&(!subject||v.subjects.includes(subject));
     const list=attempts.filter(inside),outputs=logs.filter(inside);
     $('#history-stats').innerHTML='<dl class="diag-metrics">'+metric(list.length,'풀이 회차')+metric(m.wrong+'회','기록한 오답')+metric(outputs.length+'회','PDF 내보내기')+'</dl><p class="denominator">전체 채점 '+m.tested+'건 · 정답 '+m.correct+'건 · 정답률 '+(result.accuracy===null?'—':result.accuracy+'%')+' · PDF 저장·공유 횟수는 v0.9부터 기록</p>';
     $('#history-chart').innerHTML=trendChart(result.days,...range);

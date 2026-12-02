@@ -13,13 +13,22 @@ import {answerCoverage} from './study-resources.js';
 import {explanationBlocks} from './explanation-presentation.js';
 import {sourceHtml} from './question-markup.js';
 
+export function resourceAnswerTitle(count,total){
+  if(!count)return '문항별 정답';
+  if(count.unreadable)return '정답 자료 확인';
+  if(count.final)return '공식 정답 '+count.final+'/'+total;
+  if(count.site)return '사이트 수록 정답 '+count.site+'문항';
+  if(count.preliminary)return '가답안 '+count.preliminary+'문항';
+  if(count.review)return '정답 검토 '+count.review+'문항';
+  return '정답 현황';
+}
 export function resourceButtons(d,index,counts,group){
   if(materialKind(d)!=='문제지')return '';
   const p=index.paperFor(d),count=p&&counts.get(p.contentHash),notes=index.notesFor(d).size;
   const total=p?.count||d.count,files=p&&index.members.get(p.id);
   const out=[];
   if(p){
-    const title=!count?'문항별 정답':count.unreadable?'정답 자료 확인':count.final?'공식 정답 '+count.final+'/'+total:count.site?'사이트 수록 정답 '+count.site+'문항':count.preliminary?'가답안 '+count.preliminary+'문항':count.review?'정답 검토 '+count.review+'문항':'정답 현황';
+    const title=resourceAnswerTitle(count,total);
     out.push('<button data-resource="answers">'+esc(title)+'</button>');
   }
   if(!notes)out.push('<button data-resource="notes">문항 읽기</button>');
@@ -48,7 +57,8 @@ export async function showResource(d,mode,open,initial=0){
     const panel=modal('<h2>관련 원본</h2>'+files.map((f,i)=>'<button class="bank-row" data-copy="'+i+'"><strong>'+esc(f.title)+'</strong><small>'+esc(index.local.get(f.id)?.reason)+'</small></button>').join(''));
     panel.onclick=guard(e=>{const b=e.target.closest('[data-copy]');if(b){document.querySelector('#modal').close();return open(files[+b.dataset.copy].id)}});return;
   }
-  const rows=p?await bankQuestions(p):[],byNum=new Map(rows.map(q=>[q.number,q]));
+  const [rows,external]=await Promise.all([p?bankQuestions(p):[],!p&&d.externalRegions?get('meta','auto-regions:'+d.id+':'+d.hash):null]);
+  const byNum=new Map(rows.map(q=>[q.number,q]));
   const group=materialIndex([...s.documents,...index.virtual]).groupFor(d.id);
   const mapped=rows.length&&rows.every(q=>q.answer)?new Map():await localAnswers(d,group).catch(()=>new Map());
   const title=(p||d).title,form=(p||d).form;
@@ -88,7 +98,9 @@ export async function showResource(d,mode,open,initial=0){
     }else{
       const q=byNum.get(number),items=[...(notes.get(number)?.values()||[])];
       const gradeText=latestGrade(number),tag=q&&s.bankTags?.find(t=>t.id===q.id);
-      const local=localQuestions.get(number),crop=local||d.detected?.[number],theme=themeList.get(tag?.theme||local?.theme);
+      const local=localQuestions.get(number),detected=d.detected?.[number]||external?.[number];
+      const crop=local?.regions?.length?local:detected?.regions?.length?detected:local?.text?local:detected;
+      const theme=themeList.get(tag?.theme||local?.theme);
       const labels=[theme&&[theme.number,theme.title].filter(Boolean).join(' '),tag?.concept,tag?.difficulty].filter(Boolean);
       body.innerHTML='<label>문항 선택<select id="res-number">'+available.map(n=>'<option value="'+n+'" '+(n===number?'selected':'')+'>'+n+'번'+(notes.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
         (labels.length?'<p class="section-meta">'+esc(labels.join(' · '))+'</p>':'')+

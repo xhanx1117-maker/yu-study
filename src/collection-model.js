@@ -2,7 +2,7 @@ import {isPsatVerbal} from './psat-scope.js';
 import {identity,conflict,labeledExamYears} from './exam-identity.js';
 import {themes} from './model.js';
 import {materialKind} from './materials.js';
-import {regionRecord} from './region-records.js';
+import {cropProblem,regionRecord} from './region-records.js';
 import {attemptEvidence} from './mock-model.js';
 import {validDay} from './study-events.js';
 
@@ -94,21 +94,22 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
     for(let number=1;number<=count;number++){
       const q=official.get(number),officialId=p&&p.id+'-Q'+number,tag=topics.get(officialId);
       const themeIds=new Set(),ids=officialId?[officialId]:[];
-      let chosen,chosenQ,chosenRecord,best=-1,text='',review=false;
+      let chosen,chosenQ,chosenRecord,problem,best=-1,text='',review=false;
       for(const d of members){
         if(number>d.count)continue;
         const id=d.id+'#'+number,local=questions.get(id),record=regionRecord(stored.get(d.id),local||{number});
         ids.push(id);
-        for(const t of [local?.theme,...(local?.secondary||[])])if(knownThemes.has(t))themeIds.add(t);else if(t)review=true;
+        if(local?.classificationNeedsReview)review=true;
+        else for(const t of [local?.theme,...(local?.secondary||[])])if(knownThemes.has(t))themeIds.add(t);else if(t)review=true;
         const body=local?.text||record.text||stored.get(d.id).detected[number]?.text||'';
         if(body.length>text.length)text=body;
-        const weight=(fileUsable(files,d)?10:0)+(record.regions?.length?3:0)+(record.reviewed===true?1:0)+(d.id===first?.id?0.1:0);
-        if(weight>best){best=weight;chosen=d;chosenQ=local;chosenRecord=record}
-        if(local?.classificationNeedsReview)review=true;
+        const issue=cropProblem(stored.get(d.id),number,record);
+        const weight=(fileUsable(files,d)?10:0)+(issue?0:3)+(record.reviewed===true?1:0)+(d.id===first?.id?0.1:0);
+        if(weight>best){best=weight;chosen=d;chosenQ=local;chosenRecord=record;problem=issue}
       }
       for(const t of [tag?.theme,...(tag?.secondary||[])])if(knownThemes.has(t))themeIds.add(t);else if(t)review=true;
       const bankPdf=Boolean(p?.pdfHash&&(!files||files.has(p.pdfHash))),localPdf=fileUsable(files,chosen);
-      const crop=localPdf&&chosenRecord?.regions?.length;
+      const crop=localPdf&&!problem;
       const body=q?.parts.some(Boolean)?q.parts.join(' '):text;
       const plain=normalized(body),localText=q&&text?normalized(text):'';
       const signature=contentSignature(q,text,subject);
@@ -117,10 +118,11 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
         bank:Boolean(p),library:Boolean(chosen),text:body,excerpt:q?.parts[1]||text,searchText:localText&&!plain.includes(localText)?plain+' '+localText:plain,
         sourceIds:ids,themeIds:[...themeIds],concept:tag?.concept||'',detail:q,signature,
         ready:!localPdf&&!bankPdf?'missing':crop?'ready':'region',
+        cropMessage:localPdf?(problem||(chosenRecord?.reviewed===false?'자동 인식 · 미리보기로 확인':'')):'',
         answer:q?.answer&&q.status!=='미확보'?q.status:hasKey?'정답 원본 연결':'정답 미등록',
         explanation:Boolean(notes?.get(number)?.size||hasSolution||chosenQ?.solution?.doc||chosenQ?.solution?.text),
         done:ids.some(id=>done.has(id)),printed:ids.some(id=>printed.has(id)),review,bankPdf};
-      if(q?.group&&signature){
+      if(q?.group&&signature&&!review){
         const proof=JSON.stringify([q.group,signature]);
         if(row.themeIds.length){
           if(!classified.has(proof))classified.set(proof,new Map());

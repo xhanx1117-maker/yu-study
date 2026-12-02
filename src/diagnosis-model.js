@@ -37,10 +37,73 @@ function count(m,e){
   if(e.kind==='partial')m.partial++;
   if(e.kind==='review'){m.reviewed++;if(e.correct)m.reviewCorrect++}
 }
+function visitStudyEvents(s,questions,visit){
+  const sessions=new Map(s.sessions.map(a=>[a.id,a]));
+  for(const e of s.events){
+    const a=sessions.get(e.session),q=questions.get(e.q);
+    if(q)visit(q.doc,e.number,e.date,'wrong',false,a?.grading?.details?.[e.number]?.reason||'',e);
+  }
+  for(const a of s.sessions){
+    const g=a.grading;if(!g)continue;
+    if(g.confirmed){
+      const wrong=new Set(g.wrong);
+      for(let n=1;n<=g.total;n++)visit(a.doc,n,g.updated,'grade',!wrong.has(n));
+    }else for(const [n,value] of Object.entries(g.details||{}))if(value.state==='정답')visit(a.doc,Number(n),g.updated,'partial',true);
+  }
+  for(const w of s.worksheets||[])for(const a of w.attempts||[])if(a.confirmed){
+    const wrong=new Set(a.wrong);w.refs.forEach((r,i)=>visit(r.doc,r.number,a.updated,'grade',!wrong.has(i+1)));
+  }
+  for(const v of s.reviews||[]){
+    const q=questions.get(v.q);if(q&&['정답','오답'].includes(v.outcome))visit(q.doc,q.number,v.date,'review',v.outcome==='정답');
+  }
+}
+
+// History draws counts by subject and day. Leave concept attribution, evidence
+// rows and per-question ranking sets to the diagnosis screen.
+export function historyCounts(s,docs,resources){
+  const byDay=new Map(), dates=new Map(), subjects=new Map();
+  const official=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
+  const counts=()=>({wrong:0,tested:0,correct:0});
+  const questions=new Map(s.questions.map(q=>[q.id,q]));
+  visitStudyEvents(s,questions,(id,number,time,kind,correct)=>{
+    if(!time)return;
+    if(!subjects.has(id)){
+      const doc=docs.get(id);
+      const paper=doc&&!doc.deleted&&(resources?.paperFor(doc)||official.get(doc.officialPaperId));
+      subjects.set(id,doc&&!doc.deleted&&!isPsatVerbal(doc)&&!isPsatVerbal(paper)?doc.subject:null);
+    }
+    const subject=subjects.get(id);
+    if(subject==null)return;
+    if(!dates.has(time))dates.set(time,studyDay(time));
+    const day=dates.get(time);
+    if(!day)return;
+    if(!byDay.has(day))byDay.set(day,new Map());
+    const groups=byDay.get(day);
+    if(!groups.has(subject))groups.set(subject,counts());
+    const row=groups.get(subject);
+    if(kind==='wrong')row.wrong++;
+    if(kind==='grade'){row.tested++;if(correct)row.correct++}
+  });
+  const ordered=[...byDay].sort(([a],[b])=>a.localeCompare(b));
+  return function select(subject,from,to){
+    const total=counts(), days=new Map();
+    for(const [day,groups] of ordered){
+      if(day<from||day>to||subject&&!groups.has(subject))continue;
+      const row=counts();
+      for(const [key,value] of groups){
+        if(subject&&subject!==key)continue;
+        row.wrong+=value.wrong;row.tested+=value.tested;row.correct+=value.correct;
+      }
+      days.set(day,row);
+      total.wrong+=row.wrong;total.tested+=row.tested;total.correct+=row.correct;
+    }
+    return {total,days,accuracy:ratio(total.correct,total.tested)};
+  };
+}
 export function diagnosisIndex(s,notebook,resources){
   const dates=new Map(),events=[],units=new Map(),references=new Map(),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
-  const tags=new Map((s.bankTags||[]).map(t=>[t.id,t])),questions=new Map(s.questions.map(q=>[q.id,q]));
-  const sessions=new Map(s.sessions.map(a=>[a.id,a])),paperByDoc=new Map();
+  const tags=new Map((s.bankTags||[]).map(t=>[t.id,t])),paperByDoc=new Map();
+  const questions=new Map(s.questions.map(q=>[q.id,q]));
   const {themeMap}=notebook;
   function unit(subject,theme='',concept=''){
     const key=JSON.stringify([subject,theme,concept]);
@@ -80,23 +143,7 @@ export function diagnosisIndex(s,notebook,resources){
     if(!dates.has(clock))dates.set(clock,studyDay(time));
     const day=dates.get(clock);if(day)events.push({...r,day,time,kind,correct,reason,event});
   }
-  for(const e of s.events){
-    const a=sessions.get(e.session),q=questions.get(e.q);
-    if(q)add(ref(q.doc,e.number),e.date,'wrong',false,a?.grading?.details?.[e.number]?.reason||'',e);
-  }
-  for(const a of s.sessions){
-    const g=a.grading;if(!g)continue;
-    if(g.confirmed){
-      const wrong=new Set(g.wrong);
-      for(let n=1;n<=g.total;n++)add(ref(a.doc,n),g.updated,'grade',!wrong.has(n));
-    }else for(const [n,value] of Object.entries(g.details||{}))if(value.state==='정답')add(ref(a.doc,Number(n)),g.updated,'partial',true);
-  }
-  for(const w of s.worksheets||[])for(const a of w.attempts||[])if(a.confirmed){
-    const wrong=new Set(a.wrong);w.refs.forEach((r,i)=>add(ref(r.doc,r.number),a.updated,'grade',!wrong.has(i+1)));
-  }
-  for(const v of s.reviews||[]){
-    const q=questions.get(v.q);if(q&&['정답','오답'].includes(v.outcome))add(ref(q.doc,q.number),v.date,'review',v.outcome==='정답');
-  }
+  visitStudyEvents(s,questions,(doc,n,time,kind,correct,reason,event)=>add(ref(doc,n),time,kind,correct,reason,event));
   events.sort((a,b)=>a.day.localeCompare(b.day)||a.time.localeCompare(b.time));
   const seen=new Set();
   for(const e of events){

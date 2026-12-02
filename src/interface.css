@@ -7,7 +7,7 @@
     --base:var(--light-base);--surface:var(--light-surface);--soft:var(--light-soft);--ink:var(--light-ink);
     --muted:var(--light-muted);--edge:var(--light-edge);--accent:var(--light-accent);--wash:var(--light-wash);--on:var(--light-on);
     --control-edge:var(--accent);color-scheme:light;background:var(--base);color:var(--ink);
-    font:16px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;
+    font:100%/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;
   }
   :root[data-appearance=dark] {
     --base:var(--dark-base);--surface:var(--dark-surface);--soft:var(--dark-soft);--ink:var(--dark-ink);
@@ -122,7 +122,7 @@
   .period-strip{display:flex;align-items:center;gap:3px;flex-wrap:wrap;margin:12px 0 4px}
   .period-strip button,.period-other select{margin:0;background:transparent;border:0;color:var(--muted);font-size:13px;min-height:44px;padding:6px 13px;border-radius:22px}
   .period-strip button[aria-pressed=true]{background:var(--soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--edge)}
-  .period-other{margin:0 0 0 auto}.period-other select{max-width:105px}
+  .period-other{margin:0 0 0 auto}
   .custom-range{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:0 0 8px}.custom-range[hidden]{display:none}.custom-range input{min-width:0}
   .diag-subjects{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:6px 0 12px}
   .diag-subjects button{padding:3px 1px;border:1px solid transparent;border-radius:9px;background:var(--surface);color:var(--muted);font-size:14px}
@@ -131,7 +131,7 @@
   .diag-metrics>div{border:1px solid var(--edge);border-radius:10px;padding:9px 12px;min-width:0}
   .diag-metrics dt{font-size:12px;color:var(--muted)}.diag-metrics dd{margin:2px 0 0;font-size:clamp(19px,3vw,25px);font-weight:680;line-height:1.25}
   .denominator{margin:6px 0 12px;font-size:12px}.rank-card,.analysis-section,.deep-panel{padding:15px 17px;border-radius:13px;background:var(--surface);border:1px solid var(--edge);margin:10px 0}
-  .panel-heading label,.rank-card .quiet{margin:0}.panel-heading label select{min-height:40px;max-width:154px;font-size:13px;padding:3px 7px;border-radius:8px;background:var(--soft)}
+  .panel-heading label,.rank-card .quiet{margin:0}.panel-heading label select{max-width:100%}
   .rank-card h2{margin:4px 0}.rank-card .quiet{margin-bottom:6px}.rank-line{display:block;width:100%;border:0;border-radius:7px;background:transparent;padding:5px 0;text-align:left}
   .rank-line>span{display:flex;align-items:center;justify-content:space-between;gap:9px}.rank-line b{font-size:14px}.rank-line small{color:var(--accent);white-space:nowrap}
   .rank-line>i{display:block;margin-top:5px;height:6px;background:var(--soft);border-radius:8px;overflow:hidden}.rank-line em,.trend-chart i{display:block;border-radius:8px;background:var(--accent);height:100%}
@@ -162,13 +162,12 @@
   #trash-actions:not(:empty){display:flex;align-items:center;flex-wrap:wrap}#empty-library-trash{margin-left:auto}
   @media(max-width:520px){
     .diagnosis-title p{font-size:12px}.rank-card,.analysis-section{padding:12px}.diag-metrics>div{padding:8px}
-    .period-strip button{padding-inline:10px}.diag-subjects button{font-size:13px}.panel-heading{align-items:center}.panel-heading label select{max-width:126px}
+    .period-strip button{padding-inline:10px}.diag-subjects button{font-size:13px}.panel-heading{align-items:center}
     .home-actions button{font-size:11px}.home-paths button{gap:6px;padding:8px}.home-paths small{font-size:11px}
     .evidence-rows button{display:grid}.custom-range label{min-width:0;flex:1}.custom-range input{width:100%}
   }
 }
 
-.lib-theme-list{display:grid;gap:.3rem;max-height:15rem;overflow:auto;padding:.5rem;max-width:min(34rem,80vw)}
-.lib-theme-list label{display:flex;align-items:center;gap:.5rem}
-.library-filters #library-question-form{margin-top:.6rem;align-items:end}
+.library-filters #library-question-form{display:grid;grid-template-columns:minmax(6.5rem,1fr) minmax(0,2.5fr) auto;align-items:end;gap:8px;margin:3px 0 0}
+@media(max-width:620px){.library-filters #library-question-form{grid-template-columns:minmax(0,1fr) auto}.library-filters #library-question-form>label:first-child{grid-column:1/-1}}
 .lib-question-hits{margin:.25rem 0 .65rem}

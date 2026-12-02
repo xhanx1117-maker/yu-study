@@ -19,7 +19,7 @@ try{
   // Mix valid CSS units as a release minifier can do on different hosts.
   await page.evaluate(()=>{
     const root=document.documentElement.style;
-    root.setProperty('--time-route','0.21s');root.setProperty('--time-fold','215ms');root.setProperty('--time-dialog','.24s');
+    root.setProperty('--time-route','0.28s');root.setProperty('--time-fold','215ms');root.setProperty('--time-dialog','.24s');
   });
   if(folder)await mkdir(folder,{recursive:true});
   async function sample(name,button,selector,action='click'){
@@ -73,7 +73,26 @@ try{
     return Boolean(skipped);
   }
   const route=await sample('route','[data-menu="2"]','#app');
-  assert.ok(moved('route',210,route,f=>f.opacity>=.94&&f.opacity<.999&&f.x<0),report('directional workspace transition',route));
+  assert.ok(moved('route',280,route,f=>f.opacity>=.94&&f.opacity<.999&&f.x<0),report('directional workspace transition',route));
+  const layers=await page.evaluate(async()=>{
+    const host=document.querySelector('.tab-outgoing'),app=document.querySelector('#app');
+    document.querySelector('[data-menu="0"]').click();
+    // Use DOM mutations to observe the handoff before any unusually long frame.
+    return new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>{watch.disconnect();reject(Error('outgoing surface did not settle'))},10000);
+      let during;
+      const watch=new MutationObserver(()=>{
+        if(!host.hidden)during={inert:host.inert,accessible:host.getAttribute('aria-hidden'),ids:document.querySelectorAll('#app').length};
+        if(during&&host.hidden){
+          clearTimeout(timeout);watch.disconnect();resolve({...during,last:app.dataset.section});
+        }
+      });
+      watch.observe(host,{attributes:true,attributeFilter:['hidden']});
+    });
+  });
+  assert.deepEqual(layers,{inert:true,accessible:'true',ids:1,last:'홈'});
+  await page.locator('[data-menu="2"]').click();await page.locator('#filters').waitFor();
+  await page.waitForFunction(()=>document.querySelector('.tab-outgoing').hidden&&!document.querySelector('#app').inert);
   const panel=page.locator('#filters'),summary=panel.locator(':scope>summary');
   const height=await panel.evaluate(el=>el.getBoundingClientRect().height);assert.ok(height>=44&&height<=48);
   const opened=await sample('fold-open','#filters>summary','#filters');
@@ -156,7 +175,7 @@ async function inspectTabGestures(page){
       return frames;
     },{steps,target,x,split});
   }
-  async function finish(){await page.locator('#app').evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)))}
+  async function finish(){await page.waitForFunction(()=>!document.documentElement.hasAttribute('data-tab-direction'));await page.locator('#app').evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)))}
   const stationary=async()=>{await finish();return depth()};
   for(const width of [390,820]){
     await page.setViewportSize({width,height:width===390?844:1180});

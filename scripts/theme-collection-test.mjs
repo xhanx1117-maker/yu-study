@@ -109,6 +109,21 @@ try{
     const saved=(await state()).worksheets.find(w=>w.id===id);
     if(id===prior.id||saved.planId!==second.id||saved.hash!==prior.hash)throw Error('Identical PDF bytes must retain independent plan identities.');
   });
+  // A gap in automatically found numbers can join two questions. A common passage
+  // without the individual body cannot be printed as that question either.
+  await page.evaluate(async()=>{const {change}=await import('/proof-src/db.js');await change(s=>{
+    const d=s.documents.find(d=>d.id==='fixture-2025');
+    d.detected[5].reviewed=false;delete d.detected[6];d.detected[7].regions[0].shared=true;
+    s.questions.find(q=>q.id===d.id+'#8').classificationNeedsReview=true;
+  })});
+  await page.reload();await button('#home-mock').click();await button('#collect-book').selectOption('law-book');
+  await input('#collect-from','2025');await input('#collect-to','2025');await total(24,0);
+  assert.match(await button('#issues-title').innerText(),/미분류 1 · 원본 누락 0 · 영역 확인 3/);
+  await button('#collect-available').click();await total(24,21);
+  for(const n of [5,6,7])assert.equal(await button('[data-check="fixture-2025#'+n+'"]').isChecked(),false);
+  await button('[data-preview="fixture-2025#5"]').click();await button('[data-crop]').click();
+  await button('[data-original]').getByText(/다음 문항과의 경계 확인 필요/).waitFor();
+  assert.equal(await button('[data-original] canvas').count(),0);await close();
   assert.deepEqual(errors,[]);console.log(JSON.stringify({engine:isWebKit?'WebKit':'Chromium',found:75,printed:result,physicalOrder:'75 colored source markers verified',graded:[2,4],presets:true,appearances:2,viewports:4}));
 }catch(error){
   if(page)console.error(await page.locator('#notice,#print-status,#collect-progress,#volume-progress,#collect-total').allTextContents());

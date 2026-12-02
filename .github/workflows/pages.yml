@@ -204,6 +204,20 @@ jobs:
           YU_BROWSER: /usr/bin/google-chrome
           YU_PREVIOUS_VERSION: 0.14.0
           YU_PREVIOUS_DIST: deployed-v0140/dist
+      - uses: actions/checkout@v4
+        with:
+          ref: 126de2ca0f3f99244ca73bd0f5dc0f99d0e3aff7
+          path: deployed-v0150
+      - name: Upgrade an installed v0.15.0 archive in both engines
+        run: |
+          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v0150/node_modules
+          npm --prefix deployed-v0150 run build
+          node scripts/browser-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/browser-test.mjs
+        env:
+          YU_BROWSER: /usr/bin/google-chrome
+          YU_PREVIOUS_VERSION: 0.15.0
+          YU_PREVIOUS_DIST: deployed-v0150/dist
   performance:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

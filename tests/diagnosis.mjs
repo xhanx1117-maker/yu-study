@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {diagnosisIndex,rankedGroups,rangeFor} from '../src/diagnosis-model.js';
+import {diagnosisIndex,historyCounts,rankedGroups,rangeFor} from '../src/diagnosis-model.js';
 import {initial,themes} from '../src/model.js';
 import {notebookIndex} from '../src/notebook-model.js';
 import {wrongText,studyReport} from '../src/study-report.js';
@@ -48,6 +48,21 @@ test('period/subject control true attempts, distinct repeats, old weakness, date
   const all=model.select('','', '2026-11-30');assert.equal(all.total.wrong,3);assert.equal(all.accuracy,75);
   assert.equal(a,model.select('행정법','2026-11-30','2026-11-30'));
 });
+test('history totals match diagnosis across date boundaries, subjects and missing or excluded records',()=>{
+  const s=sample(), day='2026-11-30';
+  s.documents.push({id:'ps',subject:'행정법',officialPaperId:'psat'});
+  s.officialPapers=[{id:'psat',subject:'언어논리',track:'psat-verbal'}];
+  s.sessions.push({id:'ps-s',doc:'ps',grading:{confirmed:true,total:2,wrong:[1],updated:day}});
+  s.reviews.push({q:'e#1',date:'2026-11-28T00:00:00Z',outcome:'정답'});
+  const notebook=notebookIndex(s),diag=diagnosisIndex(s,notebook),select=historyCounts(s,notebook.docs);
+  const counts=({wrong,tested,correct})=>({wrong,tested,correct});
+  for(const subject of ['','행정법','영어'])for(const from of ['',day,'2026-12-01']){
+    const expected=diag.select(subject,from,day),actual=select(subject,from,day);
+    assert.deepEqual(actual.total,counts(expected.total));
+    assert.equal(actual.accuracy,expected.accuracy);
+    assert.deepEqual([...actual.days],[...expected.days].map(([k,v])=>[k,counts(v)]));
+  }
+});
 test('additional materials and explicitly listed answer booklets stay distinct; mismatching sitting remains in review',()=>{
   assert.equal(classifyExam('2025 국가직 행정학 출제총평.pdf').type,'추가자료');
   const key={...classifyExam('2025 국가직 9급 행정학 최종 정답 책형 가,나.pdf'),id:'a'};
@@ -65,7 +80,7 @@ test('same-concept selection obeys exact label, recently exported copies, shared
   s.outputLog=[{at:new Date().toISOString(),questions:['B-Q3']}];
   const base={subjects:['행정학'],from:'2020',to:'2026',theme:'t',concept:'개념 가',per:10,excludeIds:new Set(['B-Q1','A-Q2']),excludePrinted:true};
   const r=await selectMock(s,base,rows);assert.equal(r.selected.length,10);assert.deepEqual(new Set(r.selected.map(q=>q.number)),new Set([4,5,6,7,8,9,10,11,12,13]));
-  const local=sample();local.documents[0].year='2026';local.documents[0].hash='fake';const areas={1:{regions:[{}]},2:{regions:[{}]},3:{regions:[{}]}};
+  const local=sample();local.documents[0].year='2026';local.documents[0].hash='fake';const areas={1:{regions:[{page:1,x:0,y:0,w:.4,h:.2}]},2:{regions:[{page:1,x:0,y:0,w:.4,h:.2}]},3:{regions:[{page:1,x:0,y:0,w:.4,h:.2}]}};
   const l=await localPractice(local,{subjects:['행정법'],theme:'theme',per:5,excludeIds:new Set(['p#1'])},async()=>areas);assert.deepEqual(l.selected.map(q=>q.id),['p#2']);
 });
 test('one-line export includes subject, exam, number, classification and dated scope; output merges are idempotent',()=>{
