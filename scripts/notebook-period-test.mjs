@@ -29,6 +29,7 @@ try{
   }
   await page.clock.setFixedTime(new Date('2026-12-02T02:00:00Z'));
   await page.goto(origin+'/seed.html');
+  await page.evaluate(()=>localStorage.setItem('yu-study:appearance','system'));
   const png=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
   const {archive,files}=await fixture(Buffer.from(png,'base64'));
   const doc=archive.documents.find(d=>d.id==='law');

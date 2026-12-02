@@ -190,6 +190,20 @@ jobs:
           YU_BROWSER: /usr/bin/google-chrome
           YU_PREVIOUS_VERSION: 0.10.1
           YU_PREVIOUS_DIST: deployed-v0101/dist
+      - uses: actions/checkout@v4
+        with:
+          ref: 4c41e075e7ee086054709fb9787032934ee12625
+          path: deployed-v0140
+      - name: Upgrade v0.14.0 while preserving PDFs and notebook history in both engines
+        run: |
+          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v0140/node_modules
+          npm --prefix deployed-v0140 run build
+          node scripts/browser-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/browser-test.mjs
+        env:
+          YU_BROWSER: /usr/bin/google-chrome
+          YU_PREVIOUS_VERSION: 0.14.0
+          YU_PREVIOUS_DIST: deployed-v0140/dist
   performance:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
