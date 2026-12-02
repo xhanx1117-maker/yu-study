@@ -22,6 +22,15 @@ const extra2017 = new Map([
 ]);
 
 export function withPublishedAnswers(paper, rows) {
+  const weather=weatherBooklet(paper);
+  if(weather){
+    return rows.map(q=>{
+      if(q.id!==paper.id+'-Q'+q.number || q.answer!==weather.final[q.number-1] || q.answerConflict ||
+          /불일치|충돌/.test(q.crosscheck||''))return q;
+      return {...q,crosscheck:[q.crosscheck,'기상청 2022-04-02 최종정답표 '+weather.serial+
+        '행 · 공개 원본 가형 (수집 자료 표기 나형)'].filter(Boolean).join(' · ')};
+    });
+  }
   const edition=extra2017.get(paper.contentHash);
   if(edition && paper.id===edition.id && paper.examId==='EXM-2017-96' && paper.subject==='국어' &&
       paper.year==='2017' && paper.count===20 && paper.form===edition.form &&
@@ -52,6 +61,22 @@ export function currentAnswerSummary(summary) {
 // final-key rows and identical numbered choices in the education-office paper.
 const local2024Key = '3a8d4bdb2783cd4ec52ab0b019465506e163f98f8a901863f17e00a8ccad3a7e';
 const local2023Key = 'eab866c9995d9059e7e4ed5fca8c6e83e4833fb58c2fafe4b2fd3705b03cdba8';
+// KMA notices 2073 and 2078 publish only booklet 가. The two official question
+// PDFs are byte-identical to their national peers. The catalog keeps its raw 나 identity.
+const weather2022Key='16a8575a8ae9237515c85b8555a02f79d828d35d9dcd55bd058b90723fa5c51e';
+const weather2022=new Map([
+  ['9f5a529687019a1b48cc168ebed1bfb65a45ac9055cfff11489e2175806dfd5a',
+    {id:'PRB-960DE1A4EAEF462A',subject:'영어',serial:2,final:'12421142134324243413',peer:'PRB-1498FA9816D357C3',
+     peerContent:'5422c6f969bfe3879a8c12a4710af8eb83c6edf9390b3b4ffebd8a913b07de69',pdf:'7a3859fd2bee10b33076fdf38328f362b5e3356590e6306602b40ca039658ac0'}],
+  ['f7dd581f3b8224cfc3116b37b48a2277256b40d9ada15639e0593fd7103be1e3',
+    {id:'PRB-E32F6A9C4A1774C5',subject:'국어',serial:1,final:'32432412432241434131',peer:'PRB-613CB0112258F767',
+     peerContent:'2a9c26ad0d5b24da4d6d008fb31beb1c1f9c6b8b5c6347da03303a20a0b0175c',pdf:'fbed3f35b45287981da0d0ac38ec4704a7122f6b6a6c54917600f34ca83f9f70'}]
+]);
+function weatherBooklet(paper){
+  const entry=weather2022.get(paper.contentHash);
+  if(entry&&paper.id===entry.id&&paper.examId==='EXM-2022-42'&&paper.year==='2022'&&paper.form==='나'&&
+     paper.subject===entry.subject&&paper.count===20&&!paper.pdfHash&&paper.answerHash===weather2022Key)return entry;
+}
 const sharedPages = new Map([
   ['c7c7cb2d9d8e2832988c1ed5f723fc5b7c1fb2724e8a6d32f67f2119f915c6ed',
     {id:'PRB-5AFF3D6DAF2B868F', peer:'PRB-BA0B773FC6DA6EE8',
@@ -69,6 +94,14 @@ const sharedPages = new Map([
      numbers:Array.from({length:20},(_,i)=>i+1)}]
 ]);
 export function sharedOriginal(paper, number, index) {
+  const weather=weatherBooklet(paper);
+  if(weather){
+    const peer=index.byPaper.get(weather.peer);
+    if(Number.isInteger(number)&&number>=1&&number<=20&&peer?.id===weather.peer&&peer.contentHash===weather.peerContent&&
+       peer.pdfHash===weather.pdf&&peer.answerHash===weather2022Key&&peer.form==='가'&&peer.subject===paper.subject&&
+       peer.examId==='EXM-2022-08'&&peer.year==='2022'&&peer.count===20&&!index.trashedPapers.has(peer.id))return peer;
+    return;
+  }
   const entry = sharedPages.get(paper.contentHash);
   if (!entry || paper.pdfHash || paper.id !== entry.id || paper.form !== entry.form || !entry.numbers.includes(number) ||
       paper.answerHash !== entry.key) return;

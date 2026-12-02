@@ -66,6 +66,27 @@ test('2023 education-office English can reuse only the matching registered sourc
   assert.equal(sharedOriginal(paper,6,index),undefined);
 });
 
+test('KMA printed booklet alias is restricted to the exact published files and question IDs',()=>{
+  const key='16a8575a8ae9237515c85b8555a02f79d828d35d9dcd55bd058b90723fa5c51e';
+  const paper={id:'PRB-960DE1A4EAEF462A',examId:'EXM-2022-42',form:'나',subject:'영어',year:'2022',count:20,pdfHash:'',
+    contentHash:'9f5a529687019a1b48cc168ebed1bfb65a45ac9055cfff11489e2175806dfd5a',answerHash:key};
+  const peer={...paper,id:'PRB-1498FA9816D357C3',examId:'EXM-2022-08',form:'가',
+    contentHash:'5422c6f969bfe3879a8c12a4710af8eb83c6edf9390b3b4ffebd8a913b07de69',
+    pdfHash:'7a3859fd2bee10b33076fdf38328f362b5e3356590e6306602b40ca039658ac0'};
+  const idx={byPaper:new Map([[peer.id,peer]]),trashedPapers:new Set()};
+  const row={id:paper.id+'-Q1',number:1,answer:'1',crosscheck:'',source:'정답표'};
+  assert.match(withPublishedAnswers(paper,[row])[0].crosscheck,/원본 가형.*수집 자료 표기 나형/);
+  assert.equal(row.crosscheck,'');
+  const mismatch={...row,answer:'4'};assert.equal(withPublishedAnswers(paper,[mismatch])[0],mismatch);
+  const conflict={...row,crosscheck:'불일치'};assert.equal(withPublishedAnswers(paper,[conflict])[0],conflict);
+  assert.equal(sharedOriginal(paper,1,idx),peer);
+  for(const change of [{form:'가'},{answerHash:'other'},{year:'2023'},{examId:'other'}])assert.equal(sharedOriginal({...paper,...change},1,idx),undefined);
+  for(const change of [{form:'나'},{pdfHash:'other'},{contentHash:'other'},{examId:'other'}]){
+    idx.byPaper.set(peer.id,{...peer,...change});assert.equal(sharedOriginal(paper,1,idx),undefined);
+  }
+  idx.byPaper.set(peer.id,peer);idx.trashedPapers.add(peer.id);assert.equal(sharedOriginal(paper,1,idx),undefined);
+});
+
 test('2017 grade-nine supplemental final verifies the matching provisional values and keeps independent review flags',()=>{
   const paper={id:'PRB-2959478450107FE6',examId:'EXM-2017-98',year:'2017',form:'나',subject:'행정법',count:20,
     contentHash:'9cd23251fea862c5b2990e13468c1654618be1e9fd5c026ddfe161b616a262d8',

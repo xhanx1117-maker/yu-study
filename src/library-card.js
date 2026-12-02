@@ -4,8 +4,8 @@ import {bookletLabel} from './exam-identity.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {publicSolution} from './public-solutions.js';
 
-function openButton(d,label){
-  return '<button data-open-material="'+esc(d.id)+'">'+esc(label)+'</button>';
+function openButton(d,label,title){
+  return '<button data-open-material="'+esc(d.id)+'"'+(title?' title="'+esc(title)+'"':'')+'>'+esc(label)+'</button>';
 }
 export function linkedCardGroup(d,resources,index){
   const primary=index.groupFor(d.id);
@@ -39,7 +39,7 @@ export function answerButton(paper,summary,originals,manual,hold,status,hasNoteA
   }
   if(paper&&(paper.answerHash||paper.officialEvidenceHash))return '<button data-resource="answers">'+(paper.answerHash?'정답 PDF':'정답 공고')+'</button>';
   if(originals?.length>1)return '<button data-variants="answers">정답</button>';
-  if(originals?.length)return openButton(originals[0],'정답 PDF');
+  if(originals?.length)return openButton(originals[0],'정답','연결된 정답 PDF 열기');
   if(manual)return '<button data-resource="answers">정답</button>';
   if(summary?.unreadable)return '<button data-resource="answers">정답 확인</button>';
   if(summary?.review)return '<button data-resource="answers">정답 검토</button>';
@@ -60,7 +60,7 @@ export function paperCard(d,group,inTrash,resources,counts,title){
     const solution=group?.solutions[0],notes=resources?.notesFor(d).size;
     const held=resources?.holds?.get(d.id);
     const answers=answerButton(paper,paper&&counts?.get(paper.contentHash),group?.answers,resources?.hasManualAnswers(d),held,group?.status?.answers,resources?.hasNoteAnswers?.(d));
-    const explanations=notes?'<button data-resource="notes">'+(notes<(paper?.count||d.count)?'해설 일부':'해설')+'</button>':group?.solutions.length>1?'<button data-variants="solutions">해설 PDF</button>':solution?openButton(solution,'해설 PDF'):
+    const explanations=notes?'<button data-resource="notes">'+(notes<(paper?.count||d.count)?'해설 일부':'해설')+'</button>':group?.solutions.length>1?'<button data-variants="solutions" title="연결된 해설 PDF 선택">해설</button>':solution?openButton(solution,'해설','연결된 해설 PDF 열기'):
       pendingLink(held,group?.status?.solutions)?'<button data-resource="notes">해설 연결 확인</button>':
       '<button disabled>해설 미등록</button>';
     actions=(d.bankOnly&&!paper.pdfHash?openButton(d,'문항 원문'):openButton(d,'문제지'))+answers+explanations;
