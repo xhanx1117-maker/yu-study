@@ -14,10 +14,11 @@ export async function handout(title,entries){
   pdf.setTitle(title);pdf.setCreator('Yu: study');
   await loadPrintFont(title+entries.map(r=>r.heading+r.lines.map(line=>typeof line==='string'?line:line?.text||'').join('')).join(''));
   const ctx=document.createElement('canvas').getContext('2d'),margin=34,width=A4.width-2*margin;
+  const labelCanvas=document.createElement('canvas');
   const measure=(t,size)=>{ctx.font=size+'px '+printFont;return ctx.measureText(t).width};
   const header=async()=>{
     const page=pdf.addPage([A4.width,A4.height]);
-    await labelImage(pdf,page,title,margin,25,13,width,A4.height,true);
+    await labelImage(pdf,page,title,margin,25,13,width,A4.height,true,labelCanvas);
     page.drawLine({start:{x:margin,y:A4.height-49},end:{x:A4.width-margin,y:A4.height-49},thickness:.6});
     return page;
   };
@@ -36,14 +37,14 @@ export async function handout(title,entries){
         page.drawText(n,{x:x+8-font.widthOfTextAtSize(n,9)/2,y:A4.height-y-11,size:9,font,color:library.rgb(1,1,1)});
         x+=19;
       }
-      await labelImage(pdf,page,'정답 · '+block.label,x+3,y+2,size,width-(x+3-margin),A4.height,true);
+      await labelImage(pdf,page,'정답 · '+block.label,x+3,y+2,size,width-(x+3-margin),A4.height,true,labelCanvas);
       y+=22;return;
     }
     const lines=wrapLines(block.text,width-indent,measure,size);
     for(const [i,line] of lines.entries()){
       const keepNext=(block.kind==='label'||block.kind==='choice')&&i===lines.length-1;
       if(y+size+5+(keepNext?16:0)>bottom){page=await header();y=64}
-      await labelImage(pdf,page,line,margin+indent,y,size,width-indent,A4.height,bold);
+      await labelImage(pdf,page,line,margin+indent,y,size,width-indent,A4.height,bold,labelCanvas);
       y+=size+(block.kind==='meta'?3.5:5.5);
     }
   }
@@ -67,12 +68,16 @@ export async function handout(title,entries){
         const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
         if(!blob)throw Error('원문 지문·그림을 PDF에 담을 수 없습니다.');
         const embedded=await pdf.embedPng(await blob.arrayBuffer());
+        // Release the decoded crop before processing the next original page.
+        await embedded.embed();
         page.drawImage(embedded,{x:margin,y:A4.height-y-h*scale,width:w*scale,height:h*scale});y+=h*scale+7;
       }finally{canvas.width=canvas.height=1}
     }
   }
   try{
     for(const entry of entries){
+      // Give WebKit a rendering turn between questions during multi-page exports.
+      await new Promise(resolve=>setTimeout(resolve,0));
       if(y>A4.height-margin-68){page=await header();y=64}
       await writeBlock({kind:'heading',text:entry.heading});
       await drawOriginal(entry.original);

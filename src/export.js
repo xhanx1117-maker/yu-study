@@ -23,8 +23,8 @@ async function png(canvas){
   return blob.arrayBuffer();
 }
 
-export async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false){
-  const factor=4,canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+export async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false,labelCanvas){
+  const factor=4,canvas=labelCanvas||document.createElement('canvas'),ctx=canvas.getContext('2d');
   const font=(bold?'600 ':'')+size+'px '+printFont;
   ctx.font=font;
   const metrics=ctx.measureText(text),boxHeight=labelLineHeight(size);
@@ -39,7 +39,10 @@ export async function labelImage(output,page,text,x,top,size,maxWidth,height,bol
     ctx.scale(factor,factor);ctx.translate(.5+left*fit,baseline);ctx.scale(fit,fit);
     ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle=bold?'#171717':'#343434';
     ctx.fillText(text,0,0);
-    const image=await output.embedPng(await png(canvas));await image.embed();
+    // Long handouts reuse this small label canvas and encode each line before drawing the next.
+    const pixels=labelCanvas?canvas.toDataURL('image/png'):await png(canvas);
+    if(labelCanvas&&!pixels.startsWith('data:image/png;base64,'))throw Error('해설의 글자를 PDF 이미지로 만들 수 없습니다.');
+    const image=await output.embedPng(pixels);await image.embed();
     page.drawImage(image,{x,y:height-top-canvas.height/factor,width:canvas.width/factor,height:canvas.height/factor});
   }finally{canvas.width=canvas.height=1}
 }
