@@ -1,6 +1,6 @@
 import {openZip} from './archive-zip.js';
 import {change,digestBytes,exclusive,get,state} from './db.js';
-import {checkCatalog,checkQuestions,mergeCatalog} from './official-model.js';
+import {bankHashes,checkCatalog,checkQuestions,mergeCatalog} from './official-model.js';
 import {registerCatalogDocuments} from './official-bank.js';
 import {proofKeys} from './resource-store.js';
 import {resourceIndex} from './study-resources.js';
@@ -21,7 +21,7 @@ function verifyQuestion(p,q){
   const conflict=q.siteAnswer&&q.officialAnswer&&q.siteAnswer!==q.officialAnswer;
   const expected=conflict?'검토 필요':q.officialAnswer?'공개 정답':q.siteAnswer?'사이트 수록 정답':'미확보';
   if(q.status!==expected||q.answer!==(conflict?'':q.officialAnswer||q.siteAnswer||'')||
-    q.officialAnswer&&(!p.answerHash||!(source(p.finalSourceUrl)||text(p.finalSourceRecord))))throw Error(p.title+' '+q.number+'번 정답 출처·대조 상태 불일치');
+    q.officialAnswer&&(!(p.answerHash||p.officialEvidenceHash)||!(source(p.finalSourceUrl)||text(p.finalSourceRecord))))throw Error(p.title+' '+q.number+'번 정답 출처·대조 상태 불일치');
 }
 
 function checkedNote(p,q,item){
@@ -61,6 +61,7 @@ export async function readPsatPackage(file){
       !p.pdfHash||p.count!==p.available||!source(p.sourceUrl)||!source(p.answerSourceUrl)||!text(p.form))throw Error('언어논리 시험의 과목·책형·출처를 확인하세요.');
     await asset(p.pdfHash,'application/pdf');
     if(p.answerHash)await asset(p.answerHash,'application/pdf');
+    if(p.officialEvidenceHash)await asset(p.officialEvidenceHash,'application/octet-stream');
     const rows=checkQuestions(p,JSON.parse(await (await asset(p.contentHash,'application/json')).text()));
     const map=new Map(rows.map(q=>[q.number,q]));
     for(const q of rows){verifyQuestion(p,q);if(!q.answer)issues.push(p.title+' '+q.number+'번 · '+q.status)}
@@ -132,7 +133,7 @@ export async function applyPsat(plan){
     const proofs=await proofKeys(),assets=[];let result;
     await change(s=>{
       result=review(plan,s,proofs);
-      for(const key of new Set(result.admitted.flatMap(p=>[p.contentHash,p.pdfHash,p.answerHash]).filter(Boolean)))assets.push([key,plan.files.get(key)]);
+      for(const key of new Set(result.admitted.flatMap(bankHashes)))assets.push([key,plan.files.get(key)]);
       s.officialPapers=mergeCatalog(s.officialPapers||[],result.admitted);
       registerCatalogDocuments(s,result.admitted,proofs,plan.questions);
       const at=new Date().toISOString();

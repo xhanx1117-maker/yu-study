@@ -27,16 +27,16 @@ export async function importBank(file, progress = () => {}) {
       const batch = pending.slice(start, start + 6), files = new Map();
       for (const p of batch) {
         for (const key of bankHashes(p)) {
-          const isQuestions = key === p.contentHash;
+          const isQuestions = key === p.contentHash,isEvidence=key===p.officialEvidenceHash;
           if (!isQuestions && (verified.has(key) || files.has(key))) continue;
           const existing = await get('files',key);
-          const blob = existing || await byPath.get('assets/' + key).blob(isQuestions?'application/json':'application/pdf');
+          const blob = existing || await byPath.get('assets/' + key).blob(isQuestions?'application/json':isEvidence?'application/octet-stream':'application/pdf');
           const bytes=await blob.arrayBuffer(),decoder=new TextDecoder();
           if (await digestBytes(bytes) !== key) throw Error('문제은행 원본 해시 불일치 · ' + p.title);
           if (isQuestions) checkQuestions(p,JSON.parse(decoder.decode(bytes)));
-          else if (!decoder.decode(new Uint8Array(bytes,0,Math.min(1024,bytes.byteLength))).includes('%PDF-')) throw Error('문제은행 PDF 형식 오류');
+          else if (!isEvidence&&!decoder.decode(new Uint8Array(bytes,0,Math.min(1024,bytes.byteLength))).includes('%PDF-')) throw Error('문제은행 PDF 형식 오류');
           // Files providers can release a picked ZIP after its input is reset.
-          if (!existing) files.set(key,new Blob([bytes],{type:isQuestions?'application/json':'application/pdf'}));
+          if (!existing) files.set(key,new Blob([bytes],{type:isQuestions?'application/json':isEvidence?'application/octet-stream':'application/pdf'}));
           verified.add(key);
         }
       }

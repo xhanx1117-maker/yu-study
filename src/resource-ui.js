@@ -60,7 +60,7 @@ export async function showResource(d,mode,open,initial=0){
   const latestGrade=n=>lastGradeText(attempts.find(a=>a.grading.confirmed||a.grading.wrong.includes(n)||a.grading.details?.[n]),n);
   const available=Array.from({length:p?.count||d.count},(_,i)=>i+1);
   const themeList=new Map(themes({schemaVersion:1,books:s.books}).map(t=>[t.id,t]));
-  const caption=[(p||d).year,(p||d).subject,p?.section,p?.agency,form&&form+'책형'].filter(Boolean).join(' · ');
+  const caption=[p?.date||(p||d).year,(p||d).subject,p?.section,p?.agency,form&&form+'책형'].filter(Boolean).join(' · ');
   const panel=modal('<small class="section-meta">'+esc(caption)+'</small><h2>'+esc(title)+'</h2><div class="resource-tabs">'+
     (p?'<button data-section="answers">정답표</button>':'')+'<button data-section="notes">문항별 해설</button></div><div id="res-body"></div>');
   let number=initial||[...notes.keys()].sort((a,b)=>a-b)[0]||1;
@@ -71,15 +71,19 @@ export async function showResource(d,mode,open,initial=0){
       const c=answerCoverage(rows);
       body.innerHTML='<p class="sub">공개 정답 '+c.final+(c.site?' · 사이트 수록 정답 '+c.site:'')+' · 가답안 '+c.preliminary+' · 검토 필요 '+c.review+' · 미확보 '+(available.length-c.final-c.preliminary-c.review-(c.site||0))+'</p><div class="answer-grid">'+available.map(n=>{
         const q=byNum.get(n);return '<button data-number="'+n+'"><small>'+n+'번</small><strong>'+esc(p.track==='psat-verbal'&&/^[1-5]$/.test(q?.answer||'')?'①②③④⑤'[Number(q.answer)-1]:q?.answer||'—')+'</strong><span>'+esc(q?.status||'미확보')+'</span></button>';
-      }).join('')+'</div><div class="row"><button id="res-print">정답표 A4 PDF</button>'+(p.answerHash?'<button id="res-original">공식 정답 원본 PDF</button>':'')+'</div>';
+      }).join('')+'</div><div class="row"><button id="res-print">정답표 A4 PDF</button>'+(p.answerHash?'<button id="res-original">공식 정답 원본 PDF</button>':p.officialEvidenceHash?'<button id="res-evidence">공식 정답 공고 원문 저장</button>':'')+'</div>';
       if(p.track==='psat-verbal'){
         const info=document.createElement('details'),summary=document.createElement('summary');summary.textContent='원본 및 정답 출처';info.append(summary);
-        for(const [label,url] of [['문제지',p.sourceUrl],['사이트 정답',p.answerSourceUrl],['공식 최종정답',p.finalSourceUrl],['정답 원본',p.finalSourceRecord]]){
+        for(const [label,url] of [['문제지',p.sourceUrl],['사이트 정답',p.answerSourceUrl],['공식 최종정답',p.finalSourceUrl],['정답 원본',p.finalSourceRecord],['시험일 공고',p.dateSourceUrl],['시행 기관',p.agencySourceUrl]]){
           if(!url)continue;const line=document.createElement('p');line.textContent=label+' · '+url;info.append(line);
         }
         body.append(info);
       }
       body.querySelector('#res-print').onclick=guard(()=>printEntries(title+' '+(form||'')+' 정답표',[{heading:caption,lines:[p.track==='psat-verbal'?'정답 출처 · '+[p.answerSourceUrl,p.finalSourceUrl,p.finalSourceRecord].filter(Boolean).join(' · '):'출처 · 인사혁신처 공개 데이터',...available.map(n=>{const q=byNum.get(n);return n+'번　'+(q?.answer||'—')+'　'+(q?.status||'미확보')+(q?.source?' · '+q.source:'')})]}],'정답표',available.length,d.subject));
+      const evidence=body.querySelector('#res-evidence');if(evidence)evidence.onclick=guard(async()=>{
+        const file=await get('files',p.officialEvidenceHash);if(!file)throw Error('정답 공고 원본을 확인해 주세요.');
+        download(new Blob([file],{type:'text/plain'}),title+' 정답 공고 원문.txt');
+      });
       const original=body.querySelector('#res-original');if(original)original.onclick=guard(async()=>{const blob=await get('files',p.answerHash);if(!blob)throw Error('원본 파일을 확인해 주세요.');download(blob,title+' 공식 정답.pdf')});
     }else{
       const q=byNum.get(number),items=[...(notes.get(number)?.values()||[])];

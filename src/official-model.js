@@ -14,7 +14,7 @@ export function checkCatalog(papers) {
       !Number.isInteger(p.count) || p.count < 1 || p.count > 300 ||
       !Number.isInteger(p.available) || p.available < 1 || p.available > p.count ||
       !['subjectCode','subjectName','title','exam','sourceExam','form'].every(k => text(p[k], 200)) ||
-      !hash.test(p.contentHash) || ![p.pdfHash,p.answerHash].every(h => h === '' || hash.test(h))) fail();
+      !hash.test(p.contentHash) || (p.officialEvidenceHash!=null && (p.track!=='psat-verbal'||!hash.test(p.officialEvidenceHash))) || ![p.pdfHash,p.answerHash].every(h => h === '' || hash.test(h))) fail();
     ids.add(p.id);
   }
   return papers;
@@ -35,7 +35,7 @@ export function checkQuestions(paper, rows) {
   return rows;
 }
 
-export const bankHashes = paper => [paper.contentHash, paper.pdfHash, paper.answerHash].filter(Boolean);
+export const bankHashes = paper => [paper.contentHash, paper.pdfHash, paper.answerHash,paper.officialEvidenceHash].filter(Boolean);
 export function archiveHashes(archive) {
   return [...new Set([...archive.documents.map(d => d.hash), ...(archive.officialPapers || []).flatMap(bankHashes), ...(archive.worksheets||[]).map(w=>w.hash)])];
 }
@@ -44,7 +44,7 @@ export function mergeCatalog(existing, incoming) {
   const byId = new Map(existing.map(p => [p.id,p]));
   for (const paper of incoming) {
     const old = byId.get(paper.id);
-    if (old && ['contentHash','pdfHash','answerHash','examId','subject','form','year','count']
+    if (old && ['contentHash','pdfHash','answerHash','officialEvidenceHash','examId','subject','form','year','count']
       .some(k => old[k] !== paper[k])) throw Error('같은 과목·책형 ID에 다른 판본이 있습니다. ' + paper.id);
     if (!old) byId.set(paper.id,paper);
   }

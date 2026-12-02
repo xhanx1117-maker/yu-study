@@ -47,11 +47,54 @@ try{
     await page.locator('#bulk-files').setInputFiles({name:'private.zip',mimeType:'application/zip',buffer:bytes});
     await page.locator('#psat-apply').waitFor();
   };
+  if(!process.env.YU_PSAT_PACKAGE){
+    const p=papers[0],encoded=await zip.file('assets/'+p.pdfHash).async('base64');
+    await page.evaluate(async({p,encoded})=>{
+      const {change}=await import('/proof-src/db.js');
+      const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),created=new Date().toISOString();
+      await change(s=>{
+        s.documents.push({id:'older-user-paper',session:'older-session',count:p.count,year:p.year,subject:'영어',exam:p.exam,form:p.form,title:p.title,
+          type:'기출문제지',hash:p.pdfHash,created,countLocked:true,classificationLocked:true,favorite:true});
+        s.sessions.push({id:'older-session',doc:'older-user-paper',date:created});
+      },[[p.pdfHash,new Blob([bytes],{type:'application/pdf'})]]);
+    },{p,encoded});
+    await open();assert.ok((await page.locator('#modal section').innerText()).includes('신규 시험 0회'));
+    await page.locator('#psat-apply').click();await page.locator('#modal').waitFor({state:'hidden'});
+    await page.evaluate(async()=>{
+      const {state,change}=await import('/proof-src/db.js'),s=await state();
+      if(s.documents.length!==1||s.officialPapers?.length)throw Error('기존 PDF 충돌 보존 실패');
+      await change(s=>{s.documents[0].subject='국어'});
+    });
+  }
   await open();let preview=await page.locator('#modal section').innerText();
   assert.ok(preview.includes('신규 시험 '+papers.length+'회'));assert.ok(preview.includes('신규 개인 해설 '+expectedNotes+'문항'),preview.slice(0,800));
   const apply=async()=>{await page.locator('#psat-apply').click();await page.locator('#modal').waitFor({state:'hidden',timeout:60000})};
-  await apply();const picked=papers.find(p=>zip.file('notes/'+p.id+'.json'));
-  let card=page.locator('.material-card').filter({has:page.getByRole('button',{name:picked.title,exact:false})}).first();
+  await apply();
+  const scope=await page.evaluate(async()=>{
+    const {state,get}=await import('/proof-src/db.js'),{bankQuestions}=await import('/proof-src/official-bank.js');
+    const {resourceIndex}=await import('/proof-src/study-resources.js'),s=await state(),idx=resourceIndex(s);
+    let answers=0,linkedNotes=0,official=0,sharedOriginals=0;
+    for(const p of s.officialPapers){
+      const d=idx.originalFor(p),rows=await bankQuestions(p);
+      if(!d||d.track!=='psat-verbal'||p.count!==rows.length||d.hash!==p.pdfHash)throw Error('원본 시험지 연결 오류');
+      if(p.officialEvidenceHash&&!await get('files',p.officialEvidenceHash))throw Error('공식 정답 확인 자료 누락');
+      for(const q of rows){
+        if(!q.answer||!d.detected?.[q.number]?.regions?.length)throw Error('문항 정답 또는 원본 위치 누락');
+        answers++;if(q.status==='공개 정답')official++;
+        for(const n of idx.notesFor(d).get(q.number)?.values()||[]){
+          if(n.sourceFileHash!==p.pdfHash||n.questionIds[0]!==q.id||n.options.length!==5||n.answer!==q.answer)throw Error('선지별 해설 ID·정답 불일치');
+          if(n.originalRegions.length>1)sharedOriginals++;
+          if(JSON.stringify(d.detected[q.number].regions)!==JSON.stringify(n.originalRegions))throw Error('검증한 원본 지문 위치 불일치');
+          linkedNotes++;
+        }
+      }
+    }
+    return {answers,linkedNotes,official,sharedOriginals};
+  });
+  assert.equal(scope.answers,expectedQuestions);assert.equal(scope.linkedNotes,expectedNotes);
+  const picked=papers.find(p=>zip.file('notes/'+p.id+'.json'));
+  const cardFor=p=>page.locator('.material-card').filter({has:page.getByRole('button',{name:p.title,exact:false})}).first();
+  const card=cardFor(picked);
   await card.locator('[data-resource="answers"]').click();await page.locator('.answer-grid button').first().waitFor();assert.equal(await page.locator('.answer-grid button').count(),picked.count);
   const noteRow=JSON.parse(await zip.file('notes/'+picked.id+'.json').async('string'))[0],first=noteRow.number;
   await page.locator('.answer-grid [data-number="'+first+'"]').click();await page.locator('.reading-note').first().waitFor();
@@ -62,10 +105,27 @@ try{
   await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장했습니다'));
   page.once('dialog',d=>d.accept());await page.locator('#finish-grade').click();await page.locator('#paper-score').waitFor();
   await page.locator('#view-back').click();await page.locator('#bring').waitFor();
+  const fullPrints=[];
+  if(process.env.YU_PSAT_PRINT_ALL){
+    for(const p of papers){
+      const card=cardFor(p);
+      await card.locator('[data-resource="answers"]').click();
+      const buttons=page.locator('.answer-grid button');await buttons.first().waitFor();assert.equal(await buttons.count(),p.count);
+      if(p.officialEvidenceHash){const event=page.waitForEvent('download');await page.locator('#res-evidence').click();const evidence=await event;
+        assert.equal(hash(await readFile(await evidence.path())),p.officialEvidenceHash);}
+      const gridEvent=page.waitForEvent('download',{timeout:120000});await page.locator('#res-print').click();const grid=await gridEvent;
+      const keyPages=(await PDFDocument.load(await readFile(await grid.path()))).getPageCount();assert.ok(keyPages>0);
+      await page.locator('[data-section="notes"]').click();
+      const noteEvent=page.waitForEvent('download',{timeout:120000});await page.locator('#res-print').click();const notes=await noteEvent;
+      const notePages=(await PDFDocument.load(await readFile(await notes.path()))).getPageCount();assert.ok(notePages>=p.count);
+      fullPrints.push({id:p.id,answers:keyPages,notes:notePages});
+      await page.locator('#modal').evaluate(el=>el.close());
+    }
+  }
   const before=await page.evaluate(async()=>{const {state,change}=await import('/proof-src/db.js');
     await change(s=>{const n=s.studyNotes.find(n=>n.personalExplanation);n.body='사용자가 직접 수정한 해설';n.editedByUser=true;n.revision='user-edited'});
     const s=await state();return {docs:s.documents.map(d=>d.id),events:s.events,questions:s.questions,notes:s.studyNotes.length,keys:s.officialPapers.length}});
-  assert.ok(before.events.length>=1);
+  assert.ok(before.events.length>=1);if(!process.env.YU_PSAT_PACKAGE)assert.deepEqual(before.docs,['older-user-paper']);
   await open();preview=await page.locator('#modal section').innerText();assert.ok(preview.includes('신규 시험 0회'));
   assert.ok(preview.includes('신규 PDF 0개'));assert.ok(preview.includes('신규 개인 해설 0문항'));await apply();
   page.once('dialog',d=>d.accept());
@@ -76,7 +136,7 @@ try{
     const after=await db.state();return {same,restored:after.studyNotes.some(n=>n.body==='사용자가 직접 수정한 해설')&&after.studyNotes.length===before.notes&&after.events.length===before.events.length,keys:after.officialPapers.length};
   },before);
   assert.ok(result.same);assert.ok(result.restored);assert.equal(result.keys,papers.length);
-  console.log(JSON.stringify({engine:engine.name(),papers:papers.length,answers:expectedQuestions,notes:expectedNotes,printPages,duplicateSafe:true,graded:true,backup:true}));
+  console.log(JSON.stringify({engine:engine.name(),papers:papers.length,answers:expectedQuestions,notes:expectedNotes,printPages,official:scope.official,multiRegionNotes:scope.sharedOriginals,printedAll:fullPrints,duplicateSafe:true,graded:true,backup:true}));
 }finally{
   await ctx?.close();await new Promise(resolve=>server.close(resolve));
   if(path.dirname(profile)===tmp&&path.basename(profile).startsWith('yu-psat-test-'))await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:150});

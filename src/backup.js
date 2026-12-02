@@ -227,6 +227,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     if((manifest.project||'default')!==projectId)throw Error('다른 학습 프로젝트의 백업입니다. 먼저 해당 프로젝트로 전환하세요.');
     const incoming=validate(JSON.parse(await meta.text())),keys=archiveHashes(incoming),expected=new Set(manifest.files);
     const questionAssets=new Map((incoming.officialPapers||[]).map(p=>[p.contentHash,p]));
+    const evidenceAssets=new Set((incoming.officialPapers||[]).map(p=>p.officialEvidenceHash).filter(Boolean));
     const viewer=incoming.viewer,studyRows=verifyStudyRows(incoming.studyLog);delete incoming.viewer;delete incoming.studyLog;
     if(!Array.isArray(manifest.files)||expected.size!==keys.length||manifest.files.length!==keys.length||keys.some(k=>!expected.has(k)))throw Error('파일 목록 불일치');
     const supplied=new Set(delta?manifest.included:keys);
@@ -249,7 +250,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
           checkQuestions(questionAssets.get(k),JSON.parse(new TextDecoder().decode(bytes)));
         }
         await transaction(['files','meta'],'readwrite',({files,meta},read)=>read(files.getKey(k),exists=>{
-          if(!exists){files.add(new Blob([bytes],{type:questionAssets.has(k)?'application/json':'application/pdf'}),k);meta.put(true,stage+k)}
+          if(!exists){files.add(new Blob([bytes],{type:questionAssets.has(k)?'application/json':evidenceAssets.has(k)?'application/octet-stream':'application/pdf'}),k);meta.put(true,stage+k)}
         }));
       }
       const proofs=merge?await (await import('./resource-store.js')).proofKeys():undefined;
