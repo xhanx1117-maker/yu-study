@@ -78,3 +78,8 @@ button.brand{background:transparent;border:0;border-radius:6px;padding:0;justify
 #library-result-count{font-weight:650;font-variant-numeric:tabular-nums}
 #clear-quick-library{font-size:.82rem;padding-inline:.65rem}
 @media(max-width:600px){.library-primary-filters{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}.library-query{grid-column:1/-1}}
+
+#f-custom-dates{display:flex;flex-wrap:wrap;gap:.4rem .75rem;grid-column:1/-1}
+#f-custom-dates[hidden],.theme-scope:empty{display:none}
+#f-custom-dates label{min-width:0;flex:1}
+#f-custom-dates input{max-width:100%}

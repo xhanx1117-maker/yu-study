@@ -1,3 +1,5 @@
+import {subjects} from './model.js';
+import {isPsatVerbal} from './psat-scope.js';
 import {transaction,get,change,entries,putMeta,state} from './db.js';
 import {resourcesFor} from './resource-store.js';
 import {nextPapers} from './next-paper.js';
@@ -5,7 +7,7 @@ import {setNextPreference} from './next-paper-preferences.js';
 import {registerBankPaper} from './official-bank.js';
 import {esc,guard} from './ui.js';
 import {download} from './backup.js';
-import {materialIndex} from './materials.js';
+import {materialIndex,materialKind} from './materials.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {bookletLabel} from './exam-identity.js';
 
@@ -14,7 +16,34 @@ function reason(item){
   if(item.matches)return '최근 오답과 같은 테마를 '+item.matches+'문항에서 연습할 수 있어요.';
   if(item.targetMatch)return '설정한 목표 시험과 같은 종류의 기출이에요.';
   if(item.breadth)return '최근 30일 동안 다루지 않은 테마가 포함돼 있어요.';
-  return item.status==='재풀이'?'이 범위에 새 시험이 부족해 이전 시험을 다시 추천해요.':'같은 과목에서 이어 풀 수 있는 시험이에요.';
+  return '같은 과목에서 이어 풀 수 있는 시험이에요.';
+}
+
+export async function mountNextPage(app,s,restoredSubject,open,back){
+  const docs=new Map(s.documents.filter(d=>!d.deleted&&!isPsatVerbal(d)&&materialKind(d)==='문제지').map(d=>[d.id,d]));
+  const latest=new Map();
+  for(const a of s.sessions){
+    const d=docs.get(a.doc);
+    if(!d||a.kind==='worksheet'||!(a.grading?a.grading.confirmed:a.solvedAt))continue;
+    const at=a.solvedAt||a.grading?.updated||a.date||'';
+    if(!latest.has(d.subject)||latest.get(d.subject).at<at)latest.set(d.subject,{d,at});
+  }
+  const recent=[...latest.values()].sort((a,b)=>b.at.localeCompare(a.at))[0]?.d.subject;
+  const available=new Set([...docs.values(),...(s.officialPapers||[])].filter(d=>!isPsatVerbal(d)&&(d.hash||d.pdfHash)).map(d=>d.subject));
+  const first=subjects.includes(restoredSubject)?restoredSubject:recent||subjects.find(sub=>available.has(sub))||subjects[0];
+  app.innerHTML='<div class="toolbar"><h1>다음 시험지 추천</h1><button id="next-back">‹ 뒤로</button></div>'+
+    '<div class="subject-tabs" aria-label="추천 과목">'+subjects.map(sub=>'<button data-next-subject="'+sub+'">'+sub+'</button>').join('')+'</div><div id="next-results"></div>';
+  const tabs=app.querySelector('.subject-tabs'),results=app.querySelector('#next-results');
+  async function pick(subject){
+    for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.dataset.nextSubject===subject));
+    const slot=document.createElement('div');results.replaceChildren(slot);
+    slot.setAttribute('aria-busy','true');
+    try{await mountNext(slot,s,latest.get(subject)?.d||{subject},open)}
+    finally{slot.removeAttribute('aria-busy')}
+  }
+  app.querySelector('#next-back').onclick=back;
+  tabs.onclick=guard(e=>{const b=e.target.closest('[data-next-subject]');if(b&&b.getAttribute('aria-pressed')!=='true')return pick(b.dataset.nextSubject)});
+  await pick(first);
 }
 
 export async function mountNext(box,s,source,open){
@@ -45,7 +74,7 @@ export async function mountNext(box,s,source,open){
     const manager='<details data-manager '+(managing?'open':'')+'><summary>제외한 시험 관리 · '+excluded.length+'개</summary>'+
       (excluded.length?excluded.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' · '+(r.mode==='solved'?'이미 푼 시험':'추천 제외')+'</span><button data-restore="'+i+'">제외 해제</button></div>').join(''):'<p class="sub">제외한 시험이 없습니다.</p>')+'</details>';
     box.innerHTML='<div class="toolbar"><h3>'+esc(source.subject)+' · 다음 시험지</h3><label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 다른 시험 포함</label></div>'+
-      (cards||'<p class="sub">현재 범위에서 추천할 '+esc(source.subject)+' 원본 시험지가 없습니다.</p>')+
+      (cards||'<p class="sub">현재 범위에서 추천할 '+esc(source.subject)+' 미풀이 원본이 없습니다. 자료실에 시험지를 추가하거나 추천 범위를 넓혀 보세요.</p>')+
       (ranked.length>1?'<div class="row"><button data-swap>다른 시험 추천</button><button data-more aria-expanded="'+more+'">'+(more?'대안 접기':'대안 보기')+'</button></div>':'')+manager;
     box.querySelector('[data-manager]').ontoggle=e=>{if(e.target.isConnected)managing=e.target.open};
     box.onchange=guard(async e=>{

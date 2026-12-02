@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {testServer} from './test-server.mjs';
@@ -40,16 +40,33 @@ try{
       },[[hash,new Blob([bytes],{type:'application/pdf'})]]);
     }
   },fixtures);
+  async function capture(label){
+    const dir=process.env.YU_NEXT_SCREENS;if(!dir)return;
+    await mkdir(dir,{recursive:true});
+    const original=page.viewportSize();
+    for(const [name,width,height] of [['iphone',390,844],['ipad',820,1180],['ipad-landscape',1180,820]]){
+      await page.setViewportSize({width,height});
+      await page.evaluate(async()=>{await Promise.allSettled(document.querySelector('#app').getAnimations().map(a=>a.finished));await new Promise(requestAnimationFrame)});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.screenshot({path:path.join(dir,label+'-'+name+'.png')});
+    }
+    await page.setViewportSize(original);
+  }
   const snapshot=()=>page.evaluate(async()=>{
     const s=await (await import('/proof-src/db.js')).state();
     return [s.sessions,s.events,s.reviews,s.questions,s.documents.map(d=>[d.id,d.hash,d.title,d.studyState])];
   });
   const before=await snapshot();
   await page.goto(origin+'/yu-study/');
-  const header=page.getByText('행정법 · 다음 추천 시험지',{exact:true});
-  await header.click();
-  const root=header.locator('..'),card=root.locator('article').first();
-  const initial=await card.locator('h3').innerText();
+  const header=page.getByRole('button',{name:'다음 시험지 추천',exact:true});
+  await header.waitFor();
+  assert.equal(await page.locator('#home-workbook,#home-print-weak').count(),0);
+  assert.equal(await page.getByRole('heading',{name:'복습할 문제'}).count(),0);
+  assert.equal(await page.locator('.home-actions button').count(),5);
+  await capture('home');await header.click();
+  const root=page.locator('#next-results'),card=root.locator('article').first();
+  await page.getByRole('button',{name:'행정법',exact:true}).click();
+  const initial=await card.locator('h3').innerText();await capture('recommendation');
   await root.locator('[data-more]').click();
   assert.equal(await root.locator('article').count(),3);
   assert.equal(new Set(await root.locator('article h3').allTextContents()).size,3);
@@ -65,7 +82,7 @@ try{
   await card.locator('[data-skip]').click();
   await root.locator('[data-manager] summary').filter({hasText:'2개'}).waitFor();
   await page.reload();
-  await header.click();
+  await header.click();await page.getByRole('button',{name:'행정법',exact:true}).click();
   await root.locator('[data-more]').click();
   assert.ok((await root.locator('article h3').allTextContents()).every(t=>t!==marked&&t!==skipped));
   await root.locator('[data-manager] summary').click();
@@ -86,10 +103,12 @@ try{
   await page.evaluate(async()=>{const {restore}=await import('/proof-src/backup.js');await restore(new File([window.savedBackup],'test.zip'))});
   assert.equal(await exclusions(),2);
   assert.deepEqual(await snapshot(),before);
-  await page.reload();await header.click();
+  await page.reload();await header.click();await page.getByRole('button',{name:'행정법',exact:true}).click();
   const download=page.waitForEvent('download');await card.locator('[data-pdf]').click();
   assert.match((await download).suggestedFilename(),/\.pdf$/);
   await card.locator('[data-open]').click();await page.locator('.paper canvas').waitFor();
+  await page.locator('#view-back').click();await card.locator('h3').waitFor();
+  assert.equal(await page.getByRole('button',{name:'행정법',exact:true}).getAttribute('aria-pressed'),'true');
   console.log('PASS',isWebKit?'WebKit':'Chromium','home recommendations without grades, scope, alternate, rotation, exclusion, reopen, release, backup merge/full restore, preserved study history, PDF download and reader.');
 }finally{
   await context?.close();

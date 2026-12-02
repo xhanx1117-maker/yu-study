@@ -61,7 +61,7 @@ export function enterView(main,direction='forward'){
   main.style.removeProperty('transform');
   if(media.matches||!main.animate)return;
   const tab=typeof direction==='number';
-  const delta=tab?'translateX('+(-22*direction)+'px)':direction==='back'?'translateY(-5px)':'translateY(7px)';
+  const delta=tab?'translateX('+(-8*direction)+'px)':direction==='back'?'translateY(-5px)':'translateY(7px)';
   viewAnimation=main.animate([{opacity:tab ? .94 : .82,transform:delta},{opacity:1,transform:'none'}],
     timingFor(main,'--time-route'));
 }
@@ -77,10 +77,10 @@ export function releaseView(main,offset,settle){
   }
 }
 export function departTab(main,direction,offset){
-  const start=getComputedStyle(main).transform;
+  const start=viewAnimation?.playState==='running'?getComputedStyle(main).transform:main.style.transform||'none';
   releaseView(main,0,false);
   if(media.matches||!main.animate)return;
-  const end=(Math.max(12,Math.abs(offset)+9)*direction);
+  const end=(Math.max(6,Math.abs(offset)+4)*direction);
   viewAnimation=main.animate([{transform:start},{transform:'translateX('+end+'px)'}],
     {...timingFor(main,'--time-route'),fill:'forwards'});
 }
@@ -162,7 +162,7 @@ export function setDisclosure(node,open){
 export function retireMotion(root){
   for(const [node] of folds)if(!node.isConnected||root.contains(node))finishFold(node);
 }
-const segments='nav,.subject-tabs,.diag-subjects,.collection-modes,.resource-tabs,.workspace-tabs,.period-strip';
+const segments='.subject-tabs,.diag-subjects,.collection-modes,.resource-tabs,.workspace-tabs,.period-strip';
 function trackSelection(event){
   if(media.matches)return;
   const button=event.target.closest?.('button'),group=button?.parentElement;

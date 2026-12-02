@@ -1,3 +1,4 @@
+import {isPsatVerbal} from './psat-scope.js';
 import {identity,gradeOf} from './exam-identity.js';
 import {materialKind} from './materials.js';
 import {studyDay} from './study-events.js';
@@ -14,13 +15,13 @@ function key(d){
 }
 const dayNumber=time=>Date.parse(studyDay(time)+'T00:00:00Z')/86400000;
 export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date(),offered=new Map()}={}){
-  const day=dayNumber(now),byDoc=new Map(papers.map(d=>[d.id,d]));
+  const day=dayNumber(now),byDoc=new Map(papers.filter(d=>!isPsatVerbal(d)&&!isPsatVerbal(index.paperFor(d))).map(d=>[d.id,d]));
   const knownSittings=new Map(),knownFiles=new Map(),fileScope=new Map();
   function remember(map,key,exam){
     if(!map.has(key))map.set(key,new Set());
     map.get(key).add(exam);
   }
-  const originals=papers.filter(d=>d.subject===source.subject&&materialKind(d)==='문제지');
+  const originals=[...byDoc.values()].filter(d=>d.subject===source.subject&&materialKind(d)==='문제지');
   for(const d of originals){
     const exam=index.paperFor(d)?.examId;
     if(exam){remember(knownSittings,key(d),exam);if(d.hash)remember(knownFiles,d.hash,exam)}
@@ -44,7 +45,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
   }
   const scopeKey=source.id?sitting(source).id:null;
   const excluded=new Set((s.nextPaperPreferences||[]).filter(r=>r.subject===source.subject&&r.mode!=='available').flatMap(r=>r.keys));
-  const classified=new Map(),weak=new Map(),covered=new Set(),history=new Map();
+  const classified=new Map(),weak=new Map(),covered=new Set(),completed=new Set();
   function add(doc,n,tags){
     if(!classified.has(doc))classified.set(doc,new Map());
     const table=classified.get(doc);
@@ -73,7 +74,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const complete=a.grading?a.grading.confirmed:Boolean(a.solvedAt);
     const k=sitting(d).id,marks=events.get(a.id);
     if(a.kind!=='worksheet'){
-      if(complete){const when=dayNumber(a.solvedAt||a.grading?.updated||a.date);history.set(k,Math.max(history.get(k)??-Infinity,when))}
+      if(complete)completed.add(k);
       else if(a.grading?.wrong?.length||Object.keys(a.grading?.details||{}).length||marks?.size)partial.add(k);
     }
     const age=day-dayNumber(a.solvedAt||a.date);
@@ -92,15 +93,15 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     }
   }
   for(const d of originals){
-    if(['풀이 완료','복습 필요','복습 완료'].includes(d.studyState)&&!history.has(sitting(d).id))history.set(sitting(d).id,-Infinity);
+    if(['풀이 완료','복습 필요','복습 완료'].includes(d.studyState))completed.add(sitting(d).id);
   }
   const goals=[s.targetExam?.name,s.targetExam?.secondary?.name].filter(Boolean);
   const best=new Map();
   for(const d of originals){
     if(d.deleted||!files.has(d.hash)||d.hash===source.hash)continue;
     const {id:k,keys}=sitting(d),scope=dimensions(d),eligible=target(scope);
-    if(k===scopeKey||keys.some(key=>excluded.has(key))||!expanded&&!eligible)continue;
-    const seen=history.has(k),age=day-history.get(k),tags=mapping(d);
+    if(k===scopeKey||completed.has(k)||keys.some(key=>excluded.has(key))||!expanded&&!eligible)continue;
+    const tags=mapping(d);
     let matches=0,breadth=0,strength=0,repeated=0;
     for(const ts of tags.values()){
       const weight=Math.max(0,...[...ts].map(t=>weak.get(t)||0));
@@ -112,13 +113,13 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const lastOffered=offered.get(k);
     const recentOffer=lastOffered&&day-dayNumber(lastOffered)<7?5:0;
     const priority=eligible&&['국가직','지방직'].includes(scope.exam)?3:0;
-    const score=40*Math.min(1,strength/Math.max(1,d.count*.25))+(seen?0:partial.has(k)?12:25)+(eligible?20:0)+priority+
+    const score=40*Math.min(1,strength/Math.max(1,d.count*.25))+(partial.has(k)?12:25)+(eligible?20:0)+priority+
       15*breadth/Math.max(1,d.count)+Math.min(6,2*repeated)+(targetMatch?6:0)-recentOffer;
-    const status=seen?'재풀이':partial.has(k)?'부분 풀이':'완료 기록 없음';
-    const item={d,id:k,keys,status,matches,repeated,breadth,targetMatch,score,tier:seen?(age<7?2:1):0,notes:index.notesFor(d).size};
+    const status=partial.has(k)?'부분 풀이':'완료 기록 없음';
+    const item={d,id:k,keys,status,matches,repeated,breadth,targetMatch,score,notes:index.notesFor(d).size};
     const old=best.get(k);if(!old||compare(item,old)<0)best.set(k,item);
   }
-  function compare(a,b){return a.tier-b.tier||b.score-a.score||b.notes-a.notes||Number(b.d.year||0)-Number(a.d.year||0)||a.d.id.localeCompare(b.d.id)}
+  function compare(a,b){return b.score-a.score||b.notes-a.notes||Number(b.d.year||0)-Number(a.d.year||0)||a.d.id.localeCompare(b.d.id)}
   const filesShown=new Set();
   return [...best.values()].sort(compare).filter(item=>{
     const hash=item.d.hash;

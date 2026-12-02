@@ -57,7 +57,7 @@ try{
   assert.ok(aborted);assert.deepEqual((await snapshot(page)).documents,s.documents);
   await page.goto(origin+'/yu-study/',{waitUntil:'domcontentloaded'});
   const el=selector=>page.locator(selector);
-  await el('[data-menu="2"]').click();await el('#filters > summary').click();await el('#group-panel > summary').click();
+  await el('[data-menu="2"]').click();await el('#filters > summary').click();await el('.theme-options > summary').click();await el('#group-panel > summary').click();
   for(const mode of ['dark','light']){
     await page.evaluate(async value=>(await import('/proof-src/interface.js')).useAppearance(value,false),mode);
     for(const [width,height] of [[320,568],[390,844],[844,390],[820,1180],[1024,715],[1180,820]]){
@@ -98,7 +98,7 @@ try{
   assert.deepEqual(sheet.refs.map(r=>({year:docFor(r.doc).year,form:docFor(r.doc).form,number:r.number})),expected);
   const pages=await page.evaluate(readPrintedPages,sheet.hash);
   assert.deepEqual(pages.questions,expected.map(r=>r.year+'#'+r.number));
-  await el('#modal form button').click();await el('[data-menu="0"]').click();await el('#home-workbook').click();await el('[data-sheet]').click();
+  await el('#modal form button').click();await el('[data-menu="3"]').click();await el('#history-workbook').click();await el('[data-sheet]').click();
   const wrong=[expected.findIndex(r=>r.year===first.year)+1,expected.findIndex(r=>r.year===second.year)+1];
   for(const n of wrong){const b=el('[data-serial="'+n+'"]');assert.ok((await b.innerText()).includes(expected[n-1].form+'책형'));await b.click()}
   page.once('dialog',d=>d.accept());await el('#sheet-confirm').click();await el('#sheet-score').getByText(/92점/).waitFor();

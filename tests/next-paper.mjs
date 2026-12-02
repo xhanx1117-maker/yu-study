@@ -12,7 +12,7 @@ test('same-subject recommendation respects actual files, sitting, completion and
   const s={sessions:[{doc:'older',date:'2026-11-29',solvedAt:'2026-11-29',grading:{confirmed:true,wrong:[]}}],questions:[]};
   const index={paperFor:()=>null,notesFor:()=>new Map()},files=new Set(docs.filter(d=>d.id!=='missing').map(d=>d.hash));
   const result=nextPapers(s,from,docs,files,index,{now:new Date('2026-11-30')});
-  assert.deepEqual(result.map(r=>r.d.id),['fresh','older']);assert.equal(result[1].status,'재풀이');
+  assert.deepEqual(result.map(r=>r.d.id),['fresh']);
   assert.ok(nextPapers(s,from,docs,files,index,{expanded:true}).some(r=>r.d.id==='higher'));
 });
 
@@ -49,7 +49,7 @@ test('identical files share completion across classification changes and appear 
   const docs=[from,unknown,classified,fresh],files=new Set(docs.map(d=>d.hash));
   const index={paperFor:()=>null,notesFor:()=>new Map()};
   const s={sessions:[{doc:unknown.id,solvedAt:'2026-11-29',date:'2026-11-29'}]};
-  assert.deepEqual(nextPapers(s,from,docs,files,index).map(r=>[r.d.id,r.status]),[['fresh','완료 기록 없음'],['classified','재풀이']]);
+  assert.deepEqual(nextPapers(s,from,docs,files,index).map(r=>[r.d.id,r.status]),[['fresh','완료 기록 없음']]);
   index.paperFor=d=>({examId:d.id});
   const rows=nextPapers(s,from,docs,files,index,{expanded:true});
   assert.equal(rows.filter(r=>r.d.hash===hash).length,1);

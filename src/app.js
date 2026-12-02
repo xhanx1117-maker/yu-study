@@ -15,20 +15,20 @@ import {state,change,readViewState} from './db.js';
 import {pdfPicker,savePdf,importError} from './import-pdf.js';
 import {$,esc,options,action,on,pick,notice,guard,modal,canDismissForBack,markModalSaved} from './ui.js';
 import {backup,restore} from './backup.js';
-import {mountNotebook,resetNotebook,notebookSnapshot,restoreNotebook} from './notebook.js';
-import {changeDocumentSubject,notebookIndex,groupCounts,totals} from './notebook-model.js';
+import {mountNotebook,notebookSnapshot,restoreNotebook} from './notebook.js';
+import {changeDocumentSubject,notebookIndex} from './notebook-model.js';
 import {reader} from './reader.js';
 import {periodRange} from './study-events.js';
 import {queryStudy} from './study-query.js';
 import {resourcesFor,summaries} from './resource-store.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
-import {homeOverview,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
+import {homeOverview,homeWrongSummary,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
 const menus=['홈','자료실','오답노트','학습 기록','설정'],app=$('#app');
 let section='홈',revision=0,cleanup,readerAbort,readerRoute=null,restoreDetail=null;
 window.addEventListener('yu-storage-progress',e=>{const loading=document.querySelector('#app > [data-loading]');if(loading)loading.textContent=e.detail});
 bindPress();startAppearance();
 
-const nav=$('nav');nav.innerHTML=menus.map((m,i)=>'<button data-menu="'+i+'">'+icon(['home','library','notebook','history','settings'][i],18)+'<span>'+m+'</span></button>').join('');
+const nav=$('nav');nav.innerHTML=menus.map((m,i)=>'<button data-menu="'+i+'" style="grid-column:'+(i+1)+'">'+icon(['home','library','notebook','history','settings'][i],18)+'<span>'+m+'</span></button>').join('');
 const openSettings=()=>[...app.querySelectorAll('details[data-settings-panel][open]')].map(panel=>panel.dataset.settingsPanel);
 const listPositions=new Map();
 let pendingTab=null;
@@ -46,13 +46,13 @@ function rememberList(){
 const router=navigation(()=>{
   if(pendingTab)return pendingTab.snapshot;
   rememberList();
-  return {section,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
+  return {section,nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
     notebook:notebookSnapshot(),history:historySnapshot(),y:window.scrollY};
 },async (view,direction)=>{
   pendingTab=null;restoreLibrary(view.library);restoreNotebook(view.notebook);restoreHistory(view.history);restoreDetail=view.overlay?.detail;
   const tab=menus.indexOf(view.section)-menus.indexOf(section);
   if(tab&&menus.includes(section)&&menus.includes(view.section)&&!readerRoute&&!view.reader)direction=Math.sign(tab);
-  await show(view.section,view.reader?.id,view.reader?.number,view.reader||{},direction,view.reader?null:view);
+  await show(view.section,view.reader?.id,view.reader?.number,view.reader||{nextSubject:view.nextSubject},direction,view.reader?null:view);
 },canDismissForBack);
 function primaryIndex(){
   if(app.inert||readerRoute||$('#modal').open||section==='자료실'&&app.querySelector('#trash-back'))return -1;
@@ -114,7 +114,19 @@ async function show(name=section,id,number,position={},direction='forward',landi
    if(turn===revision){app.inert=false;app.removeAttribute('aria-busy');app.removeAttribute('data-waiting');progress.hidden=true}
  }
 }
-async function mountView(name,id,number,position,turn){section=name;readerRoute=id?{id,number,...position}:null;app.ondrop=app.ondragover=null;readerAbort?.abort();readerAbort=null;const closing=cleanup?.();cleanup=null;nav.querySelectorAll('button').forEach((b,i)=>{if(menus[i]===name || menus[i]==='자료실'&&name==='공식 문제은행' || menus[i]==='학습 기록'&&['취약 영역','오늘의 복습','맞춤 문제지','개념노트','실전 모의고사'].includes(name))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});if(!app.firstChild)app.innerHTML='<p data-loading role="status">자료를 불러오는 중…</p>';const [s]=await Promise.all([readViewState(),closing]);if(turn!==revision)return;app.dataset.layout=id?'reader':['자료실','공식 문제은행'].includes(name)?'catalog':'study';app.dataset.section=name;const docs=s.documents.filter(d=>!d.deleted);
+function selectNav(name){
+ const parent=name==='공식 문제은행'?'자료실':name==='다음 시험지 추천'?'홈':
+   ['취약 영역','오늘의 복습','맞춤 문제지','개념노트','실전 모의고사'].includes(name)?'학습 기록':name;
+ const next=menus.indexOf(parent);
+ if(next<0||nav.dataset.active===String(next))return;
+ nav.dataset.active=String(next);
+ nav.style.setProperty('--active-tab',next);
+ for(const button of nav.children){
+   if(button.dataset.menu===String(next))button.setAttribute('aria-current','page');
+   else button.removeAttribute('aria-current');
+ }
+}
+async function mountView(name,id,number,position,turn){section=name;readerRoute=id?{id,number,...position}:null;app.ondrop=app.ondragover=null;readerAbort?.abort();readerAbort=null;const closing=cleanup?.();cleanup=null;selectNav(name);if(!app.firstChild)app.innerHTML='<p data-loading role="status">자료를 불러오는 중…</p>';const [s]=await Promise.all([readViewState(),closing]);if(turn!==revision)return;app.dataset.layout=id?'reader':['자료실','공식 문제은행'].includes(name)?'catalog':'study';app.dataset.section=name;const docs=s.documents.filter(d=>!d.deleted);
  if(id){
    try{
      readerAbort=new AbortController();const end=await reader(id,()=>turn===revision,number,s,(next,anchor)=>show('자료실',next,number,{anchor,resume:true}),{...position,signal:readerAbort.signal,openNext:openReader,back:()=>router.back()||root('자료실')});
@@ -132,44 +144,26 @@ async function mountView(name,id,number,position,turn){section=name;readerRoute=
    return;
  }
  if(name==='홈'){
- const range=periodRange('오늘');const [views,log]=await Promise.all([recentViews(),queryStudy(...range)]);
- const recent=recentGroups(docs,views).slice(0,5);if(turn!==revision)return;
- const catalog=s.officialPapers?.length?await resourcesFor(s):null;if(turn!==revision)return;
+ const [views,log,catalog]=await Promise.all([recentViews(),queryStudy(...periodRange('오늘')),s.officialPapers?.length?resourcesFor(s):null]);
+ if(turn!==revision)return;
+ const recent=recentGroups(docs,views).slice(0,5);
  const homePapers=catalog?[...docs.filter(d=>materialKind(d)==='문제지'&&!catalog.aliases.has(d.id)),...catalog.virtual]:docs.filter(d=>materialKind(d)==='문제지');
- const homeIndex=notebookIndex(s),groups=groupCounts(homeIndex.rows),unique=key=>groups.get(key)?.unique||0;
- const themes=new Map();
- for(const row of homeIndex.rows){const theme=row.linked[0];if(!theme||row.question.status==='숙지 완료')continue;
-   const key=JSON.stringify([row.doc.subject,theme.id]);if(!themes.has(key))themes.set(key,{title:row.doc.subject+' · '+[theme.number,theme.title].filter(Boolean).join(' '),rows:[],count:0});
-   const group=themes.get(key);group.rows.push(row);group.count+=row.count;
- }
- const recommendation=[...themes.values()].sort((a,b)=>b.count-a.count)[0];
- const recentWrong=homeIndex.rows.slice().sort((a,b)=>b.latest.localeCompare(a.latest)).slice(0,3);
- const weakSubject=new Map();for(const row of homeIndex.rows)if(row.question.status!=='숙지 완료')weakSubject.set(row.doc.subject,(weakSubject.get(row.doc.subject)||0)+row.count);
- const leader=[...weakSubject].sort((a,b)=>b[1]-a[1])[0];
- const focus='<div class="home-paths"><button id="home-focus">'+icon('weak')+'<span><b>취약 과목</b><small>'+esc(leader?leader[0]+' · 미숙지 문항 누적 오답 '+leader[1]+'회':'첫 채점 후 확인')+'</small></span></button></div>';
+ const {recentWrong,counts}=homeWrongSummary(s,docs);
  const latest='<h2>최근 오답</h2>'+(recentWrong.length?'<div class="recent-wrong">'+recentWrong.map((r,i)=>'<button data-home-wrong="'+i+'"><span>'+esc(r.doc.subject)+' · '+esc(r.doc.title)+'</span><strong>'+r.question.number+'번</strong></button>').join('')+'</div>':empty('종이로 풀고 틀린 번호를 기록하면 여기에 표시됩니다.'));
- const suggested=recommendation?'<div class="home-recommendation"><div><small>추천 복습</small><strong>'+esc(recommendation.title)+'</strong><span>오답 '+recommendation.rows.length+'문항 · 누적 '+recommendation.count+'회</span></div>'+action('home-print-weak','A4 문제지 만들기')+'</div>':'';
- app.innerHTML=header('학습 서재',pdfPicker()) +homeOverview(s,homeIndex.rows,log)+focus+'<h2>과목별 서재</h2>'+'<div class="grid">'+subjects.map((sub,i)=>'<button class="card" data-sub="'+i+'"><strong class="subjectmark">'+sub+'</strong><small>자료 '+homePapers.filter(d=>d.subject===sub).length+' · 오답 '+unique('subject:'+sub)+'</small></button>').join('')+'</div><h2>최근 열람한 PDF</h2>'+recentList(docs,recent)+latest+action('home-daily-log','오늘 오답 복사·내보내기')+'<h2>복습할 문제</h2>'+suggested+'<div class="row">'+action('unc','미분류 '+unique('kind:unassigned')+'문항')+action('rep','반복 오답 '+unique('kind:repeated')+'문항')+'</div><p class="sub">최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p>';
- for(const [id,target] of [['home-bank','공식 문제은행'],['home-review','오늘의 복습'],['home-weak','취약 영역'],['home-workbook','맞춤 문제지'],['home-notes','개념노트'],['home-mock','실전 모의고사']])on(id,()=>root(target));
+ app.innerHTML=header('학습 서재',pdfPicker())+homeOverview(log)+'<h2>과목별 서재</h2><div class="grid">'+
+   subjects.map((sub,i)=>'<button class="card" data-sub="'+i+'"><strong class="subjectmark">'+sub+'</strong><small>자료 '+homePapers.filter(d=>d.subject===sub).length+' · 오답 '+(counts.get(sub)||0)+'</small></button>').join('')+
+   '</div><h2>최근 열람한 PDF</h2>'+recentList(docs,recent)+latest+action('home-daily-log','오늘 오답 복사·내보내기');
+ for(const [id,target] of [['home-bank','공식 문제은행'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-notes','개념노트'],['home-mock','실전 모의고사']])on(id,()=>root(target));
  on('home-daily-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(()=>show('홈'),s,{compact:true})});
- const completed=new Map(),byId=new Map(docs.map(d=>[d.id,d]));
- for(const a of [...s.sessions].filter(a=>a.kind!=='worksheet'&&(a.grading?a.grading.confirmed:a.solvedAt)).sort((a,b)=>String(b.solvedAt||b.date).localeCompare(String(a.solvedAt||a.date)))){
-   const doc=byId.get(a.doc);if(doc&&!completed.has(doc.subject))completed.set(doc.subject,doc);
- }
- const available=new Set(homePapers.filter(d=>d.hash).map(d=>d.subject));
- for(const pref of s.nextPaperPreferences||[])if(pref.mode!=='available')available.add(pref.subject);
- for(const subject of subjects)if(!completed.has(subject)&&available.has(subject))completed.set(subject,{subject});
- for(const doc of completed.values()){
-   const box=document.createElement('details');box.className='box';const summary=document.createElement('summary');summary.textContent=doc.subject+' · 다음 추천 시험지';box.append(summary);app.append(box);
-   box.addEventListener('toggle',guard(async()=>{if(!box.open||box.children.length>1)return;const slot=document.createElement('div');box.append(slot);const {mountNext}=await import('./next-paper-ui.js');await mountNext(slot,s,doc,openReader)}));
- }
- on('home-focus',()=>root('취약 영역'));
  cleanup=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}));
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
- if(recommendation)on('home-print-weak',async()=>{const {openPrint}=await import('./print-ui.js');return openPrint(s,recommendation.rows,{themeIds:[]})});
  $('#home-search').onsubmit=guard(e=>{e.preventDefault();const q=$('#home-query').value.trim();router.step();resetLibrary();restoreLibrary({...librarySnapshot(),query:q});return show('자료실')});
  on('clear-recent',async()=>{await clearRecent();await show('홈')});
- app.querySelectorAll('[data-sub]').forEach(b=>b.onclick=guard(()=>{router.step();resetLibrary(subjects[b.dataset.sub]);return show('자료실')}));on('unc',()=>{router.step();resetNotebook({kind:'unassigned'});return show('오답노트')});on('rep',()=>{router.step();resetNotebook({kind:'repeated'});return show('오답노트')});
+ app.querySelectorAll('[data-sub]').forEach(b=>b.onclick=guard(()=>{router.step();resetLibrary(subjects[b.dataset.sub]);return show('자료실')}));
+ }else if(name==='다음 시험지 추천'){
+   const {mountNextPage}=await import('./next-paper-ui.js');
+   if(turn!==revision)return;
+   await mountNextPage(app,s,position.nextSubject,openReader,()=>router.back()||root('홈'));
  }else if(name==='자료실'){
  const open=(id,owner)=>openReader(id,owner),refresh=()=>show('자료실');
  const [recent,resources,counts]=await Promise.all([recentViews(),resourcesFor(s),s.officialPapers?.length?summaries():new Map()]);if(turn!==revision)return;
@@ -357,7 +351,7 @@ function extraFields(d,s,stat){
 async function settings(s,active){const ts=allThemes(s);
  const [space,{storageTools},{syncTools,readSyncStatus},{projectTools}]=await Promise.all([
    navigator.storage?.estimate?.(),import('./storage-ui.js'),import('./sync-ui.js'),import('./project-ui.js')]);
- const syncStatus=await readSyncStatus();if(!active())return;app.innerHTML='<div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>마이페이지</h1></div>'+'<p class="sub">기기 저장 · v0.14.0</p><dl class="diag-metrics profile-assets"><div><dt>등록 PDF</dt><dd>'+s.documents.filter(d=>!d.deleted).length+'</dd></div><div><dt>문제지 보관</dt><dd>'+(s.worksheets||[]).length+'</dd></div><div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl><h2 id="profile-settings">설정</h2>'+'<h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary>'+ts.filter(t=>t.book===b.id).map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join('')+'</details>').join('')+'<h2>전체 백업 및 복원</h2><p>최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p><p class="sub">사이트 데이터 삭제나 저장 공간 정리에 대비해 PDF가 포함된 ZIP을 파일 앱에 보관하세요.</p><div class="row">'+action('backup','전체 백업 저장','primary')+action('restore','백업 복원')+action('merge-restore','백업 병합')+action('persist','영속 저장 요청')+'</div><p>사용 중인 공간 · '+(space?Math.round(space.usage/1048576)+' MB':'확인 불가')+'</p>';
+ const syncStatus=await readSyncStatus();if(!active())return;app.innerHTML='<div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>마이페이지</h1></div>'+'<p class="sub">기기 저장 · v0.15.0</p><dl class="diag-metrics profile-assets"><div><dt>등록 PDF</dt><dd>'+s.documents.filter(d=>!d.deleted).length+'</dd></div><div><dt>문제지 보관</dt><dd>'+(s.worksheets||[]).length+'</dd></div><div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl><h2 id="profile-settings">설정</h2>'+'<h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary>'+ts.filter(t=>t.book===b.id).map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join('')+'</details>').join('')+'<h2>전체 백업 및 복원</h2><p>최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p><p class="sub">사이트 데이터 삭제나 저장 공간 정리에 대비해 PDF가 포함된 ZIP을 파일 앱에 보관하세요.</p><div class="row">'+action('backup','전체 백업 저장','primary')+action('restore','백업 복원')+action('merge-restore','백업 병합')+action('persist','영속 저장 요청')+'</div><p>사용 중인 공간 · '+(space?Math.round(space.usage/1048576)+' MB':'확인 불가')+'</p>';
  app.insertAdjacentHTML('beforeend','<details class="box" data-settings-panel="target"><summary>목표 시험 D-day</summary>'+targetFields(s.targetExam)+'</details>');
  const theme=document.createElement('label');theme.className='appearance-setting';theme.textContent='화면 모드';
  const select=document.createElement('select');select.id='appearance';for(const [value,text] of [['system','시스템 설정'],['light','라이트'],['dark','다크']])select.add(new Option(text,value));

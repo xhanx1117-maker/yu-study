@@ -70,7 +70,7 @@ try{
   await page.locator('#mock-form button').click();await page.locator('#mock-print').click();await page.locator('#make-proof').click();
   await page.locator('#proof-keep').click();await page.getByText('보관됨 · 맞춤 문제지에서 채점').waitFor();
   await page.getByRole('button',{name:'닫기',exact:true}).click();
-  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-workbook').click();await page.locator('[data-sheet]').click();
+  await page.getByRole('button',{name:'학습 기록',exact:true}).click();await page.locator('#history-workbook').click();await page.locator('[data-sheet]').click();
   await page.locator('[data-serial="2"]').click();page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
   await page.locator('#sheet-score').getByText(/50점/).waitFor();
   const keyout=page.waitForEvent('download');await page.locator('#sheet-answers').click();assert.match((await keyout).suggestedFilename(),/정답표/);
@@ -83,7 +83,7 @@ try{
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-bank').click();
   await page.locator('[data-bank-row]').first().click();await page.locator('#bank-read').click();
   await page.waitForFunction(()=>document.querySelector('#paper-score')?.textContent.includes('50점'));
-  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-workbook').click();await page.locator('[data-sheet]').click();
+  await page.getByRole('button',{name:'학습 기록',exact:true}).click();await page.locator('#history-workbook').click();await page.locator('[data-sheet]').click();
   await page.locator('#sheet-score').getByText(/50점/).waitFor();
   await page.getByRole('button',{name:'닫기',exact:true}).click();
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-bank').click();

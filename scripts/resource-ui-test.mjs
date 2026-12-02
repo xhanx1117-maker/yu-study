@@ -128,7 +128,7 @@ try{
     await home('home-weak');await page.locator('#diag-more-period').selectOption('직접 지정');await page.locator('#diag-dates input').first().fill('2020-01-01');
     await page.locator('#diag-dates input').last().fill('2020-01-02');await page.locator('#diag-dates button').click();
     await page.locator('#diag-ranking').getByText('이 조건에 해당하는 개념이 없습니다.').waitFor();
-    await home('home-workbook');await page.locator('#review-print').waitFor();await shot('worksheet');
+    await nav(3);await page.locator('#history-workbook').click();await page.locator('#review-print').waitFor();await shot('worksheet');
     await home('home-mock');await page.locator('#collect-total').waitFor();await shot('mock');
     await page.locator('[data-workspace="all"]').click();await page.locator('#collect-sub').selectOption('행정학');
     await page.locator('#theme-picker>summary').click();await page.locator('#collect-tree').scrollIntoViewIfNeeded();await shot('collection-all');
