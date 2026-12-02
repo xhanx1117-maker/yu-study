@@ -19,7 +19,7 @@ export function resourceButtons(d,index,counts,group){
   const total=p?.count||d.count,files=p&&index.members.get(p.id);
   const out=[];
   if(p){
-    const title=!count?'문항별 정답':count.unreadable?'정답 자료 확인':count.final?'공식 정답 '+count.final+'/'+total:count.preliminary?'가답안 '+count.preliminary+'문항':count.review?'정답 검토 '+count.review+'문항':'정답 현황';
+    const title=!count?'문항별 정답':count.unreadable?'정답 자료 확인':count.final?'공식 정답 '+count.final+'/'+total:count.site?'사이트 수록 정답 '+count.site+'문항':count.preliminary?'가답안 '+count.preliminary+'문항':count.review?'정답 검토 '+count.review+'문항':'정답 현황';
     out.push('<button data-resource="answers">'+esc(title)+'</button>');
   }
   if(!notes)out.push('<button data-resource="notes">문항 읽기</button>');
@@ -60,7 +60,7 @@ export async function showResource(d,mode,open,initial=0){
   const latestGrade=n=>lastGradeText(attempts.find(a=>a.grading.confirmed||a.grading.wrong.includes(n)||a.grading.details?.[n]),n);
   const available=Array.from({length:p?.count||d.count},(_,i)=>i+1);
   const themeList=new Map(themes({schemaVersion:1,books:s.books}).map(t=>[t.id,t]));
-  const caption=[(p||d).year,(p||d).subject,form&&form+'책형'].filter(Boolean).join(' · ');
+  const caption=[(p||d).year,(p||d).subject,p?.section,p?.agency,form&&form+'책형'].filter(Boolean).join(' · ');
   const panel=modal('<small class="section-meta">'+esc(caption)+'</small><h2>'+esc(title)+'</h2><div class="resource-tabs">'+
     (p?'<button data-section="answers">정답표</button>':'')+'<button data-section="notes">문항별 해설</button></div><div id="res-body"></div>');
   let number=initial||[...notes.keys()].sort((a,b)=>a-b)[0]||1;
@@ -69,10 +69,17 @@ export async function showResource(d,mode,open,initial=0){
     const body=panel.querySelector('#res-body');
     if(mode==='answers'){
       const c=answerCoverage(rows);
-      body.innerHTML='<p class="sub">공개 정답 '+c.final+' · 가답안 '+c.preliminary+' · 검토 필요 '+c.review+' · 미확보 '+(available.length-c.final-c.preliminary-c.review)+'</p><div class="answer-grid">'+available.map(n=>{
-        const q=byNum.get(n);return '<button data-number="'+n+'"><small>'+n+'번</small><strong>'+esc(q?.answer||'—')+'</strong><span>'+esc(q?.status||'미확보')+'</span></button>';
+      body.innerHTML='<p class="sub">공개 정답 '+c.final+(c.site?' · 사이트 수록 정답 '+c.site:'')+' · 가답안 '+c.preliminary+' · 검토 필요 '+c.review+' · 미확보 '+(available.length-c.final-c.preliminary-c.review-(c.site||0))+'</p><div class="answer-grid">'+available.map(n=>{
+        const q=byNum.get(n);return '<button data-number="'+n+'"><small>'+n+'번</small><strong>'+esc(p.track==='psat-verbal'&&/^[1-5]$/.test(q?.answer||'')?'①②③④⑤'[Number(q.answer)-1]:q?.answer||'—')+'</strong><span>'+esc(q?.status||'미확보')+'</span></button>';
       }).join('')+'</div><div class="row"><button id="res-print">정답표 A4 PDF</button>'+(p.answerHash?'<button id="res-original">공식 정답 원본 PDF</button>':'')+'</div>';
-      body.querySelector('#res-print').onclick=guard(()=>printEntries(title+' '+(form||'')+' 정답표',[{heading:caption,lines:['출처 · 인사혁신처 공개 데이터',...available.map(n=>{const q=byNum.get(n);return n+'번　'+(q?.answer||'—')+'　'+(q?.status||'미확보')+(q?.source?' · '+q.source:'')})]}],'정답표',available.length,d.subject));
+      if(p.track==='psat-verbal'){
+        const info=document.createElement('details'),summary=document.createElement('summary');summary.textContent='원본 및 정답 출처';info.append(summary);
+        for(const [label,url] of [['문제지',p.sourceUrl],['사이트 정답',p.answerSourceUrl],['공식 최종정답',p.finalSourceUrl],['정답 원본',p.finalSourceRecord]]){
+          if(!url)continue;const line=document.createElement('p');line.textContent=label+' · '+url;info.append(line);
+        }
+        body.append(info);
+      }
+      body.querySelector('#res-print').onclick=guard(()=>printEntries(title+' '+(form||'')+' 정답표',[{heading:caption,lines:[p.track==='psat-verbal'?'정답 출처 · '+[p.answerSourceUrl,p.finalSourceUrl,p.finalSourceRecord].filter(Boolean).join(' · '):'출처 · 인사혁신처 공개 데이터',...available.map(n=>{const q=byNum.get(n);return n+'번　'+(q?.answer||'—')+'　'+(q?.status||'미확보')+(q?.source?' · '+q.source:'')})]}],'정답표',available.length,d.subject));
       const original=body.querySelector('#res-original');if(original)original.onclick=guard(async()=>{const blob=await get('files',p.answerHash);if(!blob)throw Error('원본 파일을 확인해 주세요.');download(blob,title+' 공식 정답.pdf')});
     }else{
       const q=byNum.get(number),items=[...(notes.get(number)?.values()||[])];
@@ -82,7 +89,7 @@ export async function showResource(d,mode,open,initial=0){
       body.innerHTML='<label>문항 선택<select id="res-number">'+available.map(n=>'<option value="'+n+'" '+(n===number?'selected':'')+'>'+n+'번'+(notes.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
         (labels.length?'<p class="section-meta">'+esc(labels.join(' · '))+'</p>':'')+
         (q?'<article class="question-read"><h3>'+number+'번</h3>'+q.parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t,items.some(n=>n.originalRegions?.length))+'</div>').join('')+
-        '<ol>'+q.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol>'+(q.visual&&(d.hash||p?.pdfHash)?'<button id="res-figure">그림·표가 있는 원본 열기</button>':'')+'</article>':crop?.regions?.length?'<div class="crops" id="res-crop"></div>':crop?.text?'<p class="reading-note">'+esc(crop.text)+'</p>':'<p class="sub">문제 원문은 연결된 PDF에서 확인하세요.</p>')+
+        '<ol>'+q.parts.slice(3).map((t,i)=>t||items.find(n=>n.originalChoices?.[i])?.originalChoices[i]).map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol>'+(q.visual&&(d.hash||p?.pdfHash)?'<button id="res-figure">그림·표가 있는 원본 열기</button>':'')+'</article>':crop?.regions?.length?'<div class="crops" id="res-crop"></div>':crop?.text?'<p class="reading-note">'+esc(crop.text)+'</p>':'<p class="sub">문제 원문은 연결된 PDF에서 확인하세요.</p>')+
         readingHtml(readingAnswer(q,mapped.get(number),local?.solution?.answer,d.generatedItem),items,explanationState(index,d,group,local?.solution?.doc),{cards:true})+
         (gradeText?'<p>'+esc(gradeText)+'</p>':'')+
         '<div class="row"><button data-move="-1" '+(number<=1?'disabled':'')+'>이전 문항</button><button data-move="1" '+(number>=available.length?'disabled':'')+'>다음 문항</button></div>'+

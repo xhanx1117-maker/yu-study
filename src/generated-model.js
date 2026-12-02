@@ -1,3 +1,4 @@
+import {isPsatVerbal} from './psat-scope.js';
 const clean=s=>String(s||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'');
 export function reviewGenerated(n){
   if(!n||n.kind!=='mockQuestion'||!n.subjects||n.subjects.length!==1)return '원문 한 과목에서 출제한 문항을 선택하세요.';
@@ -7,7 +8,7 @@ export function reviewGenerated(n){
   if(n.subjects.includes('행정법')&&(!n.asOf||!n.sources?.length))return '행정법 문항은 확인한 법령·판례 출처와 기준일이 필요합니다.';
   return '';
 }
-export function selectGenerated(s,{subjects,per,unseen,excludePrinted,query='',difficulty='',theme='',weakTopics,examFamily},random=Math.random){
+export function selectGenerated(s,{subjects,per,unseen,excludePrinted,query='',difficulty='',theme='',weakTopics,examFamily,exam},random=Math.random){
   const docs=new Map(s.documents.map(d=>[d.id,d])),known=new Map(s.documents.filter(d=>d.generatedItem).map(d=>[d.generatedItem.noteId,d]));
   const attempted=new Set(),recent=new Set();
   for(const a of s.sessions)if(a.grading?.confirmed||a.grading?.wrong?.length||Object.values(a.grading?.details||{}).some(v=>['정답','오답'].includes(v.state)))attempted.add(docs.get(a.doc)?.generatedItem?.noteId);
@@ -17,11 +18,17 @@ export function selectGenerated(s,{subjects,per,unseen,excludePrinted,query='',d
     if(Date.now()-Date.parse(w.created)<=30*86400000)recent.add(id);
     if(w.attempts.some(a=>a.confirmed||a.wrong.includes(i+1)))attempted.add(id);
   }
+  const papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const topics=new Map((s.bankTags||[]).map(t=>[t.id,t])),qs=new Map(s.questions.map(q=>[q.id,q])),pool=new Map();
   for(const n of s.studyNotes||[]){
     if(n.hiddenAt||!n.verified||reviewGenerated(n)||known.get(n.id)?.deleted||unseen&&attempted.has(n.id)||excludePrinted&&recent.has(n.id))continue;
     const subject=n.subjects[0];if(!subjects.includes(subject))continue;
     const refs=[...(n.officialIds||[]),...n.questionIds],tags=refs.map(id=>topics.get(id)).filter(Boolean);
+    const psatSources=refs.map(id=>{
+      const d=docs.get(qs.get(id)?.doc||id.split('#')[0]);
+      return papers.get(d?.officialPaperId)||d||papers.get(id.split('-Q')[0]);
+    }).filter(isPsatVerbal);
+    if(psatSources.length?!psatSources.some(p=>p.exam===exam):isPsatVerbal({exam}))continue;
     if(weakTopics&&!tags.some(t=>weakTopics.has(t.theme)||weakTopics.has(t.concept))&&!refs.some(id=>weakTopics.has(qs.get(id)?.theme)))continue;
     if(examFamily&&!tags.some(t=>(s.officialPapers||[]).some(p=>p.id===t.paperId&&p.exam.includes(examFamily))))continue;
     if(difficulty&&!tags.some(t=>t.difficulty===difficulty)||theme&&!refs.some(id=>qs.get(id)?.theme===theme)&&!tags.some(t=>t.theme===theme))continue;

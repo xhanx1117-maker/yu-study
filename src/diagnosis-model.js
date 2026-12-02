@@ -1,3 +1,4 @@
+import {isPsatVerbal} from './psat-scope.js';
 import {subjects as studySubjects} from './model.js';
 import {studyDay,validDay} from './study-events.js';
 
@@ -56,7 +57,7 @@ export function diagnosisIndex(s,notebook,resources){
     return concept?[main,unit(subject,theme,concept)]:[main];
   }
   for(const t of tags.values()){
-    const p=papers.get(t.paperId);if(!p||p.subject!==t.subject)continue;
+    const p=papers.get(t.paperId);if(!p||p.subject!==t.subject||isPsatVerbal(p))continue;
     for(const g of levels(t.subject,t.theme,t.concept)){
       g.sources.add(t.group||t.id);g.editions.add(p.examId||p.id);g.linked.add(t.group?t.subject+'|'+t.group:t.id);
     }
@@ -66,7 +67,9 @@ export function diagnosisIndex(s,notebook,resources){
     if(references.has(id))return references.get(id);
     const d=notebook.docs.get(doc);if(!d||d.deleted)return null;
     if(!paperByDoc.has(doc))paperByDoc.set(doc,resources?.paperFor(d)?.id||d.officialPaperId||'');
-    const paper=paperByDoc.get(doc),official=paper&&paper+'-Q'+n,t=tags.get(official),q=questions.get(id);
+    const paper=paperByDoc.get(doc);
+    if(isPsatVerbal(d)||isPsatVerbal(papers.get(paper))){references.set(id,null);return null}
+    const official=paper&&paper+'-Q'+n,t=tags.get(official),q=questions.get(id);
     const key=t?.group?d.subject+'|'+t.group:official||id,groups=levels(d.subject,validTheme(q?.theme,d.subject)||t?.theme,t?.concept);
     for(const g of groups)g.linked.add(key);
     const value={id,key,subject:d.subject,groups};references.set(id,value);return value;

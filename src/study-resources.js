@@ -137,6 +137,7 @@ export function answerCoverage(rows){
     else if(!q.answer||q.status==='미확보')count.missing++;
     else if(q.status==='공개 정답')count.final++;
     else if(q.status==='가답안')count.preliminary++;
+    else if(q.status==='사이트 수록 정답')count.site=(count.site||0)+1;
     else count.review++;
   }
   return count;

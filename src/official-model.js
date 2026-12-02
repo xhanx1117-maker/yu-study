@@ -27,7 +27,7 @@ export function checkQuestions(paper, rows) {
     if (!q || !Number.isInteger(q.number) || q.number < 1 || q.number > paper.count ||
       q.id !== paper.id + '-Q' + q.number || numbers.has(q.number) ||
       !Array.isArray(q.parts) || q.parts.length !== 8 || !q.parts.every(v => text(v, 100000)) ||
-      !['공개 정답','검토 필요','가답안','미확보'].includes(q.status) ||
+      !(['공개 정답','검토 필요','가답안','미확보'].includes(q.status)||paper.track==='psat-verbal'&&q.status==='사이트 수록 정답') ||
       !text(q.answer, 100) || !text(q.source, 100) || !text(q.group, 100) ||
       !Array.isArray(q.warnings) || !q.warnings.every(v => text(v, 100))) fail();
     numbers.add(q.number);

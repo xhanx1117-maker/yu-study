@@ -1,8 +1,9 @@
+import {isPsatVerbal,inPracticeScope} from './psat-scope.js';
 import {tagIndex} from './topic-model.js';
 import {resourceIndex} from './study-resources.js';
 // A booklet question can occur in another form under a different number.
 export function contentKey(p,q){
-  return p.subject+'|'+(q.group?'group:'+q.group:'text:'+q.parts.join('|').normalize('NFKC').replace(/\s+/g,''));
+  return (isPsatVerbal(p)?'psat|':'')+p.subject+'|'+(q.group?'group:'+q.group:'text:'+q.parts.join('|').normalize('NFKC').replace(/\s+/g,''));
 }
 
 export function attemptEvidence(s,resources){
@@ -28,11 +29,11 @@ export async function selectMock(s,filters,read,progress=()=>{},random=Math.rand
   const resources=filters.resources||resourceIndex(s);
   const evidence=attemptEvidence(s,resources),blocked=new Set(),candidates=new Map(),trend=new Map(),seenTrend=new Set();
   const papers=s.officialPapers||[];
-  const wanted=p=>subjects.includes(p.subject)&&(!exam||p.exam===exam)&&(!filters.examFamily||p.exam?.includes(filters.examFamily))&&p.year>=from&&p.year<=to&&p.pdfHash;
+  const wanted=p=>inPracticeScope(p,exam)&&subjects.includes(p.subject)&&(!exam||p.exam===exam)&&(!filters.examFamily||p.exam?.includes(filters.examFamily))&&p.year>=from&&p.year<=to&&p.pdfHash;
   const norm=v=>v.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'');
   const needle=norm(query||''),tagFor=tagIndex(s);
   const knownPapers=new Set([...evidence.done,...evidence.printed].map(id=>id.slice(0,id.lastIndexOf('-Q'))));
-  const examined=papers.filter(p=>wanted(p)||knownPapers.has(p.id));
+  const examined=papers.filter(p=>wanted(p)||inPracticeScope(p,exam)&&knownPapers.has(p.id));
   for(const [i,p] of examined.entries()){
     progress(i+1,examined.length);const rows=await read(p),d=resources.originalFor(p);
     const candidate=wanted(p)&&(d||!resources.trashedPapers.has(p.id));

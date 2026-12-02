@@ -107,6 +107,12 @@ export function mountBank(app,archive,{openReader,refresh,back}) {
     const field=e.target,file=field.files[0];if(!file)return;
     field.disabled=true;progress.textContent='파일 목록 확인 중…';
     try{
+      const {readPsatPackage,showPsatPreview}=await import('./psat-package.js');
+      const plan=await readPsatPackage(file);
+      if(plan){
+        if(!app.contains(progress))return;
+        return await showPsatPreview(plan,async()=>{document.querySelector('#modal').close();await refresh()});
+      }
       const result=await importBank(file,(n,total)=>{progress.textContent=n+' / '+total+'책형 저장 중'});
       if(app.contains(progress))await refresh();
       notice('문제은행 '+result.added+'책형 등록 · 기존 '+result.existing+'책형');

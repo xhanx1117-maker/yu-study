@@ -25,6 +25,14 @@ export async function importMenu({refresh,restore,manual},initialFiles){
   }
   async function choose(inputs){
     if(!inputs?.length)return;
+    if(!job&&inputs.length===1&&/\.zip$/i.test(inputs[0].name)){
+      const {readPsatPackage,showPsatPreview}=await import('./psat-package.js');
+      const plan=await readPsatPackage(inputs[0]);
+      if(plan){
+        if(!dialog.open)return;
+        return showPsatPreview(plan,async()=>{changed=true;dialog.close()});
+      }
+    }
     await running(async()=>{
       progressView('ZIP 목록 읽는 중');
       const input=await discover(inputs);

@@ -1,10 +1,11 @@
+import {inPracticeScope} from './psat-scope.js';
 import {materialKind} from './materials.js';
 import {regionRecord} from './region-records.js';
 import {attemptEvidence} from './mock-model.js';
 
 // Only selectable original regions can be printed; one source question may have several booklet IDs.
 export async function localPractice(s,f,loadRegions,progress=()=>{},random=Math.random){
-  const paperDocs=s.documents.filter(d=>!d.deleted&&!d.generatedItem&&materialKind(d)==='문제지'&&f.subjects.includes(d.subject)&&
+  const paperDocs=s.documents.filter(d=>!d.deleted&&!d.generatedItem&&inPracticeScope(d,f.exam)&&inPracticeScope(f.resources?.paperFor?.(d),f.exam)&&materialKind(d)==='문제지'&&f.subjects.includes(d.subject)&&
     !f.resources?.aliases.has(d.id)&&(!f.exam||d.exam===f.exam)&&(!f.examFamily||d.exam?.includes(f.examFamily))&&(!f.from||String(d.year||'')>=f.from)&&(!f.to||String(d.year||'')<=f.to));
   const qs=new Map(s.questions.map(q=>[q.id,q])),tags=new Map((s.bankTags||[]).map(t=>[t.id,t]));
   const {done,printed}=attemptEvidence(s,f.resources),pools=new Map();

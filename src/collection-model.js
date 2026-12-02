@@ -1,3 +1,4 @@
+import {isPsatVerbal} from './psat-scope.js';
 import {identity,conflict,labeledExamYears} from './exam-identity.js';
 import {themes} from './model.js';
 import {materialKind} from './materials.js';
@@ -141,6 +142,7 @@ export function filterCollection(index,f,catalog){
   const printQuality=r=>(r.ready==='ready'?4:r.ready==='region'?2:0)+(r.answer==='공개 정답'?1:0);
   let unknownYear=0,collapsed=0;
   for(const r of index.rows){
+    if((isPsatVerbal(r.paper)||isPsatVerbal(r.doc)||isPsatVerbal(r))&&!exams.has(r.exam))continue;
     if(r.subject!==f.subject||f.source==='bank'&&!r.bank||f.source==='library'&&!r.library||exams.size&&!exams.has(r.exam)||
       f.unseen&&r.done||f.unprinted&&r.printed||needle&&!r.searchText.includes(needle))continue;
     const year=r.years[f.yearBasis];

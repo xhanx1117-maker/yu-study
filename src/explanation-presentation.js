@@ -39,7 +39,7 @@ export function explanationBlocks(note, question, {includeStem = false, grade = 
     {kind:'concept',text:v.title},{kind:'label',text:'정답 근거'},{kind:'body',text:v.body});
   if(v.options.length)blocks.push({kind:'label',text:'선지별 해설'});
   for (const o of v.options) {
-    const choice = question?.parts?.[o.number + 2];
+    const choice = question?.parts?.[o.number + 2] || note.originalChoices?.[o.number - 1];
     blocks.push({kind:'choice',text:[o.number+'번 선지',o.ox,choice].filter(Boolean).join(' · ')},{kind:'reason',text:o.reason});
   }
   if(v.takeaway)blocks.push({kind:'label',text:'핵심 정리'},{kind:'body',text:v.takeaway});

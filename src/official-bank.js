@@ -78,46 +78,66 @@ function linkOfficialAnswer(s,doc,paper){
 }
 
 export async function registerBankPapers(papers,signal) {
-  const ids = new Map();
-  if (!papers.length) return ids;
+  if (!papers.length) return new Map();
+  let ids;
   const {proofKeys} = await import('./resource-store.js');
   const proofs = await proofKeys();
-  await change(s => {
+  await change(s=>{
     signal?.throwIfAborted();
-    const resources = resourceIndex(s,proofs);
-    const claimed = new Map(s.documents.filter(d => d.officialPaperId).map(d => [d.officialPaperId,d]));
-    for (const snapshot of papers) {
-      const paper = resources.byPaper.get(snapshot.id);
-      if (!paper || paper.contentHash !== snapshot.contentHash || paper.pdfHash !== snapshot.pdfHash)
-        throw Error('문제은행이 변경되었습니다. 문항을 다시 확인하세요.');
-      if (!paper.pdfHash) throw Error(paper.title+' · 이 책형의 원본 문제지 PDF가 없습니다.');
-      if (ids.has(paper.id)) continue;
-
-      let doc = resources.originalFor(paper);
-      if (doc) {
-        doc.officialPaperId = paper.id;
-        if (!doc.countLocked && !doc.countKnown) doc.count = Math.max(doc.count,paper.count);
-      } else {
-        const caption = [paper.title,paper.form && paper.form+'책형'].filter(Boolean).join(' · ');
-        if (resources.trashedPapers.has(paper.id) || claimed.get(paper.id)?.deleted)
-          throw Error(caption+' · 자료실 휴지통에서 이 시험지를 복구한 뒤 다시 여세요.');
-        if (claimed.has(paper.id))
-          throw Error(caption+' · 자료실에서 ‘'+claimed.get(paper.id).title+'’의 과목·시험 정보와 문항 수를 확인하세요.');
-
-        // The catalog names the PDF for this exam, subject and booklet. Share its
-        // immutable bytes, but never take the study ID or crops of an unrelated card.
-        const id = crypto.randomUUID(), session = crypto.randomUUID(), created = new Date().toISOString();
-        doc = {id,session,created,hash:paper.pdfHash,officialPaperId:paper.id,title:paper.title,
-          subject:paper.subject,exam:paper.exam,year:paper.year,form:paper.form,count:paper.count,
-          filename:paper.title+' '+paper.form+'.pdf',type:'기출문제지',classificationLocked:true,countLocked:true,favorite:false};
-        s.documents.push(doc);
-        s.sessions.push({id:session,doc:id,date:created});
-        if (!s.examTypes.includes(paper.exam)) s.examTypes.push(paper.exam);
-      }
-      linkOfficialAnswer(s,doc,paper);
-      ids.set(paper.id,doc.id);
-    }
+    ids=registerCatalogDocuments(s,papers,proofs);
   });
+  return ids;
+}
+
+export function registerCatalogDocuments(s,papers,proofs,questionRows){
+  const ids=new Map();
+  const resources = resourceIndex(s,proofs);
+  const claimed = new Map(s.documents.filter(d => d.officialPaperId).map(d => [d.officialPaperId,d]));
+  for (const snapshot of papers) {
+    const paper = resources.byPaper.get(snapshot.id);
+    if (!paper || paper.contentHash !== snapshot.contentHash || paper.pdfHash !== snapshot.pdfHash)
+      throw Error('문제은행이 변경되었습니다. 문항을 다시 확인하세요.');
+    if (!paper.pdfHash) throw Error(paper.title+' · 이 책형의 원본 문제지 PDF가 없습니다.');
+    if (ids.has(paper.id)) continue;
+
+    let doc = resources.originalFor(paper);
+    if (doc) {
+      doc.officialPaperId = paper.id;
+      if (!doc.countLocked && !doc.countKnown) doc.count = Math.max(doc.count,paper.count);
+    } else {
+      const caption = [paper.title,paper.form && paper.form+'책형'].filter(Boolean).join(' · ');
+      if (resources.trashedPapers.has(paper.id) || claimed.get(paper.id)?.deleted)
+        throw Error(caption+' · 자료실 휴지통에서 이 시험지를 복구한 뒤 다시 여세요.');
+      if (claimed.has(paper.id))
+        throw Error(caption+' · 자료실에서 ‘'+claimed.get(paper.id).title+'’의 과목·시험 정보와 문항 수를 확인하세요.');
+
+      // The catalog names the PDF for this exam, subject and booklet. Share its
+      // immutable bytes, but never take the study ID or crops of an unrelated card.
+      const id = crypto.randomUUID(), session = crypto.randomUUID(), created = new Date().toISOString();
+      doc = {id,session,created,hash:paper.pdfHash,officialPaperId:paper.id,title:paper.title,
+        subject:paper.subject,exam:paper.exam,year:paper.year,form:paper.form,count:paper.count,
+        filename:paper.title+' '+paper.form+'.pdf',type:'기출문제지',classificationLocked:true,countLocked:true,favorite:false};
+      s.documents.push(doc);
+      s.sessions.push({id:session,doc:id,date:created});
+      if (!s.examTypes.includes(paper.exam)) s.examTypes.push(paper.exam);
+    }
+    if(paper.track==='psat-verbal'){
+      Object.assign(doc,{track:paper.track,section:paper.section});
+      if(paper.date&&!doc.date)doc.date=paper.date;
+      if(paper.agency&&!doc.agency)doc.agency=paper.agency;
+      const rows=questionRows?.get(paper.id);
+      if(rows){
+        const regionMap=doc.detected??={};
+        for(const q of rows){
+          const current=regionMap[q.number],regions=q.reviewedRegions||q.originalRegions;
+          if(regions?.length&&(!current||current.psatAuto&&q.reviewedRegions))regionMap[q.number]={regions,text:q.parts.filter(Boolean).join('\n'),psatAuto:!q.reviewedRegions};
+        }
+        if(rows.every(q=>regionMap[q.number]?.regions?.length))doc.scanned=true;
+      }
+    }
+    linkOfficialAnswer(s,doc,paper);
+    ids.set(paper.id,doc.id);
+  }
   return ids;
 }
 
