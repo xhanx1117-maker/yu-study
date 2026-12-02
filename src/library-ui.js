@@ -8,7 +8,7 @@ import {paperDisplayTitle} from './library-labels.js';
 import {change,get,state} from './db.js';
 import {searchKey,bindSearch} from './search.js';
 import {esc,action,options,modal,notice,guard} from './ui.js';
-import {commonExams} from './exam-catalog.js';
+import {commonExams,studyStats} from './exam-catalog.js';
 import {changeDocumentSubject} from './notebook-model.js';
 import {download} from './backup.js';
 import {makeZip} from './archive-zip.js';
