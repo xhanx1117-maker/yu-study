@@ -55,23 +55,22 @@ try{
   const nav=n=>page.locator('[data-menu="'+n+'"]').click();
   await nav(1);await page.locator('[data-lib-sub="행정학"]').click();
   await page.locator('.library-filters>summary').click();
+  assert.equal(await page.locator('#lib-from,#lib-until').count(),0);
   await page.locator('#lib-grade').selectOption('9급');
-  await page.locator('#lib-from').fill('2026-04-01');await page.locator('#lib-until').fill('2026-05-31');
   await page.locator('#lib-question').fill('가상 조건');
   await page.locator('#library-question-form details>summary').click();
   for(const theme of ['red','blue'])await page.locator('#library-question-form [value="'+theme+'"]').check();
   await page.locator('#library-question-form button[type="submit"]').click();
   const count=label=>page.waitForFunction(label=>document.querySelector('#library-result-count')?.textContent.split('  |  ').at(-1)===label,label);
-  await count('61건 · 1 / 2쪽');
+  await count('64건 · 1 / 2쪽');
   const first=await page.locator('#library-results [data-card]').evaluateAll(nodes=>nodes.map(n=>n.dataset.card));
-  await page.locator('#list-next').click();await count('61건 · 2 / 2쪽');
+  await page.locator('#list-next').click();await count('64건 · 2 / 2쪽');
   const second=await page.locator('#library-results [data-card]').evaluateAll(nodes=>nodes.map(n=>n.dataset.card));
-  assert.deepEqual([...first,...second].sort(),['official',...Array.from({length:60},(_,i)=>'sample-'+String(i).padStart(2,'0'))].sort());
+  assert.deepEqual([...first,...second].sort(),['official','too-early','too-late','no-date',...Array.from({length:60},(_,i)=>'sample-'+String(i).padStart(2,'0'))].sort());
   await page.evaluate(()=>window.scrollTo(0,1700));
   const y=await page.evaluate(()=>window.scrollY);assert.ok(y>1000,'fixture must scroll');
-  await nav(2);await page.locator('#edit-notebook').waitFor();await nav(1);await count('61건 · 2 / 2쪽');
+  await nav(2);await page.locator('#edit-notebook').waitFor();await nav(1);await count('64건 · 2 / 2쪽');
   assert.equal(await page.locator('#lib-grade').inputValue(),'9급');
-  assert.equal(await page.locator('#lib-from').inputValue(),'2026-04-01');assert.equal(await page.locator('#lib-until').inputValue(),'2026-05-31');
   assert.equal(await page.locator('#lib-question').inputValue(),'가상 조건');
   const after=await page.evaluate(()=>window.scrollY);
   assert.equal(await page.locator('#lib-theme-count').textContent(),'2');
@@ -80,7 +79,7 @@ try{
   assert.deepEqual(await page.locator('#library-question-form input:checked').evaluateAll(nodes=>nodes.map(n=>n.value)),['red','blue']);
   const paper=page.locator('[data-doc="sample-58"]');await paper.scrollIntoViewIfNeeded();
   const beforeReader=await page.evaluate(()=>window.scrollY);await paper.click();
-  await page.locator('.paper canvas').waitFor();await page.locator('#view-back').click();await count('61건 · 2 / 2쪽');
+  await page.locator('.paper canvas').waitFor();await page.locator('#view-back').click();await count('64건 · 2 / 2쪽');
   const afterReader=await page.evaluate(()=>window.scrollY);
   assert.ok(Math.abs(beforeReader-afterReader)<=4,'reader returned to '+afterReader+' vs '+beforeReader);
   await page.locator('#query').fill('공식연습');await count('1건');
@@ -94,5 +93,5 @@ try{
   assert.equal(await page.locator('#library-question-form input:checked').count(),0);
   assert.ok(Math.abs(after-y)<=4,'restored scroll '+after+' vs '+y);
   assert.deepEqual(errors,[]);
-  console.log('Library grade, inclusive dates, option and stem search, multi-theme filtering, hit links, pagination, tab scroll restoration and reset passed.');
+  console.log('Library grade, preserved dates without date filters, option and stem search, multi-theme filtering, hit links, pagination, tab scroll restoration and reset passed.');
 }finally{await context?.close();await new Promise(resolve=>server.close(resolve))}

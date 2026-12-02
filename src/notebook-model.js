@@ -1,10 +1,24 @@
 import {subjects, themes} from './model.js';
 
 import {searchKey} from './search.js';
+import {wrongPeriods,wrongEventTime} from './workbook-selection.js';
 
 export const statuses = ['미복습', '복습 필요', '부분 이해', '숙지 완료'];
-export const orders = {recent:'최근 오답순', year:'연도순', theme:'테마 번호순', repeated:'오답 횟수순'};
-export const emptyFilters = () => ({subject:'', year:'', exam:'', book:'', part:'', chapter:'', themeIds:[], kind:'', status:'', search:'', sort:'recent'});
+export const orders = {recent:'최근 오답순', oldest:'오래된 오답순', repeated:'반복 횟수순', year:'시험 연도순', theme:'교재 테마순'};
+export const emptyFilters = () => ({subject:'', year:'', exam:'', book:'', part:'', chapter:'', themeIds:[], kind:'', status:'', search:'', sort:'recent', period:'전체 기간', start:'', end:'', facet:null});
+
+// Only an explicitly opened summary facet may narrow the list by old classification fields.
+export function notebookFilters(saved={}){
+  const f=emptyFilters();
+  for(const k of ['subject','year','part','chapter','search','start','end'])if(typeof saved[k]==='string')f[k]=saved[k];
+  if(f.subject&&!subjects.includes(f.subject))f.subject='';
+  if(Array.isArray(saved.themeIds))f.themeIds=[...new Set(saved.themeIds.filter(id=>typeof id==='string'))];
+  if(Object.hasOwn(orders,saved.sort))f.sort=saved.sort;
+  if(wrongPeriods.includes(saved.period))f.period=saved.period;
+  const facet=saved.facet;
+  if(facet&&['kind','book'].includes(facet.type)&&typeof facet.value==='string'&&facet.value)f.facet={type:facet.type,value:facet.value};
+  return f;
+}
 
 function rowText({question,doc,linked}) {
   const detected = doc.detected?.[question.number]?.text;
@@ -27,7 +41,7 @@ export function notebookIndex(archive, {searchable=false}={}) {
     if (!events?.length || !doc || doc.deleted) continue;
     const linked = [...new Set([question.theme, ...(question.secondary||[])])].map(id => themeMap.get(id))
       .filter(t => t && t.subject === doc.subject);
-    const latest = events.reduce((date, event) => (event.date || '') > date ? event.date : date, '');
+    const latest = events.reduce((date, event) => wrongEventTime(event.date) > wrongEventTime(date) ? event.date : date, '');
     const row = {id:question.id, question, doc, events, latest, count:events.length, linked};
     if (searchable) row.searchText = rowText(row);
     rows.push(row);
@@ -39,7 +53,8 @@ const collator = new Intl.Collator('ko', {numeric:true});
 function themeNumber(row) { return String(row.linked[0]?.number ?? row.linked[0]?.title ?? '\uffff'); }
 export function sortRows(rows, order) {
   const compare = {
-    recent:(a,b) => b.latest.localeCompare(a.latest),
+    recent:(a,b) => wrongEventTime(b.latest)-wrongEventTime(a.latest),
+    oldest:(a,b) => wrongEventTime(a.latest)-wrongEventTime(b.latest),
     year:(a,b) => collator.compare(String(b.doc.year || ''), String(a.doc.year || '')),
     theme:(a,b) => collator.compare(themeNumber(a), themeNumber(b)),
     repeated:(a,b) => b.count - a.count,

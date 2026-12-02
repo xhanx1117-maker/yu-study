@@ -14,7 +14,7 @@ export function printSettings(input={}) {
   }
   if(Object.hasOwn(layouts,input?.mode))result.mode=input.mode;
   if(input?.orientation==='landscape')result.orientation='landscape';
-  if(['current','recent','year','theme','repeated'].includes(input?.order))result.order=input.order;
+  if(['current','recent','oldest','year','theme','repeated'].includes(input?.order))result.order=input.order;
   for(const [key,min,max] of [['scale',50,150],['margin',5,24],['gap',1,15]]){
     const value=Number(input?.[key]);
     if(Number.isFinite(value)&&value>=min&&value<=max)result[key]=value;

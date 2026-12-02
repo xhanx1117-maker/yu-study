@@ -3,7 +3,7 @@ import {change} from './db.js';
 import {logOutput} from './output-log.js';
 import {download} from './backup.js';
 import {$,esc,on,modal,notice,markModalSaved} from './ui.js';
-import {orders} from './notebook-model.js';
+import {orders,sortRows} from './notebook-model.js';
 import {printSettings,layouts} from './workbook-layout.js';
 import {prepareWorkbook,renderArea} from './workbook-source.js';
 import {writeWorkbook} from './export.js';
@@ -33,10 +33,10 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     filters.chapter?themes.find(t=>t.chapterId===filters.chapter)?.chapterTitle:
     filters.part?themes.find(t=>t.partId===filters.part)?.partTitle:'';
   const title=customTitle||[filters.subject||subjects.join('·'),group,'오답 문제집'].filter(Boolean).join(' · ');
-  const today=studyDay(new Date());
-  const periodControls=wrongPeriods?'<div class="print-grid"><label>오답 기록 기간 (한국시간)'+select('print-period',Object.fromEntries(periodChoices.map(p=>[p,p])),'전체 기간')+'</label>'+
+  const today=studyDay(new Date()),initialPeriod=periodChoices.includes(filters.period)?filters.period:'전체 기간';
+  const periodControls=wrongPeriods?'<div class="print-grid"><label>오답 기록 기간 (한국시간)'+select('print-period',Object.fromEntries(periodChoices.map(p=>[p,p])),initialPeriod)+'</label>'+
     '<label>같은 문항'+select('print-repeats',{once:'한 번만 출력',each:'오답 발생 회차별로 출력'},'once')+'</label></div>'+
-    '<div id="print-date-fields" hidden><div class="print-grid"><label>시작일<input type="date" id="print-start" value="'+today+'"></label><label>종료일<input type="date" id="print-end" value="'+today+'"></label></div></div>':'';
+    '<div id="print-date-fields" hidden><div class="print-grid"><label>시작일<input type="date" id="print-start" value="'+esc(filters.start||today)+'"></label><label>종료일<input type="date" id="print-end" value="'+esc(filters.end||today)+'"></label></div></div>':'';
   const section=modal('<h2>시험지형 PDF 출력</h2><p><strong>'+esc(title)+'</strong> · A4</p>'+periodControls+
     '<p id="print-count" role="status"></p>'+
     (excluded?'<small>정답·해설 등 다른 자료의 기존 오답 '+excluded+'문항은 본문에서 제외했습니다.</small>':'')+
@@ -50,9 +50,9 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   const dialog=$('#modal');
   let controller,proof,url,renderController,revision=0,index=1,readyFile;
   function updateSelection(){
-    let selection=rows,range=null;
+    let selection=rows,range=null,period='',occurrences=0,unique=0;
     if(wrongPeriods){
-      const period=$('#print-period',section).value;
+      period=$('#print-period',section).value;
       $('#print-date-fields',section).hidden=period!=='직접 기간 지정';
       try{
         range=wrongDateRange(period,$('#print-start',section).value,$('#print-end',section).value);
@@ -60,7 +60,11 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         targets=[];missing=[];
         $('#print-count',section).textContent=error.message;$('#make-proof',section).disabled=true;$('#print-missing',section).hidden=true;return;
       }
-      selection=datedNotebookRows(rows,range,$('#print-repeats',section).value==='each');
+      const matched=datedNotebookRows(rows,range,false);
+      occurrences=matched.reduce((n,r)=>n+(r.matchedEvents||r.events).length,0);
+      unique=new Set(matched.map(r=>workbookRowKey(r,resources,tags,false))).size;
+      selection=range?sortRows(matched,filters.sort):matched;
+      if($('#print-repeats',section).value==='each')selection=datedNotebookRows(selection,range,true);
     }
     targets=[];missing=[];
     const seen=new Map();
@@ -75,7 +79,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     const total=targets.length+missing.length;
     const skip=$('#skip-missing',section)?.checked;
     const shown=skip?targets.length:total;
-    $('#print-count',section).textContent=(range?range.join(' ~ ')+' · ':'')+'출력 대상 '+shown+'문항';
+    $('#print-count',section).textContent=(wrongPeriods?period+(range?' ('+range.join(' ~ ')+')':'')+' · 고유 '+unique+'문항 · 오답 발생 '+occurrences+'회 · ':'')+'출력 대상 '+shown+'문항';
     $('#print-missing',section).hidden=!missing.length;
     $('#missing-label',section).textContent=fixed?'문항 영역 확인 필요 · '+missing.length+'문항. 원본에서 영역을 지정한 뒤 이 권을 다시 여세요.':'영역 미지정 '+missing.length+'문항 제외';
     if(!fixed)$('#missing-examples',section).textContent=missing.slice(0,4).map(r=>r.doc.title+' '+r.question.number+'번').join(', ');

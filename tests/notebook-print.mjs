@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {notebookFilters} from '../src/notebook-model.js';
 import assert from 'node:assert/strict';
 import {wrongPeriods,wrongDateRange,datedNotebookRows,workbookRowKey} from '../src/workbook-selection.js';
 import {initial,record} from '../src/model.js';
@@ -55,4 +56,11 @@ test('worksheet keeps duplicated print serials on backup, maps regrades to sourc
   const merged=mergeWorksheets(saved,s.worksheets,new Map());checkWorksheets(merged,docs);
   assert.deepEqual(merged[0].refs,refs);assert.deepEqual(merged[0].attempts[0].wrong,[2]);
   assert.throws(()=>mergeWorksheets(merged,[{...w,refs:[refs[1],refs[0]]}],new Map()));
+});
+
+test('restored notebook ignores retired controls and keeps visible period and theme criteria',()=>{
+  const restored=notebookFilters({subject:'행정법',period:'최근 30일',sort:'oldest',themeIds:['t','t'],year:'2025',exam:'old',status:'미복습',kind:'repeated',book:'book'});
+  assert.deepEqual([restored.book,restored.kind,restored.status,restored.exam],['','','','']);
+  assert.deepEqual([restored.period,restored.sort,restored.year,...restored.themeIds],['최근 30일','oldest','2025','t']);
+  assert.deepEqual(notebookFilters({facet:{type:'kind',value:'repeated'}}).facet,{type:'kind',value:'repeated'});
 });

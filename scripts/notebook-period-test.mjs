@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir,mkdtemp} from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import {createRequire} from 'node:module';
 import {record} from '../src/model.js';
 import {fixture} from './workbook-fixture.mjs';
@@ -13,7 +14,7 @@ const server=testServer();let context;
 try{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
-  context=await engine.launchPersistentContext('',{headless:true,timezoneId:'America/Los_Angeles',viewport:{width:390,height:844},serviceWorkers:'block',
+  context=await engine.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'yu-notebook-period-')),{headless:true,timezoneId:'America/Los_Angeles',viewport:{width:390,height:844},serviceWorkers:'block',reducedMotion:'reduce',
     ...(engine===chromium?{executablePath:process.env.YU_BROWSER}:{})});
   const page=await context.newPage();page.setDefaultTimeout(25000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -49,13 +50,21 @@ try{
   await page.getByRole('button',{name:'오답노트',exact:true}).click();
   await page.locator('[data-subject="행정법"]').click();
   await page.locator('#filters > summary').click();
-  await page.locator('#f-exam').selectOption(doc.exam);
-  await page.locator('#f-book').selectOption('law-book');
+  assert.equal(await page.locator('#f-exam,#f-book,#f-kind,#f-status').count(),0);
   await page.locator('#f-year').selectOption('2025');
   await page.waitForFunction(()=>document.querySelectorAll('[data-q]').length===7);
   const click=id=>page.locator('#'+id).click(),select=(id,value)=>page.locator('#'+id).selectOption(value);
   const count=n=>page.waitForFunction(n=>document.getElementById('print-count')?.textContent.endsWith('출력 대상 '+n+'문항'),n);
-  await click('print');await count(7);
+  const listCount=n=>page.waitForFunction(n=>document.querySelectorAll('[data-q]').length===n,n);
+  await select('f-period','최근 30일');await listCount(2);
+  assert.match(await page.locator('.notebook-counts').textContent(),/기간 내 오답 4회.*고유 2문항.*누적 4회/);
+  await select('f-period','오늘');await listCount(1);
+  assert.match(await page.locator('[data-q="law#1"]').innerText(),/기간 내 2회 · 누적 3회/);
+  await select('f-period','직접 기간 지정');await page.locator('#f-start').fill('2026-12-01');await page.locator('#f-end').fill('2026-12-02');await listCount(2);
+  await select('f-period','최근 30일');await click('print');await count(2);
+  assert.equal(await page.locator('#print-period').inputValue(),'최근 30일');
+  assert.match(await page.locator('#print-count').textContent(),/고유 2문항 · 오답 발생 4회/);
+  await select('print-period','전체 기간');await count(7);
   assert.equal(await page.locator('#print-period option').count(),7);
   for(const [period,n] of [['오늘',1],['어제',2],['최근 7일',2],['최근 30일',2],['최근 3개월',2]]){
     await select('print-period',period);await count(n);
@@ -87,6 +96,17 @@ try{
   assert.equal(new Set(saved.worksheets[0].refs.map(r=>r.occurrence)).size,2);
   await select('print-repeats','once');await count(1);assert.equal(await page.locator('#pdfsave').count(),0);
   page.on('dialog',d=>d.accept());await page.locator('dialog form button').click();
+  await listCount(2);assert.equal(await page.locator('#f-period').inputValue(),'최근 30일');
+  await page.locator('[data-menu="1"]').click();await page.locator('[data-menu="2"]').click();await listCount(2);
+  assert.equal(await page.locator('#f-period').inputValue(),'최근 30일');assert.equal(await page.locator('#f-year').inputValue(),'2025');
+  if(process.env.YU_CAPTURE_DIR){
+    await mkdir(process.env.YU_CAPTURE_DIR,{recursive:true});
+    for(const [name,width,height] of [['iphone',390,844],['ipad',820,1180]]){
+      await page.setViewportSize({width,height});await page.emulateMedia({colorScheme:name==='iphone'?'light':'dark',reducedMotion:'reduce'});
+      await page.evaluate(async()=>{scrollTo(0,0);await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})));await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))});
+      await page.screenshot({path:path.join(process.env.YU_CAPTURE_DIR,'notebook-'+name+'.png')});
+    }
+  }
   await click('edit-notebook');await page.locator('[data-pick="law#2"]').check();
   await click('bulk-print');await count(1);await select('print-period','오늘');await count(0);
   await select('print-period','어제');await count(1);

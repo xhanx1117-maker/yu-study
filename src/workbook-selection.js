@@ -29,16 +29,31 @@ export function workbookRowKey(row,resources,tags,preserveSources){
   return row.id;
 }
 
+export function wrongEventTime(value){
+  const instant=value?.length===10?value+'T00:00:00+09:00':value;
+  return Date.parse(instant)||0;
+}
+
+function eventDay(event){
+  // A legacy local timestamp without an offset cannot be assigned a Korean day.
+  const value=event.date||'';
+  return validDay(value)?value:/(?:Z|[+-]\d\d:?\d\d)$/i.test(value)?studyDay(value):'';
+}
+
 export function datedNotebookRows(rows,range,repeat){
   if(!range&&!repeat)return rows;
   const picked=[];
   for(const row of rows){
+    const matching=[];
     for(const e of row.events){
-      // Legacy records without a known time zone have no comparable calendar day.
-      const day=validDay(e.date)?e.date:/(?:Z|[+-]\d\d:?\d\d)$/i.test(e.date||'')?studyDay(e.date):'';
+      const day=eventDay(e);
       if(range&&(!day||day<range[0]||day>range[1]))continue;
-      if(!repeat){picked.push(row);break}
-      picked.push({...row,printOccurrence:occurrenceId(e),wrongDay:day,wrongSession:e.session,latest:e.date||''});
+      if(repeat)picked.push({...row,printOccurrence:occurrenceId(e),wrongDay:day,wrongSession:e.session,latest:e.date||''});
+      else matching.push(e);
+    }
+    if(matching.length){
+      const last=matching.reduce((a,b)=>wrongEventTime(b.date)>wrongEventTime(a.date)?b:a);
+      picked.push({...row,matchedEvents:matching,latest:last.date});
     }
   }
   return picked;

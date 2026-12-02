@@ -61,7 +61,14 @@ try{
   await page.goto(origin+'/yu-study/');
   const click=id=>page.locator('#'+id).click(),close=async()=>{await page.locator('dialog form button').click();await page.locator('#modal').waitFor({state:'hidden'})};
   const nav=name=>page.getByRole('button',{name,exact:true}).click();
-  const tab=sub=>page.locator('[data-subject="'+sub+'"]').click();
+  // These print cases start with a fresh subject. Navigation itself preserves filters.
+  const tab=async sub=>{
+    await page.locator('[data-subject="'+sub+'"]').click();
+    const panel=page.locator('#filters'),open=await panel.evaluate(el=>el.open);
+    if(!open)await panel.locator(':scope > summary').click();
+    await click('f-clear');
+    if(!open)await panel.locator(':scope > summary').click();
+  };
   const hasCount=async(n)=>{await page.waitForFunction(n=>document.querySelectorAll('[data-q]').length===n,n)};
   const detail=async id=>{await page.locator('[data-detail="'+id+'"]').click();await page.locator('.detail-tools > summary').click()};
   const summary=async(sel)=>{const el=page.locator(sel);if(!(await el.evaluate(x=>x.open)))await el.locator('summary').first().click()};
@@ -119,10 +126,10 @@ try{
   await close();
   for(const [subject,n] of [['국어',2],['영어',1],['행정법',8],['행정학',1]])assert.equal(await page.locator('[data-subject="'+subject+'"] b').textContent(),String(n));
   await tab('행정학');await summary('#filters');assert.equal(await page.locator('[data-ft="case"]').count(),0);
-  await page.locator('#f-part').selectOption('part');await page.locator('#f-chapter').selectOption('chapter');await hasCount(1);
+  await summary('.theme-options');await page.locator('#f-part').selectOption('part');await page.locator('#f-chapter').selectOption('chapter');await hasCount(1);
   await nav('자료실');await page.locator('[data-doc="admin"]').click();await page.locator('[data-n="2"]').click();await click('save');
   await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장'));
-  await nav('오답노트');await tab('행정학');await hasCount(2);await summary('#filters');await page.locator('#f-kind').selectOption('unassigned');await hasCount(1);
+  await nav('오답노트');await tab('행정학');await summary('#filters');await click('f-clear');await hasCount(2);await summary('#group-panel');await page.locator('#group-type').selectOption('kind');await page.locator('[data-group="unassigned"]').click();await hasCount(1);
   await detail('admin#2');await page.locator('#qt').selectOption('public');await click('qsave');await hasCount(0);
   await click('f-clear');await hasCount(2);
   await tab('행정법');await summary('#group-panel');await page.locator('#group-type').selectOption('theme');

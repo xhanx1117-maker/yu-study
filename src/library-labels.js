@@ -1,3 +1,4 @@
+import {isPsatVerbal} from './psat-scope.js';
 import {compact,subjectName} from './exam-identity.js';
 
 const unsafeTitle=/^(?:과목|시험|연도|시행연도|시행일|자료 유형) 불일치$|^문제지·정답지 불일치$/u;
@@ -36,6 +37,7 @@ function displayExam(d,exam){
 }
 export function paperDisplayTitle(d){
   const original=String(d.title||d.filename||'');
+  if(isPsatVerbal(d))return original;
   const year=String(d.year||'');
   const exam=String(d.exam||'').trim(),subject=String(d.subject||'').trim();
   // Display only: the original filename and any saved title remain in management and search.
