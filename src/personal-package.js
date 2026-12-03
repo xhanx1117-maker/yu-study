@@ -1,4 +1,4 @@
-import {state,transaction,exclusive,get,hash} from './db.js';
+import {state,transaction,exclusive,get,hash,digestBytes} from './db.js';
 import {openZip} from './archive-zip.js';
 import {bankQuestions} from './official-bank.js';
 import {detachedFinalKey,sharedOriginal} from './official-corrections.js';
@@ -100,20 +100,39 @@ export async function inspectPersonalPackage(file,{signal,retryIds,progress=()=>
   const {batches:files,proofs}=await batchFiles(file),s=await state(),index=await resourcesFor(s),sourceFor=sourceLookup(s,index,proofs);
   const seen=new Set(),duplicates=new Set(),issues=[],retryable=new Set(),batches=[];
   const canonical=replacementKeys(s,index),allKeys=new Set(),present=new Map((s.studyNotes||[]).map(n=>[n.id,n]));
+  const encoder=new TextEncoder();
+  const issue=(id,error)=>{issues.push(label(id)+' · '+error.message);if(typeof id==='string')retryable.add(id)};
   for(const [i,batch] of files.entries()){
     signal?.throwIfAborted();progress(i,files.length,batch.name);
-    const rows=await batch.load(),prepared=[];
+    const rows=await batch.load(),prepared=[],pending=[];
+    // Keep source checks in booklet order. Only independent SHA-256 operations
+    // run together, so the browser need not deliver one crypto callback per turn.
+    async function finishIds(){
+      if(!pending.length)return;
+      const ids=await Promise.allSettled(pending.map(async ({note,guard})=>{
+        const input=JSON.stringify([note,guard.bank||'',guard.contentHash||guard.localHash]);
+        return digestBytes(encoder.encode(input));
+      }));
+      signal?.throwIfAborted();
+      for(const [j,result] of ids.entries()){
+        const row=pending[j];
+        if(result.status==='rejected'){issue(row.id,result.reason);continue}
+        row.note.id=result.value;prepared.push(row);allKeys.add(row.key);
+      }
+      pending.length=0;
+    }
     for(const item of rows){
       signal?.throwIfAborted();const id=item?.questionIds?.[0],key=canonical(id);
       if(seen.has(key)){duplicates.add(key);if(!retryIds||retryIds.has(id))issues.push(label(id)+' · 같은 패키지에 문항 중복');continue}
       seen.add(key);
       if(retryIds&&!retryIds.has(id))continue;
       try{
-        const source=await sourceFor(id,item);const content=boundExplanation(item,source);
-        const noteId=await hash(new Blob([JSON.stringify([content,source.guard.bank||'',source.guard.contentHash||source.guard.localHash])]));
-        prepared.push({key,id,onlyIfMissing:item.onlyIfMissing===true,note:{...content,id:noteId},guard:source.guard});allKeys.add(key);
-      }catch(e){issues.push(label(id)+' · '+e.message);if(typeof id==='string')retryable.add(id)}
+        const source=await sourceFor(id,item),note=boundExplanation(item,source);
+        pending.push({key,id,onlyIfMissing:item.onlyIfMissing===true,note,guard:source.guard});
+      }catch(e){issue(id,e)}
+      if(pending.length===8)await finishIds();
     }
+    await finishIds();
     batches.push(prepared);await later();
   }
   let added=0,duplicate=0,changed=0;

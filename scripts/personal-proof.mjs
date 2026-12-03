@@ -59,6 +59,11 @@ try{
     await undoLastReplacement();await undoLastReplacement();const restored=await db.state();validate(restored);
     const supplement=new File([encode(rows.map(q=>({...item(q),onlyIfMissing:true})))],'supplement.json');
     const supplementalPlan=await inspectPersonalPackage(supplement);
+    for(const {note,guard} of supplementalPlan.batches.flat()){
+      const {id,...content}=note;
+      const oldInput=JSON.stringify([content,guard.bank||'',guard.contentHash||guard.localHash]);
+      if(id!==await db.hash(new Blob([oldInput])))throw Error('기존 설치본의 해설 식별자와 다릅니다.');
+    }
     const badRow={...item(rows[1]),answer:'2',onlyIfMissing:true};
     const badFile=new File([encode([item(rows[0]),badRow])],'needs-review.json');
     const failed=await inspectPersonalPackage(badFile);
