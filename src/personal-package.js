@@ -7,7 +7,7 @@ import {resourcesFor,proofKeys} from './resource-store.js';
 import {resourceIndex} from './study-resources.js';
 import {materialIndex} from './materials.js';
 import {localAnswers} from './reading-answers.js';
-import {fireFinalRow} from './fire-final-key.js';
+import {heldFinalRow} from './held-final-keys.js';
 import {regionRecord} from './region-records.js';
 import {captureEdits,markEdits} from './replica.js';
 import {packageItems,boundExplanation,replacementKeys,retiredNotes,sharedDirectionFrom} from './personal-model.js';
@@ -88,11 +88,11 @@ function sourceLookup(s,index,proofs){
     const group=groups.groups.get(doc.id),keyFile=group?.answers[0];
     const key=answers.get(question.number);
     const record=localRecord(doc,question,externalRegions);
-    const final=item.onlyIfMissing===true&&fireFinalRow(doc,group);
+    const final=item.onlyIfMissing===true&&heldFinalRow(doc,group);
     if(final&&item.answerPdfHash===final.hash&&record.text&&await matchesFile(doc.hash)&&await matchesFinalKey(final.hash,true)){
       return {id,paperId:doc.id,number:question.number,form:doc.form||'',subject:doc.subject,text:record.text,sourceFileHash:doc.hash,
         answer:final.answers[question.number-1],answerStatus:'공식 최종 정답',guard:{doc:doc.id,localHash:doc.hash,form:doc.form||'',
-          subject:doc.subject,text:record.text,externalRegions:doc.externalRegions?regionKey(doc):null,fireFinal:final.hash,key:keyFile?.hash||''}};
+          subject:doc.subject,text:record.text,externalRegions:doc.externalRegions?regionKey(doc):null,heldFinal:final.hash,key:keyFile?.hash||''}};
     }
     if(!key||!record.text||!keyFile||item.answerPdfHash&&item.answerPdfHash!==keyFile.hash||
       !await matchesFile(doc.hash)||!await matchesFile(keyFile.hash))return;
@@ -193,7 +193,7 @@ function assertCurrent(s,index,row,regions){
       (p.answerHash||'')!==g.answerHash||p.form!==g.form||p.subject!==g.subject||doc&&index.paperFor(doc)?.id!==p.id)throw Error('공식 원문·책형 또는 정답 판본이 변경되었습니다.');
   }else{
     const group=materialIndex(s.documents).groups.get(doc.id),key=group?.answers[0];
-    const sameKey=g.fireFinal?fireFinalRow(doc,group)?.hash===g.fireFinal&&(key?.hash||'')===g.key:
+    const sameKey=g.heldFinal?heldFinalRow(doc,group)?.hash===g.heldFinal&&(key?.hash||'')===g.key:
        !group?.status.answers.needsReview&&group?.answers.length===1&&key.hash===g.key&&key.authority==='공식'&&key.answerEdition==='최종';
     if(index.paperFor(doc)||index.holds.has(doc.id)||doc.subject!==g.subject||(doc.form||'')!==g.form||
        Boolean(doc.externalRegions)!==Boolean(g.externalRegions)||localRecord(doc,q,regions.get(g.externalRegions)).text!==g.text||

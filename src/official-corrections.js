@@ -1,5 +1,6 @@
 import {publishedSupplementRows,staleSupplementSummary,juneReviewedEnglishKey} from './official-supplement.js';
 import {local2019KoreanFinal,local2021KoreanNoAnswer} from './official-korean-key.js';
+import {partitionContentHash} from './official-law-partition.js';
 
 // Published final table for the June 21 exam, page 3, row 35 (booklet B).
 // https://gongmuwon.gosi.kr/oprut/EvmArPrblmCransGdDtl.do?bbsId=BBSMSTR_000000000138&pstId=4742
@@ -55,6 +56,7 @@ export function withPublishedAnswers(paper, rows) {
 }
 
 export function currentAnswerSummary(summary) {
+  if(summary.hash===partitionContentHash)return summary.final===20;
   return (!local2025.has(summary.hash) || summary.final === 20)&&!staleSupplementSummary(summary);
 }
 

@@ -3,7 +3,7 @@ import {answerLines} from './answer-lines.js';
 import {answerLabel} from './materials.js';
 import {identity,conflict,subjectName} from './exam-identity.js';
 import {noteAnswer} from './explanation-presentation.js';
-import {fireFinalRow} from './fire-final-key.js';
+import {heldFinalRow} from './held-final-keys.js';
 
 const pending=new Map();
 async function mappedAnswers(key,count){
@@ -20,7 +20,7 @@ async function mappedAnswers(key,count){
 }
 export async function localAnswers(doc,group){
   const key=group?.answers?.length===1&&group.answers[0];
-  const final=key&&fireFinalRow(doc,group);
+  const final=key&&heldFinalRow(doc,group);
   if(final){
     const blob=await get('files',key.hash);
     if(!blob||await hash(blob)!==final.hash)return new Map();
