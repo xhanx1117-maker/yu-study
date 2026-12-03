@@ -1,5 +1,6 @@
 import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
 import {sourceHtml} from './question-markup.js';
+import {publishedReading} from './published-reading.js';
 import {resourcesFor} from './resource-store.js';
 import {materialIndex} from './materials.js';
 import {$,esc,guard,modal,notice} from './ui.js';
@@ -44,7 +45,7 @@ export async function showPaper(p,openReader,initialNumber) {
   const draw=()=>{
     const row=rows.find(q=>q.number===Number(select.value)),box=$('#bank-question',dialog);
     const notes=[...(lookup.notesFor(doc).get(row.number)?.values()||[])];
-    box.innerHTML=questionView(row)+readingHtml(row,notes,explanationState(lookup,doc,group));void paintReadingOriginal(box,notes);
+    box.innerHTML=questionView(publishedReading(row,notes))+readingHtml(row,notes,explanationState(lookup,doc,group));void paintReadingOriginal(box,notes);
   };
   select.onchange=()=>{draw();$('#related-results',dialog).replaceChildren()};draw();
   $('#bank-related',dialog).onclick=guard(()=>{

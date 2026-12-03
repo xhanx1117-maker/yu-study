@@ -163,7 +163,7 @@ export async function showResource(d,mode,open,initial=0){
       if(print)print.onclick=guard(()=>{
         const entries=[...notes].sort(([a],[b])=>a-b).flatMap(([n,items])=>
           [...items.values()].map(item=>({heading:n+'번',original:item,lines:explanationBlocks(item,
-            {...byNum.get(n),...answerAt(n)},
+            byNum.get(n)?.answer?answerAt(n):{...byNum.get(n),...answerAt(n)},
             {includeStem:true,grade:latestGrade(n)})})));
         const covered=new Set([...notes].filter(([,slot])=>[...slot.values()].some(n=>n.personalExplanation)).map(([n])=>n));
         const pending=available.filter(n=>!covered.has(n));

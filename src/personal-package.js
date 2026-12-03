@@ -9,6 +9,7 @@ import {materialIndex} from './materials.js';
 import {localAnswers} from './reading-answers.js';
 import {heldFinalRow} from './held-final-keys.js';
 import {inlineEnglishHtmlKey} from './official-html-key.js';
+import {olderEnglishHtmlKey} from './older-english-html-key.js';
 import {ratingTableEdition,ratingTableHtmlKey} from './official-rating-table.js';
 import {regionRecord} from './region-records.js';
 import {captureEdits,markEdits} from './replica.js';
@@ -75,11 +76,13 @@ function sourceLookup(s,index,proofs){
       const publishedNoAnswer=Boolean(detached&&id===row.id&&row.answer==='정답없음'&&await matchesFile(paper.contentHash));
       const rating=ratingTableEdition(paper);
       const ratingQuestion=rating&&row.number===rating.number;
+      const olderProof=item.officialHtmlEvidence&&id===row.id&&await olderEnglishHtmlKey(paper,row,item);
       const htmlKey=item.officialHtmlEvidence&&id===row.id&&(ratingQuestion?
-        ratingTableHtmlKey(rating,row,item):inlineEnglishHtmlKey(paper,row,item));
+        ratingTableHtmlKey(rating,row,item):(inlineEnglishHtmlKey(paper,row,item)||olderProof?.html));
       const verifiedHtml=htmlKey&&await matchesFile(paper.contentHash)&&await matchesFile(paper.pdfHash)&&await matchesPackagedProof(htmlKey,'html');
       if(ratingQuestion&&!verifiedHtml)return;
       return {id,paperId:paper.id,officialId:row.id,number:row.number,form:paper.form,subject:paper.subject,parts:row.parts,
+          ...(verifiedHtml&&olderProof?.printedNumbers?{printedChoiceNumbers:olderProof.printedNumbers}:{}),
         sharedDirection:row.warnings?.includes('NO_STEM')&&Number.isSafeInteger(item.sharedDirection?.first)?
           sharedDirectionFrom(rows.get(item.sharedDirection.first-1),row.number):null,
         originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:verifiedHtml?'공식 최종 정답':row.status,sourceFileHash,publishedNoAnswer,
@@ -87,7 +90,7 @@ function sourceLookup(s,index,proofs){
           item.answerPdfHash===answerPdfHash&&item.sourceFileHash===sourceFileHash&&await matchesFile(sourceFileHash)&&await matchesFinalKey(answerPdfHash,detached),
         guard:{bank:paper.id,contentHash:paper.contentHash,answerHash:paper.answerHash||'',pdfHash:paper.pdfHash||'',form:paper.form,subject:paper.subject,
           ...(detached||verifiedHtml?{detachedEdition:{examId:paper.examId,sourceExam:paper.sourceExam,year:paper.year,count:paper.count,available:paper.available,
-            ...(ratingQuestion?{subjectCode:paper.subjectCode}:{})}}:{}),
+            ...(ratingQuestion||olderProof?{subjectCode:paper.subjectCode}:{})}}:{}),
           ...(peer&&sourceFileHash?{sharedPdf:sourceFileHash,number:row.number}:{}),...(doc?{doc:doc.id,localHash:doc.hash}:{})}};
     }
     if(!doc||!question||index.holds.has(doc.id))return;

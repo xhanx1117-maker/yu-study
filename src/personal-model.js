@@ -59,7 +59,7 @@ export function boundExplanation(item,source){
   let choiceNumbers=[];
   if(source.parts){
     if(!same(item.sourceParts,source.parts))throw Error('문제 또는 선지 순서 변경');
-    choiceNumbers=source.parts.slice(3).flatMap((v,i)=>v?[i+1]:[]);
+    choiceNumbers=source.printedChoiceNumbers||source.parts.slice(3).flatMap((v,i)=>v?[i+1]:[]);
     // Some underline/insert items enumerate the options in the passage itself.
     if(!choiceNumbers.length){
       const symbols=[...new Set(source.parts.slice(0,3).join(' ').match(/[①-⑩]/g)||[])];

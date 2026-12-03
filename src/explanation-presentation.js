@@ -1,4 +1,5 @@
 // Used for both on-device reading and printed explanations.
+import {publishedReading,answerEvidenceForDisplay} from './published-reading.js';
 export function explanationView(note) {
   const personal = note.personalExplanation === true;
   const label = note.origin || '사용자';
@@ -28,6 +29,7 @@ export function noteAnswer(notes=[]){
   for(const [answer,n] of answers)return {answer,status:n.personalExplanation?'제작 시 대조한 출제 당시 정답':(n.origin||'사용자')+' 제시 답',source:n.title};
 }
 export function displayedAnswer(question, notes) {
+  question=publishedReading(question,notes);
   const official=question?.answer;
   const personal=notes.find(n=>n.personalExplanation);
   const proposed=!official&&question?.status!=='검토 필요'?noteAnswer(notes):null;
@@ -37,7 +39,8 @@ export function displayedAnswer(question, notes) {
   else if(proposed)label=proposed.status;
   const normalized=value.normalize('NFKC');
   const numbers=/^[1-9](?:\s*[,·/및와과+ ]\s*[1-9])*$/.test(normalized)?[...new Set(normalized.match(/[1-9]/g))]:[];
-  return {value,label,numbers};
+  const evidence=answerEvidenceForDisplay(question);
+  return {value,label,numbers,...(evidence?{evidence}:{})};
 }
 
 export function explanationBlocks(note, question, {includeStem = false, grade = ''} = {}) {
@@ -46,6 +49,8 @@ export function explanationBlocks(note, question, {includeStem = false, grade = 
   if(includeStem&&question?.parts?.[1])blocks.push({kind:'stem',text:question.parts[1]});
   blocks.push({kind:'answer',text:answer.label+(answer.value?' · '+answer.value:''),...answer},
     {kind:'concept',text:v.title},{kind:'label',text:'정답 근거'},{kind:'body',text:v.body});
+  if(answer.evidence)blocks.push({kind:'meta',text:answer.evidence.source},
+    {kind:'meta',text:'원문 확인 · '+answer.evidence.warning});
   if(v.options.length)blocks.push({kind:'label',text:'선지별 해설'});
   for (const o of v.options) {
     const choice = question?.parts?.[o.number + 2] || note.originalChoices?.[o.number - 1];

@@ -38,7 +38,7 @@ export function readingHtml(question, notes, emptyState, {cards=false,original=t
   const bankChoices=parts?.slice(3);
   const savedChoices=Array.isArray(personal?.originalChoices)?personal.originalChoices:[];
   const choices=bankChoices?.some(Boolean)?bankChoices:savedChoices.length?savedChoices:splitLocalChoices(text).choices;
-  const {value,label,numbers}=displayedAnswer(question,notes);
+  const {value,label,numbers,evidence}=displayedAnswer(question,notes);
   const answer=numbers.length?numbers.map(n=>'<b class="correct-number">'+n+'</b>').join(' '):esc(value);
   const combined=hasCombinations(choices);
   const combinations=combined&&numbers.length?numbers.map(n=>choices[Number(n)-1]).filter(Boolean):[];
@@ -48,6 +48,7 @@ export function readingHtml(question, notes, emptyState, {cards=false,original=t
     regions?'<details class="reading-original" open><summary>원본 지문·그림</summary>'+regions+'</details>':'';
   return source+'<div class="reading-answer"><strong>정답</strong> '+answer+
     (combinations.length?'<span class="reading-final-combination">'+combinations.map(esc).join(' / ')+'</span>':'')+' <small>'+esc(label)+'</small></div>'+
+    (evidence?'<p class="source-line" data-final-key>'+esc(evidence.source)+'</p><p class="sub" data-original-warning>원문 확인 · '+esc(evidence.warning)+'</p>':'')+
     (notes.length?notes.map((n,i)=>renderNote(n,i,cards,choices,combined)).join(''):'<p class="sub">'+esc(emptyState)+'</p>');
 }
 

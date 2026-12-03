@@ -6,6 +6,7 @@ import {resourceIndex} from './study-resources.js';
 import {withPublishedAnswers} from './official-corrections.js';
 import {partitionEdition,restorePartition} from './official-law-partition.js';
 import {ratingTableEdition,ratingTableRows} from './official-rating-table.js';
+import {publishedEdition,bindReadingEvidence} from './published-reading.js';
 import {isNoticeEntry,matchesNoticeOriginal,validNoticeCatalog} from './official-notice.js';
 
 export async function importBank(file, progress = () => {}) {
@@ -71,7 +72,8 @@ export async function importBank(file, progress = () => {}) {
 const questionCache=new Map();
 export async function bankQuestions(paper){
   const repair=partitionEdition(paper),rating=ratingTableEdition(paper);
-  const key=paper.id+'|'+paper.contentHash+(repair||rating?'|printed':'');
+  const reading=publishedEdition(paper);
+  const key=paper.id+'|'+paper.contentHash+(repair||rating?'|printed':'')+(reading?'|reading':'');
   let entry=questionCache.get(key);
   if(entry)questionCache.delete(key);
   else entry=(async()=>{
@@ -85,7 +87,15 @@ export async function bankQuestions(paper){
       if(verified.every(Boolean))return repair?restorePartition(rows):ratingTableRows(rating,rows);
       if(questionCache.get(key)===entry)questionCache.delete(key);
     }
-    return withPublishedAnswers(paper,rows);
+    const visible=withPublishedAnswers(paper,rows);
+    if(reading){
+      const keys=[paper.contentHash,paper.pdfHash,paper.answerHash];
+      const assets=[blob,...await Promise.all(keys.slice(1).map(k=>get('files',k)))];
+      const verified=await Promise.all(assets.map(async (asset,i)=>asset&&await digestBytes(await asset.arrayBuffer())===keys[i]));
+      if(verified.every(Boolean))bindReadingEvidence(reading,visible);
+      else if(questionCache.get(key)===entry)questionCache.delete(key);
+    }
+    return visible;
   })();
   questionCache.set(key,entry);
   if(questionCache.size>24)questionCache.delete(questionCache.keys().next().value);
