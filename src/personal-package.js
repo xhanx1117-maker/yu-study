@@ -1,7 +1,7 @@
 import {state,transaction,exclusive,get,hash} from './db.js';
 import {openZip} from './archive-zip.js';
 import {bankQuestions} from './official-bank.js';
-import {sharedOriginal} from './official-corrections.js';
+import {detachedFinalKey,sharedOriginal} from './official-corrections.js';
 import {resourcesFor,proofKeys} from './resource-store.js';
 import {resourceIndex} from './study-resources.js';
 import {materialIndex} from './materials.js';
@@ -16,23 +16,37 @@ async function batchFiles(file){
   if(/\.zip$/i.test(file.name)){
     const zip=await openZip(file),batches=zip.filter(e=>/^batches\/[^/]+\.json$/i.test(e.path));
     if(!batches.length||batches.length>2000||new Set(batches.map(e=>e.path)).size!==batches.length||batches.some(e=>e.size>maxBytes||e.error))throw Error('ZIP 안의 batches/*.json 해설 배치를 확인하세요.');
-    return batches.map(e=>({name:e.path,load:async()=>packageItems(JSON.parse(await (await e.blob('application/json')).text()))}));
+    const proofs=new Map();
+    for(const entry of zip){
+      const match=/^proofs\/([a-f0-9]{64})\.pdf$/.exec(entry.path);
+      if(!match)continue;
+      if(entry.error||entry.size>maxBytes||proofs.has(match[1]))throw Error('동봉한 최종정답 PDF의 크기 또는 중복을 확인하세요.');
+      proofs.set(match[1],entry);
+    }
+    return {batches:batches.map(e=>({name:e.path,load:async()=>packageItems(JSON.parse(await (await e.blob('application/json')).text()))})),proofs};
   }
   if(file.size>maxBytes)throw Error('JSON은 배치당 12 MB까지 지원합니다. 여러 배치는 ZIP으로 묶어 주세요.');
-  return [{name:file.name,load:async()=>packageItems(JSON.parse(await file.text()))}];
+  return {batches:[{name:file.name,load:async()=>packageItems(JSON.parse(await file.text()))}],proofs:new Map()};
 }
 const later=()=>new Promise(resolve=>setTimeout(resolve,0));
 const label=id=>typeof id==='string'?id.slice(0,240):'ID 미확인';
-function sourceLookup(s,index){
+function sourceLookup(s,index,proofs){
   const docs=new Map(s.documents.filter(d=>!d.deleted).map(d=>[d.id,d])),qs=new Map(s.questions.map(q=>[q.id,q]));
   let lastPaper,rows,answerDoc,answers,groups;
   const matchedFiles=new Map();
+  const matchedProofs=new Map();
   async function matchesFile(key){
     if(!key)return false;
     if(!matchedFiles.has(key)){
       const blob=await get('files',key);matchedFiles.set(key,Boolean(blob&&await hash(blob)===key));
     }
     return matchedFiles.get(key);
+  }
+  async function matchesFinalKey(key,detached){
+    if(await matchesFile(key))return true;
+    if(!detached||!proofs.has(key))return false;
+    if(!matchedProofs.has(key))matchedProofs.set(key,await hash(await proofs.get(key).blob('application/pdf'))===key);
+    return matchedProofs.get(key);
   }
   return async (id,item)=>{
     const question=qs.get(id),doc=question&&docs.get(question.doc);
@@ -44,13 +58,16 @@ function sourceLookup(s,index){
       if(!row)return;
       const peer=paper.pdfHash?null:sharedOriginal(paper,row.number,index);
       const sourceFileHash=paper.pdfHash||(peer&&item.sourceFileHash===peer.pdfHash&&await matchesFile(peer.pdfHash)?peer.pdfHash:'');
+      const detached=item.onlyIfMissing===true&&detachedFinalKey(paper,row);
+      const answerPdfHash=paper.answerHash||detached||'';
       return {id,paperId:paper.id,officialId:row.id,number:row.number,form:paper.form,subject:paper.subject,parts:row.parts,
         sharedDirection:row.warnings?.includes('NO_STEM')&&Number.isSafeInteger(item.sharedDirection?.first)?
           sharedDirectionFrom(rows.get(item.sharedDirection.first-1),row.number):null,
         originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:row.status,sourceFileHash,
-        warnings:row.warnings,crosscheck:row.crosscheck,answerConflict:row.answerConflict,answerSource:row.source,answerPdfHash:paper.answerHash,hasMatchedOriginals:row.status==='검토 필요'&&item.answerReviewed===true&&
-          item.answerPdfHash===paper.answerHash&&item.sourceFileHash===sourceFileHash&&await matchesFile(sourceFileHash)&&await matchesFile(paper.answerHash),
+        warnings:row.warnings,crosscheck:row.crosscheck,answerConflict:row.answerConflict,answerSource:row.source,answerPdfHash,hasMatchedOriginals:row.status==='검토 필요'&&item.answerReviewed===true&&
+          item.answerPdfHash===answerPdfHash&&item.sourceFileHash===sourceFileHash&&await matchesFile(sourceFileHash)&&await matchesFinalKey(answerPdfHash,detached),
         guard:{bank:paper.id,contentHash:paper.contentHash,answerHash:paper.answerHash||'',pdfHash:paper.pdfHash||'',form:paper.form,subject:paper.subject,
+          ...(detached?{detachedEdition:{examId:paper.examId,sourceExam:paper.sourceExam,year:paper.year,count:paper.count}}:{}),
           ...(peer&&sourceFileHash?{sharedPdf:sourceFileHash,number:row.number}:{}),...(doc?{doc:doc.id,localHash:doc.hash}:{})}};
     }
     if(!doc||!question||index.holds.has(doc.id))return;
@@ -80,7 +97,7 @@ function legacyFingerprint(s,ids,canonical){
   return new Map([...result].map(([k,v])=>[k,JSON.stringify(v.sort((a,b)=>a[0].localeCompare(b[0])))]));
 }
 export async function inspectPersonalPackage(file,{signal,retryIds,progress=()=>{}}={}){
-  const files=await batchFiles(file),s=await state(),index=await resourcesFor(s),sourceFor=sourceLookup(s,index);
+  const {batches:files,proofs}=await batchFiles(file),s=await state(),index=await resourcesFor(s),sourceFor=sourceLookup(s,index,proofs);
   const seen=new Set(),duplicates=new Set(),issues=[],retryable=new Set(),batches=[];
   const canonical=replacementKeys(s,index),allKeys=new Set(),present=new Map((s.studyNotes||[]).map(n=>[n.id,n]));
   for(const [i,batch] of files.entries()){
@@ -127,6 +144,7 @@ function assertCurrent(s,index,row){
   if(g.doc&&(!doc||doc.hash!==g.localHash||!q||q.doc!==g.doc))throw Error('원본 시험지 연결이 변경되었습니다.');
   if(g.bank){
     const p=index.byPaper.get(g.bank);
+    if(g.detachedEdition&&Object.entries(g.detachedEdition).some(([key,value])=>p?.[key]!==value))throw Error('대조한 최종정답표의 시행 회차가 변경되었습니다.');
     if(g.sharedPdf&&(!p||sharedOriginal(p,g.number,index)?.pdfHash!==g.sharedPdf))throw Error('검증된 공통 시험지 연결이 변경되었습니다.');
     if(!p||index.trashedPapers.has(p.id)||p.contentHash!==g.contentHash||(p.pdfHash||'')!==g.pdfHash||
       (p.answerHash||'')!==g.answerHash||p.form!==g.form||p.subject!==g.subject||doc&&index.paperFor(doc)?.id!==p.id)throw Error('공식 원문·책형 또는 정답 판본이 변경되었습니다.');

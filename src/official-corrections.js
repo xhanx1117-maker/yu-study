@@ -77,6 +77,29 @@ function weatherBooklet(paper){
   if(entry&&paper.id===entry.id&&paper.examId==='EXM-2022-42'&&paper.year==='2022'&&paper.form==='나'&&
      paper.subject===entry.subject&&paper.count===20&&!paper.pdfHash&&paper.answerHash===weather2022Key)return entry;
 }
+// In these editions the historical download nested the final PDFs in an additional ZIP.
+// Bind only the independently checked printed answers which need the missing PDF at import.
+const localEnglishPdf='8651c3dd2cdd16852c5715dd11f71cf7eb02d26da8e936d4051900a820efd104';
+const localEnglishRows=new Map([[5,'2'],[6,'2'],[7,'1'],[8,'1'],[12,'3'],[14,'3']]);
+const detachedEnglishKeys=new Map([
+  ['PRB-52AAEDC4CEFD4A67',{exam:'EXM-2022-43',year:'2022',form:'A',source:'제1회 지방직공무원 시험(시도교육청)',
+    content:'df9ba4eba5f0e4e8f57ae4ab36e9407f7b608b66bba4cc2f5012e344e423fb48',pdf:localEnglishPdf,
+    key:'cc86869ad1e05b5c7f38d8a5d7230663f3d7b212a9fc4a6d96210780ab947184',rows:localEnglishRows}],
+  ['PRB-6AD07BFFA9384A6C',{exam:'EXM-2022-33',year:'2022',form:'A',source:'제1회 지방직공무원 시험',
+    content:'97d3709646a152086e28ea773d23e83dd3f45bbd3b195b603e9476a60b65d047',pdf:localEnglishPdf,
+    key:'f1a46c0d191557fed99aedbbc131d0de16f1cb98e143d28f2e87f83ad3b52799',rows:localEnglishRows}],
+  ['PRB-78174F5DCBE50C1C',{exam:'EXM-2020-08',year:'2020',form:'가',source:'9급 공개경쟁채용시험',
+    content:'a362754417281149e259b0ca3618fc05511006a43d010f16afafcc673a13201e',pdf:'aa954b56048ebddf9b788c6eb8a467343b49b39574a28e70c5dc0dc71712ad56',
+    key:'2714eb5588be49bff4f015c77eaf0902bb5eae8f3bae1e086e53b92764f7468e',rows:new Map([[16,'4'],[17,'4']])}]
+]);
+export function detachedFinalKey(paper,row){
+  const entry=detachedEnglishKeys.get(paper.id);
+  if(entry&&!paper.answerHash&&paper.subject==='영어'&&paper.count===20&&paper.examId===entry.exam&&
+     paper.sourceExam===entry.source&&paper.year===entry.year&&paper.form===entry.form&&
+     paper.pdfHash===entry.pdf&&paper.contentHash===entry.content&&row.id===paper.id+'-Q'+row.number&&
+     row.source==='정답표'&&row.status==='검토 필요'&&row.answer&&!row.answerConflict&&!/충돌|불일치/.test(row.crosscheck||'')&&
+     entry.rows.get(row.number)===row.answer)return entry.key;
+}
 const sharedPages = new Map([
   ['c7c7cb2d9d8e2832988c1ed5f723fc5b7c1fb2724e8a6d32f67f2119f915c6ed',
     {id:'PRB-5AFF3D6DAF2B868F', peer:'PRB-BA0B773FC6DA6EE8',

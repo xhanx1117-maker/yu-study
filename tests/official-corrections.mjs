@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {withPublishedAnswers,currentAnswerSummary,sharedOriginal} from '../src/official-corrections.js';
+import {withPublishedAnswers,currentAnswerSummary,sharedOriginal,detachedFinalKey} from '../src/official-corrections.js';
+
+test('a detached English final key must match the exact exam, original, number and recorded answer',()=>{
+  const p={id:'PRB-52AAEDC4CEFD4A67',subject:'영어',count:20,examId:'EXM-2022-43',year:'2022',form:'A',sourceExam:'제1회 지방직공무원 시험(시도교육청)',
+    contentHash:'df9ba4eba5f0e4e8f57ae4ab36e9407f7b608b66bba4cc2f5012e344e423fb48',pdfHash:'8651c3dd2cdd16852c5715dd11f71cf7eb02d26da8e936d4051900a820efd104'};
+  const q={id:p.id+'-Q5',number:5,answer:'2',source:'정답표',status:'검토 필요'};
+  assert.equal(detachedFinalKey(p,q),'cc86869ad1e05b5c7f38d8a5d7230663f3d7b212a9fc4a6d96210780ab947184');
+  for(const change of [{examId:'EXM-2022-33'},{sourceExam:'제1회 지방직공무원 시험'},{form:'B'},{contentHash:'other'},{pdfHash:'other'},{answerHash:'other'}])assert.equal(detachedFinalKey({...p,...change},q),undefined);
+  for(const change of [{number:2},{answer:'1'},{id:'other-Q5'},{source:'정답가안'},{answerConflict:true},{crosscheck:'불일치'}])assert.equal(detachedFinalKey(p,{...q,...change}),undefined);
+});
 
 test('published local B final fills only absent rows on both original editions',()=>{
   const source={form:'B',year:'2025',subject:'행정학',count:20,

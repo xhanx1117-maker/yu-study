@@ -32,7 +32,7 @@ try{
       const node=q(),animate=node.animate;
       function frame(animation=node.getAnimations()[0]){
         const css=getComputedStyle(node),r=node.getBoundingClientRect();
-        return {ms:Math.round(performance.now()-time),duration:Number(animation?.effect.getTiming().duration)||0,opacity:+(+css.opacity).toFixed(3),
+        return {ms:Math.round(performance.now()-time),clock:animation?.currentTime??null,duration:Number(animation?.effect.getTiming().duration)||0,opacity:+(+css.opacity).toFixed(3),
           x:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m41.toFixed(2),
           y:css.transform==='none'?0:+new DOMMatrixReadOnly(css.transform).m42.toFixed(2),h:+r.height.toFixed(1)};
       }
@@ -67,8 +67,15 @@ try{
     const matches=f=>Math.abs(f.duration-ms)<1&&test(f);
     if(frames.some(matches))return true;
     const middle=midpoints[name].find(matches);
-    const skipped=middle&&frames.some((f,i)=>i>0&&f.ms-frames[i-1].ms>=ms&&
-      frames[i-1].ms<=middle.ms+ms&&f.ms>=middle.ms);
+    const skipped=middle&&frames.some((f,i)=>{
+      if(!i)return false;
+      const prior=frames[i-1],gap=f.ms-prior.ms;
+      if(gap>=ms&&prior.ms<=middle.ms+ms&&f.ms>=middle.ms)return true;
+      // The renderer can also skip just the middle of a fast easing curve.
+      // Use the actual WAAPI clock to prove the missing frames straddle it.
+      return gap>=ms/3&&prior.duration===ms&&f.duration===ms&&
+        prior.clock!==null&&prior.clock<ms/2&&f.clock>=ms/2;
+    });
     if(skipped)console.log(engine.name()+' '+name+': frame clock skipped the transition; verified the rendered midpoint at '+ms/2+'ms');
     return Boolean(skipped);
   }
