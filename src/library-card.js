@@ -3,6 +3,7 @@ import {materialKind,answerLabel} from './materials.js';
 import {bookletLabel} from './exam-identity.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {publicSolution} from './public-solutions.js';
+import {readableNoteNumbers} from './study-resources.js';
 
 function openButton(d,label,title){
   return '<button data-open-material="'+esc(d.id)+'"'+(title?' title="'+esc(title)+'"':'')+'>'+esc(label)+'</button>';
@@ -18,11 +19,12 @@ export function linkedCardGroup(d,resources,index){
     const files=new Map(primary[field].map(file=>[file.id,file]));
     for(const copy of copies){
       if(copy.id===d.id)continue;
-      for(const file of index.groupFor(copy.id)?.[field]||[])files.set(file.id,file);
+      const linked=index.groupFor(copy.id);
+      if(!linked?.status?.[field]?.needsReview)for(const file of linked?.[field]||[])files.set(file.id,file);
     }
     if(files.size>primary[field].length){
       result[field]=[...files.values()];
-      result.status[field]={...primary.status[field],state:'원본 연결'};
+      result.status[field]={state:'원본 연결',reason:'대조한 동일 시험지의 연결 자료',needsReview:false,candidates:[]};
     }
   }
   return result;
@@ -38,6 +40,7 @@ export function answerButton(paper,summary,originals,manual,hold,status,hasNoteA
     return '<button data-bank-key data-resource="answers">'+label+'</button>';
   }
   if(paper&&(paper.answerHash||paper.officialEvidenceHash))return '<button data-resource="answers">'+(paper.answerHash?'정답 PDF':'정답 공고')+'</button>';
+  if(status?.needsReview&&originals?.length)return '<button data-resource="answers">정답 연결 확인</button>';
   if(originals?.length>1)return '<button data-variants="answers">정답</button>';
   if(originals?.length)return openButton(originals[0],'정답','연결된 정답 PDF 열기');
   if(manual)return '<button data-resource="answers">정답</button>';
@@ -57,10 +60,13 @@ export function paperCard(d,group,inTrash,resources,counts,title){
   let actions='';
   if(inTrash)actions='<button data-restore-one="'+id+'">복원</button><button class="danger" data-purge-one="'+id+'">영구 삭제</button>';
   else if(original){
-    const solution=group?.solutions[0],notes=resources?.notesFor(d).size;
+    const total=paper?.count||d.count,confirmed=Boolean(paper||d.countKnown||d.countLocked);
+    const solution=group?.solutions[0],notes=readableNoteNumbers(resources?.notesFor(d),total).size;
     const held=resources?.holds?.get(d.id);
     const answers=answerButton(paper,paper&&counts?.get(paper.contentHash),group?.answers,resources?.hasManualAnswers(d),held,group?.status?.answers,resources?.hasNoteAnswers?.(d));
-    const explanations=notes?'<button data-resource="notes">'+(notes<(paper?.count||d.count)?'해설 일부':'해설')+'</button>':group?.solutions.length>1?'<button data-variants="solutions" title="연결된 해설 PDF 선택">해설</button>':solution?openButton(solution,'해설','연결된 해설 PDF 열기'):
+    const explanations=notes?'<button data-resource="notes">해설 '+notes+(confirmed?'/'+total:'문항')+'</button>':
+      group?.status?.solutions?.needsReview?'<button data-resource="notes">해설 연결 확인</button>':
+      group?.solutions.length>1?'<button data-variants="solutions" title="연결된 해설 PDF 선택">해설 PDF</button>':solution?openButton(solution,'해설 PDF','연결된 해설 PDF 열기'):
       pendingLink(held,group?.status?.solutions)?'<button data-resource="notes">해설 연결 확인</button>':
       '<button disabled>해설 미등록</button>';
     actions=(d.bankOnly&&!paper.pdfHash?openButton(d,'문항 원문'):openButton(d,'문제지'))+answers+explanations;

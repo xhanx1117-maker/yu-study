@@ -1,5 +1,5 @@
 import {completeSession} from './study-events.js';
-import {specificExams,sitting,compact,labeledExamYears} from './exam-identity.js';
+import {specificExams,sitting,compact,labeledExamYears,filenameDate} from './exam-identity.js';
 import {subjects} from './model.js';
 import {materialIndex,mixedType} from './materials.js';
 
@@ -11,15 +11,6 @@ const exams=[
   ['서울시',/서울(?:시|특별시)/],['국가직',/국가(?:직|공무원|[579]급)|인사혁신처/],['지방직',/지방(?:직|공무원|[579]급)|지방자치단체/]
 ];
 const unique=values=>[...new Set(values.filter(Boolean))];
-function filenameDate(text){
-  const prefix=text.match(/^(\d{8}|\d{6})(?=[\s_.-])/u)?.[1];
-  if(!prefix)return '';
-  const y=prefix.slice(0,-4),year=y.length===4?Number(y):Number(y)+(Number(y)>=70?1900:2000);
-  if(year<1900||year>2099)return '';
-  const month=Number(prefix.slice(-4,-2)),day=Number(prefix.slice(-2)),date=new Date(Date.UTC(year,month-1,day));
-  if(date.getUTCMonth()+1!==month||date.getUTCDate()!==day)return '';
-  return date.toISOString().slice(0,10);
-}
 function extract(text,customExams,filename=false){
   const flat=text.normalize('NFC').replace(/\s+/g,''),date=flat.match(/((?:19|20)\d{2})[.년/-](\d{1,2})[.월/-](\d{1,2})(?:일|\.|\b)/);
   const recruitmentYear=flat.match(/(?:선발|채용)연도[:：_-]*((?:19|20)\d{2})|((?:19|20)\d{2})년(?:도)?(?:선발|채용)/);

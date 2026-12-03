@@ -62,7 +62,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    function describe(doc,counts){$('#reader-stat').textContent='풀이 '+(counts?.solved.size||0)+'회 · 마지막 풀이 '+(counts?.lastSolved?.slice(0,10)||'없음')+' · 마지막 복습 '+([doc.lastReview||'',counts?.lastReview||''].sort().at(-1)?.slice(0,10)||'없음')+' · 고유 오답 '+(counts?.wrong.size||0)+' · 누적 '+(counts?.attempts||0)}
    describe(d,paperStats);
    on('reader-study',async e=>{const status=e.target.value;await saveDoc((doc,v)=>setStudy(v,doc,status));const v=await state();if(alive())describe(v.documents.find(doc=>doc.id===id),studyStats(v).get(id))},'change');
-   if(group?.review){const hint=document.createElement('small');hint.textContent='정답지 연결 검토 · 자료 관리에서 정답지를 지정할 수 있습니다.';tools.append(hint)}
+   if(group?.status?.answers?.needsReview){const hint=document.createElement('small');hint.textContent='정답지 연결 검토 · 자료 관리에서 정답지를 지정할 수 있습니다.';tools.append(hint)}
  }
  const lifetime=new AbortController();
  async function saveDoc(fn){await change(v=>{fn(v.documents.find(x=>x.id===id),v)})}

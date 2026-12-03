@@ -52,6 +52,7 @@ export async function deviceInventory(s,docs,index,materials,{active,progress}){
       explanationNumbers:readable,personalExplanationNumbers:personal,verdictNumbers:withOptions,bankWarningNumbers:unresolved,
       answerPdfIds:(group?.answers||[]).map(a=>a.id),bankAnswerPdf:fileKeys.has(p?.answerHash||supplementaryKeyHash(p)),
       solutionPdfIds:(group?.solutions||[]).map(a=>a.id),linkedDocumentIds:[...localIds],
+      answerPdfLink:group?.status?.answers,solutionPdfLink:group?.status?.solutions,
       hold:hold?.reason,candidatePaperIds:hold?.candidates?.map(c=>c.id),issues});
     if(i%12===0){progress(i+1,docs.length);await new Promise(resolve=>setTimeout(resolve,0))}
   }

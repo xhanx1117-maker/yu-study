@@ -15,7 +15,7 @@ import {linkedCardGroup} from './library-card.js';
 import {bookletLabel} from './exam-identity.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {supplementaryKeyHash} from './official-supplement.js';
-import {inventorySources} from './study-resources.js';
+import {inventorySources,readableNoteNumbers} from './study-resources.js';
 
 export function resourceAnswerTitle(count,total){
   if(!count)return '문항별 정답';
@@ -28,8 +28,8 @@ export function resourceAnswerTitle(count,total){
 }
 export function resourceButtons(d,index,counts,group){
   if(materialKind(d)!=='문제지')return '';
-  const p=index.paperFor(d),count=p&&counts.get(p.contentHash),notes=index.notesFor(d).size;
-  const total=p?.count||d.count,files=p&&index.members.get(p.id);
+  const p=index.paperFor(d),count=p&&counts.get(p.contentHash),total=p?.count||d.count;
+  const notes=readableNoteNumbers(index.notesFor(d),total).size,files=p&&index.members.get(p.id);
   const out=[];
   if(p){
     const title=resourceAnswerTitle(count,total);
@@ -38,7 +38,7 @@ export function resourceButtons(d,index,counts,group){
   if(!notes)out.push('<button data-resource="notes">문항 읽기</button>');
   if(notes)out.push('<button data-resource="notes">'+(notes<total?'일부 해설':'문항별 해설')+' '+notes+'/'+total+'</button>');
   if(files?.length>1)out.push('<button data-resource="copies">관련 원본 '+files.length+'개</button>');
-  if(!group?.solutions.length&&!notes&&!group?.review&&p)out.push('<span class="resource-missing">해설 미보유</span>');
+  if(!group?.solutions.length&&!notes&&!group?.status?.solutions?.needsReview&&p)out.push('<span class="resource-missing">해설 미보유</span>');
   const ref=publicSolution(p||d);
   if(ref)out.push('<a class="publisher-link" href="'+esc(ref[5])+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(ref[4])+' 공개 해설 출처 열기">공개 해설 출처 ↗</a>');
   return out.join('');
@@ -69,7 +69,7 @@ export async function showResource(d,mode,open,initial=0){
   const material=materialIndex([...s.documents,...index.virtual]),group=linkedCardGroup(d,index,material);
   const mapped=rows.length===(p?.count||d.count)&&rows.every(q=>q.answer)?new Map():await localAnswers(d,group).catch(()=>new Map());
   const held=index.holds.get(d.id),keyStatus=group?.status?.answers;
-  const checkHint=held?.reason||(['판정 보류','후보 검토','연결 해제'].includes(keyStatus?.state)?[keyStatus.state,keyStatus.reason].filter(Boolean).join(' · '):'');
+  const checkHint=held?.reason||(keyStatus?.needsReview||keyStatus?.state==='연결 해제'?[keyStatus.state,keyStatus.reason].filter(Boolean).join(' · '):'');
   const candidates=held?.candidates||[];
   const candidateList=candidates.length?'<details><summary>대조할 공식 책형 '+candidates.length+'개</summary><p class="sub">아래 자료는 이 PDF와의 문항 순서가 확인되지 않았습니다.</p>'+candidates.map(candidate=>'<p class="sub">'+esc([paperDisplayTitle(candidate),bookletLabel(candidate.form),candidate.count+'문항'].filter(Boolean).join(' · '))+'</p>').join('')+'</details>':'';
   const fileButtons=(group?.answers||[]).filter(key=>key.hash!==keyHash).map(key=>'<button data-answer-file="'+esc(key.id)+'">연결 정답 PDF · '+esc(key.title)+'</button>').join('');
@@ -92,7 +92,8 @@ export async function showResource(d,mode,open,initial=0){
   const caption=[p?.date||(p||d).year,(p||d).subject,d.schedule,p?.section,p?.agency,bookletLabel(form)].filter(Boolean).join(' · ');
   const panel=modal('<small class="section-meta">'+esc(caption)+'</small><h2>'+esc(title)+'</h2><div class="resource-tabs">'+
     (p||mode==='answers'||mapped.size||fileButtons||checkHint||index.hasManualAnswers(d)||index.hasNoteAnswers(d)?'<button data-section="answers">정답표</button>':'')+'<button data-section="notes">문항별 해설</button></div><div id="res-body"></div>');
-  let number=initial||[...notes.keys()].sort((a,b)=>a-b)[0]||1;
+  const readable=readableNoteNumbers(notes,available.length);
+  let number=initial||[...readable].sort((a,b)=>a-b)[0]||1;
   function display(){
     for(const button of panel.querySelectorAll('[data-section]'))button.setAttribute('aria-pressed',String(button.dataset.section===mode));
     const body=panel.querySelector('#res-body');
@@ -136,7 +137,7 @@ export async function showResource(d,mode,open,initial=0){
       const originalContent=q?'<article class="question-read"><h3>'+number+'번</h3>'+q.parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t,items.some(n=>n.originalRegions?.length))+'</div>').join('')+
         '<ol>'+q.parts.slice(3).map((t,i)=>t||items.find(n=>n.originalChoices?.[i])?.originalChoices[i]).map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol>'+(q.visual&&(d.hash||p?.pdfHash)?'<button id="res-figure">그림·표가 있는 원본 열기</button>':'')+'</article>':
         crop?.regions?.length?'<div class="crops" id="res-crop"></div>':crop?.text?'<p class="reading-note">'+esc(crop.text)+'</p>':'<p class="sub">문제 원문은 연결된 PDF에서 확인하세요.</p>';
-      body.innerHTML='<label>문항 선택<select id="res-number">'+available.map(n=>'<option value="'+n+'" '+(n===number?'selected':'')+'>'+n+'번'+(notes.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
+      body.innerHTML='<label>문항 선택<select id="res-number">'+available.map(n=>'<option value="'+n+'" '+(n===number?'selected':'')+'>'+n+'번'+(readable.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
         (labels.length?'<p class="section-meta">'+esc(labels.join(' · '))+'</p>':'')+
         readingHtml(answerAt(number),items,explanationState(index,d,group,local?.solution?.doc),{cards:true,originalContent,parts:q?.parts,text:crop?.text||''})+
         (gradeText?'<p>'+esc(gradeText)+'</p>':'')+
@@ -208,12 +209,13 @@ export async function showResourceAudit(refresh){
   const subjects={},reasons={};
   for(const d of docs){
     const p=resources.paperFor(d),counts=p&&map.get(p.contentHash),group=linkedCardGroup(d,resources,materials),notes=resources.notesFor(d);
-    const sub=subjects[d.subject]??={papers:0,officialAnswers:0,explained:0};sub.papers++;sub.officialAnswers+=counts?.final||0;sub.explained+=notes.size;
+    const readableCount=readableNoteNumbers(notes,p?.count||d.count).size;
+    const sub=subjects[d.subject]??={papers:0,officialAnswers:0,explained:0};sub.papers++;sub.officialAnswers+=counts?.final||0;sub.explained+=readableCount;
     totals.final+=counts?.final||0;totals.preliminary+=counts?.preliminary||0;totals.reviewAnswers+=counts?.review||0;
     if(counts?.unreadable)totals.unreadable++;
     if(group?.answers.length||p?.answerHash)totals.answerPdf++;
     if(group?.solutions.length)totals.solutionPdf++;
-    if(notes.size){totals.notePapers++;totals.noteQuestions+=notes.size}
+    if(readableCount){totals.notePapers++;totals.noteQuestions+=readableCount}
   }
   for(const h of resources.holds.values())reasons[h.reason]=(reasons[h.reason]||0)+1;
   const report={format:'yu-study-resource-summary',version:1,generated:new Date().toISOString(),totals,subjects,reasons};

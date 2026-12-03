@@ -37,7 +37,8 @@ export async function showPaper(p,openReader,initialNumber) {
     '<button id="bank-key-table">문항별 정답표</button>'+
     (p.answerHash?'<button id="bank-answer">최종 정답표 PDF 저장</button>':'')+
     '</div><label>문항 번호<select id="bank-number">'+rows.map(q=>'<option value="'+q.number+'">'+q.number+'번</option>').join('')+
-    '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항의 해설·개념카드</button><button id="bank-classify">테마·개념 분류</button><button id="bank-related">관련 기출 찾기</button></div><div id="related-results" role="status"></div><p class="sub">출처 · 인사혁신처 공무원 기출문제 데이터셋</p>');
+    '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항의 해설·개념카드</button><button id="bank-classify">테마·개념 분류</button><button id="bank-related">관련 기출 찾기</button></div><div id="related-results" role="status"></div><p class="sub">출처 · '+
+    (p.track==='mpm-notice'?'인사혁신처 근로감독·산업안전 분야 제2차시험 문제지 및 최종정답 공고':'인사혁신처 공무원 기출문제 데이터셋')+'</p>');
   const select=$('#bank-number',dialog);
   select.value=String(initialNumber||rows[0].number);
   const draw=()=>{

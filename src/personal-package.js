@@ -1,6 +1,7 @@
 import {state,transaction,exclusive,get,hash,digestBytes} from './db.js';
 import {openZip} from './archive-zip.js';
 import {bankQuestions} from './official-bank.js';
+import {isNoticeEntry} from './official-notice.js';
 import {detachedFinalKey,sharedOriginal} from './official-corrections.js';
 import {resourcesFor,proofKeys} from './resource-store.js';
 import {resourceIndex} from './study-resources.js';
@@ -30,9 +31,13 @@ async function batchFiles(file){
 }
 const later=()=>new Promise(resolve=>setTimeout(resolve,0));
 const label=id=>typeof id==='string'?id.slice(0,240):'ID 미확인';
+const regionKey=d=>'auto-regions:'+d.id+':'+d.hash;
+function localRecord(doc,question,external){
+  return regionRecord(external?{...doc,detected:{...external,...doc.detected}}:doc,question);
+}
 function sourceLookup(s,index,proofs){
   const docs=new Map(s.documents.filter(d=>!d.deleted).map(d=>[d.id,d])),qs=new Map(s.questions.map(q=>[q.id,q]));
-  let lastPaper,rows,answerDoc,answers,groups;
+  let lastPaper,rows,answerDoc,answers,groups,externalRegions;
   const matchedFiles=new Map();
   const matchedProofs=new Map();
   async function matchesFile(key){
@@ -49,10 +54,11 @@ function sourceLookup(s,index,proofs){
     return matchedProofs.get(key);
   }
   return async (id,item)=>{
-    const question=qs.get(id),doc=question&&docs.get(question.doc);
+    const question=qs.get(id)||index.localSlotFor(id),doc=question&&docs.get(question.doc);
     const m=typeof id==='string'&&/^(PRB-[A-F0-9]{16})-Q([1-9]\d*)$/.exec(id);
     const paper=m?index.byPaper.get(m[1]):doc&&index.paperFor(doc);
     if(paper&&!index.trashedPapers.has(paper.id)){
+      if(isNoticeEntry(paper)&&!index.originalFor(paper))return;
       if(lastPaper!==paper.id){rows=new Map((await bankQuestions(paper)).map(r=>[r.number,r]));lastPaper=paper.id}
       const row=rows.get(m?Number(m[2]):question.number);
       if(!row)return;
@@ -72,13 +78,18 @@ function sourceLookup(s,index,proofs){
     }
     if(!doc||!question||index.holds.has(doc.id))return;
     if(answerDoc!==doc.id){
-      groups??=materialIndex(s.documents);answers=await localAnswers(doc,groups.groups.get(doc.id));answerDoc=doc.id;
+      groups??=materialIndex(s.documents);
+      answers=await localAnswers(doc,groups.groups.get(doc.id));
+      externalRegions=doc.externalRegions?await get('meta',regionKey(doc)):null;
+      answerDoc=doc.id;
     }
-    const key=answers.get(question.number),record=regionRecord(doc,question);
-    if(!key||!record.text)return;
+    const key=answers.get(question.number),keyFile=groups.groups.get(doc.id)?.answers[0];
+    const record=localRecord(doc,question,externalRegions);
+    if(!key||!record.text||!keyFile||item.answerPdfHash&&item.answerPdfHash!==keyFile.hash||
+      !await matchesFile(doc.hash)||!await matchesFile(keyFile.hash))return;
     return {id,paperId:doc.id,number:question.number,form:doc.form||'',subject:doc.subject,text:record.text,sourceFileHash:doc.hash,
       answer:key.answer,answerStatus:key.status,guard:{doc:doc.id,localHash:doc.hash,form:doc.form||'',subject:doc.subject,text:record.text,
-        key:groups.groups.get(doc.id)?.answers[0]?.hash}};
+        externalRegions:doc.externalRegions?regionKey(doc):null,key:keyFile.hash}};
   };
 }
 function legacyFingerprint(s,ids,canonical){
@@ -117,7 +128,9 @@ export async function inspectPersonalPackage(file,{signal,retryIds,progress=()=>
       for(const [j,result] of ids.entries()){
         const row=pending[j];
         if(result.status==='rejected'){issue(row.id,result.reason);continue}
-        row.note.id=result.value;prepared.push(row);allKeys.add(row.key);
+        row.note.id=result.value;
+        if(!row.guard.bank)row.note.localPaperHash=row.guard.localHash;
+        prepared.push(row);allKeys.add(row.key);
       }
       pending.length=0;
     }
@@ -158,11 +171,13 @@ export async function inspectPersonalPackage(file,{signal,retryIds,progress=()=>
   progress(files.length,files.length,'확인 완료');
   return {batches,issues,added,duplicate,changed,retryable};
 }
-function assertCurrent(s,index,row){
-  const g=row.guard,q=s.questions.find(q=>q.id===row.id),doc=g.doc&&s.documents.find(d=>d.id===g.doc&&!d.deleted);
+function assertCurrent(s,index,row,regions){
+  const g=row.guard,doc=g.doc&&s.documents.find(d=>d.id===g.doc&&!d.deleted);
+  const q=doc&&(s.questions.find(q=>q.id===row.id)||index.localSlotFor(row.id));
   if(g.doc&&(!doc||doc.hash!==g.localHash||!q||q.doc!==g.doc))throw Error('원본 시험지 연결이 변경되었습니다.');
   if(g.bank){
     const p=index.byPaper.get(g.bank);
+    if(p&&isNoticeEntry(p)&&!index.originalFor(p))throw Error('대조한 별도 시험 공고의 원본 연결이 변경되었습니다.');
     if(g.detachedEdition&&Object.entries(g.detachedEdition).some(([key,value])=>p?.[key]!==value))throw Error('대조한 최종정답표의 시행 회차가 변경되었습니다.');
     if(g.sharedPdf&&(!p||sharedOriginal(p,g.number,index)?.pdfHash!==g.sharedPdf))throw Error('검증된 공통 시험지 연결이 변경되었습니다.');
     if(!p||index.trashedPapers.has(p.id)||p.contentHash!==g.contentHash||(p.pdfHash||'')!==g.pdfHash||
@@ -170,7 +185,8 @@ function assertCurrent(s,index,row){
   }else{
     const group=materialIndex(s.documents).groups.get(doc.id),key=group?.answers[0];
     if(index.paperFor(doc)||index.holds.has(doc.id)||doc.subject!==g.subject||(doc.form||'')!==g.form||
-       regionRecord(doc,q).text!==g.text||group?.review||group?.answers.length!==1||key.hash!==g.key||key.authority!=='공식'||key.answerEdition!=='최종')throw Error('로컬 원문·선지 또는 정답 연결이 변경되었습니다.');
+       Boolean(doc.externalRegions)!==Boolean(g.externalRegions)||localRecord(doc,q,regions.get(g.externalRegions)).text!==g.text||
+       group?.status.answers.needsReview||group?.answers.length!==1||key.hash!==g.key||key.authority!=='공식'||key.answerEdition!=='최종')throw Error('로컬 원문·선지 또는 정답 연결이 변경되었습니다.');
   }
 }
 export async function applyPersonalPackage(plan,{signal,progress=()=>{}}={}){
@@ -183,14 +199,17 @@ export async function applyPersonalPackage(plan,{signal,progress=()=>{}}={}){
       if(hasCompanions)for(const key of new Set(rows.map(r=>r.guard.answerHash).filter(Boolean)))if(!answerProofs.has(key)){
         const bytes=await get('files',key);answerProofs.set(key,Boolean(bytes&&await hash(bytes)===key));
       }
-      const changes=await transaction(['meta','files'],'readwrite',(stores,read,done)=>read(stores.meta.get('bulk:active'),bulk=>read(stores.meta.get('archive'),s=>{
+      const changes=await transaction(['meta','files'],'readwrite',(stores,read,done)=>{
+        const regions=new Map();
+        for(const key of new Set(rows.map(r=>r.guard.externalRegions).filter(Boolean)))read(stores.meta.get(key),data=>regions.set(key,data));
+        read(stores.meta.get('bulk:active'),bulk=>read(stores.meta.get('archive'),s=>{
         if(!s)throw Error('이 기기에 대상 시험을 먼저 등록하세요.');
         const index=resourceIndex(s,proofs),canonical=replacementKeys(s,index),notes=s.studyNotes??=[],existing=new Map(notes.map(n=>[n.id,n]));
         const signatures=legacyFingerprint(s,new Set(rows.map(r=>r.key)),canonical),incoming=[],held=[];
         for(const row of rows){
           if(existing.has(row.note.id))continue;
           try{
-            assertCurrent(s,index,row);
+            assertCurrent(s,index,row,regions);
             if((signatures.get(row.key)||'')!==row.expected)throw Error('확인 후 기존 해설이 변경되었습니다.');
             incoming.push(row);
           }catch(e){held.push(row.id+' · '+e.message);plan.retryable.add(row.id)}
@@ -224,7 +243,8 @@ export async function applyPersonalPackage(plan,{signal,progress=()=>{}}={}){
         const heldDocuments=cleanDocuments(s,index,covered,newKeys,canonical,journal,answerProofs,Boolean(bulk));
         stats.removedDocuments=journal.documents.length;stats.removedNotes=journal.notes.length;
         markEdits(s,before);persistJournal(stores,read,s,journal);stores.meta.put(s,'archive');done({stats,held,heldDocuments:[...heldDocuments],removedPdfs:journal.documents.map(d=>d.id)});
-      })));
+        }));
+      });
       if(changes.held.length)plan.issues.push(...changes.held);
       for(const key of Object.keys(result))result[key]+=changes.stats[key]||0;
       for(const id of changes.heldDocuments||[])heldPdfs.add(id);

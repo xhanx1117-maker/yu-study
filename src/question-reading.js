@@ -76,8 +76,8 @@ export async function paintReadingOriginal(root,notes){
   finally{if(pdf)await pdf.destroy()}
 }
 export function explanationState(index,d,group,manual){
-  if(index.holds.has(d.id)||group?.status?.solutions?.state==='판정 보류')return '시험·책형 대응 검토 필요';
+  if(group?.status?.solutions?.needsReview)return '해설 연결 확인 · '+group.status.solutions.reason;
   if(manual||group?.solutions?.length)return '해설 PDF 보유 · 문항별 텍스트 변환 필요';
-  if(group?.status?.solutions?.candidates?.length||group?.review)return '자료 연결 검토 필요';
+  if(index.holds.has(d.id))return '시험·책형 대응 검토 필요';
   return '해설 자료 미보유';
 }

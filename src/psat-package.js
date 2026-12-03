@@ -111,8 +111,11 @@ function review(plan,s,proofs){
   });
   const allowed=new Set(admitted.map(p=>p.id));
   for(const n of plan.notes.values()){
-    if(!allowed.has(n.questionIds[0].split('-Q')[0])||registered.has(n.id))continue;
-    if(taken.has(n.questionIds[0])){issues.push(n.questionIds[0]+' · 기존 해설 보존');continue}
+    const [paperId,number]=n.questionIds[0].split('-Q');
+    if(!allowed.has(paperId)||registered.has(n.id))continue;
+    if(taken.has(n.questionIds[0])||index.notesFor(index.byPaper.get(paperId)).has(Number(number))){
+      issues.push(n.questionIds[0]+' · 기존 해설 보존');continue;
+    }
     notes.push(n);
   }
   const rows=admitted.flatMap(p=>plan.questions.get(p.id));

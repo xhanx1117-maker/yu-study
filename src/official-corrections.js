@@ -1,4 +1,5 @@
 import {publishedSupplementRows,staleSupplementSummary,juneReviewedEnglishKey} from './official-supplement.js';
+import {local2019KoreanFinal} from './official-korean-key.js';
 
 // Published final table for the June 21 exam, page 3, row 35 (booklet B).
 // https://gongmuwon.gosi.kr/oprut/EvmArPrblmCransGdDtl.do?bbsId=BBSMSTR_000000000138&pstId=4742
@@ -81,7 +82,36 @@ function weatherBooklet(paper){
 // Bind only the independently checked printed answers which need the missing PDF at import.
 const localEnglishPdf='8651c3dd2cdd16852c5715dd11f71cf7eb02d26da8e936d4051900a820efd104';
 const localEnglishRows=new Map([[5,'2'],[6,'2'],[7,'1'],[8,'1'],[12,'3'],[14,'3']]);
+// June 2020 notice 3765 has separate general and education PDFs. In each edition
+// the numbered underline / insertion choices are printed inside the passage.
+const localEnglishFinals={
+  '2019':{general:'f70b353d50abc80153bfff91e70fba138529c4bfbbcdb7107b908bc8c1391425',
+    education:'4792797c8acb4d398fbac2715d7917d210fc1fa7779d3129758d761c5a3a6e60'},
+  '2020':{general:'6aec1f03f5d72b3add11a399d436b5b3c2468f13189cc475901fb18eb567888e',
+    education:'a11225e99953f08004c925e7e34f8c9d8320a6ddba2e3d5563b649f42fc44ed1'}
+};
+const june2019EnglishRows=new Map([[5,'4'],[10,'4'],[15,'4']]);
+const localEnglishBooklets={
+  A:{year:'2019',pdf:'6c7ce7ca2c80b01903c6e82fd49004306ec8b3a5e9edef095a8d02bf23be999b',rows:june2019EnglishRows},
+  C:{year:'2019',pdf:'64663bad09217a47dce1bdb130c47b87ec415d0528835dbaaf0eb28dd9e66789',rows:june2019EnglishRows},
+  B:{pdf:'625cfd15f0d1cfa5404291b29bd3739692bf5db28f76800eb68b28503d076712',rows:new Map([[7,'3'],[15,'3'],[19,'4']])},
+  D:{pdf:'f7bb801a977dcf0e0e2f969dc708029593ac68a7bd35f070b417c432e20ced8b',rows:new Map([[8,'3'],[15,'3'],[19,'4']])}
+};
+function localEnglishEdition(form,content,education){
+  const booklet=localEnglishBooklets[form],year=booklet.year||'2020',keys=localEnglishFinals[year];
+  return {...booklet,content,form,year,
+    exam:'EXM-'+year+(education?'-43':'-33'),key:education?keys.education:keys.general,
+    source:education?'제1회 지방직공무원 시험(시도교육청)':'제1회 지방직공무원 시험'};
+}
 const detachedEnglishKeys=new Map([
+  ['PRB-5DABFDDC8F981FA2',localEnglishEdition('A','96a1d49bd0cb059e833b8cc1cbb5062814a380d519168e110e5693c24a423833',false)],
+  ['PRB-577D49EB4DE4192B',localEnglishEdition('A','05ff088bc20cdb4e2adbc91113a6e69449d67c37a576280130dd55cce3bae957',true)],
+  ['PRB-C306F84484E49ADE',localEnglishEdition('C','180d6cc5894caa91e5a69f3abae09fb9b2eeca3acc1a03aad8812ff7ecc070ca',false)],
+  ['PRB-F0F015A24FC8CFD5',localEnglishEdition('C','35b3bd4a680163e374a0fec89e6f6afb79353c0a566e2ea163cf2f3a69d7e529',true)],
+  ['PRB-06BB52D3EAF7AA8E',localEnglishEdition('B','a33bb87685fb662dae2e85a992ac5c5bee907f8238a9607ea82c7140a4c309ec',false)],
+  ['PRB-1EDA2D214170FC26',localEnglishEdition('B','695dac1422619d97347912f0763e775650545c2b711471489470c561905d28ce',true)],
+  ['PRB-CCB435B32A7CA136',localEnglishEdition('D','f32e7ac74ece1837cd09c3fea00c60b25857c23e37d3dc3fc873f74f0df5c531',false)],
+  ['PRB-4A2A749391F31ECA',localEnglishEdition('D','fbf2cc92b16ad7419a0fc4a735e4283725505386a509d19782a22153d30b46e4',true)],
   ['PRB-52AAEDC4CEFD4A67',{exam:'EXM-2022-43',year:'2022',form:'A',source:'제1회 지방직공무원 시험(시도교육청)',
     content:'df9ba4eba5f0e4e8f57ae4ab36e9407f7b608b66bba4cc2f5012e344e423fb48',pdf:localEnglishPdf,
     key:'cc86869ad1e05b5c7f38d8a5d7230663f3d7b212a9fc4a6d96210780ab947184',rows:localEnglishRows}],
@@ -93,6 +123,7 @@ const detachedEnglishKeys=new Map([
     key:'2714eb5588be49bff4f015c77eaf0902bb5eae8f3bae1e086e53b92764f7468e',rows:new Map([[16,'4'],[17,'4']])}]
 ]);
 export function detachedFinalKey(paper,row){
+  if(paper.year==='2019'&&paper.subject==='국어')return local2019KoreanFinal(paper,row);
   if(paper.year==='2025')return juneReviewedEnglishKey(paper,row);
   const entry=detachedEnglishKeys.get(paper.id);
   if(entry&&!paper.answerHash&&paper.subject==='영어'&&paper.count===20&&paper.examId===entry.exam&&

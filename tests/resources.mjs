@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resourceIndex,orderedQuestionsMatch,answerCoverage,inventorySources} from '../src/study-resources.js';
 import {relatedEntries,recoveryEvidence,topicWords} from '../src/related-study.js';
-import {answerButton,linkedCardGroup} from '../src/library-card.js';
+import {answerButton,linkedCardGroup,paperCard} from '../src/library-card.js';
 import {materialIndex} from '../src/materials.js';
+import {explanationState} from '../src/question-reading.js';
 import {lawContext} from '../src/study-exchange.js';
 const hash='a'.repeat(64),other='b'.repeat(64),id='PRB-1000000000000000',today='2026-02-10T00:00:00Z';
 const p={id,examId:'EXM-2026-1',subject:'행정학',exam:'국가직 9급',year:'2026',form:'가',count:2,pdfHash:hash,contentHash:other};
@@ -134,4 +135,86 @@ test('a verified copy can supply the original answer PDF while explicit unlink o
   first.answerIds=[];
   assert.deepEqual(linkedCardGroup(first,r,materialIndex(s.documents)).answers,[]);
   assert.deepEqual(copy.answerIds,['key']);
+});
+
+test('library separates linked PDFs, independent review holds and readable question counts',()=>{
+  const original={...doc,form:'가',countKnown:true};
+  const key={...original,id:'key',type:'정답지',authority:'공식',answerEdition:'최종'};
+  const solution={...original,id:'sol',type:'해설지'};
+  const describe=(paper,files,bodyNumbers=[])=>{
+    const s=base([paper,...files],[]);
+    for(const number of bodyNumbers)s.questions.push({id:paper.id+'#'+number,doc:paper.id,number,solution:{text:'문항별 본문'}});
+    const idx=resourceIndex(s),group=materialIndex(s.documents).groupFor(paper.id);
+    return {group,card:paperCard(paper,group,false,idx,new Map(),'시험지'),empty:explanationState(idx,paper,group)};
+  };
+  const candidate={...solution,form:''};
+  const first=describe(original,[key,candidate]);
+  assert.equal(first.group.status.answers.needsReview,false);
+  assert.equal(first.group.status.solutions.needsReview,true);
+  assert.match(first.card,/data-open-material="key"/);
+  assert.match(first.card,/해설 연결 확인/);
+  assert.match(first.empty,/해설 연결 확인 · 책형 대조 필요/);
+
+  const second=describe(original,[solution,{...key,form:''}]);
+  assert.equal(second.group.status.answers.needsReview,true);
+  assert.equal(second.group.status.solutions.needsReview,false);
+  assert.match(second.card,/정답 연결 확인/);
+  assert.match(second.card,/>해설 PDF<\/button>/);
+  assert.match(second.empty,/해설 PDF 보유/);
+  const onlyPendingKey=describe(original,[{...key,form:''}]);
+  assert.equal(onlyPendingKey.empty,'해설 자료 미보유');
+  assert.match(onlyPendingKey.card,/해설 미등록/);
+  const manualConflict=describe({...original,solutionIds:['sol']},[{...solution,form:'나'}]);
+  assert.equal(manualConflict.group.status.solutions.needsReview,true);
+  assert.match(manualConflict.card,/해설 연결 확인/);
+  assert.match(describe(original,[candidate],[1,5,21]).card,/>해설 2\/20<\/button>/);
+  assert.match(describe(original,[],Array.from({length:20},(_,i)=>i+1)).card,/>해설 20\/20<\/button>/);
+  assert.match(describe({...original,countKnown:false},[],[2]).card,/>해설 1문항<\/button>/);
+});
+
+test('a verified local question can be read before grading without creating a study record',()=>{
+  const first={...doc,form:'A',countKnown:true},copy={...first,id:'second'},otherForm={...first,id:'other-form',form:'B'};
+  const deleted={...first,id:'deleted',deleted:true},key={...first,id:'key',type:'정답지'};
+  const s=base([first,copy,otherForm,deleted,key],[]);
+  const note={id:'n',kind:'explanation',questionIds:['second#2'],body:'해설 본문',localPaperHash:first.hash};
+  s.studyNotes.push(note,{...note,id:'changed-pdf',localPaperHash:other},{...note,id:'past-end',questionIds:['second#21']});
+  const r=resourceIndex(s);
+  assert.deepEqual(r.localSlotFor('second#2'),{id:'second#2',doc:'second',number:2});
+  for(const id of ['second#0','second#02','second#21','unknown#1','deleted#1','key#1'])assert.equal(r.localSlotFor(id),undefined);
+  assert.deepEqual([...r.notesFor(first).get(2).values()],[note]);
+  assert.deepEqual([...r.notesFor(copy).keys()],[2]);
+  assert.equal(r.notesFor(otherForm).size,0);
+  assert.equal(s.questions.length,0);
+});
+
+test('rechecked public commentary needs both exact files, and cannot replace a user link or a conflicting hold',()=>{
+  const paper={...doc,year:'2018',exam:'지방직 7급',grade:'7급',form:'A',count:20,countKnown:true,
+    hash:'514012e1692487f26f1e1d49ba556a25579b0f814954c23ef48669fbeaff5ccc'};
+  const oldCheck={paper:paper.hash,kind:'해설지',subject:'행정학',exam:'지방직',grade:'7급',year:'2018',form:'A',
+    sourceForm:'',allow:false,reason:'등록 문제지 지문 20/20개 일치. 시험 단위 해설, 책형·문항번호 연결 검토'};
+  const source={...paper,id:'public',hash:'af116e9288feee202f01a131eb6bb1471844966a0b8f6fb1cc1dae7097708cb9',
+    form:'',type:'해설지',manifestHeld:true,linkEvidence:[oldCheck]};
+  const second={...paper,id:'other-edition',type:'해설지',hash:other};
+  const links=(p,s)=>materialIndex([p,s,second]).groupFor(p.id).solutions;
+  assert.deepEqual(new Set(links(paper,source)),new Set([source,second]));
+  assert.deepEqual(links({...paper,solutionIds:['other-edition']},source),[second]);
+  assert.deepEqual(links({...paper,autoLink:false},source),[]);
+  for(const update of [{fileMissing:true},{autoLink:false},{form:'B'},{hash:hash},{year:'2019'},{subject:'영어'},
+    {classificationLocked:true,exam:'국가직 7급'},{linkEvidence:[{...oldCheck,reason:'선지 순서 불일치'}]}]){
+    assert.ok(!links(paper,{...source,...update}).some(f=>f.id===source.id));
+  }
+  assert.deepEqual(links({...paper,form:'B'},source),[]);
+  assert.equal(oldCheck.allow,false);
+});
+
+test('a dated solution filename conflicting with its assigned paper flags review and retains manual choices',()=>{
+  const paper={...doc,year:'2025',exam:'지방직 9급',grade:'9급',form:'B',count:20};
+  const solution={...paper,id:'source',type:'해설지',filename:'260620 지방직 9급_해설.pdf'};
+  const automatic=materialIndex([paper,solution]).groupFor(paper.id);
+  assert.deepEqual(automatic.solutions,[]);assert.match(automatic.status.solutions.reason,/2026-06-20/);
+  const manual={...paper,solutionIds:[solution.id]};
+  const assigned=materialIndex([manual,solution]).groupFor(manual.id);
+  assert.deepEqual(assigned.solutions,[solution]);assert.equal(assigned.status.solutions.needsReview,true);
+  assert.match(assigned.status.solutions.reason,/직접 지정.*2026-06-20/);assert.deepEqual(manual.solutionIds,[solution.id]);
+  assert.equal(materialIndex([paper,{...solution,filename:'260620 스캔.pdf'}]).groupFor(paper.id).status.solutions.needsReview,false);
 });

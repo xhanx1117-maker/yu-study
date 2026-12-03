@@ -1,5 +1,7 @@
 import {identity,conflict,compact,subjectName,exactLocalPaperKey,booklet,publishedExtraSitting} from './exam-identity.js';
 import {materialKind} from './materials.js';
+import {printedEdition,agreesWithPrintedEdition} from './verified-editions.js';
+import {isNoticeEntry,matchesNoticeOriginal} from './official-notice.js';
 
 function append(map,key,value){
   if(!key)return;
@@ -43,9 +45,18 @@ export function orderedQuestionsMatch(paper,rows,texts){
 }
 
 function agreement(d,p,a,b,ordered){
+  if(isNoticeEntry(p)&&!matchesNoticeOriginal(d,p))return false;
   if(a.subject!==b.subject||!a.subject)return false;
   if(d.officialPaperId&&d.officialPaperId!==p.id)return false;
   if((d.countKnown||d.countLocked)&&d.count!==p.count)return false;
+  // Older uploads filed the regular 7급 PSAT under 국가직 7급. Accept this
+  // label only for the identical verbal booklet with matching edition data.
+  if(p.track==='psat-verbal'&&p.exam==='7급 PSAT'&&p.section==='언어논리'&&
+    d.hash&&d.hash===p.pdfHash&&a.exam==='국가직'&&a.grade==='7급'&&a.year===b.year&&
+    a.forms.length===1&&b.forms.includes(a.forms[0])&&d.count===p.count&&
+    !/민경채|민간경력/.test(compact([d.exam,d.title,d.filename].join(' ')))){
+    a={...a,exam:b.exam};
+  }
   const ids=ordered?[{...a,forms:[]},{...b,forms:[]}]:[a,b];
   if(conflict(...ids))return false;
   return true;
@@ -55,12 +66,31 @@ export function resourceIndex(s,proofs=new Set()){
   const bank=s.officialPapers||[],byPaper=new Map(bank.map(p=>[p.id,p]));
   const byHash=new Map(),byScope=new Map(),dims=new Map(),local=new Map(),members=new Map(),holds=new Map();
   const trashedPapers=new Set(),paperDocs=s.documents.filter(d=>materialKind(d)==='문제지');
+  const equivalentCopies=[];
+  const activePapers=new Map(paperDocs.filter(d=>!d.deleted).map(d=>[d.id,d]));
+  // Unattempted PDF questions have the same stable ID as a graded question
+  // but do not have a question record until the user records a result.
+  function localSlotFor(id){
+    const match=typeof id==='string'&&/^(.+)#([1-9]\d*)$/.exec(id),doc=match&&activePapers.get(match[1]);
+    if(!doc)return;
+    const number=Number(match[2]);
+    if(Number.isSafeInteger(number)&&number<=doc.count)return {id,doc:doc.id,number};
+  }
   for(const p of bank){
     const id=catalogIdentity(p);dims.set(p.id,id);
     append(byHash,p.pdfHash,p);append(byScope,[id.year,id.subject,id.exam].join('|'),p);
   }
   for(const d of bank.length?paperDocs:[]){
     const a=catalogIdentity(d),sameHash=byHash.get(d.hash)||[];
+    const edition=!d.deleted&&printedEdition(d.hash);
+    if(edition){
+      const p=byPaper.get(edition.id);
+      if(p){
+        if(agreesWithPrintedEdition(edition,a,p)&&agreement(d,p,a,dims.get(p.id),false))equivalentCopies.push({d,p});
+        else holds.set(d.id,{reason:'대조한 PDF와 시험·책형 정보 불일치',candidates:[p]});
+      }
+      continue;
+    }
     const scoped=byScope.get([a.year,a.subject,a.exam].join('|'))||[];
     // The bytes already belong to an official PDF. Conflicting metadata must
     // not silently select another form solely because its label matches.
@@ -93,6 +123,10 @@ export function resourceIndex(s,proofs=new Set()){
     }else if(!d.deleted&&(best.length||review.length||sameHash.length)){
       holds.set(d.id,{reason:best.length>1?'여러 공식 책형이 같은 조건에 해당':review.length?'책형 또는 문항·선지 순서 확인 필요':'같은 PDF의 시험·책형 정보 불일치',candidates:best.length?best.map(x=>x.p):review.length?review:sameHash});
     }
+  }
+  for(const {d,p} of equivalentCopies){
+    if(trashedPapers.has(p.id))continue;
+    local.set(d.id,{p,reason:'원본 PDF 전 페이지·문항 순서 대조'});append(members,p.id,d);
   }
   // A matching title alone says nothing about two stored PDFs' question order.
   // Only evaluate identities for repeated bytes; keep every physical file and its study ID.
@@ -130,7 +164,10 @@ export function resourceIndex(s,proofs=new Set()){
     for(const id of new Set([...(note.officialIds||[]),...(note.questionIds||[])])){
       const match=/^(PRB-[\dA-F]{16})-Q(\d+)$/.exec(id);
       if(match&&byPaper.has(match[1]))addNote(match[1],Number(match[2]),note);
-      else{const q=questionMap.get(id);if(q)place(q.doc,q.number,note)}
+      else{
+        const q=questionMap.get(id)||localSlotFor(id);
+        if(q&&(!note.localPaperHash||activePapers.get(q.doc)?.hash===note.localPaperHash))place(q.doc,q.number,note);
+      }
     }
   }
   // A shared older note may still serve other questions awaiting replacement.
@@ -143,13 +180,13 @@ export function resourceIndex(s,proofs=new Set()){
   for(const [id,table] of rawNotes)for(const slot of table.values()){
     if([...slot.values()].some(note=>String(note.answer||'').trim())){noteKeys.add(id);break}
   }
-  const virtual=bank.filter(p=>!members.has(p.id)&&!trashedPapers.has(p.id)).map(p=>({...p,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true}));
+  const virtual=bank.filter(p=>!isNoticeEntry(p)&&!members.has(p.id)&&!trashedPapers.has(p.id)).map(p=>({...p,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true}));
   const aliases=new Map();
   for(const [id,list] of members){
     const preferred=list.find(d=>d.officialPaperId===id)||list[0];
     for(const d of list)if(d!==preferred)aliases.set(d.id,preferred.id);
   }
-  return {byPaper,local,members,holds,virtual,aliases,trashedPapers,exactCopies,
+  return {byPaper,local,members,holds,virtual,aliases,trashedPapers,exactCopies,localSlotFor,
     originalsFor:d=>members.get(local.get(d.id)?.p.id||d.id)||exactGroups.get(localOwner(d.id))||[d],
     papersForFile:hash=>byHash.get(hash)||[],
     paperFor:d=>d&&(local.get(d.id)?.p||(d.bankOnly?byPaper.get(d.id):undefined)),
@@ -177,6 +214,14 @@ export function inventorySources(documents,index,materials,papers){
     linkedPaperIds:(materials.parents.get(d.id)||[]).map(p=>p.id)
   }));
   return {unlistedBankPapers,solutionFiles};
+}
+
+export function readableNoteNumbers(notes,total){
+  const numbers=new Set();
+  for(const [number,slot] of notes||[]){
+    if(Number.isSafeInteger(number)&&number>=1&&number<=total&&[...slot.values()].some(n=>n.body?.trim()))numbers.add(number);
+  }
+  return numbers;
 }
 
 export function answerCoverage(rows){

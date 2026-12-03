@@ -43,6 +43,15 @@ export function labeledExamYears(text){
   const value=String(text||'').normalize('NFKC').replace(/\s+/g,'');
   return [...new Set([...value.matchAll(/(?:시행|시험)연도[:_-]*((?:19|20)\d{2})(?!\d)/g)].map(m=>m[1]))];
 }
+export function filenameDate(text){
+  const prefix=text.match(/^(\d{8}|\d{6})(?=[\s_.-])/u)?.[1];
+  if(!prefix)return '';
+  const y=prefix.slice(0,-4),year=y.length===4?Number(y):Number(y)+(Number(y)>=70?1900:2000);
+  if(year<1900||year>2099)return '';
+  const month=Number(prefix.slice(-4,-2)),day=Number(prefix.slice(-2)),date=new Date(Date.UTC(year,month-1,day));
+  if(date.getUTCMonth()+1!==month||date.getUTCDate()!==day)return '';
+  return date.toISOString().slice(0,10);
+}
 export function sitting(text){
   const raw=String(text??'').normalize('NFKC'),s=compact(raw);
   const slot=raw.match(/(?:^|[\s_(/-])(추가|(?:제\s*)?\d{1,2}차|(?:1[0-2]|[1-9])월)(?=$|[\s_)./-])/);

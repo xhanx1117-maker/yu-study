@@ -1,4 +1,22 @@
-import {identity,compact} from './exam-identity.js';
+import {identity,compact,conflict} from './exam-identity.js';
+
+// Public 2018 local 7급 A booklet and PMG/이명훈 commentary. All 20 numbered
+// stems, four options in order and the commentary's 20 keys match the final key.
+const booklet2018='514012e1692487f26f1e1d49ba556a25579b0f814954c23ef48669fbeaff5ccc';
+export const commentary2018='af116e9288feee202f01a131eb6bb1471844966a0b8f6fb1cc1dae7097708cb9';
+export function checkedBookletCommentary(p,a,d,b){
+  if(p.hash!==booklet2018||d.hash!==commentary2018||d.fileMissing||d.autoLink===false||
+     p.count!==20||a.year!=='2018'||a.subject!=='행정학'||a.exam!=='지방직'||a.grade!=='7급'||
+     a.forms.length!==1||a.forms[0]!=='A'||a.date&&a.date!=='2018-10-13'||
+     b.year!=='2018'||b.subject!=='행정학'||b.exam!=='지방직'||b.grade!=='7급'||
+     b.forms.some(form=>form!=='A')||b.date&&b.date!=='2018-10-13'||
+     (a.schedule&&a.schedule!=='정규')||(b.schedule&&b.schedule!=='정규')||conflict(a,b))return false;
+  const evidence=(d.linkEvidence||[]).filter(e=>e.paper===booklet2018&&e.kind==='해설지');
+  // Only the earlier, incomplete stem-only audit for this exact pair is superseded.
+  // Keep a different manual hold or conflicting manifest decision in effect.
+  if(d.manifestHeld&&!evidence.length)return false;
+  return evidence.every(e=>!e.blocked&&(e.allow||e.reason==='등록 문제지 지문 20/20개 일치. 시험 단위 해설, 책형·문항번호 연결 검토'));
+}
 
 // Public publisher pages are references. They do not count as files saved on this device.
 const sources=[

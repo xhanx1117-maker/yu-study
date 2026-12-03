@@ -4,16 +4,25 @@ import {bankHashes, bankSource, checkCatalog, checkQuestions, mergeCatalog} from
 import {materialKind} from './materials.js';
 import {resourceIndex} from './study-resources.js';
 import {withPublishedAnswers} from './official-corrections.js';
+import {isNoticeEntry,matchesNoticeOriginal,validNoticeCatalog} from './official-notice.js';
 
 export async function importBank(file, progress = () => {}) {
   return exclusive(async () => {
     const entries = await openZip(file), byPath = new Map(entries.map(e => [e.path,e]));
     const index = byPath.get('catalog.json');
     if (!index || index.size > 6 * 1024 * 1024 || byPath.size !== entries.length) throw Error('공식 문제은행 ZIP을 선택하세요.');
-    const catalog = JSON.parse(await (await index.blob('application/json')).text());
-    if (catalog.format !== 'yu-study-mpm' || catalog.version !== 1 || catalog.source !== bankSource) throw Error('지원하지 않는 문제은행 형식입니다.');
+    const manifest=await index.blob('application/json'),catalog=JSON.parse(await manifest.text());
+    const notice=catalog.format==='yu-study-mpm-notice';
+    if (notice ? !validNoticeCatalog(catalog,await digestBytes(await manifest.arrayBuffer())) :
+      catalog.format !== 'yu-study-mpm' || catalog.version !== 1 || catalog.source !== bankSource) throw Error('지원하지 않는 문제은행 형식입니다.');
     const papers = checkCatalog(catalog.papers);
-    const initial = (await state()).officialPapers || [];
+    if(!notice&&papers.some(isNoticeEntry))throw Error('별도 시험 공고의 검증된 패키지를 선택하세요.');
+    function requireNoticeOriginal(s){
+      if(notice&&!s.documents.some(d=>!d.deleted&&materialKind(d)==='문제지'&&matchesNoticeOriginal(d,papers[0])))
+        throw Error('별도 시험 공고와 일치하는 원본 문제지를 자료실에서 먼저 확인하세요.');
+    }
+    const current=await state(),initial=current.officialPapers||[];
+    requireNoticeOriginal(current);
     mergeCatalog(initial,papers);
     const known = new Set(initial.map(p => p.id));
     const pending = papers.filter(p => !known.has(p.id));
@@ -41,7 +50,16 @@ export async function importBank(file, progress = () => {}) {
           verified.add(key);
         }
       }
-      await change(s => { s.officialPapers = mergeCatalog(s.officialPapers || [],batch); }, [...files]);
+      await change(s => {
+        requireNoticeOriginal(s);
+        s.officialPapers = mergeCatalog(s.officialPapers || [],batch);
+        if(notice){
+          for(const d of s.documents){
+            if(!d.deleted&&materialKind(d)==='문제지'&&matchesNoticeOriginal(d,batch[0])&&!d.countKnown&&!d.countLocked)
+              d.count=batch[0].count;
+          }
+        }
+      }, [...files]);
       progress(Math.min(start+batch.length,pending.length),pending.length);
     }
     return {added:pending.length,existing:papers.length-pending.length};
@@ -106,6 +124,7 @@ export function registerCatalogDocuments(s,papers,proofs,questionRows){
       doc.officialPaperId = paper.id;
       if (!doc.countLocked && !doc.countKnown) doc.count = Math.max(doc.count,paper.count);
     } else {
+      if(isNoticeEntry(paper))throw Error('별도 시험 공고와 일치하는 원본 문제지가 자료실에 없습니다.');
       const caption = [paper.title,paper.form && paper.form+'책형'].filter(Boolean).join(' · ');
       if (resources.trashedPapers.has(paper.id) || claimed.get(paper.id)?.deleted)
         throw Error(caption+' · 자료실 휴지통에서 이 시험지를 복구한 뒤 다시 여세요.');

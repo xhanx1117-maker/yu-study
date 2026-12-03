@@ -91,8 +91,10 @@ export function boundExplanation(item,source){
 export function replacementKeys(s,index){
   const questions=new Map(s.questions.map(q=>[q.id,q]));
   return id=>{
-    const q=questions.get(id),paper=q&&index.local.get(q.doc)?.p;
-    return paper?paper.id+'-Q'+q.number:id;
+    const q=questions.get(id)||index.localSlotFor?.(id),paper=q&&index.local.get(q.doc)?.p;
+    if(paper)return paper.id+'-Q'+q.number;
+    const copy=q&&index.exactCopies?.get(q.doc);
+    return copy?copy+'#'+q.number:id;
   };
 }
 

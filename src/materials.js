@@ -1,6 +1,7 @@
-import {identity,timeKeys,conflict,subjectName} from './exam-identity.js';
+import {identity,timeKeys,conflict,subjectName,filenameDate} from './exam-identity.js';
 import {evidenceConflict} from './link-evidence.js';
 import {subjects} from './model.js';
+import {commentary2018,checkedBookletCommentary} from './public-solutions.js';
 
 export const kinds=['문제지','정답지','해설지'];
 export const mixedType='문제·해설 혼합';
@@ -47,7 +48,7 @@ function missingDimension(a,b){
 }
 export function materialIndex(documents){
   const byId=new Map(),ids=new Map(),broad=new Map(),proofs=new Map(),claimedScopes=new Map(),papers=new Map(),unidentified=new Map();
-  const groups=new Map(),parents=new Map();
+  const groups=new Map(),parents=new Map(),sourceDates=new Map(),publishedCommentaries=[];
   for(const d of documents){
     if(d.deleted)continue;
     byId.set(d.id,d);const id=identity(d),kind=materialKind(d);ids.set(d.id,id);
@@ -60,6 +61,11 @@ export function materialIndex(documents){
       continue;
     }
     if(!['정답지','해설지'].includes(kind))continue;
+    if(kind==='해설지'&&d.hash===commentary2018)publishedCommentaries.push(d);
+    const name=String(d.filename||'').normalize('NFC').trim();
+    if(/^(?:\d{8}|\d{6})[\s_.-]+(?:국가직|지방직|서울시)\s*[1-9]급/.test(name)){
+      const date=filenameDate(name);if(date)sourceDates.set(d.id,date);
+    }
     if(d.linkEvidence?.length)continue;
     const subs=subjects.filter(sub=>coversSubject(d,sub));
     if(!id.exam||!timeKeys(id).length||!subs.length){
@@ -71,6 +77,10 @@ export function materialIndex(documents){
     if(materialKind(p)!=='문제지')continue;
     const a=ids.get(p.id),times=timeKeys(a),group={paper:p,answers:[],solutions:[],review:false,candidates:[],status:{}};
     groups.set(p.id,group);
+    function dateHint(d){
+      const date=sourceDates.get(d.id);
+      return date&&(a.date&&a.date!==date||a.year&&a.year!==date.slice(0,4))?'파일명 날짜 '+date+' · 문제지 시행일 대조 필요':'';
+    }
     for(const [kind,field,choice] of roles){
       const manual=p[choice]??(kind==='정답지'&&p.answerId?[p.answerId]:undefined);
       const candidates=new Map(),verified=new Set(),exact=[],excluded=new Map();
@@ -87,7 +97,7 @@ export function materialIndex(documents){
         if(e.kind!==kind)continue;
         const metadata=ids.get(d.id);
         const locked=d.classificationLocked&&(conflict(a,metadata)||!coversSubject({...d,linkEvidence:[]},a.subject)&&'수동 지정 과목 불일치');
-        const mismatch=materialKind(d)!==kind&&'수집 목록과 현재 자료 유형 불일치'||e.blocked||d.fileMissing&&'기기에서 PDF 원본을 찾을 수 없음'||locked||evidenceConflict(p,a,e)||((d.classificationLocked||!d.combined)&&ids.get(d.id).forms.length&&a.forms.length&&
+        const mismatch=materialKind(d)!==kind&&'수집 목록과 현재 자료 유형 불일치'||e.blocked||d.fileMissing&&'기기에서 PDF 원본을 찾을 수 없음'||locked||evidenceConflict(p,a,e)||dateHint(d)||((d.classificationLocked||!d.combined)&&ids.get(d.id).forms.length&&a.forms.length&&
           !a.forms.some(v=>ids.get(d.id).forms.includes(v))?'등록 자료 책형 불일치':'');
         candidate(d,mismatch||e.reason,!mismatch&&d.autoLink!==false);
         if(mismatch||!e.allow||d.autoLink===false)verified.delete(d);
@@ -114,23 +124,30 @@ export function materialIndex(documents){
           if(![...peers].some(other=>other.id!==p.id&&!conflict({...a,date:''},{...ids.get(other.id),date:''})))incomplete='';
         }
         const reason=d.fileMissing?'기기에서 PDF 원본을 찾을 수 없음':d.manifestHeld?'수집 목록에서 수동 검증 지정':d.autoLink===false?'자료 자동 연결 해제':!a.exam||!a.year?'시험 식별 정보 부족':
-          incomplete||(kind==='정답지'||a.forms.length||b.forms.length)&&(!a.forms.length||!b.forms.length)&&'책형 대조 필요'||
+          dateHint(d)||incomplete||(kind==='정답지'||a.forms.length||b.forms.length)&&(!a.forms.length||!b.forms.length)&&'책형 대조 필요'||
           blocking(d)||blocking(p)||(ambiguousPeer()?'같은 시험의 문제지 판본 여러 개':'');
         candidate(d,reason||'과목·시험·판본 일치',!d.fileMissing&&d.autoLink!==false);
         if(!reason)exact.push(d);
       }
       const options=(direct.length?direct:exact).sort(displayOrder);
-      let state,reason;
+      let rechecked=false;
+      if(kind==='해설지')for(const d of publishedCommentaries){
+        if(options.includes(d)||candidates.get(d.id)?.selectable===false||blocking(d)||blocking(p)||
+           dateHint(d)||!checkedBookletCommentary(p,a,d,ids.get(d.id)))continue;
+        options.push(d);rechecked=true;
+      }
+      if(rechecked)options.sort(displayOrder);
+      let state,reason,needsReview=false;
       if(Array.isArray(manual)){
         group[field]=[...new Set(manual)].map(id=>byId.get(id)).filter(d=>d&&!d.fileMissing&&materialKind(d)===kind);
         state=group[field].length?'연결 완료':manual.length?'판정 보류':'연결 해제';
         reason=manual.length!==group[field].length?'직접 지정한 자료 누락 또는 유형 변경':'사용자 직접 지정';
-        if(manual.length!==group[field].length)group.review=true;
-        const mismatch=group[field].map(d=>conflict(a,ids.get(d.id))).find(Boolean);
-        if(mismatch){group.review=true;reason='직접 지정한 자료 · '+mismatch}
+        if(manual.length!==group[field].length)needsReview=true;
+        const mismatch=group[field].map(d=>dateHint(d)||conflict(a,ids.get(d.id))).find(Boolean);
+        if(mismatch){needsReview=true;reason='직접 지정한 자료 · '+mismatch}
       }else if(p.autoLink===false){state='연결 해제';reason='문제지 자동 연결 해제'}
       else if(options.length&&(kind==='해설지'||options.length===1||priority(options[0])>priority(options[1]))){
-        group[field]=options;state='연결 완료';reason=direct.length?'원본 해시와 대조표 검증 일치':'시험 식별 정보와 책형 일치';
+        group[field]=options;state='연결 완료';reason=rechecked?'원본 해시와 전 문항·선지·최종정답 대조':direct.length?'원본 해시와 대조표 검증 일치':'시험 식별 정보와 책형 일치';
       }else if(candidates.size){
         state='후보 검토';reason=options.length?'동일 우선순위 자료 여러 개':candidates.values().next().value.reason;
       }else{
@@ -141,9 +158,10 @@ export function materialIndex(documents){
         reason=uncertain?'시험·과목·연도 정보가 부족한 자료가 있습니다.':excluded.size?[...excluded].map(([why,n])=>why+' '+n+'개').join(' · '):'등록 자료에서 이 시험과 일치하는 후보를 찾지 못했습니다.';
       }
       const items=Array.from(candidates.values());
-      if(state==='후보 검토'||state==='판정 보류')group.review=true;
+      needsReview ||= state==='후보 검토'||state==='판정 보류';
+      if(needsReview)group.review=true;
       if(!group[field].length)group.candidates.push(...items.map(item=>byId.get(item.id)));
-      group.status[field]={state,reason,candidates:items};
+      group.status[field]={state,reason,needsReview,candidates:items};
       for(const d of group[field])append(parents,d.id,p);
     }
   }

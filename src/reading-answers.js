@@ -21,7 +21,7 @@ export async function localAnswers(doc,group){
   const key=group?.answers?.length===1&&group.answers[0];
   if(!key||key.combined||key.forms?.length>1||subjectName(key.subject)!==subjectName(doc.subject)||
     key.fileMissing||conflict(identity(key),identity(doc))||
-    ['판정 보류','후보 검토'].includes(group.status?.answers?.state))return new Map();
+    group.status?.answers?.needsReview)return new Map();
   const map=await mappedAnswers(key,doc.count);return new Map([...map].map(([n,answer])=>[n,{answer,status:answerLabel(key),source:key.title}]));
 }
 export function readingAnswer(official,local,manual,generated){
