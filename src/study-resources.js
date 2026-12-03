@@ -160,6 +160,25 @@ export function resourceIndex(s,proofs=new Set()){
     candidatesFor:d=>byScope.get([String(d.year||''),subjectName(d.subject),catalogIdentity(d).exam].join('|'))||[]};
 }
 
+export function inventorySources(documents,index,materials,papers){
+  const represented=new Set(papers.map(p=>p.bankId).filter(Boolean));
+  const unlistedBankPapers=[];
+  for(const p of index.byPaper.values()){
+    if(represented.has(p.id))continue;
+    const personalExplanationNumbers=[];
+    for(const [number,notes] of index.notesFor(p)){
+      if([...notes.values()].some(n=>n.personalExplanation&&n.body?.trim()))personalExplanationNumbers.push(number);
+    }
+    unlistedBankPapers.push({id:p.id,year:p.year,subject:p.subject,exam:p.exam,form:p.form,count:p.count,track:p.track,
+      inTrash:index.trashedPapers.has(p.id),personalExplanationNumbers:personalExplanationNumbers.sort((a,b)=>a-b)});
+  }
+  const solutionFiles=documents.filter(d=>!d.deleted&&materialKind(d)==='해설지').map(d=>({
+    id:d.id,hash:d.hash||null,filename:d.filename||null,title:d.title||null,
+    linkedPaperIds:(materials.parents.get(d.id)||[]).map(p=>p.id)
+  }));
+  return {unlistedBankPapers,solutionFiles};
+}
+
 export function answerCoverage(rows){
   const count={final:0,preliminary:0,review:0,missing:0};
   for(const q of rows){

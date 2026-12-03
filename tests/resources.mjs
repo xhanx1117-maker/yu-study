@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resourceIndex,orderedQuestionsMatch,answerCoverage} from '../src/study-resources.js';
+import {resourceIndex,orderedQuestionsMatch,answerCoverage,inventorySources} from '../src/study-resources.js';
 import {relatedEntries,recoveryEvidence,topicWords} from '../src/related-study.js';
 import {answerButton,linkedCardGroup} from '../src/library-card.js';
 import {materialIndex} from '../src/materials.js';
@@ -9,6 +9,19 @@ const hash='a'.repeat(64),other='b'.repeat(64),id='PRB-1000000000000000',today='
 const p={id,examId:'EXM-2026-1',subject:'행정학',exam:'국가직 9급',year:'2026',form:'가',count:2,pdfHash:hash,contentHash:other};
 const doc={id:'old-id',subject:p.subject,year:p.year,exam:'국가직',grade:'9급',type:'시험지',count:20,hash};
 const base=(documents=[],officialPapers=[p])=>({documents,officialPapers,questions:[],sessions:[],reviews:[],studyNotes:[]});
+test('device export identifies unlisted catalog papers and private solution files without restoring them',()=>{
+  const stored={...doc,deleted:true};
+  const solution={id:'solution',type:'해설지',hash:other,title:'별도 해설',filename:'해설.pdf'};
+  const s=base([stored,solution,{...solution,id:'deleted-file',deleted:true}]);
+  s.studyNotes=[{id:'personal',kind:'explanation',personalExplanation:true,questionIds:[p.id+'-Q2'],body:'test-private-body'}];
+  const idx=resourceIndex(s),m=materialIndex(s.documents),data=inventorySources(s.documents,idx,m,[]);
+  assert.equal(data.unlistedBankPapers[0].id,p.id);assert.equal(data.unlistedBankPapers[0].inTrash,true);
+  assert.deepEqual(data.unlistedBankPapers[0].personalExplanationNumbers,[2]);
+  assert.deepEqual(data.solutionFiles,[{id:'solution',hash:other,title:'별도 해설',filename:'해설.pdf',linkedPaperIds:[]}]);
+  assert.ok(!JSON.stringify(data).includes('test-private-body'));
+  assert.deepEqual(inventorySources(s.documents,idx,m,[{bankId:p.id}]).unlistedBankPapers,[]);
+  assert.equal(stored.deleted,true);assert.equal(idx.virtual.length,0);
+});
 test('old unlocked count and matching PDF preserve the local study ID; publication does not imply a commentary',()=>{
   const s=base([doc]),r=resourceIndex(s);
   assert.equal(r.paperFor(doc),p);assert.equal(r.originalFor(p).id,'old-id');assert.deepEqual(r.virtual,[]);assert.equal(r.notesFor(doc).size,0);

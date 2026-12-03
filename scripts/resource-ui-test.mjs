@@ -99,6 +99,8 @@ try{
     const diagnostic=await saved(page,'#res-diagnostic');
     const report=JSON.parse(await readFile(await diagnostic.path(),'utf8')),entry=report.papers.find(r=>r.bankId===paperId);
     assert.equal(report.version,2);assert.deepEqual(entry.answerNumbers,[1,2,3,4,5]);
+    assert.equal(entry.pdfHash,p.pdfHash);assert.equal(entry.bankPdfHash,p.pdfHash);
+    assert.deepEqual(report.unlistedBankPapers,[]);assert.deepEqual(report.solutionFiles,[]);
     assert.deepEqual(entry.explanationNumbers,[2]);assert.deepEqual(entry.reviewNumbers,[4,5]);await close();
     await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();
     assert.deepEqual(await page.locator('.answer-grid button span').allTextContents(),['공개 정답','공개 정답','공개 정답','가답안','검토 필요']);

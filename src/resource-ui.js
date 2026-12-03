@@ -15,6 +15,7 @@ import {linkedCardGroup} from './library-card.js';
 import {bookletLabel} from './exam-identity.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {supplementaryKeyHash} from './official-supplement.js';
+import {inventorySources} from './study-resources.js';
 
 export function resourceAnswerTitle(count,total){
   if(!count)return '문항별 정답';
@@ -230,7 +231,10 @@ export async function showResourceAudit(refresh){
     try{
       const {deviceInventory}=await import('./resource-inventory.js');
       const papers=await deviceInventory(s,docs,resources,materials,{active,progress:(i,n)=>{line.textContent='기기의 정답·해설 대조 '+i+' / '+n}});
-      if(papers&&active())download(new Blob([JSON.stringify({...report,version:2,papers})],{type:'application/json'}),'Yu-study-연결진단.json');
+      if(papers&&active()){
+        const sources=inventorySources(s.documents,resources,materials,papers);
+        download(new Blob([JSON.stringify({...report,version:2,papers,...sources})],{type:'application/json'}),'Yu-study-연결진단.json');
+      }
     }finally{button.disabled=false;line.textContent=message}
   });
   box.querySelector('#res-legacy').onclick=guard(async()=>{const {coverage}=await import('./material-ui.js');return coverage(materialIndex(s.documents),'',refresh)});

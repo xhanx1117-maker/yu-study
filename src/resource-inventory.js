@@ -46,6 +46,7 @@ export async function deviceInventory(s,docs,index,materials,{active,progress}){
     }
     const hold=index.holds.get(d.id);
     papers.push({id:d.id,bankId:p?.id||null,title:paperDisplayTitle(d),filename:d.filename||null,
+      pdfHash:d.hash||null,bankPdfHash:p?.pdfHash||null,
       subject:d.subject,year:d.year,exam:d.exam,form:d.form,round:d.round,schedule:d.schedule,track:p?.track,
       count:total,countConfirmed:Boolean(p||d.countKnown||d.countLocked),answerNumbers:answer,reviewNumbers:review,
       explanationNumbers:readable,personalExplanationNumbers:personal,verdictNumbers:withOptions,bankWarningNumbers:unresolved,
