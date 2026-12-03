@@ -19,25 +19,69 @@ const booklets=new Map([
   ['013ab7ff5211575bb7f9f3263b23d5729e8c45b34734856a911a61914e2ca5f4',
     {id:'PRB-DA5F645C30320A83',form:'마',subject:'행정법',row:26,pdfHash:'d266890e20d468e78511354f7ded4e6ce45fc95bce7bfa39bf8901ad55a36c71',final:'33414144324222443312'}]
 ]);
+// The education office designates the national exam centre for these commissioned
+// subjects. The two registrations share the complete printed original in each subject.
+// Education notice 2025-15, section 7, and MPM notice 4742 (2025-06-30).
+const june2025Key='e682bc133de8deaf118810da3b403510eca3c03551488388bb8c632c214d627d';
+const june2025=new Map();
+for(const [subject,pdf,page,row,final,localId,localContent,educationId,educationContent] of [
+  ['국어','ebae478300b16780c72f1c75c44f10b8d5da139c1ef46d945485e965ee0a38e0',1,7,'14443344121232422133',
+    'PRB-B17CC5E2A24F7BB4','2ed5eaa674d98e766761e433db7570e7798160109a863a595cb2294322aff502',
+    'PRB-81BCF9779183FA56','50de59d326b99e3610e5ddcc1816c62fd1871a5765edd8d79f80b1ea022e309f'],
+  ['영어','00dd502f95eb5ea6c86ba5f65c48853ce64ed5f477821e092c2b0e8b00742a50',1,14,'24312441334234122421',
+    'PRB-9BF0B89B62BBF4B0','3793fff0dd6a01d4718d218159eebe2d79cba19928245a5bbab40ce7313071f3',
+    'PRB-C2D61BD876BE53C7','816827edc3c26029e705e4f415a64e6ae68493cc97035e38e30ba56fbfebc7a0'],
+  ['행정법','776ac1ccf2329ca3d38e11f0d8f62a3e5f58b55bb4914c2c7b1a1514070fc549',3,34,'41422341343241134234',
+    'PRB-FAF362E79AEB7455','cf7feca084426e693babf044f358948aa5e3b3ab9e57b2f04e1522aeca1049c2',
+    'PRB-21D0C8380F14771B','9e000020ce57021b2fcded91e45655e78824f99c947eb51dadc3bb57af9e6bc3']
+]){
+  const shared={subject,pdf,page,row,final};
+  june2025.set(localContent,{...shared,id:localId,exam:'EXM-2025-33',name:'제1회 지방직공무원 시험'});
+  june2025.set(educationContent,{...shared,id:educationId,exam:'EXM-2025-43',name:'제1회 지방직공무원 시험(시도교육청)'});
+}
+function juneEdition(paper){
+  const edition=june2025.get(paper?.contentHash);
+  if(edition&&paper.id===edition.id&&paper.examId===edition.exam&&paper.sourceExam===edition.name&&
+      paper.year==='2025'&&paper.form==='B'&&paper.count===20&&paper.subject===edition.subject&&
+      paper.pdfHash===edition.pdf&&(!paper.answerHash||paper.answerHash===june2025Key))return edition;
+}
+export function juneReviewedEnglishKey(paper,row){
+  const edition=juneEdition(paper);
+  if(edition&&edition.subject==='영어'&&!paper.answerHash&&row.status==='검토 필요'&&row.source==='정답표'&&
+      Number.isSafeInteger(row.number)&&row.number>=1&&row.number<=20&&row.id===paper.id+'-Q'+row.number&&
+      edition.final[row.number-1]===row.answer&&!row.answerConflict&&!/불일치|충돌/.test(row.crosscheck||'')&&
+      row.crosscheck?.includes('인사혁신처 공고 4742'))return june2025Key;
+}
 export function supplementaryKeyHash(paper){
+  if(juneEdition(paper))return june2025Key;
   const edition=booklets.get(paper?.contentHash);
   if(edition&&paper.id===edition.id&&paper.pdfHash===edition.pdfHash&&paper.form===edition.form&&
       paper.examId==='EXM-2017-98'&&paper.year==='2017'&&paper.subject===edition.subject&&paper.count===20&&
       (!paper.answerHash||paper.answerHash===keyHash))return keyHash;
 }
 export function publishedSupplementRows(paper,rows){
-  if(!supplementaryKeyHash(paper))return rows;
-  const {final,row}=booklets.get(paper.contentHash);
+  const key=supplementaryKeyHash(paper);
+  if(!key)return rows;
+  const june=key===june2025Key;
+  const {final,row,page}=june?june2025.get(paper.contentHash):booklets.get(paper.contentHash);
+  const citation=june?'인사혁신처 공고 4742 · 2025년 6월 21일 지방공무원 9급 최종정답표 '+page+'쪽 연번 '+row+' · '+paper.subject+' B책형':
+    '인사혁신처 2017 생활안전분야 추가선발 최종정답표 2쪽 연번 '+row+' · 9급 '+(paper.subjectName||paper.subject)+' '+paper.form+'책형';
   return rows.map(q=>{
-    if(q.id!==paper.id+'-Q'+q.number||q.answer!==final[q.number-1]||!['가답안','검토 필요'].includes(q.status)||q.source!=='정답가안'||
-        q.crosscheck?.includes('불일치')||q.answerConflict||!q.warnings.includes('PROVISIONAL_ANSWER'))return q;
+    if(!Number.isSafeInteger(q.number)||q.number<1||q.number>final.length||q.id!==paper.id+'-Q'+q.number||
+        q.answer!==final[q.number-1]||!['가답안','검토 필요'].includes(q.status)||q.source!=='정답가안'||
+        /불일치|충돌/.test(q.crosscheck||'')||q.answerConflict||!q.warnings.includes('PROVISIONAL_ANSWER'))return q;
     const warnings=q.warnings.filter(value=>value!=='PROVISIONAL_ANSWER');
     return {...q,status:q.status==='검토 필요'||warnings.length?'검토 필요':'공개 정답',
-      source:'인사혁신처 2017 생활안전분야 추가선발 최종정답표 2쪽 연번 '+row+' · 9급 '+(paper.subjectName||paper.subject)+' '+paper.form+'책형',
-      crosscheck:[q.crosscheck,'실물 최종정답표와 기존 정답가안 일치'].filter(Boolean).join(' · '),warnings};
+      source:june?'정답표':citation,
+      crosscheck:[q.crosscheck,june?citation:'','실물 최종정답표와 기존 정답가안 일치'].filter(Boolean).join(' · '),warnings};
   });
 }
 export function staleSupplementSummary(summary){
+  const june=june2025.get(summary.hash);
+  if(june){
+    const review=june.subject==='영어'?5:0;
+    return summary.final!==20-review||summary.review!==review;
+  }
   const edition=booklets.get(summary.hash);
   if(!edition)return false;
   const review=edition.subject==='영어'?6:edition.subject==='국어'?1:0;

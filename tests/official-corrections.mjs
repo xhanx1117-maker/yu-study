@@ -2,6 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {withPublishedAnswers,currentAnswerSummary,sharedOriginal,detachedFinalKey} from '../src/official-corrections.js';
 
+test('June 2025 commissioned booklets use their printed B row and keep the original text review',()=>{
+  const paper={id:'PRB-C2D61BD876BE53C7',examId:'EXM-2025-43',sourceExam:'제1회 지방직공무원 시험(시도교육청)',
+    subject:'영어',year:'2025',form:'B',count:20,answerHash:'',
+    pdfHash:'00dd502f95eb5ea6c86ba5f65c48853ce64ed5f477821e092c2b0e8b00742a50',
+    contentHash:'816827edc3c26029e705e4f415a64e6ae68493cc97035e38e30ba56fbfebc7a0'};
+  const row={id:paper.id+'-Q1',number:1,answer:'2',source:'정답가안',status:'가답안',crosscheck:'',warnings:['PROVISIONAL_ANSWER']};
+  assert.equal(withPublishedAnswers(paper,[row])[0].status,'공개 정답');
+  const input={...row,status:'검토 필요',warnings:['FEW_CHOICES','PROVISIONAL_ANSWER']};
+  const [review]=withPublishedAnswers(paper,[input]);
+  assert.equal(review.status,'검토 필요');
+  assert.deepEqual(review.warnings,['FEW_CHOICES']);
+  assert.match(review.crosscheck,/4742.*1쪽 연번 14/);
+  assert.equal(detachedFinalKey(paper,review),'e682bc133de8deaf118810da3b403510eca3c03551488388bb8c632c214d627d');
+  assert.equal(detachedFinalKey(paper,{...review,answer:'1'}),undefined);
+  assert.equal(currentAnswerSummary({hash:paper.contentHash,final:0,review:5}),false);
+  assert.equal(currentAnswerSummary({hash:paper.contentHash,final:15,review:5}),true);
+  for(const change of [{examId:'EXM-2025-33'},{form:'A'},{contentHash:'other'},{pdfHash:'other'},{answerHash:'other'}]){
+    assert.equal(withPublishedAnswers({...paper,...change},[row])[0],row);
+  }
+  for(const change of [{answer:'1'},{number:0},{id:'other'},{answerConflict:true},{crosscheck:'자료 충돌'}]){
+    const held={...row,...change};assert.equal(withPublishedAnswers(paper,[held])[0],held);
+  }
+});
+
 test('a detached English final key must match the exact exam, original, number and recorded answer',()=>{
   const p={id:'PRB-52AAEDC4CEFD4A67',subject:'영어',count:20,examId:'EXM-2022-43',year:'2022',form:'A',sourceExam:'제1회 지방직공무원 시험(시도교육청)',
     contentHash:'df9ba4eba5f0e4e8f57ae4ab36e9407f7b608b66bba4cc2f5012e344e423fb48',pdfHash:'8651c3dd2cdd16852c5715dd11f71cf7eb02d26da8e936d4051900a820efd104'};
