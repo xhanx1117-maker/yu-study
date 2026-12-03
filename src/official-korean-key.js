@@ -23,3 +23,25 @@ export function local2019KoreanFinal(paper,row){
     row.id===paper.id+'-Q10'&&row.number===10&&row.answer==='2'&&row.source==='정답표'&&row.status==='검토 필요'&&
     !row.answerConflict&&!/불일치|충돌/.test(row.crosscheck||'')&&row.warnings?.length===1&&row.warnings[0]==='PUA_TEXT')return hash;
 }
+
+// Notice 3966, final attachments 477 (general) and 479 (education).
+// Both tables print “정답없음” in column 3, page 1, row 6 for 국어 A.
+const june2021NoAnswer=new Map([
+  ['PRB-B38F67DEEE33C909',['EXM-2021-33','제1회 지방직공무원 시험',
+    '4df0801c15babbf3c71d56905ffa1dc3f105bed74fb47fc0ec9a9373fbddf28c',
+    '001fed43da993741509f0828c57282e421c54a30cb5b228aacf104f9a2d0cb0b']],
+  ['PRB-310E2FF2B9261096',['EXM-2021-43','제1회 지방직공무원 시험(시도교육청)',
+    'e01c33f90cd3a4a8829dce589e5faad612d1acccaa8c4e72e1788b0ef2ae68f0',
+    '5a847bc5ce1c28cf1adf939cbf9b34f122f562ecff33153dd5564f6075ab206b']]
+]);
+export function local2021KoreanNoAnswer(paper,row){
+  const edition=june2021NoAnswer.get(paper.id);
+  if(!edition)return;
+  const [examId,sourceExam,contentHash,answerKey]=edition;
+  if(paper.examId===examId&&paper.sourceExam===sourceExam&&paper.contentHash===contentHash&&
+    paper.pdfHash==='fb1d01f320c198ebff29d17c3789c35d04bf2dddb818203e746093b5ff97b717'&&
+    !paper.answerHash&&paper.form==='A'&&paper.count===20&&paper.year==='2021'&&paper.subject==='국어'&&
+    row.id===paper.id+'-Q3'&&row.number===3&&row.answer==='정답없음'&&row.source==='정답표'&&
+    row.status==='검토 필요'&&!row.answerConflict&&!row.crosscheck&&row.warnings?.length===1&&
+    row.warnings[0]==='ANSWER_FORMAT')return answerKey;
+}

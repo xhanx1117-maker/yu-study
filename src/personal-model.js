@@ -48,10 +48,12 @@ export function boundExplanation(item,source){
       item.form!==(source.form||'')||item.paperId!==source.paperId)throw Error('시험·과목·책형·문항 ID 일치 여부 확인 필요');
   const warnings=source.warnings||[];
   if(source.answerConflict||/불일치|충돌/.test(source.crosscheck||''))throw Error('정답 자료 사이에 충돌이 있어 보류합니다.');
+  const noAnswer=source.publishedNoAnswer===true&&source.answer==='정답없음'&&item.onlyIfMissing===true&&
+    warnings.length===1&&warnings[0]==='ANSWER_FORMAT'&&item.originalRegions?.length>0;
   const checkedPdf=source.answerStatus==='검토 필요'&&source.answerSource==='정답표'&&item.answerReviewed===true&&
     item.originalReviewed===true&&source.hasMatchedOriginals===true&&item.answerPdfHash===source.answerPdfHash&&
-    item.sourceFileHash===source.sourceFileHash&&warnings.length&&warnings.every(w=>['IMG_UNLINKED','FEW_CHOICES','ANSWER_RANGE'].includes(w)||
-      w==='PUA_TEXT'&&item.originalRegions?.length>0||w==='NO_STEM'&&reviewedSharedDirection(item,source));
+    item.sourceFileHash===source.sourceFileHash&&warnings.length&&(noAnswer||warnings.every(w=>['IMG_UNLINKED','FEW_CHOICES','ANSWER_RANGE'].includes(w)||
+      w==='PUA_TEXT'&&item.originalRegions?.length>0||w==='NO_STEM'&&reviewedSharedDirection(item,source)));
   if((!statuses.has(source.answerStatus)&&!checkedPdf)||!hasText(source.answer)||item.answer!==source.answer)throw Error('출제 당시 공식 확정 정답 대조 필요');
   if((item.asOf!==comparisonDate&&!datedSupplement(item))||!validDay(item.checkedAt)||!item.sources?.length)throw Error('비교 기준일·실제 확인일·출처 확인 필요');
   let choiceNumbers=[];
@@ -74,7 +76,8 @@ export function boundExplanation(item,source){
     choiceNumbers=item.sourceChoices.map((_,i)=>i+1);
   }
   if(choiceNumbers.length<2)throw Error('선지 수 확인 필요');
-  if(checkedPdf&&(!/^\d+(?:[ ,·/]+\d+)*$/.test(item.answer)||!item.answer.match(/\d+/g).every(n=>choiceNumbers.includes(Number(n)))))throw Error('대조한 정답 번호가 원문 선지 범위 밖입니다.');
+  if(noAnswer&&(!Array.isArray(item.options)||item.options.some(option=>option?.ox!=='O')))throw Error('공식 정답없음 문항의 네 뜻풀이를 확인하세요.');
+  if(checkedPdf&&!noAnswer&&(!/^\d+(?:[ ,·/]+\d+)*$/.test(item.answer)||!item.answer.match(/\d+/g).every(n=>choiceNumbers.includes(Number(n)))))throw Error('대조한 정답 번호가 원문 선지 범위 밖입니다.');
   if(item.subject==='행정법'&&(!hasText(item.law?.atExam)||!hasText(item.law?.current)||item.law.status!=='검토 완료'||!validDay(item.law.checkedAt)))throw Error('행정법 출제 당시·기준일 근거 확인 필요');
   if(item.takeaway!=null&&(!hasText(item.takeaway)||item.takeaway.length>1500))throw Error('학습 정리 형식 오류');
   if(item.originalRegions!=null&&(!Array.isArray(item.originalRegions)||item.originalRegions.length<1||item.originalRegions.length>8||

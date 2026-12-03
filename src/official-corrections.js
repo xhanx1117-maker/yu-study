@@ -1,5 +1,5 @@
 import {publishedSupplementRows,staleSupplementSummary,juneReviewedEnglishKey} from './official-supplement.js';
-import {local2019KoreanFinal} from './official-korean-key.js';
+import {local2019KoreanFinal,local2021KoreanNoAnswer} from './official-korean-key.js';
 
 // Published final table for the June 21 exam, page 3, row 35 (booklet B).
 // https://gongmuwon.gosi.kr/oprut/EvmArPrblmCransGdDtl.do?bbsId=BBSMSTR_000000000138&pstId=4742
@@ -132,6 +132,7 @@ const detachedEnglishKeys=new Map([
 ]);
 export function detachedFinalKey(paper,row){
   if(paper.year==='2019'&&paper.subject==='국어')return local2019KoreanFinal(paper,row);
+  if(paper.year==='2021'&&paper.subject==='국어')return local2021KoreanNoAnswer(paper,row);
   if(paper.year==='2025')return juneReviewedEnglishKey(paper,row);
   const entry=detachedEnglishKeys.get(paper.id);
   if(entry&&!paper.answerHash&&paper.subject==='영어'&&paper.count===20&&paper.examId===entry.exam&&

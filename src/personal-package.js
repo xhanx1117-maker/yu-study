@@ -66,10 +66,11 @@ function sourceLookup(s,index,proofs){
       const sourceFileHash=paper.pdfHash||(peer&&item.sourceFileHash===peer.pdfHash&&await matchesFile(peer.pdfHash)?peer.pdfHash:'');
       const detached=item.onlyIfMissing===true&&detachedFinalKey(paper,row);
       const answerPdfHash=paper.answerHash||detached||'';
+      const publishedNoAnswer=Boolean(detached&&id===row.id&&row.answer==='정답없음'&&await matchesFile(paper.contentHash));
       return {id,paperId:paper.id,officialId:row.id,number:row.number,form:paper.form,subject:paper.subject,parts:row.parts,
         sharedDirection:row.warnings?.includes('NO_STEM')&&Number.isSafeInteger(item.sharedDirection?.first)?
           sharedDirectionFrom(rows.get(item.sharedDirection.first-1),row.number):null,
-        originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:row.status,sourceFileHash,
+        originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:row.status,sourceFileHash,publishedNoAnswer,
         warnings:row.warnings,crosscheck:row.crosscheck,answerConflict:row.answerConflict,answerSource:row.source,answerPdfHash,hasMatchedOriginals:row.status==='검토 필요'&&item.answerReviewed===true&&
           item.answerPdfHash===answerPdfHash&&item.sourceFileHash===sourceFileHash&&await matchesFile(sourceFileHash)&&await matchesFinalKey(answerPdfHash,detached),
         guard:{bank:paper.id,contentHash:paper.contentHash,answerHash:paper.answerHash||'',pdfHash:paper.pdfHash||'',form:paper.form,subject:paper.subject,
