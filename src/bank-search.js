@@ -1,12 +1,13 @@
 import {get,putMeta} from './db.js';
 import {bankQuestions} from './official-bank.js';
 import {partitionEdition} from './official-law-partition.js';
+import {ratingTableEdition} from './official-rating-table.js';
 import {questionEntry,relatedEntries} from './related-study.js';
 
 // Derived files live on this device. A content hash changes whenever the original changes.
 const pending=new Map();
 export async function searchBook(p){
-  const key=(partitionEdition(p)?'bank-search:2:':'bank-search:1:')+p.contentHash;
+  const key=(partitionEdition(p)||ratingTableEdition(p)?'bank-search:2:':'bank-search:1:')+p.contentHash;
   if(pending.has(key))return pending.get(key);
   const task=(async()=>{
     const stored=await get('meta',key);if(stored)return stored;

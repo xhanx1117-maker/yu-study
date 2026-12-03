@@ -5,6 +5,7 @@ import {materialKind} from './materials.js';
 import {resourceIndex} from './study-resources.js';
 import {withPublishedAnswers} from './official-corrections.js';
 import {partitionEdition,restorePartition} from './official-law-partition.js';
+import {ratingTableEdition,ratingTableRows} from './official-rating-table.js';
 import {isNoticeEntry,matchesNoticeOriginal,validNoticeCatalog} from './official-notice.js';
 
 export async function importBank(file, progress = () => {}) {
@@ -69,19 +70,20 @@ export async function importBank(file, progress = () => {}) {
 
 const questionCache=new Map();
 export async function bankQuestions(paper){
-  const repair=partitionEdition(paper);
-  const key=paper.id+'|'+paper.contentHash+(repair?'|printed':'');
+  const repair=partitionEdition(paper),rating=ratingTableEdition(paper);
+  const key=paper.id+'|'+paper.contentHash+(repair||rating?'|printed':'');
   let entry=questionCache.get(key);
   if(entry)questionCache.delete(key);
   else entry=(async()=>{
     const blob=await get('files',paper.contentHash);
     if(!blob)throw Error('저장된 문항 자료가 없습니다. 전체 백업을 확인하세요.');
     const rows=checkQuestions(paper,JSON.parse(await blob.text()));
-    if(repair){
-      const keys=[paper.contentHash,paper.pdfHash,paper.answerHash];
+    if(repair||rating){
+      const keys=[paper.contentHash,paper.pdfHash,...(repair?[paper.answerHash]:[])];
       const assets=[blob,...await Promise.all(keys.slice(1).map(k=>get('files',k)))];
       const verified=await Promise.all(assets.map(async (v,i)=>!!v&&await digestBytes(await v.arrayBuffer())===keys[i]));
-      if(verified.every(Boolean))return restorePartition(rows);
+      if(verified.every(Boolean))return repair?restorePartition(rows):ratingTableRows(rating,rows);
+      if(questionCache.get(key)===entry)questionCache.delete(key);
     }
     return withPublishedAnswers(paper,rows);
   })();

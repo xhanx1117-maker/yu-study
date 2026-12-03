@@ -8,6 +8,8 @@ import {resourceIndex} from './study-resources.js';
 import {materialIndex} from './materials.js';
 import {localAnswers} from './reading-answers.js';
 import {heldFinalRow} from './held-final-keys.js';
+import {inlineEnglishHtmlKey} from './official-html-key.js';
+import {ratingTableEdition,ratingTableHtmlKey} from './official-rating-table.js';
 import {regionRecord} from './region-records.js';
 import {captureEdits,markEdits} from './replica.js';
 import {packageItems,boundExplanation,replacementKeys,retiredNotes,sharedDirectionFrom} from './personal-model.js';
@@ -20,9 +22,9 @@ async function batchFiles(file){
     if(!batches.length||batches.length>2000||new Set(batches.map(e=>e.path)).size!==batches.length||batches.some(e=>e.size>maxBytes||e.error))throw Error('ZIP 안의 batches/*.json 해설 배치를 확인하세요.');
     const proofs=new Map();
     for(const entry of zip){
-      const match=/^proofs\/([a-f0-9]{64})\.pdf$/.exec(entry.path);
+      const match=/^proofs\/([a-f0-9]{64}\.(?:pdf|html))$/.exec(entry.path);
       if(!match)continue;
-      if(entry.error||entry.size>maxBytes||proofs.has(match[1]))throw Error('동봉한 최종정답 PDF의 크기 또는 중복을 확인하세요.');
+      if(entry.error||entry.size>maxBytes||proofs.has(match[1]))throw Error('동봉한 최종정답 자료의 크기 또는 중복을 확인하세요.');
       proofs.set(match[1],entry);
     }
     return {batches:batches.map(e=>({name:e.path,load:async()=>packageItems(JSON.parse(await (await e.blob('application/json')).text()))})),proofs};
@@ -48,11 +50,14 @@ function sourceLookup(s,index,proofs){
     }
     return matchedFiles.get(key);
   }
+  async function matchesPackagedProof(key,extension){
+    const filename=key+'.'+extension;
+    if(!proofs.has(filename))return false;
+    if(!matchedProofs.has(filename))matchedProofs.set(filename,await hash(await proofs.get(filename).blob('application/octet-stream'))===key);
+    return matchedProofs.get(filename);
+  }
   async function matchesFinalKey(key,detached){
-    if(await matchesFile(key))return true;
-    if(!detached||!proofs.has(key))return false;
-    if(!matchedProofs.has(key))matchedProofs.set(key,await hash(await proofs.get(key).blob('application/pdf'))===key);
-    return matchedProofs.get(key);
+    return await matchesFile(key)||Boolean(detached&&await matchesPackagedProof(key,'pdf'));
   }
   return async (id,item)=>{
     const question=qs.get(id)||index.localSlotFor(id),doc=question&&docs.get(question.doc);
@@ -68,14 +73,21 @@ function sourceLookup(s,index,proofs){
       const detached=item.onlyIfMissing===true&&detachedFinalKey(paper,row);
       const answerPdfHash=paper.answerHash||detached||'';
       const publishedNoAnswer=Boolean(detached&&id===row.id&&row.answer==='정답없음'&&await matchesFile(paper.contentHash));
+      const rating=ratingTableEdition(paper);
+      const ratingQuestion=rating&&row.number===rating.number;
+      const htmlKey=item.officialHtmlEvidence&&id===row.id&&(ratingQuestion?
+        ratingTableHtmlKey(rating,row,item):inlineEnglishHtmlKey(paper,row,item));
+      const verifiedHtml=htmlKey&&await matchesFile(paper.contentHash)&&await matchesFile(paper.pdfHash)&&await matchesPackagedProof(htmlKey,'html');
+      if(ratingQuestion&&!verifiedHtml)return;
       return {id,paperId:paper.id,officialId:row.id,number:row.number,form:paper.form,subject:paper.subject,parts:row.parts,
         sharedDirection:row.warnings?.includes('NO_STEM')&&Number.isSafeInteger(item.sharedDirection?.first)?
           sharedDirectionFrom(rows.get(item.sharedDirection.first-1),row.number):null,
-        originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:row.status,sourceFileHash,publishedNoAnswer,
+        originalRequired:!!(row.visual||row.warnings?.length),answer:row.answer,answerStatus:verifiedHtml?'공식 최종 정답':row.status,sourceFileHash,publishedNoAnswer,
         warnings:row.warnings,crosscheck:row.crosscheck,answerConflict:row.answerConflict,answerSource:row.source,answerPdfHash,hasMatchedOriginals:row.status==='검토 필요'&&item.answerReviewed===true&&
           item.answerPdfHash===answerPdfHash&&item.sourceFileHash===sourceFileHash&&await matchesFile(sourceFileHash)&&await matchesFinalKey(answerPdfHash,detached),
         guard:{bank:paper.id,contentHash:paper.contentHash,answerHash:paper.answerHash||'',pdfHash:paper.pdfHash||'',form:paper.form,subject:paper.subject,
-          ...(detached?{detachedEdition:{examId:paper.examId,sourceExam:paper.sourceExam,year:paper.year,count:paper.count}}:{}),
+          ...(detached||verifiedHtml?{detachedEdition:{examId:paper.examId,sourceExam:paper.sourceExam,year:paper.year,count:paper.count,available:paper.available,
+            ...(ratingQuestion?{subjectCode:paper.subjectCode}:{})}}:{}),
           ...(peer&&sourceFileHash?{sharedPdf:sourceFileHash,number:row.number}:{}),...(doc?{doc:doc.id,localHash:doc.hash}:{})}};
     }
     if(!doc||!question||index.holds.has(doc.id))return;
