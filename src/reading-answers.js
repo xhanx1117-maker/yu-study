@@ -1,8 +1,9 @@
-import {get,putMeta} from './db.js';
+import {get,putMeta,hash} from './db.js';
 import {answerLines} from './answer-lines.js';
 import {answerLabel} from './materials.js';
 import {identity,conflict,subjectName} from './exam-identity.js';
 import {noteAnswer} from './explanation-presentation.js';
+import {fireFinalRow} from './fire-final-key.js';
 
 const pending=new Map();
 async function mappedAnswers(key,count){
@@ -19,6 +20,12 @@ async function mappedAnswers(key,count){
 }
 export async function localAnswers(doc,group){
   const key=group?.answers?.length===1&&group.answers[0];
+  const final=key&&fireFinalRow(doc,group);
+  if(final){
+    const blob=await get('files',key.hash);
+    if(!blob||await hash(blob)!==final.hash)return new Map();
+    return new Map([...final.answers].map((answer,i)=>[i+1,{answer,status:'공식 최종 정답',source:final.source}]));
+  }
   if(!key||key.combined||key.forms?.length>1||subjectName(key.subject)!==subjectName(doc.subject)||
     key.fileMissing||conflict(identity(key),identity(doc))||
     group.status?.answers?.needsReview)return new Map();
