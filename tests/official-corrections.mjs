@@ -35,6 +35,26 @@ test('a detached English final key must match the exact exam, original, number a
   for(const change of [{number:2},{answer:'1'},{id:'other-Q5'},{source:'정답가안'},{answerConflict:true},{crosscheck:'불일치'}])assert.equal(detachedFinalKey(p,{...q,...change}),undefined);
 });
 
+test('2021 regional English binds its own final to exactly four reviewed rows in each edition',()=>{
+  const common={subject:'영어',count:20,year:'2021',form:'A',pdfHash:'930f5f708849c1e2e04ff144159f958428e3d03d2dc84988d5e070a4f67b7162'};
+  const papers=[
+    {...common,id:'PRB-B04D0BA12207FE51',examId:'EXM-2021-33',sourceExam:'제1회 지방직공무원 시험',
+      contentHash:'a5d82271d094bedca33761cb76ecb89884168ddaa48228eb2b509f85d04fb006',key:'001fed43da993741509f0828c57282e421c54a30cb5b228aacf104f9a2d0cb0b'},
+    {...common,id:'PRB-830CE4D3F1659920',examId:'EXM-2021-43',sourceExam:'제1회 지방직공무원 시험(시도교육청)',
+      contentHash:'5d49f8840e78f23faed60806587c66092c73e5fafb081af0454f16dcdf145130',key:'5a847bc5ce1c28cf1adf939cbf9b34f122f562ecff33153dd5564f6075ab206b'}
+  ];
+  for(const p of papers)for(const number of [6,7,14,20]){
+    const q={number,id:p.id+'-Q'+number,answer:number===6?'4':'2',source:'정답표',status:'검토 필요',
+      warnings:number<10?['NO_STEM']:['FEW_CHOICES','ANSWER_RANGE']};
+    assert.equal(detachedFinalKey(p,q),p.key);
+    for(const change of [{answer:'3'},{warnings:[]},{warnings:['IMG_UNLINKED']},{number:5,id:p.id+'-Q5'}]){
+      assert.equal(detachedFinalKey(p,{...q,...change}),undefined);
+    }
+    for(const field of ['id','contentHash','sourceExam','examId','pdfHash','year','form']){
+      assert.equal(detachedFinalKey({...p,[field]:'other'},q),undefined);
+    }
+  }
+});
 test('published local B final fills only absent rows on both original editions',()=>{
   const source={form:'B',year:'2025',subject:'행정학',count:20,
     pdfHash:'a678f83875f0b089ef2476ddbb9c253dc7ef29e70f0969681e6b2681da5b4680'};

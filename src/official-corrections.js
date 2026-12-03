@@ -88,8 +88,14 @@ const localEnglishFinals={
   '2019':{general:'f70b353d50abc80153bfff91e70fba138529c4bfbbcdb7107b908bc8c1391425',
     education:'4792797c8acb4d398fbac2715d7917d210fc1fa7779d3129758d761c5a3a6e60'},
   '2020':{general:'6aec1f03f5d72b3add11a399d436b5b3c2468f13189cc475901fb18eb567888e',
-    education:'a11225e99953f08004c925e7e34f8c9d8320a6ddba2e3d5563b649f42fc44ed1'}
+    education:'a11225e99953f08004c925e7e34f8c9d8320a6ddba2e3d5563b649f42fc44ed1'},
+  '2021':{general:'001fed43da993741509f0828c57282e421c54a30cb5b228aacf104f9a2d0cb0b',
+    education:'5a847bc5ce1c28cf1adf939cbf9b34f122f562ecff33153dd5564f6075ab206b'}
 };
+// June 5, 2021 notice 3966. Attachments 477 (p2 row 14) and 479 (p1 row 11).
+const june2021English={year:'2021',pdf:'930f5f708849c1e2e04ff144159f958428e3d03d2dc84988d5e070a4f67b7162',
+  rows:new Map([[6,'4'],[7,'2'],[14,'2'],[20,'2']]),
+  warnings:{6:'NO_STEM',7:'NO_STEM',14:'ANSWER_RANGE,FEW_CHOICES',20:'ANSWER_RANGE,FEW_CHOICES'}};
 const june2019EnglishRows=new Map([[5,'4'],[10,'4'],[15,'4']]);
 const localEnglishBooklets={
   A:{year:'2019',pdf:'6c7ce7ca2c80b01903c6e82fd49004306ec8b3a5e9edef095a8d02bf23be999b',rows:june2019EnglishRows},
@@ -97,13 +103,15 @@ const localEnglishBooklets={
   B:{pdf:'625cfd15f0d1cfa5404291b29bd3739692bf5db28f76800eb68b28503d076712',rows:new Map([[7,'3'],[15,'3'],[19,'4']])},
   D:{pdf:'f7bb801a977dcf0e0e2f969dc708029593ac68a7bd35f070b417c432e20ced8b',rows:new Map([[8,'3'],[15,'3'],[19,'4']])}
 };
-function localEnglishEdition(form,content,education){
-  const booklet=localEnglishBooklets[form],year=booklet.year||'2020',keys=localEnglishFinals[year];
+function localEnglishEdition(form,content,education,booklet=localEnglishBooklets[form]){
+  const year=booklet.year||'2020',keys=localEnglishFinals[year];
   return {...booklet,content,form,year,
     exam:'EXM-'+year+(education?'-43':'-33'),key:education?keys.education:keys.general,
     source:education?'제1회 지방직공무원 시험(시도교육청)':'제1회 지방직공무원 시험'};
 }
 const detachedEnglishKeys=new Map([
+  ['PRB-B04D0BA12207FE51',localEnglishEdition('A','a5d82271d094bedca33761cb76ecb89884168ddaa48228eb2b509f85d04fb006',false,june2021English)],
+  ['PRB-830CE4D3F1659920',localEnglishEdition('A','5d49f8840e78f23faed60806587c66092c73e5fafb081af0454f16dcdf145130',true,june2021English)],
   ['PRB-5DABFDDC8F981FA2',localEnglishEdition('A','96a1d49bd0cb059e833b8cc1cbb5062814a380d519168e110e5693c24a423833',false)],
   ['PRB-577D49EB4DE4192B',localEnglishEdition('A','05ff088bc20cdb4e2adbc91113a6e69449d67c37a576280130dd55cce3bae957',true)],
   ['PRB-C306F84484E49ADE',localEnglishEdition('C','180d6cc5894caa91e5a69f3abae09fb9b2eeca3acc1a03aad8812ff7ecc070ca',false)],
@@ -130,7 +138,8 @@ export function detachedFinalKey(paper,row){
      paper.sourceExam===entry.source&&paper.year===entry.year&&paper.form===entry.form&&
      paper.pdfHash===entry.pdf&&paper.contentHash===entry.content&&row.id===paper.id+'-Q'+row.number&&
      row.source==='정답표'&&row.status==='검토 필요'&&row.answer&&!row.answerConflict&&!/충돌|불일치/.test(row.crosscheck||'')&&
-     entry.rows.get(row.number)===row.answer)return entry.key;
+     entry.rows.get(row.number)===row.answer&&(!entry.warnings||
+       entry.warnings[row.number]===[...(row.warnings||[])].sort().join(',')))return entry.key;
 }
 const sharedPages = new Map([
   ['c7c7cb2d9d8e2832988c1ed5f723fc5b7c1fb2724e8a6d32f67f2119f915c6ed',

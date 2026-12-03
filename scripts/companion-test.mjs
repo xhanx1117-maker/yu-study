@@ -48,7 +48,7 @@ try{
   },{dx,dy});
   await nav('자료실');assert.equal(await page.locator('[data-doc]').count(),3);
   assert.equal(await page.locator('#kind-tabs,#file-kind').count(),0);
-  const card=page.locator('[data-card="paper"]');assert.deepEqual(await card.locator('.material-actions button').allTextContents(),['문제지','정답','해설','더보기']);
+  const card=page.locator('[data-card="paper"]');assert.deepEqual(await card.locator('.material-actions button').allTextContents(),['문제지','정답','해설 PDF','더보기']);
   await card.locator('[data-card-more]').click();await page.locator('#modal [data-save-paper]').waitFor();await page.locator('#modal form button').click();
   await page.locator('.library-management>summary').click();await click('manage-originals');await page.locator('#file-kind').selectOption('해설지');assert.equal(await page.locator('[data-doc]').count(),1);
   await page.locator('#file-kind').selectOption('정답지');await page.locator('[data-lib-sub="행정학"]').click();

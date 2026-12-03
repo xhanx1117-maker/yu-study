@@ -59,6 +59,12 @@ test('a shared printed direction can explain an otherwise empty bank stem only w
   const previous={number:4,parts:['', '④ 이전 선지 ※ 우리말을 영어로 잘못 옮긴 것을 고르시오. [문 5. ～ 문 6.]']};
   const direction=sharedDirectionFrom(previous,5);
   assert.equal(direction.text,'우리말을 영어로 잘못 옮긴 것을 고르시오.');
+  const rangeFirst={number:5,parts:['grasp ※ [문 6. ～ 문 7.] '+direction.text]};
+  assert.deepEqual(sharedDirectionFrom(rangeFirst,7),{first:6,last:7,text:direction.text});
+  assert.equal(sharedDirectionFrom(rangeFirst,8),null);
+  for(const part of ['※ [문 6. ～ 문 7.]','※ 두 지시문 [문 6. ～ 문 7.] 서로 다름']){
+    assert.equal(sharedDirectionFrom({...rangeFirst,parts:[part]},6),null);
+  }
   assert.equal(sharedDirectionFrom(previous,7),null);
   assert.equal(sharedDirectionFrom({...previous,number:3},5),null);
   const printed=['','','','첫째 번역','둘째 번역'];

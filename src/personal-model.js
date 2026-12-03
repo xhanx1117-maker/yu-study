@@ -13,10 +13,12 @@ const datedSupplement=item=>item?.onlyIfMissing===true&&validDay(item.asOf)&&ite
 export function sharedDirectionFrom(previous,number){
   if(!previous||!Number.isSafeInteger(previous.number))return null;
   for(const part of previous.parts||[]){
-    const match=/※\s*([^※\[\]\n]+?)\s*\[\s*문\s*(\d+)\.?\s*[~～–－-]\s*문\s*(\d+)\.?\s*\]\s*$/u.exec(part);
+    const match=/※\s*([^※\[\]\n]*?)\s*\[\s*문\s*(\d+)\.?\s*[~～–－-]\s*문\s*(\d+)\.?\s*\]\s*([^※\[\]\n]*)$/u.exec(part);
     if(!match)continue;
+    const before=match[1].trim(),after=match[4].trim();
+    if(Boolean(before)===Boolean(after))continue;
     const first=Number(match[2]),last=Number(match[3]);
-    if(first===previous.number+1&&first<last&&first<=number&&number<=last)return {first,last,text:match[1].trim()};
+    if(first===previous.number+1&&first<last&&first<=number&&number<=last)return {first,last,text:before||after};
   }
   return null;
 }
