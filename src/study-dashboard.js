@@ -32,7 +32,7 @@ export function homeOverview(log){
     '</div><dl class="metrics today-metrics">'+
     metric(current.filter(r=>r.kind==='wrong').length,'기록한 오답')+metric(current.filter(r=>r.kind==='solved').length,'풀이 완료')+'</dl></div></section>'+
     '<form id="home-search" class="home-search">'+icon('search')+'<input type="search" id="home-query" aria-label="기출문제 검색" placeholder="시험명, 연도, 과목으로 기출 찾기"><button type="submit">검색</button></form>'+
-    '<div class="home-actions">'+[['bank','library','문제은행'],['weak','weak','AI 약점 진단'],['next','layers','다음 시험지 추천'],['notes','cards','개념노트'],['mock','mock','실전 동형 모의고사']].map(([id,symbol,label])=>'<button id="home-'+id+'">'+icon(symbol)+'<span>'+label+'</span></button>').join('')+'</div>';
+    '<div class="home-actions">'+[['bank','library','문제은행'],['weak','weak','AI 약점 진단'],['next','layers','다음 시험지 추천'],['mock','mock','실전 동형 모의고사']].map(([id,symbol,label])=>'<button id="home-'+id+'">'+icon(symbol)+'<span>'+label+'</span></button>').join('')+'</div>';
 }
 
 const historyView={subject:'',period:'7일',custom:[],limit:30};
@@ -55,7 +55,7 @@ export async function mountHistory(app,s,hooks){
   const logs=(s.outputLog||[]).map(e=>({...e,day:studyDay(e.at)}));
   let {subject,period,limit}=historyView;
   let range=rangeFor(period,today,historyView.custom);
-  app.innerHTML='<div class="toolbar"><h1>학습 기록</h1><button id="history-export">기간별 기록 추출</button></div>'+
+  app.innerHTML='<div class="toolbar"><h1>학습 기록</h1><div class="row"><button id="history-coach">AI 학습 코치</button><button id="history-export">기간별 기록 추출</button></div></div>'+
     rangeControls('history',period)+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+v+'" aria-pressed="'+(v===subject)+'">'+(v||'전체')+'</button>').join('')+'</div><div id="history-stats"></div>'+
     '<div class="home-paths"><button id="history-weak">'+icon('weak')+'AI 약점 진단</button><button id="history-mock">'+icon('mock')+'실전 동형 모의고사</button></div><div class="row"><button id="history-review">오늘의 복습</button><button id="history-workbook">보관한 맞춤 문제지</button></div>'+
     '<section class="analysis-section"><h2>기간별 오답 변화</h2><div id="history-chart"></div></section><h2>풀이 회차</h2><div id="history-attempts" class="study-rows"></div><button id="history-more">회차 더 보기</button>';
@@ -72,6 +72,7 @@ export async function mountHistory(app,s,hooks){
   app.querySelectorAll('[data-h-sub]').forEach(b=>b.onclick=()=>{subject=b.dataset.hSub;app.querySelectorAll('[data-h-sub]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));limit=30;draw()});
   $('#history-weak').onclick=()=>hooks.go('취약 영역');$('#history-mock').onclick=()=>hooks.go('실전 모의고사');
   $('#history-review').onclick=()=>hooks.go('오늘의 복습');$('#history-workbook').onclick=()=>hooks.go('맞춤 문제지');
+  $('#history-coach').onclick=guard(async()=>{const {openStudyCoach}=await import('./study-coach-ui.js');return openStudyCoach({subject,range},hooks)});
   $('#history-export').onclick=guard(()=>openStudyLog(hooks.refresh,s,{subject,period,range}));$('#history-more').onclick=()=>{limit+=30;draw()};draw();
 }
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initial} from '../src/model.js';
 import {studyStats} from '../src/exam-catalog.js';
-import {saveGrade,gradeSummary} from '../src/paper-grading.js';
+import {saveGrade,gradeSummary,completedPaperRounds,sessionWrongNumbers} from '../src/paper-grading.js';
 import {reviewQueue,weakThemes} from '../src/review-plan.js';
 import {archiveHashes,checkCatalog,checkQuestions,mergeCatalog} from '../src/official-model.js';
 import {parseResponse,buildRequest} from '../src/study-exchange.js';
@@ -33,6 +33,35 @@ test('explicit blanks and ungraded items block final scores and manual details s
   saveGrade(s,doc,a.id,[],{edits:{7:{...mark,state:'정답',choice:2}},finish:true});
   assert.equal(gradeSummary(a).score,100);assert.equal(a.grading.details[7].note,'다시 확인');
   assert.throws(()=>saveGrade(s,doc,a.id,[26]),/범위/);
+});
+test('paper stars count confirmed unique rounds including perfect scores, beyond the three displayed',()=>{
+  const {s,doc,a}=setup();
+  s.sessions.push({id:'manual',doc:doc.id,solvedAt:new Date().toISOString()});
+  s.sessions.push({id:'opened',doc:doc.id}, {id:'partial',doc:doc.id});
+  saveGrade(s,doc,'partial',[2]);
+  for(const id of [a.id,'round2','round3','round4']){
+    if(id!==a.id)s.sessions.push({id,doc:doc.id});
+    const first=saveGrade(s,doc,id,[],{finish:true});
+    assert.equal(saveGrade(s,doc,id,[],{finish:true}).revision,first.revision);
+  }
+  assert.equal(gradeSummary(a).score,100);
+  assert.equal(completedPaperRounds([...s.sessions,a,{...a,id:'sheet',kind:'worksheet'}]).get(doc.id),4);
+});
+test('saving a completed round preserves its historical marks and independent notebook removals',()=>{
+  const {s,doc,a}=setup();
+  const details={state:'오답',reason:'',choice:1,note:'교정할 선지'};
+  saveGrade(s,doc,a.id,[2,7],{edits:{7:details},finish:true});
+  s.events=s.events.filter(e=>e.number!==2);
+  const original=structuredClone(a.grading);
+  const selected=sessionWrongNumbers(a,s.events);
+  assert.deepEqual([...selected],[2,7]);
+  saveGrade(s,doc,a.id,selected,{expected:original.revision,finish:true});
+  assert.deepEqual(a.grading,original);
+  assert.deepEqual(s.events.map(e=>e.number),[7]);
+  saveGrade(s,doc,a.id,[2],{finish:true});
+  assert.deepEqual(a.grading.details[7],{...details,state:'정답'});
+  assert.deepEqual(a.grading.wrong,[2]);assert.deepEqual(s.events,[]);
+  assert.equal(completedPaperRounds(s.sessions).get(doc.id),1);
 });
 test('review intervals follow dated paper results; weak evidence remains subject-specific',()=>{
   const row={id:'d#3',doc:{subject:'행정법'},question:{status:'미복습'},events:[{date:'2026-11-26T15:00:00Z'}],count:1,latest:'2026-11-26T15:00:00Z',linked:[]};

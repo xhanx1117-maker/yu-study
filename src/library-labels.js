@@ -19,6 +19,20 @@ const examLabels=[
 ];
 const gradeParts=value=>String(value??'').normalize('NFKC').match(/(?<!\d)[1-9]\s*급/gu)?.map(v=>compact(v))||[];
 
+// A browsing category only. Never use it as evidence that two documents belong together.
+export function libraryExamCategory(d,paper){
+  const exam=compact(publishedExtraSitting(paper||d)||displayExam(d,String(d.exam||'')));
+  if(/해양경찰|해경/u.test(exam))return '해양경찰';
+  if(/경찰|경위공채/u.test(exam))return '경찰';
+  if(/소방/u.test(exam))return '소방';
+  if(/군무원/u.test(exam))return '군무원';
+  if(/국회|입법고시/u.test(exam))return '국회';
+  if(/법원/u.test(exam))return '법원';
+  if(/교육청|교육행정/u.test(exam))return '교육청';
+  if(/국가직|지방직|서울시|서울특별시/u.test(exam))return '국가·지방·서울시';
+  return '기타 시험';
+}
+
 function displayExam(d,exam){
   const key=compact(exam.replace(/(?<!\d)[1-9]\s*급/gu,''));
   const base=aliases.get(key)||key;

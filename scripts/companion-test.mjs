@@ -48,7 +48,7 @@ try{
   },{dx,dy});
   await nav('자료실');assert.equal(await page.locator('[data-doc]').count(),3);
   assert.equal(await page.locator('#kind-tabs,#file-kind').count(),0);
-  const card=page.locator('[data-card="paper"]');assert.deepEqual(await card.locator('.material-actions button').allTextContents(),['문제지','정답','해설 PDF','더보기']);
+  const card=page.locator('[data-card="paper"]');assert.deepEqual(await card.locator('.material-actions button').allTextContents(),['문제지','정답·해설','더보기']);
   await card.locator('[data-card-more]').click();await page.locator('#modal [data-save-paper]').waitFor();await page.locator('#modal form button').click();
   await page.locator('.library-management>summary').click();await click('manage-originals');await page.locator('#file-kind').selectOption('해설지');assert.equal(await page.locator('[data-doc]').count(),1);
   await page.locator('#file-kind').selectOption('정답지');await page.locator('[data-lib-sub="행정학"]').click();
@@ -148,7 +148,7 @@ try{
   await assert.rejects(fetch(page.url()));
   if(!tablet&&process.platform!=='win32')await ctx.setOffline(true);
   const restarted=await page.reload();assert.equal(restarted.fromServiceWorker(),true);
-  await nav('자료실');await page.locator('[data-card="paper"] [data-open-material="key"]').click();await heading(key.title);await loaded();
+  await nav('자료실');await card.locator('[data-card-more]').click();await page.locator('#modal [data-open-material="key"]').click();await heading(key.title);await loaded();
   await switchDoc('paper',displayPaper);assert.equal(await page.locator('#pg').inputValue(),'2');assert.equal(await page.locator('.paper').evaluate(el=>el.style.width),'150%');
   assert.deepEqual(errors,[]);console.log('PASS '+(tablet?'WebKit':'Chromium')+' companion roles, matching, selected draft, scroll/zoom, detail return, edge/vertical gesture, mixed ZIP, protected source, purge interruption and offline restart.');
 }finally{await ctx.close();if(server.listening)server.close()}

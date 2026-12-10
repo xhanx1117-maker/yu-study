@@ -99,6 +99,7 @@ try{
   const noteRow=JSON.parse(await zip.file('notes/'+picked.id+'.json').async('string'))[0],first=noteRow.number;
   await page.locator('.answer-grid [data-number="'+first+'"]').click();await page.locator('.reading-note').first().waitFor();
   assert.ok((await page.locator('#res-body').innerText()).includes(noteRow.title));
+  await page.locator('.resource-originals > summary').click();
   const dl=page.waitForEvent('download',{timeout:120000});
   const pausedFrames=!process.env.YU_PSAT_PACKAGE;
   let file;
@@ -108,9 +109,9 @@ try{
       await page.evaluate(()=>{
         window.restorePrintFrames=window.requestAnimationFrame;
         window.requestAnimationFrame=()=>0;
-        document.querySelector('#res-print').click();
+        document.querySelector('#res-print-notes').click();
       });
-    }else await page.locator('#res-print').click();
+    }else await page.locator('#res-print-notes').click();
     file=await dl;
   }finally{
     if(pausedFrames)await page.evaluate(()=>{
@@ -119,12 +120,12 @@ try{
     });
   }
   const printPages=(await PDFDocument.load(await readFile(await file.path()))).getPageCount();assert.ok(printPages>0);
-  assert.equal(await page.locator('.reading-original').evaluate(el=>el.open),false);
+  const current=page.locator('[data-reading-number="'+first+'"]');
+  assert.equal(await current.locator('.reading-original').evaluate(el=>el.open),false);
   assert.equal(await page.locator('[data-reading-original] canvas').count(),0);
-  await page.locator('.reading-original > summary').click();
+  await current.locator('.reading-original > summary').click();
   await page.locator('[data-reading-original] canvas').first().waitFor();
-  await page.locator('#res-figure').click();await page.locator('.paper canvas').waitFor();await page.locator('[data-n="'+first+'"]').click();
-  await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장했습니다'));
+  await current.locator('[data-original-number]').click();await page.locator('.paper canvas').waitFor();await page.locator('[data-n="'+first+'"]').click();
   page.once('dialog',d=>d.accept());await page.locator('#finish-grade').click();await page.locator('#paper-score').waitFor();
   await page.locator('#view-back').click();await page.locator('#bring').waitFor();
   const fullPrints=[];
@@ -133,12 +134,12 @@ try{
       const card=cardFor(p);
       await card.locator('[data-resource="answers"]').click();
       const buttons=page.locator('.answer-grid button');await buttons.first().waitFor();assert.equal(await buttons.count(),p.count);
+      await page.locator('.resource-originals > summary').click();
       if(p.officialEvidenceHash){const event=page.waitForEvent('download');await page.locator('#res-evidence').click();const evidence=await event;
         assert.equal(hash(await readFile(await evidence.path())),p.officialEvidenceHash);}
       const gridEvent=page.waitForEvent('download',{timeout:120000});await page.locator('#res-print').click();const grid=await gridEvent;
       const keyPages=(await PDFDocument.load(await readFile(await grid.path()))).getPageCount();assert.ok(keyPages>0);
-      await page.locator('[data-section="notes"]').click();
-      const noteEvent=page.waitForEvent('download',{timeout:120000});await page.locator('#res-print').click();const notes=await noteEvent;
+      const noteEvent=page.waitForEvent('download',{timeout:120000});await page.locator('#res-print-notes').click();const notes=await noteEvent;
       const notePages=(await PDFDocument.load(await readFile(await notes.path()))).getPageCount();assert.ok(notePages>=p.count);
       fullPrints.push({id:p.id,answers:keyPages,notes:notePages});
       await page.locator('#modal').evaluate(el=>el.close());

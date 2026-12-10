@@ -80,7 +80,7 @@ export async function companion(s,sheet,docs,type){
     entries.push({heading:(i+1)+'번 · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines});
   }
   const title=type==='정답표'?sheet.title+' — '+type:'Yu: study 개인 학습 해설 · '+sheet.title;
-  const {handout}=await import('./handout.js');const file=await handout(title,entries);download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject));
+  const {handout}=await import('./handout.js');const file=await handout(title,entries);download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title});
 }
 
 export async function openSheet(id,refresh=()=>{},selectedId){
@@ -99,7 +99,7 @@ export async function openSheet(id,refresh=()=>{},selectedId){
     const n=Number(b.dataset.serial);if(wrong.has(n))wrong.delete(n);else wrong.add(n);
     b.setAttribute('aria-pressed',String(wrong.has(n)));
   });
-  $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject))});
+  $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title})});
   $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
   $('#sheet-notes',panel).onclick=guard(()=>companion(s,sheet,docs,'문항별 해설'));
   if(previous?.wrong.length){

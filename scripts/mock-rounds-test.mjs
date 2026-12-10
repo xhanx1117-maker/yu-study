@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdtemp,rm} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {testServer} from './test-server.mjs';
+
+const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright'),{PDFDocument}=require('pdf-lib');
+const engine=process.env.YU_TEST_ENGINE||'chromium',server=testServer({sourceModules:true});
+await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+const origin='http://127.0.0.1:'+server.address().port;
+const temp=path.resolve(os.tmpdir()),dir=await mkdtemp(path.join(temp,'yu-round-'));
+const browser=await (engine==='webkit'?webkit:chromium).launchPersistentContext(dir,{serviceWorkers:'block',viewport:{width:390,height:844},
+  ...(engine==='chromium'&&process.env.YU_BROWSER?{executablePath:process.env.YU_BROWSER}:{})});
+try{
+  await browser.route(url=>url.origin!==origin,r=>r.abort());
+  const page=await browser.newPage();page.setDefaultTimeout(35000);
+  const pdf=await PDFDocument.create();pdf.addPage([595,842]).drawText('Question one');pdf.addPage([595,842]).drawText('Question two');
+  await page.goto(origin+'/seed.html');
+  const sheetId=await page.evaluate(async bytes=>{
+    const {change,hash}=await import('/proof-src/db.js'),{storeWorksheet}=await import('/proof-src/worksheet-ui.js');
+    const file=new Blob([new Uint8Array(bytes)],{type:'application/pdf'}),key=await hash(file);
+    await change(s=>{
+      s.documents.push({id:'prior',title:'기존 기출',hash:key,subject:'행정법',type:'기출문제지',count:2,countKnown:true,exam:'국가직 9급'});
+      s.questions.push({id:'prior#1',doc:'prior',number:1,regions:[],theme:null,secondary:[],status:'미복습',memo:'보존',
+        difficulty:'고난도',text:'원문 1번',solution:{answer:'2',text:'저장된 문항 해설'}});
+    },[[key,file]]);
+    return storeWorksheet('행정법 제1회',file,[{doc:'prior',number:1},{doc:'prior',number:2}]);
+  },[...await pdf.save()]);
+  await page.goto(origin+'/yu-study/');await page.locator('#home-mock').click();
+  const box=page.locator('#round-workspace');
+  await box.locator('[data-round="0"]').waitFor();
+  assert.equal(await box.locator('[data-subject] option[value="행정법"]').textContent(),'행정법 (1)');
+  assert.equal(await box.locator('[data-level] option').count(),1);
+  await box.locator('[data-subject]').selectOption('행정법');await box.locator('[data-round="0"]').click();
+  await box.getByText('원문 1번',{exact:true}).waitFor();await box.getByText('정답·해설',{exact:true}).click();
+  await box.getByText('저장된 문항 해설',{exact:true}).waitFor();
+  await box.locator('[data-enlarge]').click();assert.equal(await box.locator('.round-note.large').count(),1);
+  await box.locator('[data-number]').selectOption('1');await box.getByText('정답·해설',{exact:true}).click();
+  await box.getByText('문항 해설 미등록',{exact:true}).waitFor();
+  await box.locator('[data-paper]').click();await page.getByText('1 / 2쪽',{exact:true}).waitFor();
+  await page.locator('[data-next]').click();await page.getByText('2 / 2쪽',{exact:true}).waitFor();
+  await page.locator('[data-print]').click();await page.waitForFunction(()=>document.querySelector('[data-print-pages]')?.disabled===false);
+  await page.evaluate(()=>{document.querySelector('iframe[title="인쇄용 원본 페이지"]').contentWindow.print=()=>{}});
+  await page.locator('[data-print-pages]').click();await page.getByText('인쇄를 요청했습니다.').waitFor();
+  await page.getByRole('button',{name:'닫기',exact:true}).click();await box.locator('[data-grade]').click();
+  await page.locator('[data-serial="2"]').click();
+  page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();await page.locator('#sheet-score').filter({hasText:'50점'}).waitFor();
+  const saved=await page.evaluate(async id=>{
+    const s=await (await import('/proof-src/db.js')).state(),sheet=s.worksheets.find(w=>w.id===id);
+    return {sheets:s.worksheets.length,wrong:sheet.attempts[0].wrong,confirmed:sheet.attempts[0].confirmed,
+      events:s.events.map(e=>e.q),memo:s.questions.find(q=>q.id==='prior#1').memo,output:s.outputLog.at(-1).questions};
+  },sheetId);
+  assert.deepEqual(saved,{sheets:1,wrong:[2],confirmed:true,events:['prior#2'],memo:'보존',output:['prior#1','prior#2']});
+  console.log('PASS',engine,'round filters, source preview, explanation enlargement, PDF paging/printing, original IDs and retained grading');
+}finally{
+  await browser.close();await new Promise(ok=>server.close(ok));
+  if(path.dirname(dir)===temp&&path.basename(dir).startsWith('yu-round-'))await rm(dir,{recursive:true,force:true,maxRetries:3,retryDelay:150});
+}

@@ -4,7 +4,6 @@ import {buildRequest,parseResponse,resultTypes,lawContext} from './study-exchang
 import {change,state,hash} from './db.js';
 import {regionRecord} from './region-records.js';
 import {reviewGenerated} from './generated-model.js';
-import {explanationBlocks} from './explanation-presentation.js';
 import {readingHtml} from './question-reading.js';
 
 export function officialSource(p,q){
@@ -37,7 +36,7 @@ export async function notebookSources(s,rows){
 export async function openExchange(sources,defaultKind='explanation',response='',context){
   if(!sources.length)return notice('문항을 먼저 선택하세요.');
   const panel=modal('<h2>ChatGPT 학습 자료</h2><p class="sub">선택한 '+sources.length+'문항</p><label>요청 종류<select id="exchange-kind">'+
-    Object.entries(resultTypes).map(([k,v])=>'<option value="'+k+'" '+(k===defaultKind?'selected':'')+'>'+v+'</option>').join('')+
+    Object.entries(resultTypes).filter(([kind])=>kind!=='conceptCard').map(([k,v])=>'<option value="'+k+'" '+(k===defaultKind?'selected':'')+'>'+v+'</option>').join('')+
     '</select></label><details><summary>전달할 내용 확인</summary><textarea id="exchange-request" readonly></textarea></details>'+
     '<div class="row"><button class="primary" id="exchange-copy">요청문 복사</button><button id="exchange-share">공유</button><button id="exchange-file">요청문 저장</button><a class="btn" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT 열기 ↗</a></div>'+
     '<label>ChatGPT 응답 JSON<textarea id="exchange-input" placeholder="응답을 붙여넣으세요"></textarea></label>'+
@@ -73,8 +72,14 @@ export async function openExchange(sources,defaultKind='explanation',response=''
   const sourceIds=new Set(sources.flatMap(q=>[q.id,q.officialId].filter(Boolean)));
   async function existing(){
     const s=await state();if(!panel.isConnected)return;
-    const items=(s.studyNotes||[]).filter(n=>!n.hiddenAt&&[...n.questionIds,...(n.officialIds||[])].some(id=>sourceIds.has(id)));
-    field('existing').innerHTML=items.length?'<h3>저장된 결과</h3>'+items.map(linkedHtml).join(''):'';
+    const items=(s.studyNotes||[]).filter(n=>!n.hiddenAt&&n.kind!=='conceptCard'&&[...n.questionIds,...(n.officialIds||[])].some(id=>sourceIds.has(id)));
+    const box=field('existing');
+    box.innerHTML=items.length?'<h3>저장된 결과</h3>'+items.map((item,i)=>linkedHtml(item)+
+      (['explanation','mockQuestion'].includes(item.kind)?'<button data-edit-result="'+i+'">원고 수정·검토</button>':'')).join(''):'';
+    box.onclick=guard(e=>{
+      const button=e.target.closest('[data-edit-result]');
+      if(button)openNoteEditor(items[Number(button.dataset.editResult)],()=>openExchange(sources,defaultKind,'',context));
+    });
   }
   field('save').onclick=guard(async()=>{
     if(!preview)return;field('save').disabled=true;
@@ -142,18 +147,18 @@ export function noteHtml(n,question){
     (n.asOf?'<small>기준일 '+esc(n.asOf)+'</small>':'')+(n.sources||[]).map(t=>'<small class="source-line">'+esc(t)+'</small>').join('')+'</article>';
 }
 
-export function openNoteEditor(old,create,refresh){
-    const generated=!create&&old?.kind==='mockQuestion';
-    const panel=modal('<h2>'+(create?'개념카드 쓰기':'저장 자료 수정')+'</h2><label>제목<input id="note-title" maxlength="250" value="'+esc(old?.title||'')+'"></label>'+
+export function openNoteEditor(old,refresh){
+    const generated=old?.kind==='mockQuestion';
+    const panel=modal('<h2>저장 자료 수정</h2><label>제목<input id="note-title" maxlength="250" value="'+esc(old?.title||'')+'"></label>'+
       '<label>'+(generated?'문제 본문':'내용')+'<textarea id="note-body" maxlength="30000">'+esc(old?.body||'')+'</textarea></label>'+
       (generated?'<label>문항 유형<select id="note-variant"><option>신규</option><option '+(old.variant==='기출 변형'?'selected':'')+'>기출 변형</option></select></label>'+
       (old.choices||[]).map((c,i)=>'<label>선지 '+(i+1)+'<textarea data-generated-choice maxlength="6000">'+esc(c)+'</textarea></label><label>선지 '+(i+1)+' 판단 근거<textarea data-generated-reason maxlength="5000">'+esc(old.optionReasons?.[i]||'')+'</textarea></label>').join('')+
       '<label>정답 번호<input type="number" min="1" max="'+old.choices.length+'" id="note-answer" value="'+esc(old.answer)+'"></label><label>정답 근거<textarea id="note-solution" maxlength="16000">'+esc(old.solution||'')+'</textarea></label>':'')+
-      (!create&&old?.kind==='explanation'&&old.subjects?.includes('행정법')?'<details><summary>법령·판례 기준</summary><label>시험 당시 근거<textarea id="law-exam">'+esc(old.law?.atExam)+'</textarea></label><label>현행 근거<textarea id="law-current">'+esc(old.law?.current)+'</textarea></label><label>검증 상태<select id="law-status">'+['확인 전','재검토 필요','검토 완료'].map(v=>'<option '+(v===old.law?.status?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label>마지막 검증일<input type="date" id="law-checked" value="'+esc(old.law?.checkedAt)+'"></label></details>':'')+
+      (old?.kind==='explanation'&&old.subjects?.includes('행정법')?'<details><summary>법령·판례 기준</summary><label>시험 당시 근거<textarea id="law-exam">'+esc(old.law?.atExam)+'</textarea></label><label>현행 근거<textarea id="law-current">'+esc(old.law?.current)+'</textarea></label><label>검증 상태<select id="law-status">'+['확인 전','재검토 필요','검토 완료'].map(v=>'<option '+(v===old.law?.status?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label>마지막 검증일<input type="date" id="law-checked" value="'+esc(old.law?.checkedAt)+'"></label></details>':'')+
       '<label>출처 (한 줄에 하나)<textarea id="note-sources">'+esc((old?.sources||[]).join('\n'))+'</textarea></label>'+
-      '<label>기준일<input type="date" id="note-date" '+(old?.personalExplanation&&!create?'readonly ':'')+'value="'+esc(old?.asOf||'')+'"></label><label class="tick"><input id="note-verified" type="checkbox" '+(old?.verified?'checked':'')+'>내용과 근거를 검토했습니다</label><button id="note-save" class="primary">저장</button>',{protectEdits:true});
+      '<label>기준일<input type="date" id="note-date" '+(old?.personalExplanation?'readonly ':'')+'value="'+esc(old?.asOf||'')+'"></label><label class="tick"><input id="note-verified" type="checkbox" '+(old?.verified?'checked':'')+'>내용과 근거를 검토했습니다</label><button id="note-save" class="primary">저장</button>',{protectEdits:true});
     $('#note-save',panel).onclick=guard(async()=>{
-      const title=$('#note-title',panel).value.trim(),body=$('#note-body',panel).value.trim(),asOf=old?.personalExplanation&&!create?old.asOf:$('#note-date',panel).value;
+      const title=$('#note-title',panel).value.trim(),body=$('#note-body',panel).value.trim(),asOf=old?.personalExplanation?old.asOf:$('#note-date',panel).value;
       const sources=$('#note-sources',panel).value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean);
       if(!title||!body||sources.length>40||sources.some(t=>t.length>1200))throw Error('제목·내용과 출처를 확인하세요.');
       const verified=$('#note-verified',panel).checked,at=new Date().toISOString();
@@ -164,44 +169,9 @@ export function openNoteEditor(old,create,refresh){
       if(generated&&content.optionReasons.every(r=>!r))content.optionReasons=[];
       if(generated&&content.optionReasons.some(r=>!r))throw Error('선지별 판단 근거를 모두 입력하거나 모두 비워 두세요.');
       await change(v=>{
-        const list=v.studyNotes??=[],target=!create&&list.find(n=>n.id===old.id);
-        if(!create&&(!target||target.updated!==old.updated))throw Error('다른 창에서 자료가 변경되었습니다.');
-        if(target)Object.assign(target,{...content,title,body,asOf,sources,verified,updated:at,editedByUser:true,parents:[...(target.parents||[]),target.revision],revision:crypto.randomUUID()});
-        else list.push({id:crypto.randomUUID(),revision:crypto.randomUUID(),parents:[],kind:'conceptCard',origin:old?.origin||'사용자',questionIds:old?.questionIds||[],officialIds:old?.officialIds||[],subjects:old?.subjects||[],
-          created:at,updated:at,title,body,asOf,sources,verified});
+        const list=v.studyNotes??=[],target=list.find(n=>n.id===old.id);
+        if(!target||target.updated!==old.updated)throw Error('다른 창에서 자료가 변경되었습니다.');
+        Object.assign(target,{...content,title,body,asOf,sources,verified,updated:at,editedByUser:true,parents:[...(target.parents||[]),target.revision],revision:crypto.randomUUID()});
       });markModalSaved();$('#modal').close();await refresh();
     });
-}
-
-export function mountNotes(app,s,refresh){
-  const notes=[...(s.studyNotes||[])].sort((a,b)=>(b.updated||b.created).localeCompare(a.updated||a.created));
-  app.innerHTML='<div class="toolbar"><h1>개념노트·해설</h1><button id="note-add">내 개념카드 쓰기</button></div>'+
-    '<div class="bank-filters"><label>자료 종류<select id="note-kind"><option value="">전체</option>'+Object.entries(resultTypes).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+
-    '</select></label><label>검색<input id="note-find" type="search" placeholder="개념·제목·본문"></label><label class="tick"><input type="checkbox" id="note-hidden">보관 해제된 자료</label><button id="note-print">현재 목록 A4 PDF</button></div><div id="note-list"></div>';
-  let list=[];
-  function draw(){
-    const kind=$('#note-kind').value,find=$('#note-find').value.trim().toLocaleLowerCase(),hidden=$('#note-hidden').checked;
-    list=notes.filter(n=>Boolean(n.hiddenAt)===hidden&&(!kind||n.kind===kind)&&(!find||[n.title,n.body,...(n.subjects||[])].join(' ').toLocaleLowerCase().includes(find)));
-    $('#note-print').disabled=!list.length;$('#note-list').innerHTML=list.map((n,i)=>'<details class="box"><summary>'+esc(n.title)+' · '+esc(resultTypes[n.kind])+'</summary>'+noteHtml(n)+
-      '<div class="row">'+(hidden?'':'<button data-note-edit="'+i+'">수정·검토</button>'+(n.kind!=='conceptCard'?'<button data-card="'+i+'">개념카드로 저장</button>':''))+
-      '<button data-note-hide="'+i+'">'+(hidden?'다시 보관':'보관 해제')+'</button></div></details>').join('')||'<p class="empty">저장한 자료가 없습니다. 직접 카드를 쓰거나 문항 화면에서 ChatGPT 결과를 가져오세요.</p>';
-  }
-  const now=()=>new Date().toISOString();
-  const edit=(old,create=false)=>openNoteEditor(old,create,refresh);
-  $('#note-kind').onchange=draw;$('#note-find').oninput=draw;$('#note-hidden').onchange=draw;$('#note-add').onclick=()=>edit(null,true);
-  $('#note-list').onclick=guard(async e=>{
-    const b=e.target.closest('button');if(!b)return;
-    if(b.hasAttribute('data-note-edit'))return edit(list[Number(b.dataset.noteEdit)]);
-    if(b.hasAttribute('data-card'))return edit(list[Number(b.dataset.card)],true);
-    const note=list[Number(b.dataset.noteHide)];if(!note)return;
-    await change(v=>{const n=v.studyNotes.find(x=>x.id===note.id);if(n.updated!==note.updated)throw Error('다른 창에서 자료가 변경되었습니다.');
-      n.parents=[...(n.parents||[]),n.revision];n.revision=crypto.randomUUID();n.updated=now();n.hiddenAt=n.hiddenAt?'':n.updated});await refresh();
-  });
-  $('#note-print').onclick=guard(async()=>{
-    const entries=list.map(n=>n.kind==='explanation'?{heading:resultTypes[n.kind],original:n,lines:explanationBlocks(n)}:({heading:n.title,lines:[resultTypes[n.kind]+' · '+n.origin,n.body,...(n.choices||[]).map((c,i)=>(i+1)+'번 '+c),
-      ...(n.kind==='mockQuestion'?['정답 '+n.answer+'번',n.solution||'정답 근거 미입력',...(n.optionReasons||[]).map((r,i)=>(i+1)+'번 근거 · '+r)]:[]),
-      ...(n.options||[]).map(o=>o.number+'번 '+o.ox+' · '+o.reason),...(n.sources||[])]}));
-    const {handout}=await import('./handout.js'),{download}=await import('./backup.js');
-    const file=await handout('개념노트·해설',entries);download(file,file.name);
-  });draw();
 }

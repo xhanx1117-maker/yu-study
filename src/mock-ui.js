@@ -14,6 +14,7 @@ import {openPdf,detect} from './pdf.js';
 import {regionRecord} from './region-records.js';
 import {bookletLabel} from './exam-identity.js';
 import {notebookIndex} from './notebook-model.js';
+import {roundShelf} from './mock-rounds-ui.js';
 
 export async function printable(questions,active,status,customTitle,options={}){
   const {signal,preserveSources,origin,onStored}=options;
@@ -79,16 +80,62 @@ export async function storedRegions(doc){
   const pdf=await openPdf(file);try{const areas=await detect(pdf,doc.count);await putMeta(cache,areas);return areas}finally{await pdf.destroy()}
 }
 export function mountMock(app,s,seed,openReader){
-  app.innerHTML='<header class="collection-hero"><div><h1>실전 동형 모의고사</h1><p>교재 테마로 기출을 찾고, 종이로 풀 문제지를 만드세요.</p></div><div class="paper-cover" aria-hidden="true"><div class="cover-spine"></div><strong>기출</strong><i></i><i></i><span>A4</span></div></header>'+
-    '<div class="collection-modes" aria-label="문제지 구성 방식"><button data-workspace="all">테마별 전 문항 모음</button><button data-workspace="mock">문항 수 지정 모의고사</button><button data-workspace="legacy">실전 유형·전과목</button></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div>';
-  const primary=app.querySelector('#collection-workspace'),legacy=app.querySelector('#legacy-workspace'),modes=[...app.querySelectorAll('[data-workspace]')];
-  function activate(mode){primary.hidden=mode==='legacy';legacy.hidden=mode!=='legacy';modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.workspace===mode)))}
-  const collection=mountCollection(primary,s,seed,activate,openReader);
-  let cancelPreparation;
-  modes.forEach(b=>b.onclick=()=>{const mode=b.dataset.workspace;
-    if(mode==='legacy'){if(!legacy.firstChild)cancelPreparation=mountLegacy(legacy,s);activate(mode)}
-    else{cancelPreparation?.();collection.mode(mode)}});
-  return ()=>{cancelPreparation?.();collection.dispose()};
+  app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick">신규·변형 원고 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
+    '<div class="collection-modes round-modes" aria-label="모의고사"><button data-workspace="shelf">회차 목록</button><button data-workspace="all">테마별 전 문항 모음</button><button data-workspace="mock">문항 수 지정 모의고사</button><button data-workspace="legacy">실전 유형·전과목</button></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div>';
+  const reviewSlot=app.querySelector('#mock-drafts');
+  function drawDrafts(notes){
+    reviewSlot.replaceChildren();
+    const drafts=(notes||[]).filter(note=>note.kind==='mockQuestion'&&!note.hiddenAt);
+    if(!drafts.length)return;
+    const review=document.createElement('details');
+    review.className='box';
+    const summary=document.createElement('summary');
+    summary.textContent='신규·변형 문항 검토 ('+drafts.length+')';
+    review.append(summary);
+    for(const draft of drafts){
+      const button=document.createElement('button');
+      const label=()=>{button.textContent=draft.title+' · '+(draft.verified?'검토 완료':'검토 필요')};
+      label();
+      button.onclick=guard(async()=>{
+        const {openNoteEditor}=await import('./exchange-ui.js');
+        openNoteEditor(draft,async()=>{
+          const current=(await state()).studyNotes.find(note=>note.id===draft.id);
+          if(current){Object.assign(draft,current);label()}
+        });
+      });
+      review.append(button);
+    }
+    reviewSlot.append(review);
+  }
+  drawDrafts(s.studyNotes);
+  const file=app.querySelector('#mock-draft-file');
+  app.querySelector('#mock-draft-pick').onclick=()=>file.click();
+  file.onchange=guard(async()=>{
+    const selected=file.files?.[0];file.value='';if(!selected)return;
+    const {importMockDrafts}=await import('./mock-rounds-ui.js');
+    await importMockDrafts(selected);
+    const dialog=document.querySelector('#modal');
+    dialog.addEventListener('close',guard(async()=>{if(reviewSlot.isConnected)drawDrafts((await state()).studyNotes)}),{once:true});
+  });
+  const primary=app.querySelector('#collection-workspace'),legacy=app.querySelector('#legacy-workspace'),panel=app.querySelector('#round-workspace');
+  const modes=[...app.querySelectorAll('[data-workspace]')],shelf=roundShelf(panel,openReader);
+  let collection,cancelPreparation;
+  function activate(mode){
+    primary.hidden=mode!=='all'&&mode!=='mock';legacy.hidden=mode!=='legacy';panel.hidden=mode!=='shelf';
+    if(panel.hidden)shelf.hide();
+    modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.workspace===mode)));
+  }
+  async function select(mode){
+    if(mode==='shelf'){cancelPreparation?.();activate(mode);return shelf.refresh()}
+    if(mode==='legacy'){if(!legacy.firstChild)cancelPreparation=mountLegacy(legacy,s);activate(mode);return}
+    cancelPreparation?.();
+    if(!collection)collection=mountCollection(primary,s,seed,activate,openReader);
+    if(mode)collection.mode(mode);
+  }
+  modes.forEach(b=>b.onclick=guard(()=>select(b.dataset.workspace)));
+  const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem);
+  guard(()=>select(!seed&&hasRounds?'shelf':null))();
+  return ()=>{shelf.hide();cancelPreparation?.();collection?.dispose()};
 }
 
 function mountLegacy(app,s){
@@ -105,7 +152,7 @@ function mountLegacy(app,s){
     themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.subject+' · '+t.number+' '+t.title)+'</option>').join('')+
     '</select></label><label>내가 평가한 난이도<select id="mock-level"><option value="">전체</option>'+topicLevels.map(v=>'<option>'+v+'</option>').join('')+'</select></label></div>'+
     '<label class="tick"><input type="checkbox" id="mock-weight" checked>선택 기간의 테마별 기출 비중 반영</label><label class="tick"><input type="checkbox" id="mock-unseen" checked>풀이 기록이 없는 문항</label><label class="tick"><input type="checkbox" id="mock-recent" checked>최근 30일 보관한 문제지 제외</label></details>'+
-    '<button class="primary mock-submit">문항 선별 '+icon('arrow',15)+'</button></form><p id="mock-status" role="status">'+(years.length?'':'공식 기출은 문제은행 ZIP을, 신규 문항은 검토를 마친 개념노트 자료를 사용합니다.')+'</p><div id="mock-list"></div>';
+    '<button class="primary mock-submit">문항 선별 '+icon('arrow',15)+'</button></form><p id="mock-status" role="status">'+(years.length?'':'문제은행의 기출과 검토한 신규 문항으로 구성할 수 있습니다.')+'</p><div id="mock-list"></div>';
   const form=$('#mock-form'),status=$('#mock-status'),list=$('#mock-list');
   const active=()=>form.isConnected&&!app.hidden;
   let preparation;
@@ -142,7 +189,7 @@ function mountLegacy(app,s){
       if(!active()||token!==epoch)throw new DOMException('선별을 취소했습니다.','AbortError');return bankQuestions(p);
     },(n,total)=>{status.textContent=n+' / '+total+'책형 확인 중…'}).catch(err=>{if(err.name==='AbortError')return {selected:[],counts:{}};throw err}):{selected:[]};
     if(!active()||token!==epoch)return;
-    const generated=mix?selectGenerated(s,{...filters,per:mix}):{selected:[]},selected=requested.flatMap(sub=>[...official.selected,...generated.selected].filter(r=>r.p.subject===sub));
+    const generated=mix?selectGenerated(await state(),{...filters,per:mix}):{selected:[]},selected=requested.flatMap(sub=>[...official.selected,...generated.selected].filter(r=>r.p.subject===sub));
     const summary=requested.map(sub=>sub+' '+selected.filter(r=>r.p.subject===sub).length+' / '+per+'문항').join(' · ');
     status.textContent=summary;
     if(!selected.length){list.innerHTML='<p class="empty">조건에 맞는 문항이 없습니다.</p>';return}

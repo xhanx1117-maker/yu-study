@@ -38,13 +38,14 @@ export async function showPaper(p,openReader,initialNumber) {
     '<button id="bank-key-table">문항별 정답표</button>'+
     (p.answerHash?'<button id="bank-answer">최종 정답표 PDF 저장</button>':'')+
     '</div><label>문항 번호<select id="bank-number">'+rows.map(q=>'<option value="'+q.number+'">'+q.number+'번</option>').join('')+
-    '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항의 해설·개념카드</button><button id="bank-classify">테마·개념 분류</button><button id="bank-related">관련 기출 찾기</button></div><div id="related-results" role="status"></div><p class="sub">출처 · '+
+    '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항 해설</button><button id="bank-classify">테마·개념 분류</button><button id="bank-related">관련 기출 찾기</button></div><div id="related-results" role="status"></div><p class="sub">출처 · '+
     (p.track==='mpm-notice'?'인사혁신처 근로감독·산업안전 분야 제2차시험 문제지 및 최종정답 공고':'인사혁신처 공무원 기출문제 데이터셋')+'</p>');
   const select=$('#bank-number',dialog);
   select.value=String(initialNumber||rows[0].number);
   const draw=()=>{
     const row=rows.find(q=>q.number===Number(select.value)),box=$('#bank-question',dialog);
     const notes=[...(lookup.notesFor(doc).get(row.number)?.values()||[])];
+    $('#bank-explain',dialog).textContent=notes.length?'이 문항 해설':'해설 원고 등록';
     box.innerHTML=questionView(publishedReading(row,notes))+readingHtml(row,notes,explanationState(lookup,doc,group));void paintReadingOriginal(box,notes);
   };
   select.onchange=()=>{draw();$('#related-results',dialog).replaceChildren()};draw();
@@ -69,12 +70,11 @@ export async function showPaper(p,openReader,initialNumber) {
       });await showPaper(p,openReader,q.number);notice('문항 분류를 저장했습니다.');
     });
   });
-  $('#bank-key-table',dialog).onclick=guard(async()=>{const {showResource}=await import('./resource-ui.js');return showResource({...p,bankOnly:true},'answers',openReader,Number(select.value))});
+  $('#bank-key-table',dialog).onclick=guard(async()=>{const {showResource}=await import('./resource-ui.js');return showResource(doc,'answers',openReader)});
   $('#bank-explain',dialog).onclick=guard(async()=>{
     const question=rows.find(q=>q.number===Number(select.value));
     const {openExchange,officialSource}=await import('./exchange-ui.js');
-    const {resourcesFor}=await import('./resource-store.js'),r=await resourcesFor(await state()),d={...p,bankOnly:true};
-    if(r.notesFor(d).has(question.number))return (await import('./resource-ui.js')).showResource(d,'notes',openReader,question.number);
+    if(lookup.notesFor(doc).has(question.number))return (await import('./resource-ui.js')).showResource(doc,'notes',openReader,question.number);
     return openExchange([officialSource(p,question)]);
   });
   const original=$('#bank-read',dialog);

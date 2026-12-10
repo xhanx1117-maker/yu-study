@@ -98,7 +98,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
   const answer=target('정답지','answers'),solution=target('해설지','solutions');
   const section=modal('<h2>'+esc(doc.title)+' · '+q.number+'번</h2><div id="detail-crops" class="crops"></div><div id="detail-reading" aria-live="polite"></div><div class="row"><button id="prior-detail">이전 문항</button><button id="next-detail">다음 문항</button></div>'+
     '<div class="row"><button id="goto-original">원본 시험지 열기</button><button id="goto-answer" '+(answer?'':'disabled')+'>정답 보기</button><button id="goto-solution" '+(solution?'':'disabled')+'>해설 보기</button><button id="reanalyze">영역 재분석</button><button id="master">숙지 완료</button></div>'+
-    '<details class="detail-tools"><summary>문항 관리 · 테마와 이력</summary><button id="detail-exchange">문항 해설·개념카드</button><label>주 테마<select id="qt">'+selectOptions(themeOpts,q.theme,'미분류')+'</select></label>'+
+    '<details class="detail-tools"><summary>문항 관리 · 테마와 이력</summary><button id="detail-exchange">문항 해설 관리</button><label>주 테마<select id="qt">'+selectOptions(themeOpts,q.theme,'미분류')+'</select></label>'+
     '<details><summary>보조 테마</summary><div class="check-list">'+catalog.map(t=>'<label><input type="checkbox" data-secondary="'+esc(t.id)+'" '+(q.secondary.includes(t.id)?'checked':'')+'> '+esc(themeName(t))+'</label>').join('')+'</div></details>'+
     '<label>숙지 상태<select id="st">'+statuses.map(s=>'<option '+(s===q.status?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
     (doc.subject==='행정법'?'<label>현행법 검토<select id="q-law"><option value="">표시 없음</option>'+lawFlags.map(flag=>'<option '+(q.lawReview===flag?'selected':'')+'>'+flag+'</option>').join('')+'</select></label>':'')+

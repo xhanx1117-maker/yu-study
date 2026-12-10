@@ -66,11 +66,17 @@ async function storedArchive(page,seed=false){
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;const deadline=setTimeout(()=>{console.error('Browser regression exceeded 120 seconds.');process.exit(1)},120000);deadline.unref();try{
 const engine=process.env.YU_TEST_ENGINE==='webkit'?webkit:chromium;
 // A temporary persistent profile supports WebKit IndexedDB Blob/File storage.
-const context=await engine.launchPersistentContext('',{headless:true,viewport:{width:1024,height:768},hasTouch:true,...(engine===chromium?{executablePath:process.env.YU_BROWSER,args:['--no-sandbox']}:{})});browser=context;const p=await context.newPage();const pageErrors=[];p.on('pageerror',e=>pageErrors.push(e.message));p.on('console',m=>{if(m.type()==='error')console.log(m.text())});p.setDefaultTimeout(20000);
+const context=await engine.launchPersistentContext(process.env.YU_TEST_PROFILE||'',{headless:true,viewport:{width:1024,height:768},hasTouch:true,...(engine===chromium?{executablePath:process.env.YU_BROWSER,args:['--no-sandbox']}:{})});browser=context;const p=await context.newPage();const pageErrors=[];p.on('pageerror',e=>pageErrors.push(e.message));p.on('console',m=>{if(m.type()==='error')console.log(m.text())});p.setDefaultTimeout(20000);
 await p.goto('http://127.0.0.1:'+server.address().port+'/yu-study/');await p.getByRole('heading',{name:'학습 서재'}).waitFor();
 const pdf=await PDFDocument.create(),page=pdf.addPage([600,800]),font=await pdf.embedFont(StandardFonts.Helvetica);page.drawText('1. Fictional sample',{x:35,y:690,font,size:14});page.drawText('2. Second sample',{x:35,y:510,font,size:14});
 const pick=p.waitForEvent('filechooser');await p.locator('#import').click();await (await pick).setFiles({name:'2024 영어 지방직9급.pdf',mimeType:'application/pdf',buffer:Buffer.from(await pdf.save())});await p.locator('#add').click();await p.locator('[data-doc]').first().click();await p.locator('.paper canvas').waitFor();await p.waitForFunction(()=>document.querySelector('#reginfo')?.textContent.includes('영역 1개'));
-await p.locator('[data-n="1"]').click();await p.locator('#save').click();await p.getByRole('button',{name:'오답노트',exact:true}).click();await p.locator('[data-detail]').first().click();await p.locator('.crops canvas').waitFor();await p.locator('dialog form button').click();assert.equal(await p.locator('[data-q]').count(),1);
+await p.locator('[data-n="1"]').click();
+if(previous)await p.locator('#save').click();
+else{
+  p.once('dialog',d=>d.accept());await p.locator('#finish-grade').click();
+  await p.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('채점을 완료'));
+}
+await p.getByRole('button',{name:'오답노트',exact:true}).click();await p.locator('[data-detail]').first().click();await p.locator('.crops canvas').waitFor();await p.locator('dialog form button').click();assert.equal(await p.locator('[data-q]').count(),1);
 await p.locator('#print').click();await p.locator('#make-proof').click();await p.locator('#proof-canvas canvas').waitFor();await p.locator('#pdfsave').waitFor();
 const printed=p.waitForEvent('download');await p.locator('#pdfsave').click();const rendered=await PDFDocument.load(fs.readFileSync(await (await printed).path()));assert.equal(rendered.getPageCount(),1);await p.locator('dialog form button').click();
 await p.getByRole('button',{name:'설정',exact:true}).click();const dl=p.waitForEvent('download');await p.locator('#backup').click();const zip=await (await dl).path();await p.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('백업 ZIP'));

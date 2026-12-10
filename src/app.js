@@ -11,13 +11,14 @@ import {classificationStamp} from './classification-review.js';
 import {subjects,themes} from './model.js';
 import {mountLibrary,resetLibrary,leaveLibraryTrash,confirmTrash,librarySnapshot,restoreLibrary} from './library-ui.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
-import {state,change,readViewState} from './db.js';
+import {state,change,readViewState,get,putMeta} from './db.js';
 import {pdfPicker,savePdf,importError} from './import-pdf.js';
 import {$,esc,options,action,on,pick,notice,guard,modal,canDismissForBack,markModalSaved} from './ui.js';
 import {backup,restore} from './backup.js';
 import {mountNotebook,notebookSnapshot,restoreNotebook} from './notebook.js';
 import {changeDocumentSubject,notebookIndex} from './notebook-model.js';
 import {reader} from './reader.js';
+import {recentOutputs} from './output-log.js';
 import {periodRange} from './study-events.js';
 import {queryStudy} from './study-query.js';
 import {resourcesFor} from './resource-store.js';
@@ -90,6 +91,7 @@ const header=(name,buttons='')=>'<div class="toolbar"><h1>'+name+'</h1><div clas
 function empty(msg){return '<p class="empty">'+msg+'</p>'}
 let collectionSeed;
 async function show(name=section,id,number,position={},direction='forward',landing=null,offset=0){
+ if(name==='개념노트')name='학습 기록';
  const turn=++revision,active=()=>turn===revision;
  cancelSwipe();stopTab();
  const moved=name!==section||(id||null)!==(readerRoute?.id||null);
@@ -137,7 +139,7 @@ async function show(name=section,id,number,position={},direction='forward',landi
 // small synchronous mount and the destination scroll belong in the paint swap.
 async function prepareView(name,id,snapshot,active){
  if(id)return;
- if(name==='홈')return Promise.all([recentViews(),queryStudy(...periodRange('오늘'))]);
+ if(name==='홈')return Promise.all([recentViews(),queryStudy(...periodRange('오늘')),get('meta','home:outputs-cleared-through')]);
  if(name==='설정')return Promise.all([import('./storage-ui.js'),import('./sync-ui.js').then(async m=>[m,await m.readSyncStatus()]),import('./project-ui.js')]);
  if(name==='학습 기록'||name==='자료실'){
    const catalog=snapshot.then(s=>active()?resourcesFor(s):undefined);
@@ -146,7 +148,7 @@ async function prepareView(name,id,snapshot,active){
 }
 function selectNav(name){
  const parent=name==='공식 문제은행'?'자료실':name==='다음 시험지 추천'?'홈':
-   ['취약 영역','오늘의 복습','맞춤 문제지','개념노트','실전 모의고사'].includes(name)?'학습 기록':name;
+   ['취약 영역','오늘의 복습','맞춤 문제지','실전 모의고사'].includes(name)?'학습 기록':name;
  const next=menus.indexOf(parent);
  if(next<0||nav.dataset.active===String(next))return;
  nav.dataset.active=String(next);
@@ -174,16 +176,19 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    return;
  }
  if(name==='홈'){
- const [views,log]=prepared;
+ const [views,log,clearedThrough]=prepared;
  const docs=s.documents.filter(d=>!d.deleted);
  if(turn!==revision)return;
  const recent=recentGroups(docs,views).slice(0,5);
  const recentWrong=recentHomeWrong(s,docs);
+ const output=recentOutputs(s.outputLog,clearedThrough);
+ const outputList=output.length?'<ul class="recent-outputs">'+output.map(e=>'<li><strong>'+esc(e.title||[...(e.subjects||[]),e.type].filter(Boolean).join(' · '))+'</strong><small>'+esc(e.method==='print-request'?'인쇄 요청':'PDF 생성·내보내기')+' · '+esc(e.at.slice(0,10))+'</small></li>').join('')+'</ul>':empty('최근 인쇄·생성 기록이 없습니다.');
+ const recentOutput='<div class="recent-heading"><h2>최근 인쇄·생성</h2>'+(output.length?action('clear-output-recent','인쇄·생성 기록 지우기'):'')+'</div>'+outputList;
  const latest='<h2>최근 오답</h2>'+(recentWrong.length?'<div class="recent-wrong">'+recentWrong.map((r,i)=>'<button data-home-wrong="'+i+'"><span>'+esc(r.doc.subject)+' · '+esc(r.doc.title)+'</span><strong>'+r.question.number+'번</strong></button>').join('')+'</div>':empty('종이로 풀고 틀린 번호를 기록하면 여기에 표시됩니다.'));
  app.innerHTML=header('학습 서재',pdfPicker())+homeOverview(log)+'<h2>과목별 서재</h2><div class="subject-shelf">'+
    subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+
-   '</div><div class="recent-heading"><h2>최근 열람한 PDF</h2>'+(recent.length?action('clear-recent','열람 기록 지우기'):'')+'</div>'+recentList(docs,recent)+latest+action('home-daily-log','오늘 오답 복사·내보내기');
- for(const [id,target] of [['home-bank','공식 문제은행'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-notes','개념노트'],['home-mock','실전 모의고사']])on(id,()=>root(target));
+   '</div><div class="recent-heading"><h2>최근 열람한 PDF</h2>'+(recent.length?action('clear-recent','열람 기록 지우기'):'')+'</div>'+recentList(docs,recent)+recentOutput+latest+action('home-daily-log','오늘 오답 복사·내보내기');
+ for(const [id,target] of [['home-bank','공식 문제은행'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-mock','실전 모의고사']])on(id,()=>root(target));
  on('home-daily-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(()=>show('홈'),s,{compact:true})});
  cleanup=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}));
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
@@ -194,6 +199,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    return root('자료실',0,previous);
  }
  $('#home-search').onsubmit=guard(e=>{e.preventDefault();return enterLibrary('',$('#home-query').value.trim())});
+ on('clear-output-recent',async()=>{await putMeta('home:outputs-cleared-through',output[0].at);await show('홈')});
  on('clear-recent',async()=>{await clearRecent();await show('홈')});
  app.querySelectorAll('[data-sub]').forEach(b=>b.onclick=guard(()=>enterLibrary(subjects[b.dataset.sub])));
  }else if(name==='다음 시험지 추천'){
@@ -214,9 +220,8 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    const {mountBank}=await import('./bank-ui.js');if(turn!==revision)return;
    cleanup=mountBank(app,s,{openReader,refresh:()=>show(name),back:()=>router.back()||root('홈')});
  }else if(name==='학습 기록'){
-   await mountHistory(app,s,{go:root,refresh:()=>show(name),active:()=>turn===revision});
- }else if(name==='개념노트'){
-   const {mountNotes}=await import('./exchange-ui.js');if(turn===revision)mountNotes(app,s,()=>show(name));
+   await mountHistory(app,s,{go:root,openReader,refresh:()=>show(name),active:()=>turn===revision});
+
  }else if(name==='실전 모의고사'){
    const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader);collectionSeed=null}
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
@@ -403,8 +408,9 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
    '<section class="settings-group settings-books"><h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+
    s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary></details>').join('')+'</section>';
  data.innerHTML='<section class="settings-group settings-backup"><h2>전체 백업 및 복원</h2>'+
-   '<p class="sub">원본 PDF와 기록을 ZIP으로 저장합니다. 최근 백업 · '+esc(s.lastBackup?.slice(0,10)||'아직 없음')+'</p><div class="row">'+
-   action('backup','전체 백업 저장','primary')+action('restore','백업 복원')+action('merge-restore','백업 병합')+'</div></section>';
+   '<div class="setting-line"><span>전체 백업<small>최근 '+esc(s.lastBackup?.slice(0,10)||'백업 기록 없음')+'</small></span>'+action('backup','전체 백업 저장')+'</div>'+
+   '<div class="setting-line"><span>백업 파일 복원</span>'+action('restore','백업 복원')+'</div>'+
+   '<div class="setting-line"><span>기존 자료와 합치기</span>'+action('merge-restore','백업 병합')+'</div></section>';
  const byBook=new Map();
  for(const theme of ts){
    if(!byBook.has(theme.book))byBook.set(theme.book,[]);

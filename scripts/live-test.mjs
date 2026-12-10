@@ -42,8 +42,6 @@ try{
   await page.locator('[data-doc]').click();
   await page.waitForFunction(()=>document.querySelector('#reginfo')?.textContent.includes('영역 1개'));
   await page.locator('[data-n="1"]').click();
-  await page.locator('#save').click();
-  await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장했습니다'));
   page.once('dialog',dialog=>dialog.accept());
   await page.locator('#finish-grade').click();
   await page.waitForFunction(()=>document.querySelector('#paper-score')?.textContent.includes('점') && !document.querySelector('#paper-score')?.textContent.includes('표시'));

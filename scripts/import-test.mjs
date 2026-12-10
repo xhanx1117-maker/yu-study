@@ -112,14 +112,14 @@ try{
   assert.deepEqual((await saved()).events,archive.events);
   const koreanShelf=page.getByRole('button',{name:'국어',exact:true});assert.equal(await koreanShelf.locator('small').count(),0);await koreanShelf.click();
   await page.locator('.library-filters > summary').click();
-  await page.locator('#year').selectOption('2023');
+  await page.locator('[data-lib-year="2023"]').click();
   const english=await pdfFile('2026 영어.pdf','1. New question','');
   await choose(english);
   await page.locator('#add').click();
   await registered(2);
   console.log(engine+': native picker and empty MIME PDF imported');
   assert.equal(await page.locator('[data-lib-sub=""]').getAttribute('aria-pressed'),'true');
-  assert.equal(await page.locator('#year').inputValue(),'전체 연도');
+  assert.equal(await page.locator('[data-lib-year=""]').getAttribute('aria-pressed'),'true');
   assert.deepEqual((await saved()).questions,archive.questions);
 
   await choose(english);
@@ -216,14 +216,14 @@ try{
   await choose(fixture);
   await page.locator('#add').click();
   await registered(4);
-  assert.equal(await page.locator('#year').isVisible(),true);
+  assert.equal(await page.locator('.library-years').isVisible(),true);
   assert.equal(await page.locator('#exam').isVisible(),true);
   assert.equal(await page.locator('.library-filters').getAttribute('open'),null);
   assert.equal(await page.locator('.library-management').getAttribute('open'),null);
   const filtered=page.locator('.material-card').filter({hasText:'2026 지방직 9급 행정학'});
   assert.equal(await filtered.locator('strong').textContent(),'2026 지방직 9급 행정학');
-  await page.locator('#year').selectOption('2026');
-  assert.equal(await page.locator('#year').inputValue(),'2026');
+  await page.locator('[data-lib-year="2026"]').click();
+  assert.equal(await page.locator('[data-lib-year="2026"]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('.material-card').count(),2);
   await page.locator('#exam').selectOption('지방직 9급');
   assert.equal(await page.locator('#exam').inputValue(),'지방직 9급');
@@ -232,7 +232,9 @@ try{
   for(const [width,height] of [[390,844],[834,1194]]){
     await page.setViewportSize({width,height});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    for(const id of ['year','exam'])assert.ok((await page.locator('#'+id).boundingBox()).height>=44);
+    for(const selector of ['[data-lib-year="2026"]','#exam'])assert.ok((await page.locator(selector).boundingBox()).height>=44);
+    const year=await page.locator('.library-years').boundingBox(),list=await filtered.boundingBox();
+    assert.ok(year.x+year.width<=list.x,'year choices must sit left of the cards');
     if(process.env.YU_UX_CAPTURE)await page.screenshot({path:process.env.YU_UX_CAPTURE+'-'+width+'.png',fullPage:true});
   }
   const ready=page.waitForEvent('download');

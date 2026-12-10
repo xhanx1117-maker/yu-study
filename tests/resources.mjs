@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resourceIndex,orderedQuestionsMatch,answerCoverage,inventorySources} from '../src/study-resources.js';
 import {relatedEntries,recoveryEvidence,topicWords} from '../src/related-study.js';
-import {answerButton,linkedCardGroup,paperCard} from '../src/library-card.js';
+import {answerStatus,linkedCardGroup,paperCard} from '../src/library-card.js';
 import {materialIndex} from '../src/materials.js';
 import {explanationState} from '../src/question-reading.js';
 import {lawContext} from '../src/study-exchange.js';
@@ -84,16 +84,15 @@ test('related questions exclude the source sitting and other subjects; repeat ma
 });
 
 test('compact answer action preserves mixed verification, missing originals and manual answers',()=>{
-  const label=html=>html.match(/>([^<>]+)<\/button>/)[1];
-  assert.equal(label(answerButton(p,{present:20,final:14,review:6})), '정답');
-  assert.equal(label(answerButton(p,{present:1,preliminary:1})), '가답안');
-  assert.equal(label(answerButton(p,{present:1,final:1})), '정답 일부');
-  assert.equal(label(answerButton(p,{present:0,review:6})), '정답 검토');
-  assert.equal(label(answerButton(p,{present:0,missing:2})), '정답 미등록');
-  assert.equal(label(answerButton(null,null,[],false,{candidates:[p]})), '정답 연결 확인');
-  assert.equal(label(answerButton(null,null,[],true)), '정답');
-  assert.equal(label(answerButton(p,{unreadable:true})), '정답 확인');
-  assert.match(answerButton(p,{present:0},[{id:'key'}]), /data-open-material="key"/);
+  assert.equal(answerStatus(p,{present:20,final:14,review:6}), '정답 검토 6문항');
+  assert.equal(answerStatus(p,{present:1,preliminary:1}), '가답안');
+  assert.equal(answerStatus(p,{present:1,final:1}), '정답 일부');
+  assert.equal(answerStatus(p,{present:0,review:6}), '정답 검토');
+  assert.equal(answerStatus(p,{present:0,missing:2}), '정답 미등록');
+  assert.equal(answerStatus(null,null,[],false,{candidates:[p]}), '정답 연결 확인');
+  assert.equal(answerStatus(null,null,[],true), '정답 등록');
+  assert.equal(answerStatus(p,{unreadable:true}), '정답 확인');
+  assert.equal(answerStatus(p,{present:0},[{id:'key'}]), '정답 PDF');
 });
 
 test('national 2017 regular and second sitting resolve independently; conflicting bytes and converted copies stay on hold',()=>{
@@ -151,7 +150,9 @@ test('library separates linked PDFs, independent review holds and readable quest
   const first=describe(original,[key,candidate]);
   assert.equal(first.group.status.answers.needsReview,false);
   assert.equal(first.group.status.solutions.needsReview,true);
-  assert.match(first.card,/data-open-material="key"/);
+  assert.match(first.card,/>정답 PDF<\/span>/);
+  assert.match(first.card,/>정답·해설<\/button>/);
+  assert.equal(first.card.match(/data-resource=/g).length,1);
   assert.match(first.card,/해설 연결 확인/);
   assert.match(first.empty,/해설 연결 확인 · 책형 대조 필요/);
 
@@ -159,7 +160,7 @@ test('library separates linked PDFs, independent review holds and readable quest
   assert.equal(second.group.status.answers.needsReview,true);
   assert.equal(second.group.status.solutions.needsReview,false);
   assert.match(second.card,/정답 연결 확인/);
-  assert.match(second.card,/>해설 PDF<\/button>/);
+  assert.match(second.card,/>해설 PDF<\/span>/);
   assert.match(second.empty,/해설 PDF 보유/);
   const onlyPendingKey=describe(original,[{...key,form:''}]);
   assert.equal(onlyPendingKey.empty,'해설 자료 미보유');
@@ -167,9 +168,20 @@ test('library separates linked PDFs, independent review holds and readable quest
   const manualConflict=describe({...original,solutionIds:['sol']},[{...solution,form:'나'}]);
   assert.equal(manualConflict.group.status.solutions.needsReview,true);
   assert.match(manualConflict.card,/해설 연결 확인/);
-  assert.match(describe(original,[candidate],[1,5,21]).card,/>해설 2\/20<\/button>/);
-  assert.match(describe(original,[],Array.from({length:20},(_,i)=>i+1)).card,/>해설 20\/20<\/button>/);
-  assert.match(describe({...original,countKnown:false},[],[2]).card,/>해설 1문항<\/button>/);
+  assert.match(describe(original,[candidate],[1,5,21]).card,/>해설 2\/20<\/span>/);
+  assert.match(describe(original,[],Array.from({length:20},(_,i)=>i+1)).card,/>해설 20\/20<\/span>/);
+  assert.match(describe({...original,countKnown:false},[],[2]).card,/>해설 1문항<\/span>/);
+});
+
+test('the library title keeps the full confirmed round count and shows at most three stars',()=>{
+  const file={...doc,title:'가상_시험.pdf',filename:'가상_시험.pdf',countKnown:true};
+  const s=base([file],[]),idx=resourceIndex(s);
+  const card=count=>paperCard(file,null,false,idx,new Map(),file.title,{completed:count});
+  assert.doesNotMatch(card(0),/library-rounds/);
+  assert.match(card(1),/aria-label="전체 채점 1회"[^>]*>★<\/span>/);
+  assert.match(card(4),/aria-label="전체 채점 4회"[^>]*>★★★<\/span>/);
+  assert.match(card(4),/<strong>가상 시험<\/strong>/);
+  assert.equal(file.filename,'가상_시험.pdf');
 });
 
 test('a verified local question can be read before grading without creating a study record',()=>{

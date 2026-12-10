@@ -65,7 +65,9 @@ try{
   await p.locator('#audit-apply').click();await p.waitForFunction(()=>document.querySelector('#audit-note')?.textContent.includes('2개 연결'));
   result=await report();assert.equal(result.집계.해설지.연결완료,2);
   await p.locator('#modal form button').click();const card=p.locator('[data-card="p"]');
-  await card.locator('[data-open-material="s"]').waitFor();await card.locator('[data-open-material="a"]').waitFor();
+  await card.locator('[data-card-more]').click();
+  await p.locator('#modal [data-open-material="s"]').waitFor();await p.locator('#modal [data-open-material="a"]').waitFor();
+  await p.locator('#modal form button').click();
   // Deterministic suspension at an unfinished transaction boundary; resume via installed UI after a reload.
   const checkpoint=await p.evaluate(async()=>{
     const {runAudit,auditJob}=await import('/proof-src/link-audit-job.js'),c=new AbortController();

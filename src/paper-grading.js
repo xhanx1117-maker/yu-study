@@ -12,6 +12,20 @@ export function gradeSummary(attempt) {
   return {total:marks.total,correct,wrong,score:Math.round(correct*1000/marks.total)/10};
 }
 
+export function completedPaperRounds(sessions){
+  const counts=new Map(),seen=new Set();
+  for(const attempt of sessions){
+    if(!attempt.id||!attempt.doc||seen.has(attempt.id)||attempt.kind==='worksheet'||!gradeSummary(attempt))continue;
+    seen.add(attempt.id);
+    counts.set(attempt.doc,(counts.get(attempt.doc)||0)+1);
+  }
+  return counts;
+}
+
+export function sessionWrongNumbers(attempt,events){
+  return new Set([...(attempt?.grading?.wrong||[]),...events.filter(e=>e.session===attempt?.id).map(e=>e.number)]);
+}
+
 export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expected}={}) {
   const attempt=s.sessions.find(a=>a.id===sessionId&&a.doc===doc.id);
   if(!attempt||attempt.kind==='worksheet')throw Error('원본 시험지의 풀이 회차를 다시 선택하세요.');
@@ -27,15 +41,22 @@ export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expecte
   }
   for(const [raw,value] of Object.entries(details)){
     if(wrong.has(Number(raw)))details[raw]={...value,state:'오답'};
-    else if(value.state==='오답')details[raw]={...value,state:'미채점'};
+    else if(value.state==='오답')details[raw]={...value,state:finish?'정답':'미채점'};
   }
   if(finish && Object.values(details).some(v=>v.state==='미풀이'||v.state==='미채점')){
     throw Error('미풀이·미채점으로 지정한 문항을 먼저 채점하세요.');
   }
   const ordered=[...wrong].sort((a,b)=>a-b);
-  record(s,doc,sessionId,ordered);
+  // Removing a notebook entry leaves its original grade in the session history.
+  // Re-saving that grade must not move the removed entry back into the notebook.
+  const priorWrong=new Set(old.wrong||[]),activeWrong=new Set(s.events.filter(e=>e.session===sessionId).map(e=>e.number));
+  record(s,doc,sessionId,ordered.filter(n=>!priorWrong.has(n)||activeWrong.has(n)));
   const same=old.total===doc.count && JSON.stringify(ordered)===JSON.stringify(old.wrong);
   const complete=finish || (old.confirmed && same && !Object.values(details).some(v=>v.state==='미풀이'||v.state==='미채점'));
+  if(same && old.confirmed===Boolean(complete) && JSON.stringify(details)===JSON.stringify(old.details||{})){
+    if(finish)completeSession(s,attempt,old.updated||new Date().toISOString());
+    return old;
+  }
   attempt.grading={total:doc.count,wrong:ordered,details,confirmed:Boolean(complete),revision:crypto.randomUUID(),
     parents:old.revision?[...new Set([...(old.parents||[]),old.revision])]:[],updated:new Date().toISOString()};
   if(finish)completeSession(s,attempt,attempt.grading.updated);

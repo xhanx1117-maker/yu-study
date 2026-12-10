@@ -62,11 +62,18 @@ try{
   await header.waitFor();
   assert.equal(await page.locator('#home-workbook,#home-print-weak').count(),0);
   assert.equal(await page.getByRole('heading',{name:'복습할 문제'}).count(),0);
-  assert.equal(await page.locator('.home-actions button').count(),5);
+  assert.deepEqual(await page.locator('.home-actions button').evaluateAll(buttons=>buttons.map(b=>b.id)),
+    ['home-bank','home-weak','home-next','home-mock']);
   await capture('home');await header.click();
   const root=page.locator('#next-results'),card=root.locator('article').first();
   await page.getByRole('button',{name:'행정법',exact:true}).click();
   const initial=await card.locator('h3').innerText();await capture('recommendation');
+  await root.locator('[data-next-mode]').selectOption('challenge');
+  await root.getByText('현재 범위에 문항별 난도 근거가 확인된 미풀이 시험지가 없습니다.').waitFor();
+  await root.locator('[data-next-mode]').selectOption('weak');
+  assert.equal(await card.locator('h3').innerText(),initial);
+  await page.reload();await header.click();await page.getByRole('button',{name:'행정법',exact:true}).click();
+  assert.equal(await card.locator('h3').innerText(),initial);
   await root.getByText('기본 범위 · 국가직·지방직·서울시 9급',{exact:true}).waitFor();
   assert.equal(await root.getByRole('checkbox',{name:'그 외 시험도 포함'}).isChecked(),false);
   await root.locator('[data-more]').click();

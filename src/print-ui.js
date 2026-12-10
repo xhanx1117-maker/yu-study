@@ -165,7 +165,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         if(!saveSettings)return;
         const {resourcesFor}=await import('./resource-store.js'),r=await resourcesFor(archive),docs=new Map(archive.documents.map(d=>[d.id,d]));
         const ids=book.questionOrder.flatMap(q=>{const p=r.paperFor(docs.get(q.doc));return [q.doc+'#'+q.number,...(p?[p.id+'-Q'+q.number]:[])]});
-        await logOutput('문제지',book.questionOrder.length,book.questionOrder.map(q=>docs.get(q.doc)?.subject),ids);
+        await logOutput('문제지',book.questionOrder.length,book.questionOrder.map(q=>docs.get(q.doc)?.subject),ids,{title:file.name.replace(/\.pdf$/i,'')});
       };
       $('#pdfpreview').href=url;on('pdfsave',async()=>{download(file,file.name);await log()});on('pdfshare',async()=>{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else download(file,file.name);await log()});
       if(keepOnOutput)$('#pdfpreview').addEventListener('click',()=>keepForGrading().catch(error=>notice(error.message,'error')));

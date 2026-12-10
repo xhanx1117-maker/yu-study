@@ -55,17 +55,13 @@ try{
   await page.locator('[data-bank-row]').first().click();
   await page.locator('#bank-read').click();
   await page.locator('[data-n="2"]').click();
-  await page.locator('#save').click();
-  await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장'));
   assert.match(await page.locator('#paper-score').innerText(),/전체 채점/);
   page.once('dialog',d=>d.accept());await page.locator('#finish-grade').click();
   await page.waitForFunction(()=>document.querySelector('#paper-score')?.textContent.includes('50점'));
   await page.getByRole('button',{name:'학습 기록',exact:true}).click();
   await page.getByText(/1 \/ 2 · 50점/).waitFor();
-  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-notes').click();
-  await page.locator('#note-list summary').first().click();await page.getByText('둘째 보기 설명',{exact:false}).first().waitFor();
-  const pdfout=page.waitForEvent('download');await page.locator('#note-print').click();assert.match((await pdfout).suggestedFilename(),/\.pdf$/);
-  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();await page.locator('[data-workspace="legacy"]').click();
+  await page.getByRole('button',{name:'홈',exact:true}).click();assert.equal(await page.locator('#home-notes').count(),0);
+  await page.locator('#home-mock').click();await page.locator('[data-workspace="legacy"]').click();
   await page.locator('#mock-sub').selectOption('행정학');await page.locator('#mock-form summary').click();await page.locator('#mock-unseen').uncheck();await page.locator('#mock-n').fill('2');
   await page.locator('#mock-form button').click();await page.locator('#mock-print').click();await page.locator('#make-proof').click();
   await page.locator('#proof-keep').click();await page.getByText('보관됨 · 맞춤 문제지에서 채점').waitFor();
@@ -92,8 +88,9 @@ try{
     choices:['예시 가','예시 나'],answer:'1',solution:'별도 정답 근거',optionReasons:['가의 이유','나의 이유']};
   await page.locator('#exchange-input').fill(JSON.stringify({format:'yu-study-response',version:1,items:[generated]}));
   await page.locator('#exchange-preview').click();await page.locator('#exchange-save').click();await page.locator('#exchange-status').getByText(/1개 저장/).waitFor();
-  await page.getByRole('button',{name:'닫기',exact:true}).click();await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-notes').click();
-  const note=page.locator('#note-list details').filter({hasText:'검토할 창작 문항'});await note.locator('summary').click();await note.getByRole('button',{name:'수정·검토'}).click();
+  await page.getByRole('button',{name:'닫기',exact:true}).click();await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
+  const review=page.locator('details').filter({has:page.locator('summary',{hasText:'신규·변형 문항 검토'})});
+  await review.locator('summary').click();await review.getByRole('button',{name:/검토할 창작 문항/}).click();
   await page.locator('#note-verified').check();await page.locator('#note-save').click();
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();await page.locator('[data-workspace="legacy"]').click();
   await page.locator('#mock-sub').selectOption('행정학');await page.locator('#mock-n').fill('2');await page.locator('#mock-kind').selectOption('mixed');await page.locator('#mock-mix').fill('1');
@@ -106,5 +103,5 @@ try{
       return {refs:w.refs.length,answer:g.generatedItem.answer,body:g.detected[1].text,subject:g.subject,landscape:box.width>box.height};
     }finally{await pdf.destroy()}});
   assert.deepEqual([audit.refs,audit.answer,audit.subject,audit.landscape],[2,'1','행정학',true]);assert.doesNotMatch(audit.body,/별도 정답 근거|가의 이유/);
-  assert.deepEqual(errors,[]);console.log('PASS: three viewports, booklet import/retry, paper grading, JSON explanations, note PDF, reconstructed and reviewed mixed papers, landscape output, serial grading, separate key and restore.');
+  assert.deepEqual(errors,[]);console.log('PASS: three viewports, booklet import/retry, paper grading, JSON explanations, mock draft review, reconstructed and reviewed mixed papers, landscape output, serial grading, separate key and restore.');
 }finally{await context?.close();server.close();}

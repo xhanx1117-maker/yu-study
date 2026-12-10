@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {classifyExam} from '../src/exam-catalog.js';
-import {paperDisplayTitle} from '../src/library-labels.js';
+import {libraryExamCategory,paperDisplayTitle} from '../src/library-labels.js';
+
+test('browse categories keep police, maritime police and education listings separate',()=>{
+  const maritime={exam:'경찰',filename:'해양경찰승진 행정학.pdf'};
+  assert.equal(libraryExamCategory(maritime),'해양경찰');
+  assert.equal(libraryExamCategory({...maritime,classificationLocked:true}),'경찰');
+  assert.equal(libraryExamCategory({exam:'지방직(시도교육청)'}),'교육청');
+  assert.equal(libraryExamCategory({exam:'지방직 9급'}),'국가·지방·서울시');
+  assert.equal(libraryExamCategory({exam:'군무원 7급'}),'군무원');
+  assert.equal(libraryExamCategory({exam:'별도 등록'}),'기타 시험');
+});
 
 test('compact PDF dates classify without trusting a conflicting parent folder',()=>{
   const filename='260620 지방 9급 행정학개론(가상자료장식)-C.pdf';

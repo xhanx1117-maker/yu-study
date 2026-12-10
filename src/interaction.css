@@ -213,7 +213,7 @@
 .reading-block{margin:.6rem 0}
 .reading-block h4{margin-bottom:.2rem}
 .explanation-note details{padding:0;margin:0;border:0;border-top:1px solid var(--rule);border-radius:0;background:transparent}
-.explanation-note .reading-options,.explanation-note .reading-sources{border-color:var(--section-rule)}
+.explanation-note .reading-options{border-color:var(--section-rule)}
 .explanation-note summary{min-height:var(--hit);padding:.45rem .08rem}
 .reading-options ol{list-style:none;padding:0;margin:0 0 .45rem}
 .reading-options li{display:grid;grid-template-columns:3.1em minmax(0,1fr);column-gap:.4rem;align-items:baseline;
@@ -228,7 +228,22 @@
 .explanation-note .option-content p{font-size:inherit;line-height:inherit}
 .option-source{font-weight:550;margin-bottom:.12rem}
 .explanation-note .source-line,.reading-law p{margin-bottom:.4rem;white-space:pre-wrap}
-.explanation-note [data-note-card]{margin-top:.3rem}
+.reading-block>.source-line{margin-block:.3rem 0}
+.reading-answer[data-key-grade=other] .correct-number{background:transparent;color:var(--muted);border:1px solid var(--rule)}
+.resource-key.answer-grid{grid-template-columns:repeat(auto-fill,minmax(3.45rem,1fr));gap:4px;margin-block:.35rem .65rem}
+.resource-key.answer-grid button{min-height:44px;border-radius:7px;align-content:center;line-height:1.25;overflow-wrap:anywhere}
+.resource-key.answer-grid strong{font-size:1.05rem;font-variant-numeric:tabular-nums}
+.resource-key button[data-key-grade=other]{background:var(--soft);border-style:dashed}
+.resource-key button[data-key-grade=other] strong{color:var(--muted);font-weight:500}
+.resource-originals{margin:0 0 .55rem}
+.resource-navigation{position:sticky;top:0;z-index:1;background:var(--surface);
+  padding:.1rem 3rem .1rem 0;border-bottom:1px solid var(--rule)}
+.resource-navigation label{display:flex;align-items:center;gap:.5rem;margin:0}
+.resource-navigation select{width:auto;max-width:100%;min-height:44px}
+.resource-question{min-width:0;padding-block:.7rem 1rem}
+.resource-question+.resource-question{border-top:1px solid var(--rule)}
+.resource-question>h3{margin:0 0 .45rem;color:var(--accent);font-size:1.05rem}
+.resource-question:last-child{min-height:var(--reading-last-height,50vh);box-sizing:border-box}
 @media screen {
   .settings-header{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem 1rem}
   .settings-header h1,.settings-header p{margin:0}

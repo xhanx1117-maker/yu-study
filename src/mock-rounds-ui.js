@@ -1,0 +1,155 @@
+import {state,get} from './db.js';
+import {esc,guard,modal} from './ui.js';
+import {resourcesFor} from './resource-store.js';
+import {materialIndex} from './materials.js';
+import {storedRounds} from './mock-rounds.js';
+import {subjects,themes} from './model.js';
+import {bankQuestions} from './official-bank.js';
+import {explanationView} from './explanation-presentation.js';
+import {localAnswers,questionAnswer} from './reading-answers.js';
+import {studyDay} from './study-events.js';
+
+const palette={'행정법':'law','행정학':'admin','국어':'korean','영어':'english'};
+const option=value=>'<option>'+esc(value)+'</option>';
+
+export async function importMockDrafts(file){
+  if(file.size>6000000)throw Error('원고 JSON 크기를 확인하세요.');
+  const raw=await file.text(),data=JSON.parse(raw);
+  if(data?.format!=='yu-study-response'||data.version!==1||!Array.isArray(data.items)||!data.items.length||
+    data.items.length>300||data.items.some(n=>n?.kind!=='mockQuestion'||!Array.isArray(n.questionIds)||!n.questionIds.length||n.questionIds.length>300))
+    throw Error('신규·변형 문항 원고 형식을 확인하세요.');
+  const ids=new Set(data.items.flatMap(n=>n.questionIds)),s=await state();
+  const papers=new Map((s.officialPapers||[]).map(p=>[p.id,p])),groups=new Map();
+  for(const id of ids){
+    const m=typeof id==='string'&&/^(PRB-[A-F0-9]{16})-Q([1-9]\d*)$/u.exec(id),paper=m&&papers.get(m[1]);
+    if(!paper)throw Error('기기에 연결된 출제 참고 문항을 찾을 수 없습니다.');
+    if(!groups.has(paper))groups.set(paper,new Set());groups.get(paper).add(id);
+  }
+  const {officialSource,openExchange}=await import('./exchange-ui.js'),sources=[];
+  for(const [p,wanted] of groups){
+    for(const q of await bankQuestions(p))if(wanted.has(q.id))sources.push(officialSource(p,q));
+  }
+  if(sources.length!==ids.size)throw Error('원고의 출제 참고 문항 번호를 확인하세요.');
+  const {parseResponse}=await import('./study-exchange.js');parseResponse(raw,sources);
+  return openExchange(sources,'mockQuestion',raw);
+}
+
+async function sheetPreview(round){
+  const blob=await get('files',round.sheet.hash);
+  if(!blob)throw Error('보관한 PDF가 없습니다.');
+  const {openPdf,paint}=await import('./pdf.js');
+  const pdf=await openPdf(blob);
+  const panel=modal('<h2>'+esc(round.title)+'</h2><div class="row"><button data-prev>이전 쪽</button><span data-page></span><button data-next>다음 쪽</button><button data-print>인쇄</button></div><canvas class="round-pdf" aria-label="저장한 시험지"></canvas>');
+  const dialog=panel.closest('dialog'),abort=new AbortController();
+  const watcher=new MutationObserver(()=>{if(!panel.isConnected)close()});
+  function close(){
+    if(abort.signal.aborted)return;
+    abort.abort();watcher.disconnect();dialog.removeEventListener('close',close);void pdf.destroy();
+  }
+  watcher.observe(panel.parentNode,{childList:true});dialog.addEventListener('close',close,{once:true});
+  let page=1;
+  async function draw(){
+    const prev=panel.querySelector('[data-prev]'),next=panel.querySelector('[data-next]');
+    prev.disabled=next.disabled=true;
+    panel.querySelector('[data-page]').textContent=page+' / '+pdf.numPages+'쪽';
+    try{await paint(pdf,page,panel.querySelector('canvas'),Math.min(1700,Math.max(800,panel.clientWidth*2)),null,abort.signal)}
+    catch(error){if(!abort.signal.aborted)throw error}
+    prev.disabled=page===1;next.disabled=page===pdf.numPages;
+  }
+  panel.querySelector('[data-prev]').onclick=guard(async()=>{page--;await draw()});
+  panel.querySelector('[data-next]').onclick=guard(async()=>{page++;await draw()});
+  panel.querySelector('[data-print]').onclick=guard(async()=>{
+    const {printOriginal}=await import('./original-print.js'),copy=await openPdf(blob);
+    try{await printOriginal({title:round.title,count:round.count},blob,copy,null,{subjects:round.subjects,refs:round.sheet.refs})}
+    finally{await copy.destroy()}
+  });
+  await draw();
+}
+
+export function roundShelf(box,openReader){
+  let selectedSubject='',selectedLevel='',activeId='',generation=0;
+  let archive,resources,materials,rounds=[],themeMap;
+  const available=()=>box.isConnected&&!box.hidden;
+  async function refresh(){
+    const turn=++generation,s=await state(),index=await resourcesFor(s);
+    if(turn!==generation||!available())return;
+    archive=s;resources=index;materials=materialIndex(s.documents);
+    themeMap=new Map(themes({schemaVersion:1,books:s.books}).map(t=>[t.id,t]));
+    rounds=storedRounds(s,index);
+    const selected=rounds.find(r=>r.id===activeId);
+    if(selected)detail(selected);else list();
+  }
+  function list(){
+    activeId='';generation++;
+    const filters=subjects.filter(sub=>rounds.some(r=>r.subjects.includes(sub)));
+    const levels=[...new Set(rounds.map(r=>r.level).filter(Boolean))];
+    if(!filters.includes(selectedSubject))selectedSubject='';
+    if(!levels.includes(selectedLevel))selectedLevel='';
+    const visible=rounds.filter(r=>(!selectedSubject||r.subjects.includes(selectedSubject))&&(!selectedLevel||r.level===selectedLevel));
+    box.innerHTML='<div class="round-filters"><label>과목<select data-subject><option value="">전체 과목 ('+rounds.length+')</option>'+
+      filters.map(sub=>'<option value="'+esc(sub)+'">'+esc(sub)+' ('+rounds.filter(r=>r.subjects.includes(sub)).length+')</option>').join('')+
+      '</select></label><label>문항별 평가 난도<select data-level><option value="">전체 난도</option>'+levels.map(option).join('')+'</select></label></div>'+
+      '<div class="round-shelf">'+visible.map((r,i)=>{
+        const sub=r.subjects.join('·')||'과목 미분류',tone=palette[r.subjects[0]]||'other';
+        return '<button class="round-book '+tone+'" data-round="'+i+'"><span class="round-cover"><small>'+esc(sub)+'</small><strong>'+esc(r.round||r.kind)+'</strong>'+(r.grades.length?'<span>'+esc(r.grades.join('·'))+'</span>':'')+'</span>'+
+          '<strong>'+esc(r.title)+'</strong><small>'+esc([r.count===null?'문항 수 미확인':r.count+'문항',r.level,r.volume?r.volume+'권':''].filter(Boolean).join(' · '))+'</small></button>';
+      }).join('')+'</div>'+(!visible.length?'<p class="quiet">'+(rounds.length?'해당 조건으로 보관한 회차가 없습니다.':'보관한 문제지가 없습니다. 위에서 기출을 구성하고 A4 미리보기에서 보관할 수 있습니다.')+'</p>':'');
+    box.querySelector('[data-subject]').value=selectedSubject;box.querySelector('[data-level]').value=selectedLevel;
+    box.onchange=e=>{if(e.target.matches('[data-subject]'))selectedSubject=e.target.value;
+      else if(e.target.matches('[data-level]'))selectedLevel=e.target.value;else return;list()};
+    box.onclick=guard(e=>{const b=e.target.closest('[data-round]');if(b)detail(visible[Number(b.dataset.round)])});
+  }
+  function detail(round){
+    activeId=round.id;generation++;
+    const topicNames=[...new Set(round.rows.flatMap(row=>row.themeIds).map(id=>themeMap.get(id)?.title).filter(Boolean))];
+    box.innerHTML='<button data-list>‹ 회차 목록</button><section class="round-detail"><h2>'+esc(round.title)+'</h2><p>'+
+      esc([round.kind,round.subjects.join(' · '),round.round,round.volume?round.volume+'권':'',round.count===null?'문항 수 미확인':round.count+'문항',round.created?studyDay(round.created):''].filter(Boolean).join(' · '))+
+      '</p>'+(round.target?'<p>대상 시험 · '+esc(round.target)+'</p>':'')+
+      (round.sources.length?'<p>수록 시험 · '+esc(round.sources.join(', '))+'</p>':'')+
+      (topicNames.length?'<p>교재 테마 · '+esc(topicNames.join(', '))+'</p>':'')+
+      (round.count?'<p>문항 해설 '+round.explanations+'/'+round.count+(round.rated?' · 난도 평가 '+round.rated+'/'+round.count+(round.level?' ('+esc(round.level)+')':''):'')+'</p>':'')+
+      '<div class="row"><button data-paper>시험지 열람·인쇄</button><button data-grade>채점·오답 기록</button></div>'+
+      (round.rows.length?'<label>문항 미리보기 <select data-number>'+round.rows.map((_,i)=>'<option value="'+i+'">'+(i+1)+'번</option>').join('')+'</select></label><div data-question aria-live="polite"></div>':'')+'</section>';
+    const slice=box.querySelector('[data-question]'),number=box.querySelector('[data-number]');
+    async function showNumber(){
+      const turn=++generation,row=round.rows[Number(number.value)],d=row.source,n=row.ref.number;
+      if(!d||d.deleted){slice.textContent='원본이 휴지통에 있거나 연결되지 않았습니다.';return}
+      slice.textContent='문항을 여는 중…';
+      const q=row.paper?(await bankQuestions(row.paper)).find(q=>q.number===n):null;
+      const notes=[...(resources.notesFor(d).get(n)?.values()||[])],generated=d.generatedItem;
+      const local=!q?.answer&&!generated?await localAnswers(d,materials.groupFor(d.id)).catch(()=>new Map()):new Map();
+      if(turn!==generation||!available())return;
+      const key=questionAnswer(q,local.get(n),new Set(row.question?.solution?.answer?[row.question.solution.answer]:[]),generated,notes);
+      const prompt=q?.parts.slice(0,3).filter(Boolean).join('\n')||row.question?.text||d.detected?.[n]?.text||'원본 시험지에서 확인할 수 있습니다.';
+      const choices=q?.parts.slice(3).filter(Boolean)||[];
+      const explanations=notes.map(note=>{
+        const v=explanationView(note);
+        return '<h4>'+esc(v.title)+'</h4><p>'+esc(v.body||'')+'</p>'+v.options.map(o=>'<p>'+o.number+'번 '+esc(o.ox)+' · '+esc(o.reason)+'</p>').join('');
+      }).join('')+(generated?'<p>'+esc(generated.solution)+'</p>'+generated.optionReasons.map((r,i)=>'<p>'+(i+1)+'번 · '+esc(r)+'</p>').join(''):'');
+      slice.innerHTML='<p class="quiet">'+esc(d.title)+' · 원문 '+n+'번</p><p class="round-stem">'+esc(prompt)+'</p>'+
+        (choices.length?'<ol>'+choices.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ol>':'')+
+        '<details class="round-explanation"><summary>정답·해설</summary><p>'+esc([key?.status,key?.answer].filter(Boolean).join(' · ')||'정답 미확인')+'</p>'+
+        (explanations?'<button data-enlarge aria-pressed="false">해설 글자 확대</button><div class="round-note">'+explanations+'</div>':'<p>문항 해설 미등록</p>')+
+        '<button data-original-note>원본의 정답·해설 열기</button></details><button data-source>원문 위치 열기</button>';
+    }
+    box.onchange=guard(e=>{if(e.target===number)return showNumber()});
+    box.onclick=guard(async e=>{
+      const b=e.target.closest('button');if(!b)return;
+      if(b.hasAttribute('data-list'))return list();
+      if(b.hasAttribute('data-paper'))return round.sheet?sheetPreview(round):openReader(round.doc.id);
+      if(b.hasAttribute('data-grade')){
+        if(round.doc)return openReader(round.doc.id);
+        const {openSheet}=await import('./worksheet-ui.js');return openSheet(round.sheet.id,refresh);
+      }
+      if(b.hasAttribute('data-enlarge')){
+        const larger=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(larger));
+        b.textContent=larger?'기본 글자 크기':'해설 글자 확대';slice.querySelector('.round-note').classList.toggle('large',larger);return;
+      }
+      const row=number&&round.rows[Number(number.value)];if(!row?.source)return;
+      if(b.hasAttribute('data-source'))return openReader(row.source.id,null,row.ref.number);
+      if(b.hasAttribute('data-original-note'))return (await import('./resource-ui.js')).showResource(row.source,'notes',openReader,row.ref.number);
+    });
+    if(slice)guard(showNumber)();
+  }
+  return {refresh,hide(){generation++}};
+}

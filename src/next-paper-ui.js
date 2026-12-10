@@ -1,22 +1,57 @@
 import {subjects} from './model.js';
 import {isPsatVerbal} from './psat-scope.js';
-import {transaction,get,change,entries,putMeta,state} from './db.js';
+import {transaction,get,change,state,digestBytes,putMeta} from './db.js';
 import {resourcesFor} from './resource-store.js';
-import {nextPapers} from './next-paper.js';
+import {nextPapers,recommendationQuestion} from './next-paper.js';
 import {setNextPreference} from './next-paper-preferences.js';
-import {registerBankPaper} from './official-bank.js';
+import {bankQuestions,registerBankPaper} from './official-bank.js';
 import {esc,guard} from './ui.js';
 import {download} from './backup.js';
 import {materialIndex,materialKind} from './materials.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {bookletLabel} from './exam-identity.js';
 
-function reason(item){
-  if(item.repeated)return '최근 90일에 반복해서 틀린 테마가 '+item.repeated+'문항에 나와요.';
-  if(item.matches)return '최근 오답과 같은 테마를 '+item.matches+'문항에서 연습할 수 있어요.';
+const profileCache=new Map();
+async function loadProfiles(p,key){
+  const slot='next-paper:question-profile:v1:'+key;
+  const saved=await get('meta',slot);
+  if(Array.isArray(saved)&&saved.length===p.available)return saved;
+  const encoder=new TextEncoder();
+  const rows=await Promise.all((await bankQuestions(p)).map(async q=>{
+    const row=recommendationQuestion(p.subject,q);
+    if(row.content)row.content=await digestBytes(encoder.encode(row.content));
+    return row;
+  }));
+  // The original questions remain usable even with insufficient space for a derived index.
+  try{await putMeta(slot,rows)}catch(error){if(error?.name!=='QuotaExceededError')throw error}
+  return rows;
+}
+async function questionProfiles(s,subject,files,box){
+  const profiles=new Map(),papers=(s.officialPapers||[]).filter(p=>p.subject===subject&&!isPsatVerbal(p)&&files.has(p.contentHash));
+  let unavailable=0;
+  for(let i=0;i<papers.length&&box.isConnected;i+=8){
+    await Promise.all(papers.slice(i,i+8).map(async p=>{
+      const key=[p.id,p.contentHash,p.pdfHash,p.answerHash].join('|');
+      let result=profileCache.get(key);
+      if(!result){
+        result=loadProfiles(p,key);
+        profileCache.set(key,result);
+        if(profileCache.size>384)profileCache.delete(profileCache.keys().next().value);
+      }
+      try{profiles.set(p.id,await result)}
+      catch{profileCache.delete(key);unavailable++}
+    }));
+  }
+  return {profiles,unavailable};
+}
+function reason(item,mode){
+  if(mode==='challenge')return '미풀이 도전 문항 '+item.challengeCount+'개 · '+item.challengeReason;
+  if(item.matches){
+    const concepts=item.concepts.slice(0,2).join(' · ');
+    return (item.repeated?'반복 오답':'최근 오답')+'과 연결된 미풀이 문항 '+item.matches+'개 · '+concepts+(item.concepts.length>2?' 등':'');
+  }
   if(item.targetMatch)return '설정한 목표 시험과 같은 종류의 기출이에요.';
-  if(item.breadth)return '최근 30일 동안 다루지 않은 테마가 포함돼 있어요.';
-  return '같은 과목에서 이어 풀 수 있는 시험이에요.';
+  return '같은 과목과 급수에서 이어 풀 수 있는 시험이에요.';
 }
 
 export async function mountNextPage(app,s,restoredSubject,open,back){
@@ -50,19 +85,19 @@ export async function mountNextPage(app,s,restoredSubject,open,back){
 }
 
 export async function mountNext(box,s,source,open,archive=null){
-  const historyKey='next-paper:offered:'+source.subject+':';
-  const [index,keys,offers,current]=await Promise.all([resourcesFor(s),
-    transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done)),entries(historyKey),archive||state()]);
+  const [index,keys,current]=await Promise.all([resourcesFor(s),
+    transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done)),archive||state()]);
   if(!box.isConnected)return;
   const papers=[...s.documents,...index.virtual],files=new Set(keys),groups=materialIndex(papers);
-  const offered=new Map(offers.map(row=>[row.id,row.at]));
+  const {profiles,unavailable}=await questionProfiles(s,source.subject,files,box);
   const preference='yu-next-paper-expanded',rotated=new Set(),rankings=new Map();
-  let prefs=current.nextPaperPreferences||[],expanded=localStorage.getItem(preference)==='1',more=false,managing=false,busy=false,lastShown;
+  let prefs=current.nextPaperPreferences||[],expanded=localStorage.getItem(preference)==='1',more=false,managing=false,busy=false,mode='weak';
 
   async function draw(){
     if(!box.isConnected)return;
-    if(!rankings.has(expanded))rankings.set(expanded,nextPapers({...s,nextPaperPreferences:prefs},source,papers,files,index,{expanded,offered}));
-    const rows=rankings.get(expanded);
+    const rankingKey=mode+':'+expanded;
+    if(!rankings.has(rankingKey))rankings.set(rankingKey,nextPapers({...s,nextPaperPreferences:prefs},source,papers,files,index,{expanded,profiles,mode}));
+    const rows=rankings.get(rankingKey);
     const ranked=[...rows.filter(r=>!rotated.has(r.id)),...rows.filter(r=>rotated.has(r.id))];
     const excluded=prefs.filter(r=>r.mode!=='available'&&r.subject===source.subject);
     const cards=ranked.slice(0,more?3:1).map((item,i)=>{
@@ -70,18 +105,23 @@ export async function mountNext(box,s,source,open,archive=null){
       const details=[bookletLabel(d.form),d.round&&'제'+d.round+'회',d.date,d.count+'문항',
         p?.answerHash||group?.answers.length?'정답 자료 보유':'정답 보유 미확인',
         notes?'텍스트 해설 '+notes+'문항':group?.solutions.length?'해설 PDF 보유':'텍스트 해설 미등록'].filter(Boolean);
-      return '<article class="reading-note"><small>'+(i?'대안':'주추천')+' · '+esc(status)+'</small><h3>'+esc(paperDisplayTitle(d))+'</h3><p>'+esc(details.join(' · '))+'</p><p>'+esc(reason(item))+'</p>'+
+      return '<article class="reading-note"><small>'+(i?'대안':'주추천')+' · '+esc(status)+'</small><h3>'+esc(paperDisplayTitle(d))+'</h3><p>'+esc(details.join(' · '))+'</p><p>'+esc(reason(item,mode))+'</p>'+
         '<div class="row"><button data-open="'+i+'">시험지 열기</button><button data-pdf="'+i+'">인쇄용 원본 PDF 저장</button></div>'+
         '<details><summary>추천 조정</summary><div class="row"><button data-solved="'+i+'">이 시험은 이미 풀었어요</button><button data-skip="'+i+'">이번 추천에서 제외</button></div></details></article>';
     }).join('');
     const manager='<details data-manager '+(managing?'open':'')+'><summary>제외한 시험 관리 · '+excluded.length+'개</summary>'+
       (excluded.length?excluded.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' · '+(r.mode==='solved'?'이미 푼 시험':'추천 제외')+'</span><button data-restore="'+i+'">제외 해제</button></div>').join(''):'<p class="sub">제외한 시험이 없습니다.</p>')+'</details>';
     const emptyHint=excluded.length?'아래에서 제외한 시험을 확인할 수 있어요.':expanded?'자료실에 미풀이 문제지 원본을 추가해 주세요.':'‘그 외 시험도 포함’을 선택해 추천 범위를 넓혀 보세요.';
-    box.innerHTML='<div class="toolbar"><div><h3>'+esc(source.subject)+' · 다음 시험지</h3><small class="sub">기본 범위 · 국가직·지방직·서울시 9급</small></div><label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 그 외 시험도 포함</label></div>'+
-      (cards||'<p class="sub">현재 범위에서 추천할 '+esc(source.subject)+' 미풀이 원본이 없습니다. '+emptyHint+'</p>')+
+    const modeControl='<label>추천 기준 <select data-next-mode><option value="weak">약점 보완</option><option value="challenge" '+(mode==='challenge'?'selected':'')+'>고난도 도전</option></select></label>';
+    box.innerHTML='<div class="toolbar"><div><h3>'+esc(source.subject)+' · 다음 시험지</h3><small class="sub">기본 범위 · 국가직·지방직·서울시 9급</small></div>'+modeControl+'<label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 그 외 시험도 포함</label></div>'+
+      (cards||'<p class="sub">'+(mode==='challenge'?'현재 범위에 문항별 난도 근거가 확인된 미풀이 시험지가 없습니다.':'현재 범위에서 추천할 '+esc(source.subject)+' 미풀이 원본이 없습니다. '+emptyHint)+'</p>')+
+      (unavailable?'<p class="sub">문항 원문을 분석할 수 없는 시험지 '+unavailable+'개</p>':'')+
       (ranked.length>1?'<div class="row"><button data-swap>다른 시험 추천</button><button data-more aria-expanded="'+more+'">'+(more?'대안 접기':'대안 보기')+'</button></div>':'')+manager;
     box.querySelector('[data-manager]').ontoggle=e=>{if(e.target.isConnected)managing=e.target.open};
     box.onchange=guard(async e=>{
+      if(e.target.matches('[data-next-mode]')){
+        mode=e.target.value;more=false;rotated.clear();await draw();return;
+      }
       if(!e.target.matches('[data-scope]'))return;
       expanded=e.target.checked;localStorage.setItem(preference,expanded?'1':'0');more=false;rotated.clear();await draw();
     });
@@ -112,10 +152,6 @@ export async function mountNext(box,s,source,open,archive=null){
       const blob=await get('files',item.d.hash);if(!blob)throw Error('원본 PDF를 찾을 수 없습니다.');
       download(blob,item.d.filename||item.d.title+'.pdf');
     });
-    if(ranked.length&&lastShown!==ranked[0].id){
-      lastShown=ranked[0].id;
-      await putMeta(historyKey+lastShown,{id:lastShown,at:new Date().toISOString()});
-    }
   }
   await draw();
 }
