@@ -10,6 +10,9 @@
 !TEST_REPORT.md
 !BENCHMARK.md
 !CHANGELOG.md
+!docs/HANDOFF.md
+!docs/TODO.md
+!docs/KNOWN_ISSUES.md
 !licenses/pdfium.txt
 !index.html
 !package.json
