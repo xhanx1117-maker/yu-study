@@ -150,7 +150,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       proof=await openPdf(file);if(signal.aborted){discard();return}
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result').innerHTML='<div class="row"><button id="proof-prev">이전 쪽</button><span id="proof-page"></span><button id="proof-next">다음 쪽</button></div>'+
-        '<div id="proof-canvas" class="proof"></div><div class="row"><button id="pdfsave" class="primary">PDF 파일 저장</button><button id="pdfshare">공유</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div><p id="pdf-print-status" role="status"></p>';
+        '<div id="proof-canvas" class="proof"></div><p id="pdf-print-status" role="status"></p><div class="row"><button id="pdfsave" class="primary">PDF 파일 저장</button><button id="pdfshare">공유</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>';
       let keeping;
       async function keepForGrading(){
         if(!keeping){
