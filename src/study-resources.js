@@ -2,6 +2,7 @@ import {identity,conflict,compact,subjectName,exactLocalPaperKey,booklet,publish
 import {materialKind} from './materials.js';
 import {printedEdition,agreesWithPrintedEdition} from './verified-editions.js';
 import {isNoticeEntry,matchesNoticeOriginal} from './official-notice.js';
+import {reviewedOriginal,originalPageKey,agreesWithFinalKey} from './original-page-proof.js';
 
 function append(map,key,value){
   if(!key)return;
@@ -96,10 +97,20 @@ export function resourceIndex(s,proofs=new Set()){
     // not silently select another form solely because its label matches.
     const pool=sameHash.length?sameHash:d.officialPaperId?[byPaper.get(d.officialPaperId)].filter(Boolean):scoped;
     const matches=[],review=[];
+    // A separately stored copy of a reviewed edition must retain its full
+    // printed layout. Title matching or cropped text cannot prove that.
+    if(!d.deleted&&!d.officialPaperId&&!sameHash.length&&pool.some(p=>reviewedOriginal(p)&&agreement(d,p,a,dims.get(p.id),false))){
+      const candidates=pool.filter(p=>agreement(d,p,a,dims.get(p.id),false));
+      const target=candidates.length===1&&candidates[0],key=target&&originalPageKey(d,target);
+      if(key&&proofs.has(key)&&agreesWithFinalKey(d,reviewedOriginal(target),s.questions||[])){
+        local.set(d.id,{p:target,reason:'기기 원본과 공식 PDF 전 페이지·정답 대조',verifiedPages:reviewedOriginal(target).pages});append(members,target.id,d);
+      }else if(candidates.length)holds.set(d.id,{reason:candidates.length>1?'여러 공식 책형이 같은 조건에 해당':'공식 PDF 전 페이지와 책형 대조 필요',candidates});
+      continue;
+    }
     const otherSitting=!a.schedule&&!a.date&&scoped.some(p=>{const b=dims.get(p.id);return b.schedule&&b.grade===a.grade&&b.forms.some(v=>a.forms.includes(v))});
     const converted=/혼합|문항\s*재배열|재구성|변환/.test([d.title,d.filename].join(' '));
     for(const p of pool){
-      const b=dims.get(p.id),ordered=proofs.has(d.hash+'|'+p.contentHash);
+      const b=dims.get(p.id),ordered=!reviewedOriginal(p)&&proofs.has(d.hash+'|'+p.contentHash);
       if(!agreement(d,p,a,b,ordered)){
         if(a.forms.length&&b.forms.length&&agreement(d,p,a,b,true))review.push(p);
         continue;

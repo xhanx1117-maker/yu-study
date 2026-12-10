@@ -2,6 +2,8 @@ name: Test and publish Yu study
 on:
   push:
     branches: [main, notebook-workbooks-v03, exam-print-v04, bulk-library-v05, library-companions-v06, link-audit-v061, daily-study-v062, paper-study-v07]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,6 +40,10 @@ jobs:
         env:
           YU_BROWSER: /usr/bin/google-chrome
       - run: npx playwright install --with-deps webkit
+      - name: Compare complete original PDF pages in Chromium and WebKit
+        run: |
+          YU_BROWSER=/usr/bin/google-chrome node scripts/original-page-proof-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/original-page-proof-test.mjs
       - run: node scripts/import-test.mjs
         env:
           YU_TEST_ENGINE: webkit

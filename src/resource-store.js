@@ -3,6 +3,7 @@ import {bankQuestions} from './official-bank.js';
 import {currentAnswerSummary} from './official-corrections.js';
 import {bookletLabel} from './exam-identity.js';
 import {resourceIndex,answerCoverage,orderedQuestionsMatch,matchesPrintedQuestion} from './study-resources.js';
+import {reviewedOriginal,originalPageKey,agreesWithFinalKey} from './original-page-proof.js';
 
 const proofPrefix='ordered-paper:1:',summaryPrefix='paper-answers:1:';
 const indexes=new WeakMap();
@@ -69,6 +70,25 @@ export async function fillSummaries(papers,map,active=()=>true){
     }
   }
 }
+async function savePageProof(id,key,active){
+  return transaction(['meta','files'],'readwrite',({meta,files},read,done)=>{
+    read(meta.get('archive'),current=>{
+      if(!current||!active())return;
+      read(meta.getAll(IDBKeyRange.bound(proofPrefix,proofPrefix+'\uffff')),stored=>{
+        if(stored.includes(key)||!active())return;
+        const index=resourceIndex(current,new Set(stored)),hold=index.holds.get(id);
+        const doc=current.documents.find(d=>d.id===id);
+        const paper=hold?.candidates.length===1&&hold.candidates[0];
+        if(!paper||!doc||originalPageKey(doc,paper)!==key||!agreesWithFinalKey(doc,reviewedOriginal(paper),current.questions||[]))return;
+        const required=[doc.hash,paper.pdfHash,paper.contentHash,paper.answerHash];
+        let found=0;
+        for(const asset of required)read(files.getKey(asset),present=>{
+          if(present&&++found===required.length&&active()){meta.put(key,proofPrefix+key);done(true)}
+        });
+      });
+    });
+  });
+}
 export async function verifyOrders(s,{scan=false,ids,active=()=>true,progress=()=>{}}={}){
   const resources=await resourcesFor(s);
   const docs=new Map(s.documents.map(d=>[d.id,d]));
@@ -77,6 +97,17 @@ export async function verifyOrders(s,{scan=false,ids,active=()=>true,progress=()
     if(!active())break;
     if(ids&&!ids.has(id))continue;
     const d=docs.get(id);
+    if(hold.candidates.some(reviewedOriginal)){
+      if(!scan)continue;
+      const paper=hold.candidates.length===1&&hold.candidates[0],key=paper&&originalPageKey(d,paper);
+      progress(++checked,resources.holds.size);
+      if(!key||!agreesWithFinalKey(d,reviewedOriginal(paper),s.questions||[]))continue;
+      try{
+        const {compareReviewedOriginal}=await import('./compare-original-pages.js');
+        if(await compareReviewedOriginal(d,paper,asset=>get('files',asset),active)&&active()&&await savePageProof(id,key,active))found++;
+      }catch{unreadable++}
+      continue;
+    }
     let texts={...(d.externalRegions?await get('meta','auto-regions:'+d.id+':'+d.hash):{}),...d.detected};
     if(!Object.keys(texts).length&&scan){
       const snapshot=await get('meta','order-text:1:'+d.hash);

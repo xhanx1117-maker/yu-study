@@ -52,6 +52,7 @@ export async function deviceInventory(s,docs,index,materials,{active,progress}){
     if(printed)try{solution=await printedSolutionPages(d,group,printed)}catch{issues.push('원문 번호별 해설 PDF 쪽 확인 필요')}
     papers.push({id:d.id,bankId:p?.id||null,title:paperDisplayTitle(d),filename:d.filename||null,
       pdfHash:d.hash||null,bankPdfHash:p?.pdfHash||null,
+      ...(index.local.get(d.id)?.verifiedPages?{verifiedOriginalPages:index.local.get(d.id).verifiedPages}:{}),
       subject:d.subject,year:d.year,exam:d.exam,form:d.form,round:d.round,schedule:d.schedule,track:p?.track,
       count:total,countConfirmed:Boolean(p||d.countKnown||d.countLocked),answerNumbers:answer,reviewNumbers:review,
       ...(printed?{printedAnswerNumbers:[...printed.numbers.keys()].sort((a,b)=>a-b),printedAnswerStatus:printed.status}:{}),
