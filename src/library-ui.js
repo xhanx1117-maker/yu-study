@@ -1,3 +1,4 @@
+import {bindYearRail} from './year-rail.js';
 import {kinds,materialIndex,materialKind,coversSubject,setMaterialType} from './materials.js';
 import {coverage} from './material-ui.js';
 import {subjects} from './model.js';
@@ -288,9 +289,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     const heading=at('library-result-count');
     if(heading.getBoundingClientRect().bottom<0)heading.scrollIntoView({block:'start'});
   }
-  rail.onclick=e=>{
-    const b=e.target.closest('[data-lib-year]');if(b)selectYear(b.dataset.libYear);
-  };
+  bindYearRail(rail,selectYear);
   if(archiveYear)archiveYear.onchange=e=>selectYear(e.target.value);
   for(const [id,key] of [['lib-category','category'],['exam','exam'],['lib-grade','grade']])at(id).onchange=e=>{
     checkpoint();f[key]=e.target.selectedIndex?e.target.value:'';

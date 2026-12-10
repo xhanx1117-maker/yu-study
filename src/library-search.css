@@ -98,7 +98,7 @@
   }
   .library-year-scroll {
     position:relative; display:flex; flex-direction:column; max-height:inherit; padding:4px 0;
-    overflow:auto; border-radius:20px; scrollbar-width:none; overscroll-behavior-y:contain; touch-action:pan-y pinch-zoom;
+    overflow:auto; border-radius:20px; scrollbar-width:none; overscroll-behavior-y:contain;
   }
   .library-year-scroll::-webkit-scrollbar { display:none }
   .library-years button {
@@ -111,6 +111,23 @@
   .library-years button[aria-pressed=true] span { color:var(--on); background:var(--accent) }
   .library-years button:focus-visible { outline:0 }
   .library-years button:focus-visible span { outline:2px solid var(--accent); outline-offset:1px }
+  .library-years, .library-year-scroll, .library-years button { touch-action:none; user-select:none; -webkit-user-select:none }
+  .year-drag-label { display:none }
+  .library-years.year-dragging::after, .library-years.year-dragging .year-drag-label {
+    position:absolute; top:0; pointer-events:none;
+    transform:translateY(calc(var(--year-center) - 50%));
+    transition:transform 65ms ease-out;
+  }
+  .library-years.year-dragging::after {
+    content:""; left:calc(50% - 12.5px); width:25px; height:21px; border-radius:999px; background:var(--accent); z-index:-1;
+  }
+  .year-dragging .year-drag-label { display:block; left:100%; margin-left:3px; padding:4px 8px; white-space:nowrap;
+    border-radius:8px; background:var(--surface); border:1px solid var(--edge); color:var(--text); font-size:.8rem }
+  .library-years.year-dragging button[aria-pressed=true] span { color:var(--muted); background:transparent }
+  .library-years.year-dragging button.year-preview span { color:var(--on); font-weight:700 }
+  @media (prefers-reduced-motion:reduce) {
+    .library-years.year-dragging::after,.library-years.year-dragging .year-drag-label { transition:none }
+  }
   .library-list-column #library-results { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-block-start:5px }
   .library-list-column #library-results:has(.search-question) { display:block }
   .library-layout .material-card { display:flex; flex-direction:column; padding:7px 11px 0; border:1px solid var(--rule); border-radius:9px; background:var(--base); box-shadow:none }

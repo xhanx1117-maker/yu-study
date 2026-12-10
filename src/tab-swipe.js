@@ -1,6 +1,6 @@
 // Only listen for non-passive movement during a possible one-finger tab drag.
 // Horizontally scrollable shelves and both system edge gestures keep ownership.
-const interactive='input,select,textarea,button,a,label,summary,[contenteditable]:not([contenteditable="false"]),[role=slider],canvas,svg,.sheet,.paper,[draggable=true]';
+const interactive='.library-years,input,select,textarea,button,a,label,summary,[contenteditable]:not([contenteditable="false"]),[role=slider],canvas,svg,.sheet,.paper,[draggable=true]';
 
 function scrollsAcross(target,main){
   for(let node=target;node&&node!==main;node=node.parentElement){

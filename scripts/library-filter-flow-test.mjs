@@ -13,7 +13,7 @@ let context;
 try{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
-  context=await engine.launchPersistentContext('',{headless:true,viewport:{width:390,height:844},serviceWorkers:'block',reducedMotion:'reduce',
+  context=await engine.launchPersistentContext('',{headless:true,hasTouch:true,viewport:{width:390,height:844},serviceWorkers:'block',reducedMotion:'reduce',
     ...(engine===chromium?{executablePath:process.env.YU_BROWSER}:{})});
   const page=await context.newPage();page.setDefaultTimeout(18000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
   if(process.env.YU_TEST_SOURCE){
@@ -70,6 +70,47 @@ try{
   assert.equal(legacy.year,'2026');for(const key of ['status','extra','order','review','themeIds'])assert.ok(!(key in legacy));
   await nav(1);
   const rail=page.locator('.library-years');
+  // Native touch sequence on Chromium. WebKit's automation supports a native
+  // tap; use its mouse pointer for the captured drag through the same handlers.
+  const session=engine===chromium?await context.newCDPSession(page):null;
+  for(const size of [{width:390,height:844},{width:820,height:1180}]){
+    await page.setViewportSize(size);
+    await rail.locator('[data-lib-year=""]').tap();
+    const center=async year=>{
+      const b=await rail.locator('[data-lib-year="'+year+'"]').boundingBox();
+      return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)};
+    };
+    const all=await center(''),mid=await center('2026'),last=await center('2023');
+    const start=async p=>{if(session)await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});
+      else{await page.mouse.move(p.x,p.y);await page.mouse.down()}};
+    const move=p=>session?session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[p]}):page.mouse.move(p.x,p.y);
+    const end=()=>session?session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}):page.mouse.up();
+    const count=page.locator('#library-result-count'),before=await count.textContent(),scroll=await page.evaluate(()=>scrollY);
+    const first=await page.locator('[data-card]').first().elementHandle();
+    await start(all);
+    await move(last);
+    await rail.locator('.year-preview[data-lib-year="2023"]').waitFor();
+    await move({x:mid.x+55,y:mid.y});
+    await rail.locator('.year-preview[data-lib-year="2026"]').waitFor();
+    assert.equal(await count.textContent(),before);
+    assert.equal(await first.evaluate(n=>n.isConnected),true);
+    assert.equal(await page.evaluate(()=>scrollY),scroll);
+    await end();
+    await rail.locator('[data-lib-year="2026"][aria-pressed=true]').waitFor();
+    await rail.evaluate(el=>el.addEventListener('pointerdown',e=>el.dataset.testPointer=e.pointerId,{once:true}));
+    await start(mid);await move(last);
+    if(session)await session.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+    else{
+      await rail.evaluate(el=>el.dispatchEvent(new PointerEvent('pointercancel',{pointerId:Number(el.dataset.testPointer),bubbles:true})));
+      await end();
+    }
+    await page.waitForFunction(()=>!document.querySelector('.year-dragging'));
+    assert.equal(await rail.locator('[data-lib-year="2026"]').getAttribute('aria-pressed'),'true');
+    await rail.locator('[data-lib-year=""]').tap();
+    await rail.locator('[data-lib-year=""][aria-pressed=true]').waitFor();
+  }
+  await session?.detach();
+  await page.setViewportSize({width:390,height:844});
   const railBefore=await rail.boundingBox();
   assert.ok(railBefore.x<=10,'year rail is anchored at the viewport edge');
   await page.evaluate(()=>window.scrollBy(0,680));
