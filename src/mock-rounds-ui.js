@@ -1,4 +1,4 @@
-import {state,get} from './db.js';
+import {state,get,hash,entries} from './db.js';
 import {esc,guard,modal} from './ui.js';
 import {resourcesFor} from './resource-store.js';
 import {materialIndex} from './materials.js';
@@ -30,8 +30,37 @@ export async function importMockDrafts(file){
     for(const q of await bankQuestions(p))if(wanted.has(q.id))sources.push(officialSource(p,q));
   }
   if(sources.length!==ids.size)throw Error('원고의 출제 참고 문항 번호를 확인하세요.');
-  const {parseResponse}=await import('./study-exchange.js');parseResponse(raw,sources);
-  return openExchange(sources,'mockQuestion',raw);
+  const {parseResponse}=await import('./study-exchange.js'),notes=parseResponse(raw,sources);
+  const noteIds=await Promise.all(notes.map(note=>hash(new Blob([JSON.stringify(note)]))));
+  const key=await hash(new Blob([JSON.stringify(noteIds)]));
+  await openExchange(sources,'mockQuestion',raw);
+  return {key:'mock-draft-batch:'+key,title:file.name.replace(/\.json$/iu,''),noteIds};
+}
+
+export async function showDraftBatches(box,notes,print){
+  const groups=await entries('mock-draft-batch:'),byId=new Map((notes||[]).filter(n=>n.kind==='mockQuestion'&&!n.hiddenAt).map(n=>[n.id,n]));
+  if(!box.isConnected)return;
+  box.replaceChildren();
+  for(const group of groups){
+    const ordered=group.noteIds.map(id=>byId.get(id));
+    if(!ordered.length||ordered.some(n=>!n))continue;
+    const verified=ordered.filter(n=>n.verified).length;
+    const row=document.createElement('div');row.className='row';
+    const title=document.createElement('span');title.textContent=group.title+' · 검토 '+verified+'/'+ordered.length;
+    const button=document.createElement('button');button.textContent='가져온 순서로 회차 구성';button.disabled=verified!==ordered.length;
+    button.onclick=guard(async()=>{
+      button.disabled=true;
+      try{
+        const current=await state(),live=new Map(current.studyNotes.map(n=>[n.id,n]));
+        const selected=group.noteIds.map(id=>{
+          const note=live.get(id);if(!note||note.hiddenAt||!note.verified)throw Error('원고의 검토 상태를 확인하세요.');
+          return {note,p:{subject:note.subjects[0],title:note.title},number:1,id};
+        });
+        await print(selected,()=>box.isConnected,title,group.title,{preserveSources:true});
+      }finally{button.disabled=false;title.textContent=group.title+' · 검토 '+verified+'/'+ordered.length}
+    });
+    row.append(title,button);box.append(row);
+  }
 }
 
 async function sheetPreview(round){

@@ -43,7 +43,9 @@ try{
   const expectedHash=createHash('sha256').update(paper).digest('hex');assert.equal(law.hash,expectedHash);assert.ok(law.externalRegions);
   page.once('dialog',d=>d.accept());await click('bulk-finish');await modal.waitFor({state:'hidden'});
   await page.locator('[data-doc="'+law.id+'"]').click();await page.locator('#open-answer').waitFor();
-  await page.locator('[data-n="3"]').click();await click('save');await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('오답을 저장'));
+  await page.locator('[data-n="3"]').click();
+  page.once('dialog',dialog=>dialog.accept());await click('finish-grade');
+  await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('이번 회차 채점을 완료했습니다.'));
   await click('open-answer');await page.getByRole('heading',{name:answer.title}).waitFor();assert.equal(await page.locator('.numbers').count(),0);
   await nav('자료실');await click('library-edit');await page.locator('[data-select="'+law.id+'"]').check();const selectedZip=page.waitForEvent('download');await click('export-zip');assert.equal((await selectedZip).suggestedFilename(),'Yu-study-선택자료.zip');
   await modal.waitFor({state:'hidden'});await click('trash-docs'); // browser's default cancel protects an unconfirmed deletion

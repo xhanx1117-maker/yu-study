@@ -90,7 +90,7 @@ jobs:
           path: dist
   companions:
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -240,6 +240,20 @@ jobs:
           YU_BROWSER: /usr/bin/google-chrome
           YU_PREVIOUS_VERSION: 0.16.0
           YU_PREVIOUS_DIST: deployed-v0160/dist
+        - uses: actions/checkout@v4
+          with:
+            ref: 0fb471fba10fff5d9de8e4ffddb75e2b7fa20b2e
+            path: deployed-v01910
+        - name: Upgrade a currently installed v0.19.10 archive in both engines
+          run: |
+            ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v01910/node_modules
+            npm --prefix deployed-v01910 run build
+            node scripts/browser-test.mjs
+            YU_TEST_ENGINE=webkit node scripts/browser-test.mjs
+          env:
+            YU_BROWSER: /usr/bin/google-chrome
+            YU_PREVIOUS_VERSION: 0.19.10
+            YU_PREVIOUS_DIST: deployed-v01910/dist
   performance:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

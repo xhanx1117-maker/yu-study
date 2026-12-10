@@ -14,7 +14,7 @@ import {openPdf,detect} from './pdf.js';
 import {regionRecord} from './region-records.js';
 import {bookletLabel} from './exam-identity.js';
 import {notebookIndex} from './notebook-model.js';
-import {roundShelf} from './mock-rounds-ui.js';
+import {roundShelf,showDraftBatches} from './mock-rounds-ui.js';
 
 export async function printable(questions,active,status,customTitle,options={}){
   const {signal,preserveSources,origin,onStored}=options;
@@ -81,9 +81,10 @@ export async function storedRegions(doc){
 }
 export function mountMock(app,s,seed,openReader){
   app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick">신규·변형 원고 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
-    '<div class="collection-modes round-modes" aria-label="모의고사"><button data-workspace="shelf">회차 목록</button><button data-workspace="all">테마별 전 문항 모음</button><button data-workspace="mock">문항 수 지정 모의고사</button><button data-workspace="legacy">실전 유형·전과목</button></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div>';
-  const reviewSlot=app.querySelector('#mock-drafts');
+    '<div class="collection-modes round-modes" aria-label="모의고사"><button data-workspace="shelf">회차 목록</button><button data-workspace="all">테마별 전 문항 모음</button><button data-workspace="mock">문항 수 지정 모의고사</button><button data-workspace="legacy">실전 유형·전과목</button></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
+  const reviewSlot=app.querySelector('#mock-drafts'),batchBox=app.querySelector('#mock-batches');
   function drawDrafts(notes){
+    guard(()=>showDraftBatches(batchBox,notes,printable))();
     reviewSlot.replaceChildren();
     const drafts=(notes||[]).filter(note=>note.kind==='mockQuestion'&&!note.hiddenAt);
     if(!drafts.length)return;
@@ -99,8 +100,8 @@ export function mountMock(app,s,seed,openReader){
       button.onclick=guard(async()=>{
         const {openNoteEditor}=await import('./exchange-ui.js');
         openNoteEditor(draft,async()=>{
-          const current=(await state()).studyNotes.find(note=>note.id===draft.id);
-          if(current){Object.assign(draft,current);label()}
+          const notes=(await state()).studyNotes,current=notes.find(note=>note.id===draft.id);
+          if(current){Object.assign(draft,current);label();await showDraftBatches(batchBox,notes,printable)}
         });
       });
       review.append(button);
@@ -113,9 +114,13 @@ export function mountMock(app,s,seed,openReader){
   file.onchange=guard(async()=>{
     const selected=file.files?.[0];file.value='';if(!selected)return;
     const {importMockDrafts}=await import('./mock-rounds-ui.js');
-    await importMockDrafts(selected);
+    const group=await importMockDrafts(selected);
     const dialog=document.querySelector('#modal');
-    dialog.addEventListener('close',guard(async()=>{if(reviewSlot.isConnected)drawDrafts((await state()).studyNotes)}),{once:true});
+    dialog.addEventListener('close',guard(async()=>{
+      const notes=(await state()).studyNotes||[],saved=new Set(notes.map(n=>n.id));
+      if(group.noteIds.every(id=>saved.has(id)))await putMeta(group.key,group);
+      if(reviewSlot.isConnected)drawDrafts(notes);
+    }),{once:true});
   });
   const primary=app.querySelector('#collection-workspace'),legacy=app.querySelector('#legacy-workspace'),panel=app.querySelector('#round-workspace');
   const modes=[...app.querySelectorAll('[data-workspace]')],shelf=roundShelf(panel,openReader);

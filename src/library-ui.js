@@ -148,6 +148,12 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   themeButton.textContent='검증 테마 가져오기';
   at('import-explanations').after(themeButton);
   themeButton.onclick=guard(async()=>{const {importReviewedThemes}=await import('./reviewed-themes-ui.js');return importReviewedThemes()});
+  const bookletButton=document.createElement('button');
+  bookletButton.textContent='검증 책형 가져오기';themeButton.after(bookletButton);
+  bookletButton.onclick=guard(async()=>{
+    const {importVerifiedBooklets}=await import('./booklet-catalog-ui.js');
+    importVerifiedBooklets(verified=>{s.verifiedBookletPairs=verified;booklets=bookletGroups(rows,s,resources,counts);draw(false)});
+  });
   at('class-preview').onclick=guard(async()=>{const {previewClassifications}=await import('./classification-review-ui.js');return previewClassifications(edit)});
   const trashActions=at('trash-actions');
   let journal;

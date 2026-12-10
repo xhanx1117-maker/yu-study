@@ -71,7 +71,7 @@ await p.goto('http://127.0.0.1:'+server.address().port+'/yu-study/');await p.get
 const pdf=await PDFDocument.create(),page=pdf.addPage([600,800]),font=await pdf.embedFont(StandardFonts.Helvetica);page.drawText('1. Fictional sample',{x:35,y:690,font,size:14});page.drawText('2. Second sample',{x:35,y:510,font,size:14});
 const pick=p.waitForEvent('filechooser');await p.locator('#import').click();await (await pick).setFiles({name:'2024 영어 지방직9급.pdf',mimeType:'application/pdf',buffer:Buffer.from(await pdf.save())});await p.locator('#add').click();await p.locator('[data-doc]').first().click();await p.locator('.paper canvas').waitFor();await p.waitForFunction(()=>document.querySelector('#reginfo')?.textContent.includes('영역 1개'));
 await p.locator('[data-n="1"]').click();
-if(previous)await p.locator('#save').click();
+if(previous && await p.locator('#save').count())await p.locator('#save').click();
 else{
   p.once('dialog',d=>d.accept());await p.locator('#finish-grade').click();
   await p.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('채점을 완료'));

@@ -198,7 +198,7 @@ try{
   await page.locator('[data-subject="영어"]').click();await page.locator('[data-period="전체"]').click();
   assert.match(await page.locator('#diag-stats').innerText(),/1회/);
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
-  await page.locator('#collect-total').waitFor();await page.locator('[data-workspace="legacy"]').click();await page.locator('#mock-sub').selectOption('all');assert.equal(await page.locator('#mock-sub').inputValue(),'all');
+  await page.locator('[data-workspace="legacy"]').click();await page.locator('#mock-sub').selectOption('all');assert.equal(await page.locator('#mock-sub').inputValue(),'all');
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({version,url,status:response.status(),registration,manifest,verified:['native PDF picker','local PDF storage','question extraction','wrong-answer record','offline reload','offline notebook rendering','subject tab','offline native Korean composition and committed search','offline detail backdrop tap','offline workbook preview','offline nested ZIP import, deduplication and question analysis','offline unified exam list, original file management and settings footer','subject-period diagnosis and four-subject mock configuration']}));
 }finally{

@@ -17,6 +17,7 @@ import {mergeEdits,mergeBooks,versioned} from './replica.js';
 import {mergeRetirements} from './personal-sync.js';
 import {mergeNextPreferences} from './next-paper-preferences.js';
 import {mergeBookletPreferences} from './booklet-preferences.js';
+import {mergeBookletPairs} from './booklet-catalog.js';
 
 export function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
@@ -81,6 +82,7 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   mergeEdits(existing,incoming,'archive','프로젝트',choices);
   if(incoming.nextPaperPreferences)existing.nextPaperPreferences=mergeNextPreferences(existing.nextPaperPreferences,incoming.nextPaperPreferences,choices);
   if(incoming.bookletPreferences)existing.bookletPreferences=mergeBookletPreferences(existing.bookletPreferences,incoming.bookletPreferences,choices);
+  if(incoming.verifiedBookletPairs)existing.verifiedBookletPairs=mergeBookletPairs(existing.verifiedBookletPairs,incoming.verifiedBookletPairs);
   if(incoming.officialPapers)existing.officialPapers=mergeCatalog(existing.officialPapers||[],incoming.officialPapers);
   if(incoming.bankTags)existing.bankTags=mergeTags(existing.bankTags||[],incoming.bankTags,choices);
   const byHash=new Map(),byId=new Map(existing.documents.map(d=>[d.id,d])),matches=new Map();

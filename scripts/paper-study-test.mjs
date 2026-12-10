@@ -65,7 +65,11 @@ try{
   await page.locator('#mock-sub').selectOption('행정학');await page.locator('#mock-form summary').click();await page.locator('#mock-unseen').uncheck();await page.locator('#mock-n').fill('2');
   await page.locator('#mock-form button').click();await page.locator('#mock-print').click();await page.locator('#make-proof').click();
   await page.locator('#proof-keep').click();await page.getByText('보관됨 · 맞춤 문제지에서 채점').waitFor();
-  await page.getByRole('button',{name:'닫기',exact:true}).click();
+  // The worksheet can finish saving while its print preview is still rendering.
+  const printDialog=page.locator('dialog[open]').filter({has:page.locator('#proof-result')});
+  await printDialog.locator('[aria-busy="false"]').waitFor();
+  await printDialog.getByRole('button',{name:'닫기',exact:true}).click();
+  await printDialog.waitFor({state:'hidden'});
   await page.getByRole('button',{name:'학습 기록',exact:true}).click();await page.locator('#history-workbook').click();await page.locator('[data-sheet]').click();
   await page.locator('[data-serial="2"]').click();page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
   await page.locator('#sheet-score').getByText(/50점/).waitFor();

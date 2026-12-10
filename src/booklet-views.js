@@ -1,16 +1,16 @@
-import {verifiedBookletPairs} from './booklet-catalog.js';
+import {matchesBooklet} from './booklet-catalog.js';
 import {readableNoteNumbers} from './study-resources.js';
 import {identity,conflict} from './exam-identity.js';
 
-const verified=new Map();
-for(const pair of verifiedBookletPairs)for(const edition of pair)verified.set(edition.id,{edition,groupId:pair[0].id});
-
 export function bookletGroups(rows,s,resources,counts){
+  const verified=new Map();
+  for(const pair of s.verifiedBookletPairs||[])for(const edition of pair)verified.set(edition.id,{edition,groupId:pair[0].id});
+  if(!verified.size)return new Map();
   const possible=new Map();
   for(const {d} of rows){
     if(d.deleted||resources.aliases.has(d.id)||resources.exactCopies.has(d.id))continue;
     const p=resources.paperFor(d),match=verified.get(p?.id);
-    if(!match||Object.entries(match.edition).some(([key,value])=>p[key]!==value))continue;
+    if(!match||!matchesBooklet(p,match.edition))continue;
     if(d.hash!==p.pdfHash||d.subject!==p.subject||conflict(identity(d),identity(p))||d.form&&d.form!==p.form||
       d.year&&String(d.year)!==p.year||d.count!==p.count)continue;
     if(!possible.has(match.groupId))possible.set(match.groupId,[]);

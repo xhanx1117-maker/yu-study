@@ -61,6 +61,11 @@ try{
   await page.goto(origin+'/yu-study/');
   const click=id=>page.locator('#'+id).click(),close=async()=>{await page.locator('dialog form button').click();await page.locator('#modal').waitFor({state:'hidden'})};
   const nav=name=>page.getByRole('button',{name,exact:true}).click();
+  async function finishGrading(){
+    page.once('dialog',dialog=>dialog.accept());
+    await click('finish-grade');
+    await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('이번 회차 채점을 완료했습니다.'));
+  }
   // These print cases start with a fresh subject. Navigation itself preserves filters.
   const tab=async sub=>{
     await page.locator('[data-subject="'+sub+'"]').click();
@@ -127,8 +132,7 @@ try{
   for(const [subject,n] of [['국어',2],['영어',1],['행정법',8],['행정학',1]])assert.equal(await page.locator('[data-subject="'+subject+'"] b').textContent(),String(n));
   await tab('행정학');await summary('#filters');assert.equal(await page.locator('[data-ft="case"]').count(),0);
   await summary('.theme-options');await page.locator('#f-part').selectOption('part');await page.locator('#f-chapter').selectOption('chapter');await hasCount(1);
-  await nav('자료실');await page.locator('[data-doc="admin"]').click();await page.locator('[data-n="2"]').click();await click('save');
-  await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장'));
+  await nav('자료실');await page.locator('[data-doc="admin"]').click();await page.locator('[data-n="2"]').click();await finishGrading();
   await nav('오답노트');await tab('행정학');await summary('#filters');await click('f-clear');await hasCount(2);await summary('#group-panel');await page.locator('#group-type').selectOption('kind');await page.locator('[data-group="unassigned"]').click();await hasCount(1);
   await detail('admin#2');await page.locator('#qt').selectOption('public');await click('qsave');await hasCount(0);
   await click('f-clear');await hasCount(2);
@@ -271,8 +275,7 @@ try{
   await click('bulk-theme');await page.locator('#bulk-target').selectOption('example');await click('bulk-apply');await hasCount(8);
   await detail('law#2');await click('unlink');await hasCount(7);
   await detail('law#1');await click('goto-original');await page.waitForFunction(()=>document.querySelector('.paper canvas')?.width>0);
-  await page.locator('[data-n="8"]').click();await click('save');
-  await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('오답을 저장'));
+  await page.locator('[data-n="8"]').click();await finishGrading();
   await nav('오답노트');await tab('행정법');await hasCount(9);
   await detail('law#8');await click('remove-all');await click('confirm-remove');await hasCount(8);
   await nav('자료실');await page.locator('[data-card="older"] [data-card-more]').click();await page.locator('[data-edit="older"]').click();await page.locator('#sub').selectOption('영어');await click('apply');

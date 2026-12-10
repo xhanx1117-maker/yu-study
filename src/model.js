@@ -9,6 +9,7 @@ import {currentProfile} from './project-context.js';
 import {checkRetirements} from './personal-sync.js';
 import {validateNextPreferences} from './next-paper-preferences.js';
 import {validateBookletPreferences} from './booklet-preferences.js';
+import {checkBookletPairs} from './booklet-catalog.js';
 export const subjects=[...currentProfile().subjects];
 export function initial(){return {version:1,documents:[],questions:[],events:[],reviews:[],sessions:[],books:[],examTypes:['국가직 9급','지방직 9급','국가직 7급','지방직 7급','서울시','기타'],lastBackup:null}}
 export function themes(seed){
@@ -50,6 +51,7 @@ export function classify(s,data){if(data?.version!==1||!Array.isArray(data.resul
 export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 백업 버전');
   if(s.nextPaperPreferences!==undefined)validateNextPreferences(s.nextPaperPreferences);
   if(s.bookletPreferences!==undefined)validateBookletPreferences(s.bookletPreferences);
+  if(s.verifiedBookletPairs!==undefined)checkBookletPairs(s.verifiedBookletPairs);
  if(s.personalRetirements!==undefined)checkRetirements(s.personalRetirements);
  if(s.officialPapers!==undefined)checkCatalog(s.officialPapers);
  if(s.studyNotes!==undefined)checkNotes(s.studyNotes);

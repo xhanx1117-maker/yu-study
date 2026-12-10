@@ -43,7 +43,9 @@ try{
       await page.waitForFunction(()=>getComputedStyle(document.querySelector('.material-title')).transform==='none');
       assert.equal(await card.evaluate(transform),'none');
       await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.matches(':focus-visible')),true);
-      const disabled=card.locator('button:disabled').first();await disabled.hover();assert.equal(await disabled.evaluate(transform),'none');
+      await page.locator('#trash').click();
+      const disabled=page.locator('#empty-library-trash:disabled');await disabled.hover();assert.equal(await disabled.evaluate(transform),'none');
+      await page.locator('#trash-back').click();await title.waitFor();
       await page.emulateMedia({reducedMotion:'reduce'});await nav.hover();assert.equal(await nav.evaluate(transform),'none');
       const next=page.getByRole('button',{name:'오답노트',exact:true});await next.click();
       await page.locator('#study-log').click();await page.locator('#modal[open]').waitFor();
@@ -59,7 +61,9 @@ try{
     await send(manage,'pointermove',{clientY:76});assert.equal(await manage.getAttribute('data-pressed'),null);
     await send(manage,'pointerdown');await send(manage,'pointercancel');assert.equal(await manage.getAttribute('data-pressed'),null);
     await send(title,'pointerdown');await send(title,'pointerdown',{pointerId:5,isPrimary:false});assert.equal(await title.getAttribute('data-pressed'),null);
-    const disabled=card.locator('button:disabled').first();await send(disabled,'pointerdown');assert.equal(await disabled.getAttribute('data-pressed'),null);
+    await page.locator('#trash').tap();
+    const disabled=page.locator('#empty-library-trash:disabled');await send(disabled,'pointerdown');assert.equal(await disabled.getAttribute('data-pressed'),null);
+    await page.locator('#trash-back').tap();await title.waitFor();
     // A real touch tap opens the reader, leaves no hover or press, and preserves navigation on return.
     await title.tap();await page.locator('.paper canvas').waitFor();
     assert.equal(await page.locator('html').getAttribute('data-pointer'),'touch');assert.equal(await page.locator('[data-pressed]').count(),0);

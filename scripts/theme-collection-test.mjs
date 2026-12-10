@@ -163,7 +163,7 @@ try{
     d.detected[5].reviewed=false;delete d.detected[6];d.detected[7].regions[0].shared=true;
     s.questions.find(q=>q.id===d.id+'#8').classificationNeedsReview=true;
   })});
-  await page.reload();await button('#home-mock').click();await button('#collect-book').selectOption('law-book');
+  await page.reload();await button('#home-mock').click();await button('[data-workspace="all"]').click();await button('#collect-book').selectOption('law-book');
   await input('#collect-from','2025');await input('#collect-to','2025');await total(24,0);
   assert.match(await button('#issues-title').innerText(),/미분류 1 · 원본 누락 0 · 영역 확인 3/);
   await button('#collect-available').click();await total(24,21);
