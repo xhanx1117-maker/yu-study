@@ -5,7 +5,7 @@ import {mergeNextPreferences,setNextPreference,validateNextPreferences} from '..
 import {extractCommentary} from '../src/explanation-pdf.js';
 import {parseResponse} from '../src/study-exchange.js';
 
-const doc=(id,year,extras={})=>({id,hash:id,title:year+' 국가직 9급',exam:'국가직',grade:'9급',type:'기출문제지',subject:'행정법',count:20,year,...extras});
+const doc=(id,year,extras={})=>({id,hash:id,title:year+' 국가직 9급',exam:'국가직',grade:'9급',type:'기출문제지',subject:'행정법',count:20,year,heldYear:year,...extras});
 test('same-subject recommendation respects actual files, sitting, completion and scope',()=>{
   const from=doc('from',2026),older=doc('older',2025),peer=doc('peer',2025,{form:'나'}),fresh=doc('fresh',2024);
   const docs=[from,older,peer,fresh,doc('other',2023,{subject:'영어'}),doc('higher',2022,{grade:'7급'}),doc('military',2020,{exam:'군무원',title:'2020 군무원 9급'}),doc('missing',2021),doc('trash',2020,{deleted:true})];

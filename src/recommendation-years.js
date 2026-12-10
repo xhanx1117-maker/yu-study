@@ -1,0 +1,52 @@
+import {labeledExamYears} from './exam-identity.js';
+import {validDay} from './study-events.js';
+
+const year=value=>/^(?:19|20)\d{2}$/.test(String(value??''))?String(value):'';
+const add=(set,value)=>{if(year(value))set.add(String(value))};
+
+function examYears(doc,paper){
+  const held=new Set(),listed=new Set(),recruitment=new Set();
+  let conflict=false;
+  for(const s of new Set([doc,paper].filter(Boolean))){
+    if(s.heldYearConflict||s.reviewReasons?.some(r=>/(연도|시행일).*(불일치|충돌)/.test(r)))conflict=true;
+    add(held,s.heldYear);add(held,s.originalYear);
+    for(const date of [s.examDate,s.date])if(validDay(date))add(held,date.slice(0,4));
+    add(listed,s.year);add(recruitment,s.recruitmentYear);
+    for(const value of [s.filename,s.title]){
+      const label=String(value||'').normalize('NFKC');
+      for(const y of labeledExamYears(label))add(held,y);
+      for(const m of label.matchAll(/(?:원\s*출제|출제)\s*연도\s*[:：_-]?\s*((?:19|20)\d{2})(?!\d)/gu))add(held,m[1]);
+      for(const m of label.matchAll(/(?:선발|채용)\s*연도\s*[:：_-]?\s*((?:19|20)\d{2})|((?:19|20)\d{2})년(?:도)?\s*(?:선발|채용)/gu))add(recruitment,m[1]||m[2]);
+      const prefix=label.match(/^\s*((?:19|20)\d{2})(?:년(?:도)?)?[ _.-]*(?=국가|지방|서울|군무원|경찰|경위|해경|해양경찰|소방|국회|법원|교육청|교육행정|인사혁신처|행정사|변호사|비상대비)/u);
+      if(prefix)add(listed,prefix[1]);
+    }
+  }
+  // Bank records carry a published examination year and a separate agency examination identifier.
+  // A recruitment cohort label alone never establishes when the original was administered.
+  const catalogYear=String(paper?.examId||'').match(/^EXM-((?:19|20)\d{2})-/)?.[1];
+  if(catalogYear&&paper.year&&String(paper.year)!==catalogYear&&!recruitment.has(catalogYear))conflict=true;
+  if(!held.size&&catalogYear===String(paper?.year)&&!recruitment.has(catalogYear))add(held,catalogYear);
+  const [actual]=held;
+  if(held.size>1||[...listed].some(y=>held.size&&!held.has(y)&&!recruitment.has(y)))conflict=true;
+  return {actual,conflict,listed:[...listed].filter(y=>!recruitment.has(y))};
+}
+
+export function recommendationYears(documents,paperFor){
+  const examined=[],files=new Map();
+  for(const doc of documents){
+    const paper=paperFor(doc),evidence=examYears(doc,paper),hash=doc.hash||paper?.pdfHash;
+    const group=files.get(hash)||{years:new Set(),conflict:false};
+    if(hash){
+      if(evidence.conflict)group.conflict=true;
+      for(const y of [evidence.actual,...evidence.listed])if(y)group.years.add(y);
+      files.set(hash,group);
+    }
+    examined.push({doc,evidence,group});
+  }
+  const eligible=new Map();
+  for(const {doc,evidence,group} of examined){
+    const y=Number(evidence.actual);
+    if(!evidence.conflict&&!group.conflict&&group.years.size<=1&&y>=2015&&y<=2026)eligible.set(doc.id,y);
+  }
+  return eligible;
+}

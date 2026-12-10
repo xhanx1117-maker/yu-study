@@ -1,6 +1,7 @@
 import {isPsatVerbal} from './psat-scope.js';
 import {identity,gradeOf} from './exam-identity.js';
 import {materialKind} from './materials.js';
+import {recommendationYears} from './recommendation-years.js';
 import {studyDay} from './study-events.js';
 
 function dimensions(d){
@@ -172,9 +173,10 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     }
   }
   const goals=[s.targetExam?.name,s.targetExam?.secondary?.name].filter(Boolean);
+  const years=recommendationYears(originals,d=>index.paperFor(d));
   const best=new Map();
   for(const d of originals){
-    if(d.deleted||!files.has(d.hash)||d.hash===source.hash)continue;
+    if(!years.has(d.id)||d.deleted||!files.has(d.hash)||d.hash===source.hash)continue;
     const {id:k,keys}=sitting(d),scope=dimensions(d),eligible=target(scope);
     if(k===scopeKey||completed.has(k)||keys.some(key=>excluded.has(key))||!expanded&&!eligible)continue;
     let matches=0,strength=0,repeated=0,previouslySeen=0,challengeCount=0,challengeReason='';
@@ -200,11 +202,11 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const score=(evidence?100:0)+60*Math.min(1,evidence/Math.max(1,d.count*.25))+
       (partial.has(k)?0:6)+priority+Math.min(6,2*repeated)+(targetMatch?3:0);
     const status=partial.has(k)?'부분 풀이':'완료 기록 없음';
-    const item={d,id:k,keys,status,matches,repeated,concepts:[...labels].sort(),challengeCount,challengeReason,
+    const item={d,heldYear:years.get(d.id),id:k,keys,status,matches,repeated,concepts:[...labels].sort(),challengeCount,challengeReason,
       targetMatch,score,notes:index.notesFor(d).size};
     const old=best.get(k);if(!old||compare(item,old)<0)best.set(k,item);
   }
-  function compare(a,b){return b.score-a.score||b.notes-a.notes||Number(b.d.year||0)-Number(a.d.year||0)||a.d.id.localeCompare(b.d.id)}
+  function compare(a,b){return b.score-a.score||b.notes-a.notes||b.heldYear-a.heldYear||a.d.id.localeCompare(b.d.id)}
   const filesShown=new Set();
   return [...best.values()].sort(compare).filter(item=>{
     const hash=item.d.hash;

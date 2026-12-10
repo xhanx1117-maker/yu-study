@@ -9,17 +9,20 @@ import {officialSource} from './exchange-ui.js';
 import {materialIndex,materialKind} from './materials.js';
 import {localAnswers,questionAnswer} from './reading-answers.js';
 import {regionRecord} from './region-records.js';
+import {recommendationYears} from './recommendation-years.js';
 import {studyDay} from './study-events.js';
 import {gradeSummary} from './paper-grading.js';
 import {coachKinds,coachQuestion,scopedWrongRows,parseCoachPlan,coachPrompt} from './study-coach.js';
 
 function availablePapers(s,resources){
   const byRef=new Map();
-  for(const doc of [...s.documents,...resources.virtual]){
-    if(doc.deleted||materialKind(doc)!=='문제지'||resources.aliases.has(doc.id)||resources.exactCopies.has(doc.id))continue;
+  const originals=[...s.documents,...resources.virtual].filter(d=>materialKind(d)==='문제지');
+  const years=recommendationYears(originals,d=>resources.paperFor(d));
+  for(const doc of originals){
+    if(!years.has(doc.id)||doc.deleted||resources.aliases.has(doc.id)||resources.exactCopies.has(doc.id))continue;
     const p=resources.paperFor(doc);
     const ref=p?.id||JSON.stringify([doc.hash,doc.subject,doc.year||'',doc.exam||'',doc.form||'',doc.count]);
-    if(!byRef.has(ref))byRef.set(ref,doc);else byRef.set(ref,null);
+    if(!byRef.has(ref))byRef.set(ref,{...doc,heldYear:years.get(doc.id)});else byRef.set(ref,null);
   }
   return new Map([...byRef].filter(([,doc])=>doc));
 }
@@ -57,7 +60,7 @@ async function coachExport(s,resources,papers,rows,subject,range){
       ...(a.grading?{confirmed:a.grading.confirmed,wrongNumbers:a.grading.wrong,score:gradeSummary(a)?.score??null}:{})}];
   });
   return {format:'yu-study-coach-record',version:1,today:studyDay(new Date()),subject:subject||'전체',period:{from:range[0]||null,to:range[1],timezone:'Asia/Seoul'},
-    questions,attempts,availablePapers:[...papers].filter(([,d])=>!subject||d.subject===subject).map(([ref,d])=>({ref,title:d.title,subject:d.subject,form:d.form||'',count:d.count})),
+    questions,attempts,availablePapers:[...papers].filter(([,d])=>!subject||d.subject===subject).map(([ref,d])=>({ref,title:d.title,heldYear:d.heldYear,subject:d.subject,form:d.form||'',count:d.count})),
     responseFormat:{format:'yu-study-coach-plan',version:1,taskFields:['day','type','title','instruction','questionIds'],types:coachKinds,
       guidance:'기록된 근거만 사용하세요. review와 weakness는 questions의 id를, paper는 availablePapers의 ref를 paperRef로 사용합니다. 날짜는 YYYY-MM-DD입니다.'}};
 }
@@ -82,6 +85,7 @@ export async function openStudyCoach({subject,range},hooks){
     if(!panel.isConnected)return;
     const today=studyDay(new Date());
     shown=(current.studyNotes||[]).filter(n=>!n.hiddenAt&&n.kind==='reviewPlan'&&n.coach&&
+      (n.coach.type!=='paper'||papers.has(n.coach.paperRef))&&
       (subject?(!n.subjects?.length||n.subjects.includes(subject)):true)&&
       (n.coach.day===date.value||date.value===today&&!n.coach.completedAt&&n.coach.day<today)).sort((a,b)=>a.coach.day.localeCompare(b.coach.day)||a.title.localeCompare(b.title));
     list.innerHTML=shown.map((task,i)=>{

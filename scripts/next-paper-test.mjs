@@ -24,7 +24,7 @@ try{
   await context.route(url=>url.protocol.startsWith('http')&&url.origin!==origin,route=>route.abort());
   await page.goto(origin+'/seed.html');
   const fixtures=[];
-  for(const [year,form,subject] of [[2026,'가','행정법'],[2026,'나','행정법'],[2025,'가','행정법'],[2024,'가','행정법'],[2023,'가','행정법'],[2025,'가','영어']]){
+  for(const [year,form,subject] of [[2026,'가','행정법'],[2026,'나','행정법'],[2025,'가','행정법'],[2024,'가','행정법'],[2023,'가','행정법'],[2025,'가','영어'],[2014,'가','행정법'],[2027,'가','행정법']]){
     const pdf=await PDFDocument.create(),p=pdf.addPage([595,842]);p.drawText('1. Test '+fixtures.length);
     fixtures.push({year,form,subject,bytes:[...await pdf.save()]});
   }
@@ -34,7 +34,7 @@ try{
       const bytes=new Uint8Array(f.bytes),hash=await digestBytes(bytes),id='paper-'+i,session='attempt-'+i;
       const title=f.year+' 국가직 9급 '+f.subject;
       await change(s=>{
-        s.documents.push({id,hash,title,filename:title+' '+f.form+'책형.pdf',subject:f.subject,year:String(f.year),exam:'국가직',grade:'9급',form:f.form,
+        s.documents.push({id,hash,title,filename:title+' '+f.form+'책형.pdf',subject:f.subject,year:String(f.year),heldYear:String(f.year),exam:'국가직',grade:'9급',form:f.form,
           type:'기출문제지',session,created:'2026-01-01T00:00:00Z',count:1,detected:{},tags:[]});
         s.sessions.push({id:session,doc:id,date:'2026-01-01T00:00:00Z'});
       },[[hash,new Blob([bytes],{type:'application/pdf'})]]);
@@ -79,6 +79,7 @@ try{
   await root.locator('[data-more]').click();
   assert.equal(await root.locator('article').count(),3);
   assert.equal(new Set(await root.locator('article h3').allTextContents()).size,3);
+  assert.doesNotMatch(await root.innerText(),/2014 국가직|2027 국가직/);
   assert.ok((await root.locator('article h3').allTextContents()).every(t=>t.includes('행정법')));
   await root.locator('[data-swap]').click();
   assert.notEqual(await card.locator('h3').innerText(),initial);

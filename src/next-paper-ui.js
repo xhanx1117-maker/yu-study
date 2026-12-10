@@ -102,7 +102,7 @@ export async function mountNext(box,s,source,open,archive=null){
     const excluded=prefs.filter(r=>r.mode!=='available'&&r.subject===source.subject);
     const cards=ranked.slice(0,more?3:1).map((item,i)=>{
       const {d,status,notes}=item,group=groups.groupFor(d.id),p=index.paperFor(d);
-      const details=[bookletLabel(d.form),d.round&&'제'+d.round+'회',d.date,d.count+'문항',
+      const details=[item.heldYear+'년 시행',bookletLabel(d.form),d.round&&'제'+d.round+'회',d.date,d.count+'문항',
         p?.answerHash||group?.answers.length?'정답 자료 보유':'정답 보유 미확인',
         notes?'텍스트 해설 '+notes+'문항':group?.solutions.length?'해설 PDF 보유':'텍스트 해설 미등록'].filter(Boolean);
       return '<article class="reading-note"><small>'+(i?'대안':'주추천')+' · '+esc(status)+'</small><h3>'+esc(paperDisplayTitle(d))+'</h3><p>'+esc(details.join(' · '))+'</p><p>'+esc(reason(item,mode))+'</p>'+
@@ -112,7 +112,7 @@ export async function mountNext(box,s,source,open,archive=null){
     const manager='<details data-manager '+(managing?'open':'')+'><summary>제외한 시험 관리 · '+excluded.length+'개</summary>'+
       (excluded.length?excluded.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' · '+(r.mode==='solved'?'이미 푼 시험':'추천 제외')+'</span><button data-restore="'+i+'">제외 해제</button></div>').join(''):'<p class="sub">제외한 시험이 없습니다.</p>')+'</details>';
     const emptyHint=excluded.length?'아래에서 제외한 시험을 확인할 수 있어요.':expanded?'자료실에 미풀이 문제지 원본을 추가해 주세요.':'‘그 외 시험도 포함’을 선택해 추천 범위를 넓혀 보세요.';
-    const modeControl='<label>추천 기준 <select data-next-mode><option value="weak">약점 보완</option><option value="challenge" '+(mode==='challenge'?'selected':'')+'>고난도 도전</option></select></label>';
+    const modeControl='<small>시행연도가 확인된 2015~2026년 시험지</small><label>추천 기준 <select data-next-mode><option value="weak">약점 보완</option><option value="challenge" '+(mode==='challenge'?'selected':'')+'>고난도 도전</option></select></label>';
     box.innerHTML='<div class="toolbar"><div><h3>'+esc(source.subject)+' · 다음 시험지</h3><small class="sub">기본 범위 · 국가직·지방직·서울시 9급</small></div>'+modeControl+'<label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 그 외 시험도 포함</label></div>'+
       (cards||'<p class="sub">'+(mode==='challenge'?'현재 범위에 문항별 난도 근거가 확인된 미풀이 시험지가 없습니다.':'현재 범위에서 추천할 '+esc(source.subject)+' 미풀이 원본이 없습니다. '+emptyHint)+'</p>')+
       (unavailable?'<p class="sub">문항 원문을 분석할 수 없는 시험지 '+unavailable+'개</p>':'')+
