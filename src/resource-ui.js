@@ -1,4 +1,5 @@
 import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
+import {printedSolutionPages} from './printed-pages.js';
 import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
 import {esc,modal,guard,notice} from './ui.js';
 import {state,get,transaction} from './db.js';
@@ -64,6 +65,7 @@ export async function showResource(d,mode,open,initial=0){
   const material=materialIndex([...s.documents,...index.virtual]),group=linkedCardGroup(d,index,material);
   const mapped=rows.length===(p?.count||d.count)&&rows.every(q=>q.answer)?new Map():await localAnswers(d,group).catch(()=>new Map());
   const printed=p?null:await printedAnswerTable(d,group).catch(()=>null);
+  const printedSolution=await printedSolutionPages(d,group,printed).catch(()=>null);
   const held=index.holds.get(d.id),keyStatus=group?.status?.answers;
   const checkHint=held?.reason||(keyStatus?.needsReview||keyStatus?.state==='연결 해제'?[keyStatus.state,keyStatus.reason].filter(Boolean).join(' · '):'');
   const candidates=held?.candidates||[];
@@ -106,8 +108,12 @@ export async function showResource(d,mode,open,initial=0){
   const solutionFiles=(group?.solutions||[]).map(key=>'<button data-linked-file="'+esc(key.id)+'">해설 원본 · '+esc(key.title)+'</button>').join('');
   const printedGrid=printed?'<section aria-label="원문 번호 정답표"><h3>원문 번호 정답표</h3><p class="section-meta">'+
     esc(printed.status+' · '+printed.first+'~'+printed.last+'번 · '+printed.numbers.size+'문항')+
-    '</p><div class="answer-grid printed-key">'+Array.from(printed.numbers).sort((a,b)=>a[0]-b[0]).map(([n,value])=>
-      '<div><small>'+n+'번</small><strong>'+esc(value.split(',').map(v=>'①②③④⑤'[Number(v)-1]).join('·'))+'</strong></div>').join('')+
+    (printedSolution?' · 문항을 누르면 해당 해설을 엽니다.':'')+
+    '</p><div class="answer-grid printed-key">'+Array.from(printed.numbers).sort((a,b)=>a[0]-b[0]).map(([n,value])=>{
+      const cell='<small>'+n+'번</small><strong>'+esc(value.split(',').map(v=>'①②③④⑤'[Number(v)-1]).join('·'))+'</strong>';
+      const page=printedSolution?.pages.get(n);
+      return page?'<button data-printed-number="'+n+'" aria-label="'+esc(n+'번 정답 '+value+' · 해설 PDF '+page+'쪽 열기')+'">'+cell+'</button>':'<div>'+cell+'</div>';
+    }).join('')+
     '</div></section>':'';
   const manuscriptLabel='제작 시 대조한 출제 당시 정답';
   const originalLabel='개인 해설 · 원본 대조';
@@ -162,6 +168,11 @@ export async function showResource(d,mode,open,initial=0){
   panel.onclick=guard(async e=>{
     const b=e.target.closest('button');
     if(!b)return;
+    if(b.dataset.printedNumber){
+      const page=printedSolution?.pages.get(Number(b.dataset.printedNumber));
+      if(!page)return;
+      panel.closest('dialog').close();return open(printedSolution.id,d.id,undefined,page);
+    }
     if(b.dataset.number)return goTo(Number(b.dataset.number));
     const fileId=b.dataset.answerFile||b.dataset.linkedFile;
     if(fileId){

@@ -1,5 +1,6 @@
 import {booklet,family,gradeOf,subjectName,sitting,identity,conflict} from './exam-identity.js';
 import {subjects} from './model.js';
+import {printedPageEvidence,mergePrintedPages} from './printed-pages.js';
 const hashPattern=/^[a-f0-9]{64}$/;
 const short=(s,max=96)=>typeof s==='string'?s.normalize('NFC').trim().slice(0,max):'';
 export function roleKind(role){
@@ -27,7 +28,8 @@ export function manifestEvidence(row,hash){
       range.first>1&&range.last>=range.first&&range.last<=999&&range.last-range.first<300?
       {printedRange:{first:range.first,last:range.last}}:{printedRangeConflict:true};
     out.push({paper,kind,subject:sub,exam:family(targetExam),grade:gradeOf(row.grade||targetExam),year:/^(19|20)\d{2}$/.test(year)?year:'',
-      form,sourceForm,...scope,...printed,role:short(row.role),allow:!crossed&&row.auto_link_allowed===true&&t.auto_link_allowed===true,
+      form,sourceForm,...scope,...printed,...(kind==='해설지'?printedPageEvidence(t.printed_pages,hash):{}),
+      role:short(row.role),allow:!crossed&&row.auto_link_allowed===true&&t.auto_link_allowed===true,
       ...(crossed?{blocked:crossed}:{}),reason:crossed||reason||'수집 목록에서 대상 시험지 지정'});
   }
   return out;
@@ -38,7 +40,8 @@ export function mergeEvidence(a=[],b=[]){
     const key=JSON.stringify([e.paper,e.kind,e.subject,e.exam,e.grade,e.year,e.form,e.sourceForm,e.cohort,e.schedule,e.recruitmentYear]);
     const prev=map.get(key);
     if(!prev){map.set(key,e);continue}
-    const chosen=prev.allow&&!e.allow||e.blocked&&!prev.blocked?e:prev;
+    const chosen={...(prev.allow&&!e.allow||e.blocked&&!prev.blocked?e:prev),...mergePrintedPages(prev,e)};
+    if(chosen.printedPagesConflict)delete chosen.printedPages;
     const a=prev.printedRange,b=e.printedRange;
     if(prev.printedRangeConflict||e.printedRangeConflict||a&&b&&(a.first!==b.first||a.last!==b.last)){
       const held={...chosen,printedRangeConflict:true};delete held.printedRange;map.set(key,held);

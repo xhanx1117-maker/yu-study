@@ -129,7 +129,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
     const reading=section.querySelector('#detail-reading'),notes=[...(lookup.notesFor(doc).get(q.number)?.values()||[])];
     reading.innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,doc.generatedItem),notes,explanationState(lookup,doc,group,solution),{parts,text:q.text||''});
     void paintReadingOriginal(reading,notes);
-    const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,id=>openOriginal(id,q.number,doc.id),q.number)})};
+    const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,(id,anchor,n,page)=>openOriginal(id,page?undefined:n||q.number,anchor||doc.id,page),q.number)})};
     if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');
     if((!solution||notes.some(n=>n.personalExplanation))&&notes.length)direct('#goto-solution','notes');
   }).catch(error=>{if(section.isConnected)notice(error.message)});

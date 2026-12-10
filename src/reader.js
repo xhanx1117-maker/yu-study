@@ -48,8 +48,12 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    return writePosition(d,{page,zoom,x:sheet.scrollLeft,y:sheet.scrollTop,windowY:window.scrollY});
  }
  function moved(){positionDirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(()=>guard(persist)(),350)}
- async function switchTo(next,anchor,n){
+ async function switchTo(next,anchor,n,targetPage){
    const ownerId=anchor||group?.paper?.id||context.anchor;
+   if(Number.isSafeInteger(targetPage)&&targetPage>0){
+     if(next===id)return go(targetPage);
+     if(context.openNext)return context.openNext(next,ownerId,undefined,targetPage);
+   }
    if(next!==id)return n&&context.openNext?context.openNext(next,ownerId,n):openDoc(next,ownerId);
    if(!isPaper||!Number.isInteger(n)||n<1||n>d.count)return;
    regionN=n;$('#rn').value=n;$('#mark-number').value=n;

@@ -91,3 +91,17 @@ test('hold a changed source, form, comparison, order, comparison date, note cont
   assert.deepEqual(await compareReadingOriginals(paper,[row],[],()=>{diskChecks++;return true},digest),[row]);
   assert.equal(diskChecks,0);
 });
+test('use the structured import edition even when the answer sheet citation uses a different format',async()=>{
+  const {paper,row,note}=comparisonFixture();
+  const {id:oldId,revision,parents,created,updated,...original}=note;
+  original.sources=['최종표 원문 확인'];
+  original.answerComparison.edition={paperId:paper.id,subject:paper.subject,form:paper.form,contentHash:paper.contentHash};
+  const id=digest(new TextEncoder().encode(JSON.stringify([original,paper.id,paper.contentHash])));
+  const saved={...original,id,revision:id,parents,created,updated};
+  const [checked]=await compareReadingOriginals(paper,[row],[saved],()=>true,digest);
+  assert.equal(publishedReading(checked,[saved]).status,'개인 해설 · 원본 대조');
+  for(const changed of [{...paper,form:'가'},{...paper,contentHash:paper.answerHash}]){
+    const [held]=await compareReadingOriginals(changed,[row],[saved],()=>true,digest);
+    assert.equal(held,row);
+  }
+});
