@@ -13,10 +13,11 @@ const yearOf=value=>/^\d{4}$/.test(String(value||''))?String(value):'';
 export function yearInfo(paper,doc){
   const sources=[doc,paper].filter(Boolean);
   const dates=unique(sources.flatMap(s=>[s.date,s.examDate]).filter(validDay).map(d=>d.slice(0,4)));
-  const known=unique([...dates,...sources.flatMap(s=>[yearOf(s.heldYear),...labeledExamYears([s.filename,s.title].join(' '))])]);
-  const held=known.length===1&&!sources.some(s=>s.heldYearConflict)?known[0]:'',listed=yearOf(paper?.year)||yearOf(doc?.year);
+  const known=unique([...dates,...sources.flatMap(s=>[yearOf(s.heldYear),yearOf(s.originalYear),...labeledExamYears([s.filename,s.title].join(' '))])]);
+  const conflict=known.length>1||sources.some(s=>s.heldYearConflict);
+  const held=known.length===1&&!conflict?known[0]:'',listed=yearOf(paper?.year)||yearOf(doc?.year);
   const recruitment=unique(sources.map(s=>yearOf(identity(s).recruitmentYear)));
-  return {examYear:held||listed,held,listed,recruitment:recruitment.length===1?recruitment[0]:''};
+  return {examYear:held||listed,held,listed,recruitment:recruitment.length===1?recruitment[0]:'',...(conflict?{conflict:true}:{})};
 }
 export function collectionFilters(subject='행정법'){
   return {subject,book:'',themeIds:[],from:'',to:'',yearBasis:'examYear',exams:[],source:'all',query:'',

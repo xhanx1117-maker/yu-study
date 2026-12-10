@@ -32,6 +32,8 @@ try{
       saveGrade(s,d,d.session,[2,3],{finish:true,edits:{2:{state:'오답',choice:3,reason:'시간 부족',note:''}}});for(const q of s.questions)q.theme='policy';
       for(const ev of s.events)ev.date=old;
       s.targetExam={name:'일반행정 연습 일정',day:studyDay(new Date(Date.now()+38*86400000))};
+      s.inventoryScope={subject:'행정학',from:2012,to:2017,exams:['국가직 9급']};
+      s.inventoryMarks=Object.fromEntries([2013,2016].map(y=>[JSON.stringify(['행정학',String(y),'국가직 9급']),'미등록']));
       s.studyNotes=[{id:'note-2',revision:'note-2',parents:[],created:at,updated:at,kind:'explanation',origin:'사용자',verified:true,questionIds:[p.id+'-Q2'],officialIds:[p.id+'-Q2'],subjects:[p.subject],title:'정책효과와 비교 조건',body:'두 시점의 측정 기준을 먼저 맞추고, 같은 기간에 결과에 영향을 준 외부 변화를 확인합니다.',sources:['사용자가 작성한 연습 자료'],options:[{number:1,ox:'O',reason:'같은 기준으로 측정했는지 확인합니다.'},{number:2,ox:'X',reason:'측정값이 있어야 변화를 비교할 수 있습니다.'},{number:3,ox:'X',reason:'환경 변화가 결과에 영향을 줄 수 있습니다.'},{number:4,ox:'X',reason:'정책의 시행과 측정 시점을 대조합니다.'}],asOf:studyDay(new Date())},
       {id:'card',revision:'card',parents:[],created:old,updated:old,kind:'conceptCard',origin:'사용자',questionIds:[],officialIds:[],subjects:[p.subject],title:'내적 타당성',body:'관찰된 변화의 원인을 정책에 귀속할 수 있는 정도',sources:[]}];
     },[[p.pdfHash,new Blob([Uint8Array.from(pdf)],{type:'application/pdf'})],[p.contentHash,new Blob([JSON.stringify(questions)],{type:'application/json'})]]);
@@ -41,6 +43,16 @@ try{
   const home=async id=>{await nav(0);await page.locator('#'+id).click()};
   const close=async()=>{if(await page.locator('#modal[open]').isVisible())await page.getByRole('button',{name:'닫기',exact:true}).click()};
   const saved=async(page,file)=>{const event=page.waitForEvent('download');await page.locator(file).click();return await event};
+  await nav(1);await page.locator('.library-management > summary').click();await page.locator('#inventory').click();
+  await page.locator('#holding-sub').selectOption('행정법');await page.locator('#holding-sub').selectOption('행정학');
+  assert.deepEqual(await page.locator('.holdings-scroll tbody th').allTextContents(),['2017','2016','2015']);
+  const csv=await readFile(await (await saved(page,'#get-csv')).path(),'utf8');
+  assert.match(csv,/"2016","국가직 9급","미등록"/);assert.doesNotMatch(csv,/2013/);
+  const holdingsPreferences=await page.evaluate(async()=>{
+    const archive=await (await import('/proof-src/db.js')).state();
+    return [archive.inventoryScope.from,Object.keys(archive.inventoryMarks).length];
+  });
+  assert.deepEqual(holdingsPreferences,[2012,2]);await close();
   if(process.env.YU_READING_CAPTURE_DIR){
     const directory=process.env.YU_READING_CAPTURE_DIR;await mkdir(directory,{recursive:true});
     await nav(1);await page.locator('[data-resource="answers"]').first().click();
