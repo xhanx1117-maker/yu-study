@@ -40,9 +40,12 @@ try{
   await box.getByText('문항 해설 미등록',{exact:true}).waitFor();
   await box.locator('[data-paper]').click();await page.getByText('1 / 2쪽',{exact:true}).waitFor();
   await page.locator('[data-next]').click();await page.getByText('2 / 2쪽',{exact:true}).waitFor();
-  await page.locator('[data-print]').click();await page.waitForFunction(()=>document.querySelector('[data-print-pages]')?.disabled===false);
-  await page.evaluate(()=>{document.querySelector('iframe[title="인쇄용 원본 페이지"]').contentWindow.print=()=>{}});
-  await page.locator('[data-print-pages]').click();await page.getByText('인쇄를 요청했습니다.').waitFor();
+  await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false}));
+  await page.locator('[data-print]').click();
+  const downloading=page.waitForEvent('download');
+  await page.getByRole('button',{name:'PDF 저장 후 인쇄',exact:true}).click();
+  assert.match((await downloading).suggestedFilename(),/\.pdf$/i);
+  await page.waitForFunction(async()=>(await (await import('/proof-src/db.js')).state()).outputLog?.at(-1)?.method==='pdf-export');
   await page.getByRole('button',{name:'닫기',exact:true}).click();await box.locator('[data-grade]').click();
   await page.locator('[data-serial="2"]').click();
   page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();await page.locator('#sheet-score').filter({hasText:'50점'}).waitFor();

@@ -26,30 +26,25 @@ try{
     document.body.innerHTML='<main id="app"></main><p id="notice" hidden></p><dialog id="modal"><div class="modal-backdrop"></div><div class="modal-panel"><form method="dialog"><button>닫기</button></form><section></section></div></dialog>';
     await reader(id,()=>true,undefined,await state(),()=>{});
   },source);
-  await page.locator('#print-original').click();
-  await page.waitForFunction(()=>document.querySelector('[data-print-pages]')?.disabled===false||
-    document.querySelector('#modal [role="status"]')?.textContent.includes('실패')||document.querySelector('#notice')?.getAttribute('role')==='alert');
-  assert.ok(await page.locator('[data-print-pages]').isEnabled(),await page.locator('#modal').innerText());
-  const printable=await page.evaluate(()=>{
-    const win=document.querySelector('iframe').contentWindow,doc=win.document;
-    win.print=()=>{window.printRequested=true};
-    return [...doc.querySelectorAll('section')].map(p=>[p.className,p.firstChild.naturalWidth,p.firstChild.naturalHeight]);
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,'canShare',{configurable:true,value:({files})=>files?.[0]?.type==='application/pdf'});
+    Object.defineProperty(navigator,'share',{configurable:true,value:async({files})=>{
+      window.shareCalls=(window.shareCalls||0)+1;
+      if(!window.allowShare)throw new DOMException('cancelled','AbortError');
+      window.pdfShared=[...new Uint8Array(await files[0].arrayBuffer())];
+    }});
   });
-  assert.equal(printable.length,2);assert.ok(printable[0][1]<printable[0][2]);
-  assert.equal(printable[1][0],'wide');assert.ok(printable[1][1]>printable[1][2]);
-  if(engine===chromium){
-    const copy=await context.newPage();await copy.goto(page.url());
-    const markup=await page.locator('iframe').evaluate(el=>el.contentDocument.documentElement.outerHTML);
-    await copy.setContent(markup);await copy.locator('img').evaluateAll(images=>Promise.all(images.map(i=>i.decode())));
-    const result=await PDFDocument.load(await copy.pdf({preferCSSPageSize:true,printBackground:true}));
-    assert.equal(result.getPageCount(),2);
-    const [first,second]=result.getPages();assert.ok(first.getHeight()>first.getWidth());assert.ok(second.getHeight()<second.getWidth());
-    await copy.close();
-  }
-  await page.locator('[data-print-pages]').click();
-  await page.waitForFunction(async()=>window.printRequested&&(await (await import('/proof-src/db.js')).state()).outputLog?.at(-1)?.method==='print-request');
+  await page.locator('#print-original').click();
+  const share=page.locator('[data-print-pages]');
+  if(!await page.evaluate(()=>window.shareCalls))await share.click();
+  await page.getByText('공유가 취소되었습니다.').waitFor();
+  assert.equal(await page.evaluate(async()=>(await (await import('/proof-src/db.js')).state()).outputLog?.length||0),0);
+  await page.evaluate(()=>{window.allowShare=true});
+  await share.click();
+  await page.waitForFunction(async()=>(await (await import('/proof-src/db.js')).state()).outputLog?.at(-1)?.method==='pdf-share');
+  assert.deepEqual(await page.evaluate(()=>window.pdfShared),source);
+  assert.equal(await page.locator('#modal iframe').count(),0);
   await page.locator('dialog form button').click();
-  await page.waitForFunction(()=>!document.querySelector('iframe'));
   const confirm=async()=>{
     page.once('dialog',d=>d.accept());await page.locator('#finish-grade').click();
     await page.waitForFunction(()=>!document.querySelector('#finish-grade').closest('details').inert&&document.querySelector('#notice').textContent.includes('채점을 완료'));

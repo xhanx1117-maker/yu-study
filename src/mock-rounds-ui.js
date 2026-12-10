@@ -1,3 +1,4 @@
+import {printOriginal} from './original-print.js';
 import {state,get,hash,entries} from './db.js';
 import {esc,guard,modal} from './ui.js';
 import {resourcesFor} from './resource-store.js';
@@ -88,9 +89,7 @@ async function sheetPreview(round){
   panel.querySelector('[data-prev]').onclick=guard(async()=>{page--;await draw()});
   panel.querySelector('[data-next]').onclick=guard(async()=>{page++;await draw()});
   panel.querySelector('[data-print]').onclick=guard(async()=>{
-    const {printOriginal}=await import('./original-print.js'),copy=await openPdf(blob);
-    try{await printOriginal({title:round.title,count:round.count},blob,copy,null,{subjects:round.subjects,refs:round.sheet.refs})}
-    finally{await copy.destroy()}
+    return printOriginal({title:round.title,count:round.count},blob,null,{subjects:round.subjects,refs:round.sheet.refs});
   });
   await draw();
 }

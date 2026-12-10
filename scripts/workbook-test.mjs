@@ -123,10 +123,21 @@ try{
       window.finishTestEncode=()=>encode.apply(this,args);
     };
   });
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
+    Object.defineProperty(navigator,'share',{configurable:true,value:async({files})=>{
+      window.workbookShareType=files[0].type;
+      throw new DOMException('blocked','NotAllowedError');
+    }});
+  });
   await click('make-proof');await page.waitForFunction(()=>typeof window.finishTestEncode==='function');
   await tapBackdrop();await page.keyboard.press('Escape');
   assert.equal(await page.locator('#modal section').getAttribute('aria-busy'),'true');
   await page.evaluate(()=>window.finishTestEncode());await page.locator('#pdfsave').waitFor();
+  await click('pdfshare');
+  await page.getByText('공유 메뉴를 열 수 없습니다.',{exact:false}).waitFor();
+  assert.equal(await page.evaluate(()=>window.workbookShareType),'application/pdf');
+  assert.ok(await page.locator('#pdfsave').isEnabled());
   await page.waitForFunction(()=>document.querySelector('#modal section')?.getAttribute('aria-busy')==='false');
   await close();
   for(const [subject,n] of [['국어',2],['영어',1],['행정법',8],['행정학',1]])assert.equal(await page.locator('[data-subject="'+subject+'"] b').textContent(),String(n));

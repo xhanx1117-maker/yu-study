@@ -1,7 +1,7 @@
 import {materialKind} from './materials.js';
 import {change} from './db.js';
 import {logOutput} from './output-log.js';
-import {download} from './backup.js';
+import {bindPdfPrint} from './pdf-print-actions.js';
 import {$,esc,on,modal,notice,markModalSaved} from './ui.js';
 import {orders,sortRows} from './notebook-model.js';
 import {printSettings,layouts} from './workbook-layout.js';
@@ -150,7 +150,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       proof=await openPdf(file);if(signal.aborted){discard();return}
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result').innerHTML='<div class="row"><button id="proof-prev">이전 쪽</button><span id="proof-page"></span><button id="proof-next">다음 쪽</button></div>'+
-        '<div id="proof-canvas" class="proof"></div><div class="row"><button id="pdfsave" class="primary">PDF 파일 저장</button><button id="pdfshare">공유</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>';
+        '<div id="proof-canvas" class="proof"></div><div class="row"><button id="pdfsave" class="primary">PDF 파일 저장</button><button id="pdfshare">공유</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div><p id="pdf-print-status" role="status"></p>';
       let keeping;
       async function keepForGrading(){
         if(!keeping){
@@ -167,7 +167,10 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         const ids=book.questionOrder.flatMap(q=>{const p=r.paperFor(docs.get(q.doc));return [q.doc+'#'+q.number,...(p?[p.id+'-Q'+q.number]:[])]});
         await logOutput('문제지',book.questionOrder.length,book.questionOrder.map(q=>docs.get(q.doc)?.subject),ids,{title:file.name.replace(/\.pdf$/i,'')});
       };
-      $('#pdfpreview').href=url;on('pdfsave',async()=>{download(file,file.name);await log()});on('pdfshare',async()=>{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else download(file,file.name);await log()});
+      $('#pdfpreview').href=url;
+      const actions=bindPdfPrint(file,$('#pdfshare'),$('#pdf-print-status'),log);
+      on('pdfshare',actions.start);
+      on('pdfsave',actions.savePdf);
       if(keepOnOutput)$('#pdfpreview').addEventListener('click',()=>keepForGrading().catch(error=>notice(error.message,'error')));
       if(saveSettings){
         $('#proof-result .row:last-child',section).insertAdjacentHTML('beforeend','<button id="proof-keep">재출력·채점용으로 보관</button><button id="proof-key">정답표 PDF</button><button id="proof-notes">문항·선지 해설 PDF</button>');

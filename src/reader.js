@@ -74,7 +74,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  if(isPaper){
    const reading=app.querySelector('.workspace-tabs [data-resource="notes"]');
    reading.insertAdjacentHTML('afterend',action('print-original','인쇄'));
-   on('print-original',()=>printOriginal(d,blob,pdf,lifetime.signal));
+   on('print-original',()=>printOriginal(d,blob,lifetime.signal));
  }
  const column=app.querySelector('.workspace > div:last-child');
  if(!isPaper)column.innerHTML='<p class="box">'+esc(materialKind(d)==='정답지'?answerLabel(d):d.type)+'</p>'+(questionNumber?'<p>'+questionNumber+'번 · 페이지를 직접 선택하거나 문항 번호를 찾으세요.</p><button id="find-number">'+questionNumber+'번 위치 찾기</button><div id="number-hits" role="status"></div>':'');
