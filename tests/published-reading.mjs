@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {publishedEdition,bindReadingEvidence,publishedReading,answerEvidenceForDisplay} from '../src/published-reading.js';
+import {createHash} from 'node:crypto';
+import {publishedEdition,bindReadingEvidence,publishedReading,answerEvidenceForDisplay,compareReadingOriginals} from '../src/published-reading.js';
 import {printedReadingEditions} from '../src/published-reading-catalog.js';
 import {displayedAnswer,explanationBlocks} from '../src/explanation-presentation.js';
 
@@ -43,4 +44,50 @@ test('require matching booklet, bytes, note, answer and question identity',()=>{
   for(const change of [{answerConflict:true},{crosscheck:'불일치'},{warnings:[]},{source:'사이트'},{id:'다른 문항'},{status:'가답안'}]){
     const raw={...row,...change};bindReadingEvidence(edition,[raw]);assert.equal(publishedReading(raw,[note]),raw);
   }
+});
+
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+function comparisonFixture(inline=false){
+  const paper={id:'sample',year:'2025',sourceExam:'모의 시험',subject:'국어',form:'나',
+    pdfHash:digest('paper'),answerHash:digest('key'),contentHash:digest('rows')};
+  const row={id:'sample-Q1',number:1,status:'검토 필요',source:'정답표',answer:'2',
+    warnings:inline?['FEW_CHOICES','ANSWER_RANGE']:['NO_EMPHASIS'],
+    parts:inline?['① 하나 ② 둘 ③ 셋 ④ 넷 ⑤ 다섯','보기','','','','','','']:['','보기','','하나','둘','셋','넷','다섯']};
+  const note={kind:'explanation',personalExplanation:true,questionIds:[row.id],officialIds:[row.id],subjects:[paper.subject],
+    checkedAt:'2026-01-03',answer:row.answer,sourceFileHash:paper.pdfHash,sources:['2025 모의 시험 국어 나책형 1번 정답표'],
+    originalRegions:[{page:1,x:0,y:0,w:0.5,h:0.25}],options:[1,2,3,4,5].map(number=>({number,ox:number===2?'O':'X',reason:'선지 근거'})),
+    answerComparison:{sourceFileHash:paper.pdfHash,answerPdfHash:paper.answerHash,checkedAt:'2026-01-03'}};
+  const id=digest(new TextEncoder().encode(JSON.stringify([note,paper.id,paper.contentHash])));
+  return {paper,row,note:{...note,id,revision:id,parents:[],created:'2026-01-03T03:10:00Z',updated:'2026-01-03T03:10:00Z'}};
+}
+test('show a restored hash-bound five-choice note as a personal comparison and preserve the bank status',async()=>{
+  for(const inline of [false,true]){
+    const {paper,row,note}=comparisonFixture(inline);
+    const [prepared]=await compareReadingOriginals(paper,[row],()=>[note],()=>true,digest);
+    const result=publishedReading(prepared,[note]);
+    assert.equal(result.status,'개인 해설 · 원본 대조');
+    assert.equal(answerEvidenceForDisplay(result).kind,'personal-original');
+    assert.deepEqual(result.warnings,row.warnings);
+    assert.equal(row.status,'검토 필요');
+    assert.equal(publishedReading(prepared,[note,{answer:'1'}]).status,'검토 필요');
+    assert.equal(publishedReading(prepared,[{...note,hiddenAt:'2026-01-04'}]).status,'검토 필요');
+  }
+});
+test('hold a changed source, form, comparison, order, comparison date, note content, or unconfirmed key',async()=>{
+  const {paper,row,note}=comparisonFixture();
+  const unaltered=async(p,r,n,valid=true)=>{
+    const [prepared]=await compareReadingOriginals(p,[r],[n],()=>valid,digest);
+    assert.equal(publishedReading(prepared,[n]).status,r.status);
+  };
+  for(const change of [{form:'다'},{year:'2014'},{pdfHash:paper.answerHash},{contentHash:digest('changed')},{subject:'영어'}])
+    await unaltered({...paper,...change},row,note);
+  for(const change of [{parts:['','보기','','가','','다']},{warnings:['OTHER']},{crosscheck:'불일치'},{answerConflict:true},{source:'가답안'}])
+    await unaltered(paper,{...row,...change},note);
+  for(const change of [{originalRegions:[]},{checkedAt:'2025-01-03'},{options:note.options.slice(1)},{editedByUser:true},
+    {title:'변경된 원고'},{officialIds:[]},{answerComparison:{...note.answerComparison,sourceFileHash:paper.answerHash}}])
+    await unaltered(paper,row,{...note,...change});
+  await unaltered(paper,row,note,false);
+  let diskChecks=0;
+  assert.deepEqual(await compareReadingOriginals(paper,[row],[],()=>{diskChecks++;return true},digest),[row]);
+  assert.equal(diskChecks,0);
 });

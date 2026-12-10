@@ -6,6 +6,12 @@ import {extractCommentary} from '../src/explanation-pdf.js';
 import {parseResponse} from '../src/study-exchange.js';
 
 const doc=(id,year,extras={})=>({id,hash:id,title:year+' 국가직 9급',exam:'국가직',grade:'9급',type:'기출문제지',subject:'행정법',count:20,year,heldYear:year,...extras});
+test('a reordered fifth choice still identifies the same complete question',()=>{
+  const head=['같은 지문','같은 발문','보기'],choices=['하나','둘','셋','넷','다섯'];
+  const signature=list=>recommendationQuestion('행정법',{parts:[...head,...list]}).content;
+  assert.equal(signature(choices),signature([...choices].reverse()));
+  assert.notEqual(signature(choices),signature([...choices.slice(0,4),'다른 다섯째 선지']));
+});
 test('same-subject recommendation respects actual files, sitting, completion and scope',()=>{
   const from=doc('from',2026),older=doc('older',2025),peer=doc('peer',2025,{form:'나'}),fresh=doc('fresh',2024);
   const docs=[from,older,peer,fresh,doc('other',2023,{subject:'영어'}),doc('higher',2022,{grade:'7급'}),doc('military',2020,{exam:'군무원',title:'2020 군무원 9급'}),doc('missing',2021),doc('trash',2020,{deleted:true})];
@@ -24,6 +30,18 @@ test('official sitting IDs keep separate examinations in the same year and colla
   const index={paperFor:d=>({examId:d===additional?'additional':d===from?'current':'regular'}),notesFor:()=>new Map()};
   const result=nextPapers({},from,docs,new Set(docs.map(d=>d.hash)),index);
   assert.equal(result.length,2);assert.ok(result.some(r=>r.d===additional));
+});
+test('separate final-key editions under one catalog exam ID keep separate completions and exclusions',()=>{
+  const source=doc('current',2026),docs=[source,...['A','B','C','D'].map(form=>doc(form,2025,{form}))];
+  const index={paperFor:d=>d===source?{examId:'now'}:{id:d.id,examId:'shared',answerHash:['A','C'].includes(d.form)?'first-key':'second-key'},notesFor:()=>new Map()};
+  const files=new Set(docs.map(d=>d.hash)),state={sessions:[]};
+  const rank=()=>nextPapers(state,source,docs,files,index);
+  const both=rank();assert.equal(both.length,2);
+  const first=both.find(row=>row.d.form==='A'||row.d.form==='C');
+  setNextPreference(state,{...first,subject:source.subject,title:first.d.title},'skip');
+  assert.equal(rank().length,1);assert.ok(['B','D'].includes(rank()[0].d.form));
+  state.nextPaperPreferences=[];state.sessions=[{doc:'A',date:'2025-12-01',grading:{confirmed:true,wrong:[]}}];
+  assert.equal(rank().length,1);assert.ok(['B','D'].includes(rank()[0].d.form));
 });
 test('personal exclusions follow a sitting across forms and later official links, without grading',()=>{
   const source=doc('from',2026),a=doc('a',2025),b=doc('b',2025,{form:'나'}),c=doc('c',2024);

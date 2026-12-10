@@ -15,6 +15,20 @@ test('add-only supplements retain their review date and reject inconsistent date
   assert.throws(()=>packageItems({...batch,asOf:comparisonDate}));
   assert.throws(()=>boundExplanation({...item,checkedAt:'2026-12-01'},source));
 });
+test('an underline blank requires the printed region, exact source and final key before import',()=>{
+  const parts=['정의','밑줄 친 부분에 들어갈 단어는?','','첫째','둘째','셋째','넷째'];
+  const s={...source,parts,answerSource:'정답표',sourceFileHash:'c'.repeat(64),answerPdfHash:'d'.repeat(64),
+    answerStatus:'검토 필요',warnings:['NO_EMPHASIS'],hasMatchedOriginals:true};
+  const n={...row,sourceParts:parts,sourceFileHash:s.sourceFileHash,answerPdfHash:s.answerPdfHash,
+    onlyIfMissing:true,originalReviewed:true,answerReviewed:true,originalRegions:[{page:1,x:0,y:0,w:1,h:.3}],
+    options:parts.slice(3).map((text,i)=>({number:i+1,ox:i===1?'O':'X',reason:text+' 근거'}))};
+  assert.ok(boundExplanation(n,s).answerComparison);
+  for(const patch of [{originalRegions:[]},{onlyIfMissing:false},{originalReviewed:false},{answerPdfHash:'e'.repeat(64)}]){
+    assert.throws(()=>boundExplanation({...n,...patch},s));
+  }
+  assert.throws(()=>boundExplanation(n,{...s,hasMatchedOriginals:false}));
+  assert.throws(()=>boundExplanation(n,{...s,warnings:['NO_EMPHASIS','NO_STEM']}));
+});
 
 test('personal replacement binds the original, key, all choices and fixed comparison date',()=>{
   assert.equal(packageItems({format:'yu-study-personal-explanations',version:1,items:[row],asOf:comparisonDate}).length,1);

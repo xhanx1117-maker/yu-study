@@ -11,6 +11,7 @@ import {materialIndex,materialKind} from './materials.js';
 import {publicSolution} from './public-solutions.js';
 import {explanationBlocks} from './explanation-presentation.js';
 import {sourceHtml} from './question-markup.js';
+import {readingBookletRows} from './reading-booklet.js';
 import {linkedCardGroup} from './library-card.js';
 import {bookletLabel} from './exam-identity.js';
 import {paperDisplayTitle} from './library-labels.js';
@@ -56,9 +57,10 @@ export async function showResource(d,mode,open,initial=0){
   }
   let dataError='';
   const keyHash=p?.answerHash||supplementaryKeyHash(p);
-  const [rows,external,keyFile]=await Promise.all([p?bankQuestions(p).catch(error=>{dataError=error.message;return []}):[],!p&&d.externalRegions?get('meta','auto-regions:'+d.id+':'+d.hash):null,
+  const [rows,external,keyFile]=await Promise.all([p?bankQuestions(p,{verifyReading:true,notes:s.studyNotes}).catch(error=>{dataError=error.message;return []}):[],!p&&d.externalRegions?get('meta','auto-regions:'+d.id+':'+d.hash):null,
     keyHash?transaction(['files'],'readonly',({files},read,done)=>read(files.getKey(keyHash),done)):null]);
-  const byNum=new Map(rows.map(q=>[q.number,q]));
+  const byNum=new Map(readingBookletRows(rows).map(q=>[q.number,q]));
+  const rawByNum=new Map(rows.map(q=>[q.number,q]));
   const material=materialIndex([...s.documents,...index.virtual]),group=linkedCardGroup(d,index,material);
   const mapped=rows.length===(p?.count||d.count)&&rows.every(q=>q.answer)?new Map():await localAnswers(d,group).catch(()=>new Map());
   const printed=p?null:await printedAnswerTable(d,group).catch(()=>null);
@@ -88,7 +90,7 @@ export async function showResource(d,mode,open,initial=0){
     const crop=local?.regions?.length?local:detected?.regions?.length?detected:local?.text?local:detected;
     const tag=q&&tags.get(q.id),theme=themeList.get(tag?.theme||local?.theme);
     const labels=[theme&&[theme.number,theme.title].filter(Boolean).join(' '),tag?.concept,tag?.difficulty].filter(Boolean);
-    const answer=questionAnswer(q,mapped.get(number),manualAnswers.get(number),d.generatedItem,items);
+    const answer=questionAnswer(rawByNum.get(number),mapped.get(number),manualAnswers.get(number),d.generatedItem,items);
     return {number,q,items,local,crop,labels,answer};
   });
   const caption=[p?.date,d.schedule,p?.section,p?.agency,bookletLabel(form)].filter(Boolean).join(' · ');
@@ -108,19 +110,23 @@ export async function showResource(d,mode,open,initial=0){
       '<div><small>'+n+'번</small><strong>'+esc(value.split(',').map(v=>'①②③④⑤'[Number(v)-1]).join('·'))+'</strong></div>').join('')+
     '</div></section>':'';
   const manuscriptLabel='제작 시 대조한 출제 당시 정답';
+  const originalLabel='개인 해설 · 원본 대조';
   const manuscriptLegend=questionRows.some(r=>r.answer.status===manuscriptLabel)?
     '<p class="section-meta">대조 · 해설을 만들 때 확인한 출제 당시 정답</p>':'';
+  const originalLegend=questionRows.some(r=>r.answer.status===originalLabel)?
+    '<p class="section-meta">원본 · 개인 해설 작성 시 시험지와 최종정답표를 대조한 문항</p>':'';
   body.innerHTML=(dataError?'<p role="status">문항 데이터 확인 필요 · '+esc(dataError)+'</p>':'')+
     (checkHint?'<p class="sub">정답 연결 확인 · '+esc(checkHint)+'</p>'+candidateList:'')+
     printedGrid+(printed?'<details><summary>기존 자료실 번호와 정답</summary>':'')+
-    '<h3>'+(printed?'자료실 번호':'정답표')+'</h3>'+manuscriptLegend+'<div class="answer-grid resource-key">'+questionRows.map(({number,answer})=>{
+    '<h3>'+(printed?'자료실 번호':'정답표')+'</h3>'+manuscriptLegend+originalLegend+'<div class="answer-grid resource-key">'+questionRows.map(({number,answer})=>{
       const label=answer.status||'미확보',value=String(answer.answer||'');
       const final=['공개 정답','공식 최종 정답'].includes(label);
       const symbol=value.normalize('NFKC').replace(/[1-9]/g,n=>'①②③④⑤⑥⑦⑧⑨'[Number(n)-1]);
       // Preserve nonnumeric published decisions, including a voided question.
       const display=/^[1-9,·/및와과+\s]+$/u.test(value.normalize('NFKC'))?symbol:value;
-      return '<button data-number="'+number+'" data-key-grade="'+(final?'final':'other')+'" aria-label="'+esc(number+'번 · '+label+' · '+(value||'—'))+'"><small>'+number+'번</small><strong>'+esc(display||'—')+'</strong>'+
-        (final?'':'<span>'+esc(label===manuscriptLabel?'대조':label)+'</span>')+'</button>';
+      const compact=label===manuscriptLabel?'대조':label===originalLabel?'원본':label;
+      return '<button data-number="'+number+'" data-key-grade="'+(final?'final':label===originalLabel?'compared':'other')+'" aria-label="'+esc(number+'번 · '+label+' · '+(value||'—'))+'"><small>'+number+'번</small><strong>'+esc(display||'—')+'</strong>'+
+        (final?'':'<span>'+esc(compact)+'</span>')+'</button>';
     }).join('')+'</div>'+(printed?'</details>':'')+'<details class="resource-originals"><summary>원본·출처 및 인쇄</summary>'+
     '<div class="row"><button id="res-print">정답표 A4 PDF</button>'+
     (readable.size?'<button id="res-print-notes">해설집 A4 PDF</button>':'')+fileButtons+solutionFiles+
@@ -205,7 +211,15 @@ function bindReadingPosition(panel,select){
   // offsetTop and scrollTop share the panel's unscaled layout coordinates,
   // including while WebKit animates the first frame of the dialog.
   const inset=()=>parseFloat(getComputedStyle(scroller).paddingTop)+nav.offsetHeight+4;
+  let target=null,settling=0;
+  function align(){
+    if(!target||!panel.isConnected)return;
+    scroller.scrollTop=target.offsetTop-inset();
+    select.value=target.dataset.readingNumber;
+  }
+  function release(){cancelAnimationFrame(settling);settling=0;target=null}
   function mark(){
+    if(target){align();return}
     // Locate the last heading above the sticky number chooser. No question is re-rendered while scrolling.
     let lo=0,hi=sections.length;
     // The heading has top padding; a few pixels of font/layout settling still
@@ -218,7 +232,7 @@ function bindReadingPosition(panel,select){
     }
     select.value=String(Math.max(1,lo));
   }
-  const cleanup=()=>{control.abort();size.disconnect();replacement.disconnect()};
+  const cleanup=()=>{release();control.abort();size.disconnect();replacement.disconnect()};
   const size=new ResizeObserver(()=>{
     const tail=Math.max(0,scroller.clientHeight-inset());
     panel.style.setProperty('--reading-last-height',tail+'px');mark();
@@ -228,12 +242,15 @@ function bindReadingPosition(panel,select){
   size.observe(scroller);size.observe(nav);
   dialog.addEventListener('close',cleanup,{signal:control.signal});
   scroller.addEventListener('scroll',mark,{passive:true,signal:control.signal});
+  for(const event of ['wheel','touchstart','pointerdown','keydown'])scroller.addEventListener(event,release,{passive:true,signal:control.signal});
   function goTo(number){
     const current=sections[number-1];
     if(!current)return;
     panel.style.setProperty('--reading-last-height',Math.max(0,scroller.clientHeight-inset())+'px');
-    select.value=String(number);
-    scroller.scrollTop=current.offsetTop-inset();
+    release();target=current;align();
+    // WebKit may size the dialog after showModal and the first ResizeObserver delivery.
+    // Keep a direct jump aligned through that layout, then resume scroll tracking.
+    settling=requestAnimationFrame(()=>{align();settling=requestAnimationFrame(()=>{align();release()})});
   }
   select.onchange=()=>goTo(Number(select.value));
   return goTo;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,webkit} from 'playwright';
-import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
+import {PDFDocument,PDFName,StandardFonts,rgb} from 'pdf-lib';
 import {testServer} from './test-server.mjs';
 
 // With an explicit local input, the PDF stays in the isolated browser profile.
@@ -153,5 +153,22 @@ try{
       await page.goto('http://127.0.0.1:'+server.address().port+'/yu-study/proof.html');
     }
     console.log(JSON.stringify({subject:job.subject,pages:result.placements.length,questions:job.numbers.length,bytes:bytes.length,ms:result.elapsed,formats:result.formats}));
+  }
+  if(!input){
+    const bytes=await page.evaluate(async()=>{
+      const {handout}=await import('/proof-src/handout.js');
+      const {state}=await import('/proof-src/db.js');
+      const sourceFileHash=(await state()).documents[0].hash;
+      const file=await handout('Handout',[
+        {heading:'First question',lines:Array(22).fill('One line')},
+        {heading:'Second question',original:{sourceFileHash,originalRegions:[{page:1,x:0,y:0,w:1,h:1}]},lines:[]}
+      ]);
+      return Array.from(new Uint8Array(await file.arrayBuffer()));
+    });
+    const handout=await PDFDocument.load(Uint8Array.from(bytes));
+    // The title, question headings and body lines each render as one image.
+    // The second question's heading and full-height source must share page 2.
+    const images=handout.getPages().map(p=>p.node.Resources().lookup(PDFName.of('XObject')).keys().length);
+    assert.deepEqual(images,[24,3],'keep the question heading with the original crop');
   }
 }finally{await context?.close();server.close()}

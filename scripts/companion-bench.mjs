@@ -30,7 +30,7 @@ try{
       const pdf=new Blob([Uint8Array.from(atob(template),c=>c.charCodeAt(0))]),control={pause:false,signal:new AbortController().signal},noop=()=>{};
       async function* files(){
         for(let i=0;i<n;i++){const group=Math.floor(i/3),kind=['문제지','공식 최종 정답지','해설지'][i%3],subject=group%2?'행정학':'행정법';
-          const path=(2010+Math.floor(group/198))+'/국가직9급/제'+(1+group%99)+'회/'+subject+'_가_'+kind+'_'+String(i).padStart(4,'0')+'.pdf';
+          const path=(2015+Math.floor(group/198))+'/국가직9급/제'+(1+group%99)+'회/'+subject+'_가_'+kind+'_'+String(i).padStart(4,'0')+'.pdf';
           yield {path,blob:new Blob([pdf,'\n%'+i])};
         }
       }
@@ -47,7 +47,7 @@ try{
     metrics.startMs=await time(async()=>{await page.goto(url);await page.getByRole('heading',{name:'학습 서재'}).waitFor()});
     const nav=()=>page.locator('nav').getByRole('button',{name:'자료실',exact:true}).click();
     metrics.libraryMs=await time(async()=>{await nav();await page.locator('[data-card]').first().waitFor()});
-    assert.ok(await page.locator('[data-card]').count()<=48);
+    assert.equal(await page.locator('[data-card]').count(),Math.min(48,Math.ceil(n/3)));
     metrics.moreMs=await time(async()=>{await page.locator('[data-card-more]').first().click();await page.locator('#modal [data-save-paper]').waitFor()});
     await page.locator('#modal form button').click();
     metrics.subjectTabMs=await time(async()=>{await page.locator('[data-lib-sub="행정법"]').click();await page.locator('[data-lib-sub="행정법"][aria-pressed=true]').waitFor()});

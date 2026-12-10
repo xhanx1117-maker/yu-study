@@ -41,9 +41,9 @@ export function recommendationQuestion(subject,q){
   }
   // Distractors alone do not establish a question's main concept. Preserve the complete
   // passage and choices in the identity so a different scenario with the same stem is eligible.
-  const choices=parts.slice(3,7).map(v=>v.normalize('NFKC').replace(/\s+/gu,' ').trim());
-  const content=readable&&choices.filter(Boolean).length>=2?JSON.stringify([
-    ...parts.slice(0,3).map(v=>v.normalize('NFKC').replace(/\s+/gu,' ').trim()),choices.sort(),parts[7]||''
+  const choices=parts.slice(3).map(v=>v.normalize('NFKC').replace(/\s+/gu,' ').trim()).filter(Boolean);
+  const content=readable&&choices.length>=2?JSON.stringify([
+    ...parts.slice(0,3).map(v=>v.normalize('NFKC').replace(/\s+/gu,' ').trim()),choices.sort()
   ]):'';
   let challenge='';
   if(combination&&namedStatements.length>=2)challenge='서로 다른 개념의 진술을 각각 판정하는 조합형';
@@ -63,8 +63,21 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     map.get(key).add(exam);
   }
   const originals=[...byDoc.values()].filter(d=>d.subject===source.subject&&materialKind(d)==='문제지');
+  // Some catalogs reuse an exam ID for a regular sitting and a later recruitment.
+  // Preserve previous preference keys for unambiguous sittings. In a collision,
+  // distinguish the published final-key editions before applying a completion or skip.
+  const finalEditions=new Map();
+  for(const paper of [...(s.officialPapers||[]).filter(p=>p.subject===source.subject),...originals.map(d=>index.paperFor(d))]){
+    if(paper?.examId&&paper.answerHash)remember(finalEditions,paper.examId,paper.answerHash);
+  }
+  function officialSitting(d){
+    const p=index.paperFor(d);
+    if(!p?.examId)return null;
+    return finalEditions.get(p.examId)?.size>1?
+      JSON.stringify([p.examId,p.answerHash||p.id||d.hash||d.id]):p.examId;
+  }
   for(const d of originals){
-    const exam=index.paperFor(d)?.examId;
+    const exam=officialSitting(d);
     if(exam){remember(knownSittings,key(d),exam);if(d.hash)remember(knownFiles,d.hash,exam)}
     if(!d.hash)continue;
     const candidate=key(d),previous=fileScope.get(d.hash);
@@ -76,10 +89,10 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(identities.has(d.id))return identities.get(d.id);
     const hashIds=knownFiles.get(d.hash);
     const scope=hashIds?.size>1?key(d):fileScope.get(d.hash)||key(d),known=knownSittings.get(scope);
-    const exam=index.paperFor(d)?.examId||(hashIds?.size===1?[...hashIds][0]:null)||(known?.size===1?[...known][0]:null);
+    const exam=officialSitting(d)||(hashIds?.size===1?[...hashIds][0]:null)||(known?.size===1?[...known][0]:null);
     const id=exam?JSON.stringify(['시험',d.subject,exam]):JSON.stringify(['분류',d.subject,scope,known?.size>1?d.hash||d.id:'']);
     const keys=[id];
-    if(!known||known.size<=1)keys.push(JSON.stringify(['분류',d.subject,scope,'']));
+    if((!known||known.size<=1)&&!(finalEditions.get(index.paperFor(d)?.examId)?.size>1))keys.push(JSON.stringify(['분류',d.subject,scope,'']));
     if(d.hash&&(!hashIds||hashIds.size===1))keys.push(JSON.stringify(['파일',d.subject,d.hash]));
     const item={id,keys:[...new Set(keys)]};
     identities.set(d.id,item);return item;

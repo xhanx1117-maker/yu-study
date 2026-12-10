@@ -6,7 +6,7 @@ import {resourceIndex} from './study-resources.js';
 import {withPublishedAnswers} from './official-corrections.js';
 import {partitionEdition,restorePartition} from './official-law-partition.js';
 import {ratingTableEdition,ratingTableRows} from './official-rating-table.js';
-import {publishedEdition,bindReadingEvidence} from './published-reading.js';
+import {publishedEdition,bindReadingEvidence,compareReadingOriginals} from './published-reading.js';
 import {isNoticeEntry,matchesNoticeOriginal,validNoticeCatalog} from './official-notice.js';
 
 export async function importBank(file, progress = () => {}) {
@@ -70,7 +70,7 @@ export async function importBank(file, progress = () => {}) {
 }
 
 const questionCache=new Map();
-export async function bankQuestions(paper){
+export async function bankQuestions(paper,{verifyReading=false,notes}={}){
   const repair=partitionEdition(paper),rating=ratingTableEdition(paper);
   const reading=publishedEdition(paper);
   const key=paper.id+'|'+paper.contentHash+(repair||rating?'|printed':'')+(reading?'|reading':'');
@@ -99,7 +99,18 @@ export async function bankQuestions(paper){
   })();
   questionCache.set(key,entry);
   if(questionCache.size>24)questionCache.delete(questionCache.keys().next().value);
-  try{return await entry}catch(e){if(questionCache.get(key)===entry)questionCache.delete(key);throw e}
+  let rows;
+  try{rows=await entry}catch(e){if(questionCache.get(key)===entry)questionCache.delete(key);throw e}
+  if(!verifyReading)return rows;
+  const verifyFiles=async()=>{
+    const keys=[paper.contentHash,paper.pdfHash,paper.answerHash];
+    const matches=await Promise.all(keys.map(async key=>{
+      const blob=await get('files',key);
+      return Boolean(blob&&await digestBytes(await blob.arrayBuffer())===key);
+    }));
+    return matches.every(Boolean);
+  };
+  return compareReadingOriginals(paper,rows,notes??(async()=>(await state()).studyNotes),verifyFiles,digestBytes);
 }
 
 function linkOfficialAnswer(s,doc,paper){

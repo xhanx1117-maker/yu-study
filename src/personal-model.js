@@ -50,9 +50,12 @@ export function boundExplanation(item,source){
   if(source.answerConflict||/불일치|충돌/.test(source.crosscheck||''))throw Error('정답 자료 사이에 충돌이 있어 보류합니다.');
   const noAnswer=source.publishedNoAnswer===true&&source.answer==='정답없음'&&item.onlyIfMissing===true&&
     warnings.length===1&&warnings[0]==='ANSWER_FORMAT'&&item.originalRegions?.length>0;
+  const printedBlank=warnings.length===1&&warnings[0]==='NO_EMPHASIS'&&item.onlyIfMissing===true&&
+    item.originalRegions?.length>0&&/밑줄\s*친\s*부분에\s*들어갈/u.test(source.parts?.[1]||'')&&
+    source.parts.slice(3).filter(hasText).length===4;
   const checkedPdf=source.answerStatus==='검토 필요'&&source.answerSource==='정답표'&&item.answerReviewed===true&&
     item.originalReviewed===true&&source.hasMatchedOriginals===true&&item.answerPdfHash===source.answerPdfHash&&
-    item.sourceFileHash===source.sourceFileHash&&warnings.length&&(noAnswer||warnings.every(w=>['IMG_UNLINKED','FEW_CHOICES','ANSWER_RANGE'].includes(w)||
+    item.sourceFileHash===source.sourceFileHash&&warnings.length&&(noAnswer||printedBlank||warnings.every(w=>['IMG_UNLINKED','FEW_CHOICES','ANSWER_RANGE'].includes(w)||
       w==='PUA_TEXT'&&item.originalRegions?.length>0||w==='NO_STEM'&&reviewedSharedDirection(item,source)));
   if((!statuses.has(source.answerStatus)&&!checkedPdf)||!hasText(source.answer)||item.answer!==source.answer)throw Error('출제 당시 공식 확정 정답 대조 필요');
   if((item.asOf!==comparisonDate&&!datedSupplement(item))||!validDay(item.checkedAt)||!item.sources?.length)throw Error('비교 기준일·실제 확인일·출처 확인 필요');
@@ -90,6 +93,7 @@ export function boundExplanation(item,source){
     subjects:[item.subject],officialIds:source.officialId?[source.officialId]:[],verified:false,
     ...(item.originalRegions?{sourceFileHash:item.sourceFileHash,originalRegions:item.originalRegions.map(({page,x,y,w,h})=>({page,x,y,w,h}))}:{}),
     ...(checkedPdf?{answerComparison:{sourceFileHash:item.sourceFileHash,answerPdfHash:item.answerPdfHash,checkedAt:item.checkedAt,
+      ...(source.guard?.contentHash?{edition:{paperId:source.paperId,subject:source.subject,form:source.form,contentHash:source.guard.contentHash}}:{}),
       ...(warnings.includes('NO_STEM')?{sharedDirection:{...source.sharedDirection,keyPage:item.sharedDirection.keyPage,keyRow:item.sharedDirection.keyRow}}:{})}}:{})};
 }
 

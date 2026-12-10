@@ -13,7 +13,7 @@ import {bookletLabel} from './exam-identity.js';
 
 const profileCache=new Map();
 async function loadProfiles(p,key){
-  const slot='next-paper:question-profile:v1:'+key;
+  const slot='next-paper:question-profile:v2:'+key;
   const saved=await get('meta',slot);
   if(Array.isArray(saved)&&saved.length===p.available)return saved;
   const encoder=new TextEncoder();

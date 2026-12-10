@@ -24,7 +24,7 @@ export async function handout(title,entries){
   };
   let page=await header(),y=64,originalPdf,sourceKey;
   const bottom=A4.height-margin-14;
-  async function writeBlock(block){
+  async function writeBlock(block,keepAfter=0){
     const style=styles[block.kind]||styles.body;
     const {size,bold=false,indent=0,space=0}=style;
     if(y>64)y+=space;
@@ -42,14 +42,16 @@ export async function handout(title,entries){
     }
     const lines=wrapLines(block.text,width-indent,measure,size);
     for(const [i,line] of lines.entries()){
-      const keepNext=(block.kind==='label'||block.kind==='choice')&&i===lines.length-1;
-      if(y+size+5+(keepNext?16:0)>bottom){page=await header();y=64}
+      const nextHeight=i===lines.length-1?(keepAfter||(['label','choice'].includes(block.kind)?16:0)):0;
+      const lineHeight=size+(block.kind==='meta'?3.5:5.5);
+      if(y+lineHeight+nextHeight>bottom+.01){page=await header();y=64}
       await labelImage(pdf,page,line,margin+indent,y,size,width-indent,A4.height,bold,labelCanvas);
-      y+=size+(block.kind==='meta'?3.5:5.5);
+      y+=lineHeight;
     }
   }
-  async function drawOriginal(note){
-    if(!note?.originalRegions?.length)return;
+  async function drawHeadingAndOriginal(text,note){
+    const heading={kind:'heading',text};
+    if(!note?.originalRegions?.length)return writeBlock(heading);
     const [{get},{openPdf,paint}]=await Promise.all([import('./db.js'),import('./pdf.js')]);
     if(sourceKey!==note.sourceFileHash){
       if(originalPdf)await originalPdf.destroy();
@@ -58,10 +60,20 @@ export async function handout(title,entries){
       if(!file)throw Error('원문 지문·그림을 출력하려면 연결된 원본 문제지를 확인하세요.');
       originalPdf=await openPdf(file);sourceKey=note.sourceFileHash;
     }
-    for(const region of note.originalRegions){
+    const headingLine=styles.heading.size+5.5;
+    const headingHeight=wrapLines(text,width,measure,styles.heading.size).length*headingLine;
+    for(const [index,region] of note.originalRegions.entries()){
       const original=await originalPdf.getPage(region.page),view=original.getViewport({scale:1});
-      const w=view.width*region.w,h=view.height*region.h,scale=Math.min(1,width/w,(bottom-64)/h);
-      if(y+h*scale>bottom){page=await header();y=64}
+      const w=view.width*region.w,h=view.height*region.h;
+      const first=index===0,available=bottom-64;
+      // Keep the last heading line with even a full-height source crop.
+      const scale=Math.min(1,width/w,(available-(first&&headingHeight?headingLine:0))/h);
+      if(first){
+        const groupHeight=headingHeight+h*scale;
+        if(groupHeight<=available+.01&&y+groupHeight>bottom+.01){page=await header();y=64}
+        await writeBlock(heading,h*scale);
+      }
+      if(y+h*scale>bottom+.01){page=await header();y=64}
       const canvas=document.createElement('canvas');
       try{
         // Offscreen print renders must progress even when WebKit pauses display frames.
@@ -80,8 +92,7 @@ export async function handout(title,entries){
       // Give WebKit a rendering turn between questions during multi-page exports.
       await new Promise(resolve=>setTimeout(resolve,0));
       if(y>A4.height-margin-68){page=await header();y=64}
-      await writeBlock({kind:'heading',text:entry.heading});
-      await drawOriginal(entry.original);
+      await drawHeadingAndOriginal(entry.heading,entry.original);
       for(const line of entry.lines)if(line)await writeBlock(typeof line==='string'?{kind:'body',text:line}:line);
       y+=9;
     }

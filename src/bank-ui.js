@@ -30,7 +30,7 @@ export async function showRelated(box,p,question,openReader,active=()=>box.isCon
 }
 
 export async function showPaper(p,openReader,initialNumber) {
-  const [rows,archive]=await Promise.all([bankQuestions(p),state()]);
+  const [rows,archive]=await Promise.all([bankQuestions(p,{verifyReading:true}),state()]);
   const lookup=await resourcesFor(archive),doc=lookup.originalFor(p)||{...p,bankOnly:true},group=materialIndex(archive.documents).groupFor(doc.id);
   const dialog=modal('<h2>'+esc(p.title)+'</h2><p class="sub">'+esc(p.sourceExam)+' · '+esc(p.form||'미상')+
     '책형 · 수록 '+p.available+' / '+p.count+'문항</p><div class="row">'+
