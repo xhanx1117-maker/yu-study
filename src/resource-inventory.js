@@ -1,6 +1,6 @@
 import {bankQuestions} from './official-bank.js';
 import {linkedCardGroup} from './library-card.js';
-import {localAnswers,questionAnswer} from './reading-answers.js';
+import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {transaction} from './db.js';
 import {supplementaryKeyHash} from './official-supplement.js';
@@ -45,10 +45,13 @@ export async function deviceInventory(s,docs,index,materials,{active,progress}){
       if(bankRow?.warnings?.length)unresolved.push(n);
     }
     const hold=index.holds.get(d.id);
+    let printed;
+    if(!p)try{printed=await printedAnswerTable(d,group)}catch{issues.push('인쇄 원문 번호 정답표 확인 필요')}
     papers.push({id:d.id,bankId:p?.id||null,title:paperDisplayTitle(d),filename:d.filename||null,
       pdfHash:d.hash||null,bankPdfHash:p?.pdfHash||null,
       subject:d.subject,year:d.year,exam:d.exam,form:d.form,round:d.round,schedule:d.schedule,track:p?.track,
       count:total,countConfirmed:Boolean(p||d.countKnown||d.countLocked),answerNumbers:answer,reviewNumbers:review,
+      ...(printed?{printedAnswerNumbers:[...printed.numbers.keys()].sort((a,b)=>a-b),printedAnswerStatus:printed.status}:{}),
       explanationNumbers:readable,personalExplanationNumbers:personal,verdictNumbers:withOptions,bankWarningNumbers:unresolved,
       answerPdfIds:(group?.answers||[]).map(a=>a.id),bankAnswerPdf:fileKeys.has(p?.answerHash||supplementaryKeyHash(p)),
       solutionPdfIds:(group?.solutions||[]).map(a=>a.id),linkedDocumentIds:[...localIds],

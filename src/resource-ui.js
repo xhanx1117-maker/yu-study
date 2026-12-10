@@ -1,4 +1,4 @@
-import {localAnswers,questionAnswer} from './reading-answers.js';
+import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
 import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
 import {esc,modal,guard,notice} from './ui.js';
 import {state,get,transaction} from './db.js';
@@ -61,6 +61,7 @@ export async function showResource(d,mode,open,initial=0){
   const byNum=new Map(rows.map(q=>[q.number,q]));
   const material=materialIndex([...s.documents,...index.virtual]),group=linkedCardGroup(d,index,material);
   const mapped=rows.length===(p?.count||d.count)&&rows.every(q=>q.answer)?new Map():await localAnswers(d,group).catch(()=>new Map());
+  const printed=p?null:await printedAnswerTable(d,group).catch(()=>null);
   const held=index.holds.get(d.id),keyStatus=group?.status?.answers;
   const checkHint=held?.reason||(keyStatus?.needsReview||keyStatus?.state==='연결 해제'?[keyStatus.state,keyStatus.reason].filter(Boolean).join(' · '):'');
   const candidates=held?.candidates||[];
@@ -101,17 +102,26 @@ export async function showResource(d,mode,open,initial=0){
     ['정답 원본',p.finalSourceRecord],['시험일 공고',p.dateSourceUrl],['시행 기관',p.agencySourceUrl]
   ].filter(([,url])=>url).map(([label,url])=>'<p class="sub">'+esc(label+' · '+url)+'</p>').join(''):'';
   const solutionFiles=(group?.solutions||[]).map(key=>'<button data-linked-file="'+esc(key.id)+'">해설 원본 · '+esc(key.title)+'</button>').join('');
+  const printedGrid=printed?'<section aria-label="원문 번호 정답표"><h3>원문 번호 정답표</h3><p class="section-meta">'+
+    esc(printed.status+' · '+printed.first+'~'+printed.last+'번 · '+printed.numbers.size+'문항')+
+    '</p><div class="answer-grid printed-key">'+Array.from(printed.numbers).sort((a,b)=>a[0]-b[0]).map(([n,value])=>
+      '<div><small>'+n+'번</small><strong>'+esc(value.split(',').map(v=>'①②③④⑤'[Number(v)-1]).join('·'))+'</strong></div>').join('')+
+    '</div></section>':'';
+  const manuscriptLabel='제작 시 대조한 출제 당시 정답';
+  const manuscriptLegend=questionRows.some(r=>r.answer.status===manuscriptLabel)?
+    '<p class="section-meta">대조 · 해설을 만들 때 확인한 출제 당시 정답</p>':'';
   body.innerHTML=(dataError?'<p role="status">문항 데이터 확인 필요 · '+esc(dataError)+'</p>':'')+
     (checkHint?'<p class="sub">정답 연결 확인 · '+esc(checkHint)+'</p>'+candidateList:'')+
-    '<h3>정답표</h3><div class="answer-grid resource-key">'+questionRows.map(({number,answer})=>{
+    printedGrid+(printed?'<details><summary>기존 자료실 번호와 정답</summary>':'')+
+    '<h3>'+(printed?'자료실 번호':'정답표')+'</h3>'+manuscriptLegend+'<div class="answer-grid resource-key">'+questionRows.map(({number,answer})=>{
       const label=answer.status||'미확보',value=String(answer.answer||'');
       const final=['공개 정답','공식 최종 정답'].includes(label);
       const symbol=value.normalize('NFKC').replace(/[1-9]/g,n=>'①②③④⑤⑥⑦⑧⑨'[Number(n)-1]);
       // Preserve nonnumeric published decisions, including a voided question.
       const display=/^[1-9,·/및와과+\s]+$/u.test(value.normalize('NFKC'))?symbol:value;
       return '<button data-number="'+number+'" data-key-grade="'+(final?'final':'other')+'" aria-label="'+esc(number+'번 · '+label+' · '+(value||'—'))+'"><small>'+number+'번</small><strong>'+esc(display||'—')+'</strong>'+
-        (final?'':'<span>'+esc(label)+'</span>')+'</button>';
-    }).join('')+'</div><details class="resource-originals"><summary>원본·출처 및 인쇄</summary>'+
+        (final?'':'<span>'+esc(label===manuscriptLabel?'대조':label)+'</span>')+'</button>';
+    }).join('')+'</div>'+(printed?'</details>':'')+'<details class="resource-originals"><summary>원본·출처 및 인쇄</summary>'+
     '<div class="row"><button id="res-print">정답표 A4 PDF</button>'+
     (readable.size?'<button id="res-print-notes">해설집 A4 PDF</button>':'')+fileButtons+solutionFiles+
     (keyFile?'<button id="res-original">공식 정답 원본 PDF</button>':p?.officialEvidenceHash?'<button id="res-evidence">공식 정답 공고 원문 저장</button>':
@@ -162,6 +172,10 @@ export async function showResource(d,mode,open,initial=0){
       return download(evidence?new Blob([file],{type:'text/plain'}):file,title+(evidence?' 정답 공고 원문.txt':' 공식 정답.pdf'));
     }
     if(b.id==='res-print'){
+      if(printed){
+        const lines=[...printed.numbers].sort((a,b)=>a[0]-b[0]).map(([n,a])=>n+'번　'+a);
+        return printEntries([title,bookletLabel(form),'원문 번호 정답표'].filter(Boolean).join(' '),[{heading:printed.status,lines}],'정답표',lines.length,d.subject);
+      }
       const lines=questionRows.map(({number,answer})=>[number+'번',answer.answer||'—',answer.status||'미확보',answer.source].filter(Boolean).join('　'));
       if(p?.track==='psat-verbal')lines.unshift('정답 출처 · '+[p.answerSourceUrl,p.finalSourceUrl,p.finalSourceRecord].filter(Boolean).join(' · '));
       return printEntries([title,bookletLabel(form),'정답표'].filter(Boolean).join(' '),[{heading:caption,lines}],'정답표',available.length,d.subject);

@@ -67,7 +67,7 @@ try{
         assert.equal(await active.locator('.correct-number').textContent(),'1');
         assert.deepEqual(await page.locator('.option-verdict b').allTextContents(),['O','X','X','X']);
         const note=page.locator('.reading-note');
-        assert.deepEqual(await note.evaluate(el=>[getComputedStyle(el.querySelector('h3')).fontSize,getComputedStyle(el.querySelector('p')).fontSize,getComputedStyle(el.querySelector('.source-line')).fontSize]),['16px','15px','13px']);
+        assert.deepEqual(await note.evaluate(el=>[getComputedStyle(el.querySelector('h3')).fontSize,getComputedStyle(el.querySelector('p')).fontSize,getComputedStyle(el.querySelector('.source-line')).fontSize]),['17px','16px','13px']);
         assert.deepEqual(await note.locator('.option-source').allTextContents(),questions[1].parts.slice(3).filter(Boolean));
         const starts=await note.locator('.option-content').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().x));
         assert.ok(Math.max(...starts)-Math.min(...starts)<1);
@@ -77,7 +77,7 @@ try{
             line:style('.reading-options li+li').borderTopColor,body:style('.option-content p').fontSize};
         });
         assert.equal(new Set([appearance.yes,appearance.no,appearance.line]).size,3);
-        assert.equal(appearance.body,'14px');
+        assert.equal(appearance.body,'16px');
         assert.ok(await page.locator('.modal-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
         await page.screenshot({path:path.join(directory,'explanation-'+device+'-'+mode+'.png'),animations:'disabled'});
       }
@@ -89,6 +89,12 @@ try{
     await page.setViewportSize({width,height});await page.emulateMedia({colorScheme:scheme,reducedMotion:'reduce'});
     await page.evaluate(async mode=>(await import('/proof-src/interface.js')).useAppearance(mode),scheme);
     assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).colorScheme),scheme);
+    const chromeColors=await page.evaluate(()=>{
+      const context=document.createElement('canvas').getContext('2d');
+      context.fillStyle=getComputedStyle(document.body).backgroundColor;
+      return [context.fillStyle,document.querySelector('meta[name="theme-color"]').content];
+    });
+    assert.equal(chromeColors[0],chromeColors[1],'the browser bar follows the selected screen appearance');
     const shots=new Set();if(target)await mkdir(target,{recursive:true});
     async function shot(name){
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,name+' viewport overflow');

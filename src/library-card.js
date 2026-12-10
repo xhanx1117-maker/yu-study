@@ -32,6 +32,25 @@ export function linkedCardGroup(d,resources,index){
 function pendingLink(hold,status){
   return hold||['판정 보류','후보 검토'].includes(status?.state);
 }
+const agencyMarks=[
+  [/해양경찰|해경/,'M10 7v10 M4 11c0 4 3 6 6 6s6-2 6-6 M3 12l1-2 2 1 M14 11l2-1 1 2 M10 3a2 2 0 1 1 0 4 2 2 0 1 1 0-4'],
+  [/경찰|경위/,'M10 2l6 3v5c0 4-3 6-6 8-3-2-6-4-6-8V5z M7 9l2 2 4-4'],
+  [/소방/,'M10 2c1 5-4 5-3 9 2 0 3-2 4-4 3 3 5 5 4 8-1 3-7 4-10 1-3-4 0-8 2-10 0 2 0 3 1 3 1-2 2-4 2-7z'],
+  [/군무원|국방부/,'M4 7l6-4 6 4 M4 11l6-4 6 4 M4 15l6-4 6 4'],
+  [/국회|입법/,'M2 10h16 M4 9a6 6 0 0 1 12 0 M10 3V1 M4 12v4m4-4v4m4-4v4m4-4v4 M2 18h16'],
+  [/법원/,'M10 2v15 M4 5h12 M4 6l-3 6h6z M16 6l-3 6h6z M6 18h8'],
+  [/교육청|교육행정/,'M1 7l9-4 9 4-9 4z M5 10v4l5 3 5-3v-4 M18 8v5'],
+  [/서울|지방/,'M2 17h16 M3 16V8h5v8 M8 16V3h6v13 M14 11h3v5'],
+  [/국가직|인사혁신처/,'M2 7l8-5 8 5z M4 9v6m4-6v6m4-6v6m4-6v6 M2 17h16'],
+  [/행정사|산업인력공단/,'M4 2h8l4 4v12H4z M12 2v5h4 M7 10h6 M7 13h6']
+];
+function agencyMark(d,exam){
+  const label=d.agency||exam;
+  if(!label||label==='미분류')return '';
+  const mark=agencyMarks.find(([pattern])=>pattern.test(label))?.[1];
+  const symbol=mark?'<svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="'+mark+'"/></svg>':esc(Array.from(label.trim())[0]);
+  return '<span class="card-agency" role="img" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+symbol+'</span>';
+}
 export function answerStatus(paper,summary,originals,manual,hold,status,hasNoteAnswers){
   const haveRows=summary&&(summary.present??(summary.final||summary.site||summary.preliminary));
   if(paper&&!summary)return '정답 확인 중';
@@ -77,7 +96,7 @@ export function paperCard(d,group,inTrash,resources,counts,title,{grade='',categ
   }else actions=openButton(d,'원본 열람');
   if(!inTrash)actions+='<button data-card-more aria-haspopup="dialog">더보기</button>';
   const exam=(d.exam||'').replace(/\s*[1-9]\s*급\s*/gu,' ').trim();
-  const badges=[d.agency&&d.agency!==exam?'<span class="card-agency">'+esc(d.agency)+'</span>':'',exam?'<span class="card-exam">'+esc(exam)+'</span>':'',grade?'<span class="card-grade">'+esc(grade)+'</span>':''].filter(Boolean);
+  const badges=[agencyMark(d,exam),exam?'<span class="card-exam">'+esc(exam)+'</span>':'',grade?'<span class="card-grade">'+esc(grade)+'</span>':''].filter(Boolean);
   const stars=completed?'<span class="library-rounds" aria-label="전체 채점 '+completed+'회" title="전체 채점 '+completed+'회">'+('★'.repeat(Math.min(completed,3)))+'</span>':'';
   const cleanTitle=title.replace(/\.pdf$/iu,'').replace(/_+/gu,' ').trim();
   return '<article class="item material-card" data-card="'+id+'" data-category="'+esc(category)+'">'+

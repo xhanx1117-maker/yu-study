@@ -22,8 +22,12 @@ export function manifestEvidence(row,hash){
     const crossed=conflict(identity({exam:sourceExam,grade:row.grade,year:sourceYear,sitting:row.session,form:sourceForm}),
       identity({exam:targetExam,year,sitting:targetSession,form}));
     const reason=short(t.validation||row.validation,320);
+    const range=t.printed_range;
+    const printed=range===undefined?{}:Number.isInteger(range?.first)&&Number.isInteger(range?.last)&&
+      range.first>1&&range.last>=range.first&&range.last<=999&&range.last-range.first<300?
+      {printedRange:{first:range.first,last:range.last}}:{printedRangeConflict:true};
     out.push({paper,kind,subject:sub,exam:family(targetExam),grade:gradeOf(row.grade||targetExam),year:/^(19|20)\d{2}$/.test(year)?year:'',
-      form,sourceForm,...scope,role:short(row.role),allow:!crossed&&row.auto_link_allowed===true&&t.auto_link_allowed===true,
+      form,sourceForm,...scope,...printed,role:short(row.role),allow:!crossed&&row.auto_link_allowed===true&&t.auto_link_allowed===true,
       ...(crossed?{blocked:crossed}:{}),reason:crossed||reason||'수집 목록에서 대상 시험지 지정'});
   }
   return out;
@@ -33,10 +37,37 @@ export function mergeEvidence(a=[],b=[]){
   for(const e of [...a,...b]){
     const key=JSON.stringify([e.paper,e.kind,e.subject,e.exam,e.grade,e.year,e.form,e.sourceForm,e.cohort,e.schedule,e.recruitmentYear]);
     const prev=map.get(key);
-    if(!prev||prev.allow&&!e.allow||e.blocked&&!prev.blocked)map.set(key,e);
+    if(!prev){map.set(key,e);continue}
+    const chosen=prev.allow&&!e.allow||e.blocked&&!prev.blocked?e:prev;
+    const a=prev.printedRange,b=e.printedRange;
+    if(prev.printedRangeConflict||e.printedRangeConflict||a&&b&&(a.first!==b.first||a.last!==b.last)){
+      const held={...chosen,printedRangeConflict:true};delete held.printedRange;map.set(key,held);
+    }else map.set(key,a||b?{...chosen,printedRange:a||b}:chosen);
   }return [...map.values()];
 }
 export function evidenceConflict(paper,id,e){
   if(id.subject&&id.subject!=='미분류'&&id.subject!==e.subject)return '과목 불일치';
   return conflict(id,{...e,forms:[e.form,e.sourceForm].filter(Boolean)})||'';
+}
+
+// An excerpt can start at 26 while existing study records use local positions 1–20.
+// Resolve the printed key independently and never reinterpret an existing record's number.
+export function printedRangeFor(doc,group){
+  const key=group?.answers?.length===1&&group.answers[0];
+  if(!key||doc.deleted||doc.fileMissing||key.deleted||key.fileMissing||key.combined||key.forms?.length>1||
+    group.status?.answers?.needsReview||group.status?.answers?.state==='연결 해제'||
+    subjectName(doc.subject)!==subjectName(key.subject)||conflict(identity(doc),identity(key)))return;
+  const claims=(key.linkEvidence||[]).filter(e=>e.kind==='정답지'&&e.paper===doc.hash);
+  const ranges=claims.filter(e=>e.printedRange);
+  if(!ranges.length||claims.some(e=>!e.allow||e.blocked||e.printedRangeConflict))return;
+  const {first,last}=ranges[0].printedRange;
+  if(!Number.isInteger(first)||!Number.isInteger(last)||first<=1||last<first||last>999||last-first>=300||
+    ranges.some(e=>e.printedRange.first!==first||e.printedRange.last!==last))return;
+  return {first,last};
+}
+export function completePrintedKey(range,numbers){
+  const {first,last}=range;
+  if(numbers.size!==last-first+1)return false;
+  for(let n=first;n<=last;n++)if(!numbers.has(n))return false;
+  return true;
 }

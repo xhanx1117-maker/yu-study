@@ -31,37 +31,119 @@
 .search-print-issues li small { display:block }
 @media (pointer:coarse) { .search-view-switch button,.search-selection-bar button,.search-question footer button,.search-print-issues button { min-height:44px } }
 @media screen {
-  .library-discover > .library-query { display:grid; margin-block:0 .45rem }
-  .library-discover > .library-primary-filters { grid-template-columns:minmax(5rem,.65fr) minmax(0,1fr) minmax(0,1.3fr); margin-block:.35rem }
-  .library-primary-filters:has(#file-kind) { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .library-layout { display:grid; grid-template-columns:44px minmax(0,1fr); gap:clamp(6px,1vw,14px); align-items:start }
+  main[data-section="자료실"][data-layout=catalog] {
+    --catalog-gutter:clamp(10px,2.4vw,24px);
+    max-width:59rem;
+    padding-inline-start:max(calc(env(safe-area-inset-left) + 50px),var(--catalog-gutter));
+    padding-inline-end:max(env(safe-area-inset-right),var(--catalog-gutter));
+    padding-block-start:clamp(12px,2.2vw,25px);
+  }
+  @media (min-width:64rem) {
+    main[data-section="자료실"][data-layout=catalog] { padding-inline:var(--catalog-gutter); max-width:55rem }
+  }
+  .catalog-heading { gap:2px 8px; margin-block:0 8px }
+  .catalog-heading h1 { font-size:clamp(1.17rem,2.3vw,1.48rem); font-weight:650 }
+  .catalog-heading .row { gap:0 4px; align-items:center }
+  .catalog-heading :is(button,.library-management summary) {
+    position:relative; min-height:44px; padding:3px 6px; margin:0;
+    border:0; background:transparent; color:var(--muted); border-radius:6px;
+    font-size:.76rem; font-weight:530;
+  }
+  .catalog-heading #bring { color:var(--accent) }
+  .catalog-heading #bring::after { content:""; position:absolute; inset:8px 0; border:1px solid var(--rule); border-radius:7px }
+  .catalog-heading .library-management { margin:0; padding:0 }
+  .catalog-heading .library-management summary { align-content:center }
+  .library-discover { display:flex; flex-wrap:wrap; align-items:center; column-gap:10px }
+  .library-discover > .library-query { flex:1 0 100%; display:grid; margin:0 0 2px; position:relative }
+  .library-query::before { content:""; position:absolute; left:11px; top:50%; width:9px; height:9px; border:1.4px solid var(--muted); border-radius:50%; transform:translateY(-60%); pointer-events:none }
+  .library-query::after { content:""; position:absolute; left:20px; top:calc(50% + 4px); width:5px; border-top:1.4px solid var(--muted); transform:rotate(45deg); pointer-events:none }
+  .library-discover .library-query input { min-height:38px; padding-inline-start:32px; background:var(--base); border-radius:8px }
+  .library-discover > .subject-tabs { flex:0 1 auto; max-width:100%; gap:0 2px; padding:0; margin:0; border:0; border-radius:0; background:transparent; scrollbar-width:none }
+  .library-discover .subject-tabs button {
+    flex:0 0 auto; position:relative; isolation:isolate; min-width:44px; min-height:44px; padding:2px 8px;
+    background:transparent; border:0; font-size:.8rem; font-weight:500;
+  }
+  .library-discover .subject-tabs button[aria-pressed=true] { color:var(--accent); background:transparent; font-weight:650 }
+  .library-discover .subject-tabs button[aria-pressed=true]::after { content:""; position:absolute; inset:auto 8px 4px; height:2px; border-radius:4px; background:var(--accent) }
+  .library-discover > .library-primary-filters { display:flex; flex:0 1 auto; flex-wrap:wrap; gap:0 5px; margin:0; align-items:center; max-width:100% }
+  .library-primary-filters > label { position:relative; display:grid; margin:0; width:auto; min-width:0 }
+  .library-primary-filters > label::before { content:""; position:absolute; inset:7px 0; border-radius:7px; border:1px solid var(--rule); pointer-events:none }
+  .library-discover .library-primary-filters select {
+    min-width:0; min-height:44px; width:100%; max-width:12.6em; padding:4px 23px 4px 9px; margin:0;
+    border:0; border-radius:6px; background-color:transparent; color:var(--ink);
+    font-size:.75rem; font-weight:500;
+    background-size:4px 4px; background-position:right 10px center,right 7px center;
+  }
+  .library-discover .library-filters { flex:1 0 100%; margin:0; padding:0; background:transparent; border:0; border-top:1px solid var(--rule); border-radius:0 }
+  .library-discover .library-filters summary {
+    display:flex; align-items:center; gap:8px; width:fit-content; min-height:44px; margin:0; padding:4px 6px 4px 1px; font-size:.76rem; line-height:1.4; font-weight:520; color:var(--muted);
+  }
+  .library-discover .library-filters .filters { margin:0 0 .5rem }
+  .library-discover .library-archive-year { display:flex; align-items:center; gap:8px; margin:0 0 .4rem; font-size:.78rem }
+  .library-discover .library-archive-year select { width:auto }
+  .library-layout { display:block }
   .library-list-column { min-width:0 }
-  #library-result-count { scroll-margin-top:calc(72px + env(safe-area-inset-top)) }
-  .library-years { position:sticky; top:calc(66px + env(safe-area-inset-top)); display:grid; align-content:start; gap:2px; margin-block:.5rem;
-    padding:2px 0; max-height:calc(100vh - 9rem); max-height:calc(100dvh - 9rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    overflow-y:auto; scrollbar-width:none; overscroll-behavior:contain; border-block:1px solid var(--rule) }
-  .library-years::-webkit-scrollbar { display:none }
-  .library-years button { min-width:44px; min-height:44px; margin:0; padding:0; border:0; border-radius:9px;
-    font-family:inherit; font-size:.83rem; font-weight:600; line-height:1.3; color:var(--muted); background:transparent }
-  .library-years button[aria-pressed=true] { color:var(--accent); background:var(--wash); font-weight:700 }
-  .library-layout .material-card { padding:.6rem .75rem .22rem }
-  .library-layout .material-title { padding-inline:0; min-height:44px }
-  .library-layout .material-title strong { font-size:1rem }
-  .library-layout .material-title small,.library-resources { font-size:.76rem; line-height:1.45; color:var(--muted) }
-  .library-resources { display:block; margin-top:.15rem }
-  .library-badges { display:flex; gap:.3rem; align-items:center; flex-wrap:wrap; font-size:.7rem; line-height:1.35; font-weight:650 }
+  .library-results-head { justify-content:space-between; min-height:32px; gap:0 4px }
+  #library-result-count { margin:4px 0; font-size:.76rem; font-weight:480; line-height:1.4; color:var(--muted); scroll-margin-top:calc(64px + env(safe-area-inset-top)) }
+  .library-years {
+    --rail-top:calc(env(safe-area-inset-top) + 66px); --rail-bottom:calc(env(safe-area-inset-bottom) + 14px);
+    position:fixed; left:calc(env(safe-area-inset-left) + 2px); top:var(--rail-top); z-index:1;
+    width:44px; max-height:calc(100vh - var(--rail-top) - var(--rail-bottom));
+    max-height:calc(100dvh - var(--rail-top) - var(--rail-bottom));
+    margin:0; isolation:isolate;
+  }
+  .library-years::before {
+    content:""; position:absolute; inset:0 6px; z-index:-1; pointer-events:none;
+    border:1px solid var(--edge); border-radius:999px; background:var(--surface);
+  }
+  .library-year-scroll {
+    position:relative; display:flex; flex-direction:column; max-height:inherit; padding:4px 0;
+    overflow:auto; border-radius:20px; scrollbar-width:none; overscroll-behavior-y:contain; touch-action:pan-y pinch-zoom;
+  }
+  .library-year-scroll::-webkit-scrollbar { display:none }
+  .library-years button {
+    position:relative; flex:none; align-self:stretch; justify-content:center; width:44px; min-width:44px; min-height:44px;
+    border:0; padding:0; margin:0; border-radius:0; background:transparent; color:var(--muted);
+    font-family:inherit; font-size:.72rem; font-weight:540; line-height:1.22; font-variant-numeric:tabular-nums;
+  }
+  .library-years button span { display:grid; place-items:center; width:25px; min-height:21px; padding:2px 0; border-radius:999px }
+  .library-years button[aria-pressed=true] { color:var(--accent); background:transparent; font-weight:700 }
+  .library-years button[aria-pressed=true] span { color:var(--on); background:var(--accent) }
+  .library-years button:focus-visible { outline:0 }
+  .library-years button:focus-visible span { outline:2px solid var(--accent); outline-offset:1px }
+  .library-list-column #library-results { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-block-start:5px }
+  .library-list-column #library-results:has(.search-question) { display:block }
+  .library-layout .material-card { display:flex; flex-direction:column; padding:7px 11px 0; border:1px solid var(--rule); border-radius:9px; background:var(--base); box-shadow:none }
+  .library-layout .material-card .toolbar { gap:4px; margin:0; align-items:center }
+  .library-layout .material-title { padding:2px 0; margin:0; display:flex; gap:1px; line-height:1.4; min-height:44px }
+  .library-layout .material-title > span { display:block }
+  .library-layout .material-title strong { font-size:.89rem; font-weight:575; line-height:1.42; letter-spacing:-.025em }
+  .library-layout .material-title small,.library-resources { font-size:.70rem; line-height:1.45; font-weight:450; color:var(--muted) }
+  .library-resources { display:block; margin:0 0 3px }
+  .library-badges { display:flex; align-items:center; flex-wrap:wrap; gap:3px 4px; min-height:17px; font-size:.63rem; line-height:1.3; font-weight:570 }
   .library-badges span { max-width:100%; overflow-wrap:anywhere }
-  .library-badges :is(.card-exam,.card-grade) { border-radius:5px; padding:.12em .42em }
-  .library-badges .card-exam { background:var(--wash); color:var(--accent) }
-  .library-badges .card-grade { background:var(--soft); color:var(--ink) }
-  .library-badges .card-agency { color:var(--muted) }
-  .material-card:is([data-category="경찰"],[data-category="해양경찰"],[data-category="군무원"]) .card-exam { color:light-dark(#226060,#a2d9cf); background:light-dark(#e1f0eb,#24433e) }
-  .material-card[data-category="소방"] .card-exam { color:light-dark(#874722,#efc3a9); background:light-dark(#f8e9db,#493529) }
-  .library-rounds { margin-inline-start:.4em; color:light-dark(#926c0a,#e0c168); font-size:.75em; white-space:nowrap }
-  @media (max-width:440px) {
-    .library-discover > .library-primary-filters { grid-template-columns:minmax(0,.7fr) minmax(0,1fr) minmax(0,1.15fr); gap:.25rem }
-    .library-primary-filters:has(#file-kind) { grid-template-columns:repeat(2,minmax(0,1fr)) }
-    .library-layout .material-card { padding-inline:.52rem }
-    .library-layout .material-actions { gap:0 }
+  .library-badges :is(.card-exam,.card-grade) { padding:1px 4px; border:1px solid var(--rule); border-radius:4px; color:var(--muted) }
+  .library-badges .card-agency { display:inline-grid; place-items:center; width:18px; height:17px; white-space:nowrap; color:var(--accent); font-size:.65rem }
+  .material-card:is([data-category="경찰"],[data-category="해양경찰"],[data-category="군무원"]) .card-agency { color:light-dark(#38675d,#97bfb6) }
+  .material-card[data-category="소방"] .card-agency { color:light-dark(#855333,#d9b49f) }
+  .library-rounds { margin-inline-start:.36em; color:light-dark(#85660c,#d6bc73); font-size:.68em; white-space:nowrap }
+  .library-layout .material-actions { gap:0 2px; margin:auto 0 0; border-top:1px solid var(--rule); padding:0 }
+  .library-layout .material-actions button { min-width:44px; min-height:44px; padding:2px 4px; margin:0; font-size:.72rem; font-weight:530 }
+  .library-layout .material-actions [data-card-more] { margin-inline-start:auto }
+  @media (max-width:700px) {
+    .library-years { --rail-top:calc(env(safe-area-inset-top) + 58px); --rail-bottom:calc(env(safe-area-inset-bottom) + 64px) }
+    .library-list-column #library-results { grid-template-columns:minmax(0,1fr) }
+    .library-discover > .library-primary-filters { flex:1 0 100%; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) }
+    .library-discover > .library-primary-filters:has(#file-kind) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .library-discover .library-primary-filters select { max-width:none }
+    .library-discover .library-query input { min-height:44px; font-size:16px }
+    .catalog-heading > .row { width:auto; margin-inline-start:auto }
+    .library-layout .material-card { padding-inline:9px }
+  }
+  @media (max-width:480px) {
+    .catalog-heading { align-items:center; column-gap:3px }
+    .catalog-heading > .row { gap:1px; flex:1 1 auto; justify-content:flex-end }
+    .catalog-heading :is(button,.library-management summary) { font-size:.71rem; padding-inline:4px }
+    .catalog-heading #bring { padding-inline:6px }
   }
 }

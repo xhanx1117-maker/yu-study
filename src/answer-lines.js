@@ -1,11 +1,20 @@
 // Only explicit question-answer pairs and aligned two-row number tables are accepted.
 const value='[①-⑤1-5]';
 const digit=v=>String(v).normalize('NFKC');
-export function numberedAnswers(lines,count){
+export function numberedAnswers(lines,count,{multiple=false}={}){
   const known=new Map(),conflict=new Set();
   function add(n,v){if(n<1||n>count)return;const answer=digit(v);if(known.has(n)&&known.get(n)!==answer)conflict.add(n);else known.set(n,answer)}
   for(let i=0;i<lines.length;i++){
     const line=lines[i].trim();
+    if(multiple){
+      const row=line.match(/^(?:문(?:항|제)?\s*)?(\d{1,3})\s*번\s*(?:정답\s*)?[:：]?\s*([①-⑤1-5](?:\s*,\s*[①-⑤1-5])+)$/u);
+      if(row){
+        const answers=row[2].split(',').map(v=>digit(v.trim())).sort();
+        if(new Set(answers).size===answers.length)add(Number(row[1]),answers.join(','));
+        else conflict.add(Number(row[1]));
+        continue;
+      }
+    }
     const pairs=[...line.matchAll(/(?:^|\s)(?:문(?:항|제)?\s*)?(\d{1,3})\s*번\s*(?:정답\s*)?[:：.)-]?\s*([①-⑤1-5])(?=\s|$)/g)];
     if(pairs.length&&line.replace(/(?:문(?:항|제)?\s*)?\d{1,3}\s*번\s*(?:정답\s*)?[:：.)-]?\s*[①-⑤1-5]/g,'').trim()===''){
       for(const m of pairs)add(Number(m[1]),m[2]);continue;
@@ -19,7 +28,7 @@ export function numberedAnswers(lines,count){
   }
   for(const n of conflict)known.delete(n);return known;
 }
-export async function answerLines(blob,count){
+export async function answerLines(blob,count,options){
   const {openPdf}=await import('./pdf.js'),pdf=await openPdf(blob);
   try{
     const lines=[];
@@ -36,6 +45,6 @@ export async function answerLines(blob,count){
         lines.push('');
       }finally{page.cleanup()}
     }
-    return numberedAnswers(lines,count);
+    return numberedAnswers(lines,count,options);
   }finally{await pdf.destroy()}
 }

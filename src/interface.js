@@ -23,7 +23,7 @@ export function useAppearance(mode,persist=true){
   if(persist)try{localStorage.setItem(key,mode)}catch{}
   document.documentElement.dataset.appearance=mode;
   const dark=mode==='dark'||mode==='system'&&matchMedia('(prefers-color-scheme:dark)').matches;
-  document.querySelector('meta[name="theme-color"]').content=dark?'#101012':'#f6f5f8';
+  document.querySelector('meta[name="theme-color"]').content=dark?'#080809':'#f6f5f8';
 }
 export function startAppearance(){
   useAppearance(appearance(),false);

@@ -1,3 +1,4 @@
+import {printedRangeFor,completePrintedKey} from './link-evidence.js';
 import {get,putMeta,hash} from './db.js';
 import {answerLines} from './answer-lines.js';
 import {answerLabel} from './materials.js';
@@ -7,6 +8,18 @@ import {heldFinalRow} from './held-final-keys.js';
 import {publishedReading} from './published-reading.js';
 
 const pending=new Map();
+const hasPrintedClaim=key=>key?.linkEvidence?.some(e=>e.printedRange||e.printedRangeConflict);
+
+export async function printedAnswerTable(doc,group){
+  const range=printedRangeFor(doc,group);if(!range)return;
+  const key=group.answers[0],id='reading-printed-key:1:'+doc.hash+'|'+key.hash;
+  const [paper,blob]=await Promise.all([get('files',doc.hash),get('files',key.hash)]);
+  if(!paper||!blob||await hash(paper)!==doc.hash||await hash(blob)!==key.hash)return;
+  const cached=await get('meta',id),numbers=cached?new Map(cached):await answerLines(blob,999,{multiple:true});
+  if(!completePrintedKey(range,numbers))return;
+  if(!cached)await putMeta(id,[...numbers]);
+  return {...range,numbers,status:answerLabel(key),source:key.title};
+}
 async function mappedAnswers(key,count){
   const id='reading-answers:1:'+key.hash+'|'+count;
   if(!pending.has(id)){
@@ -21,6 +34,7 @@ async function mappedAnswers(key,count){
 }
 export async function localAnswers(doc,group){
   const key=group?.answers?.length===1&&group.answers[0];
+  if(hasPrintedClaim(key))return new Map();
   const final=key&&heldFinalRow(doc,group);
   if(final){
     const blob=await get('files',key.hash);
