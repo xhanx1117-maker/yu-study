@@ -1,3 +1,4 @@
+import {canDiscoverCount,expandedScanCount} from './scan-count.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {gradeSummary,saveGrade,sessionWrongNumbers} from './paper-grading.js';
 import {editMark} from './grade-ui.js';
@@ -125,7 +126,41 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }
  async function go(n){sheet.scrollTo(0,0);page=Math.min(pdf.numPages,Math.max(1,Number(n)||1));await draw()}
  async function updateRegions(fn){await saveDoc((x,v)=>{const map=savedRegions(x,v),row=map[regionN]||automatic?.[regionN]&&structuredClone(automatic[regionN])||{regions:[]};fn(row.regions);map[regionN]={...row,reviewed:true,text:'',regions:row.regions};x.detected=map;const q=v.questions.find(q=>q.doc===id&&q.number===regionN);if(q)Object.assign(q,map[regionN]);detected={...automatic,...map}});overlay()}
- async function scan(){if(busy)return;busy=true;notice('문항 위치를 분석하고 있습니다.');try{const map=await detect(pdf,d.count,{signal:lifetime.signal});await saveDoc((x,v)=>{const rows=savedRegions(x,v);for(const [key,row] of Object.entries(map)){if(!protectedRegion(rows[key])){rows[key]=row;const q=v.questions.find(q=>q.doc===id&&q.number===+key);if(q)Object.assign(q,row)}}x.detected=rows;x.scanned=true;if(x.analysisState)x.analysisState=Object.keys(map).length?'done':'manual';detected=rows});overlay();if(alive())notice(Object.keys(map).length+'개 문항을 인식했습니다. 영역을 확인하세요.')}finally{busy=false}}
+ async function scan(){
+   if(busy)return;
+   busy=true;notice('문항 위치를 분석하고 있습니다.');
+   try{
+     const expand=!official&&canDiscoverCount(d,s.documents);
+     const map=await detect(pdf,expand?Math.max(300,d.count):d.count,{signal:lifetime.signal});
+     let nextCount=0,recognized=0;
+     await saveDoc((x,v)=>{
+       if(!x||x.deleted||x.hash!==d.hash)return;
+       if(expand&&canDiscoverCount(x,v.documents)){
+         nextCount=expandedScanCount(x,map,pdf.numPages,v.questions);
+         if(nextCount){x.count=nextCount;x.countKnown=true}
+       }
+       const rows=savedRegions(x,v);
+       for(const [key,row] of Object.entries(map)){
+         if(Number(key)>x.count)continue;
+         recognized++;
+         if(protectedRegion(rows[key]))continue;
+         rows[key]=row;
+         const q=v.questions.find(q=>q.doc===id&&q.number===Number(key));
+         if(q)Object.assign(q,row);
+       }
+       x.detected=rows;x.scanned=true;
+       if(x.analysisState)x.analysisState=recognized?'done':'manual';
+       detected={...automatic,...rows};
+     });
+     if(!alive())return;
+     if(nextCount){
+       d.count=nextCount;d.countKnown=true;
+       for(const input of app.querySelectorAll('#rn,#mark-number,#shared-first,#shared-last'))input.max=nextCount;
+       await panel();
+     }
+     overlay();notice(recognized+'개 문항을 인식했습니다. 영역을 확인하세요.');
+   }finally{busy=false}
+ }
  if(isPaper)$('.numbers').onclick=e=>{const b=e.target.closest('[data-n]');if(!b)return;const n=+b.dataset.n;selected.has(n)?selected.delete(n):selected.add(n);b.classList.toggle('selected',selected.has(n));b.setAttribute('aria-pressed',selected.has(n));rememberDraft(id,session,selected,baseline);$('#mark-number').value=n;regionN=n;$('#rn').value=n;overlay()};
  const gradingPanel=$('#finish-grade')?.closest('details');
  async function gradeAction(run){
