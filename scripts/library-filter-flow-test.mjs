@@ -144,7 +144,7 @@ try{
   assert.equal(await page.locator('#subject,#lib-from,#lib-until,#study-filter,#review-filter,#lib-extra,#lib-order,#lib-theme-panel').count(),0);
   assert.equal(await page.locator('.library-filters>summary').textContent(),'검색 조건');
   assert.deepEqual(await page.locator('[data-lib-year]').allTextContents(),['전체','26','23']);
-  await page.locator('[data-lib-year="2026"]').click();await page.locator('#lib-category').selectOption('국가·지방·서울시');await page.locator('#exam').selectOption('국가직');
+  await page.locator('[data-lib-year="2026"]').click();await page.locator('#lib-category').selectOption('국가직');await page.locator('#exam').selectOption('국가직');
   await page.locator('#lib-grade').selectOption('9급');
   await page.locator('#lib-question').fill('가상 조건');
   await page.locator('#library-question-form button[type="submit"]').click();
@@ -208,7 +208,7 @@ try{
   assert.equal(await page.locator('#lib-grade').inputValue(),'9급');
   assert.equal(await page.locator('#lib-question').inputValue(),'가상 조건');
   assert.equal(await page.locator('[data-lib-year="2026"]').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#exam').inputValue(),'국가직');
-  assert.equal(await page.locator('#lib-category').inputValue(),'국가·지방·서울시');
+  assert.equal(await page.locator('#lib-category').inputValue(),'국가직');
   assert.equal(await page.locator('.library-filters').evaluate(el=>el.open),true);
   const after=await page.evaluate(()=>window.scrollY);
   const paper=page.locator('[data-doc="sample-58"]');await paper.scrollIntoViewIfNeeded();

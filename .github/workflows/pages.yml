@@ -44,6 +44,10 @@ jobs:
         run: |
           YU_BROWSER=/usr/bin/google-chrome node scripts/library-card-actions-test.mjs
           YU_TEST_ENGINE=webkit node scripts/library-card-actions-test.mjs
+      - name: Verify three library categories and scoped court deletion
+        run: |
+          YU_BROWSER=/usr/bin/google-chrome node scripts/court-library-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/court-library-test.mjs
       - name: Compare complete original PDF pages in Chromium and WebKit
         run: |
           YU_BROWSER=/usr/bin/google-chrome node scripts/original-page-proof-test.mjs

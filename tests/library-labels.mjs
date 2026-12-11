@@ -1,16 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {classifyExam} from '../src/exam-catalog.js';
-import {libraryExamCategory,paperDisplayTitle} from '../src/library-labels.js';
+import {libraryExamCategory,paperDisplayTitle,isCourtExam} from '../src/library-labels.js';
 
 test('browse categories keep police, maritime police and education listings separate',()=>{
   const maritime={exam:'경찰',filename:'해양경찰승진 행정학.pdf'};
   assert.equal(libraryExamCategory(maritime),'해양경찰');
   assert.equal(libraryExamCategory({...maritime,classificationLocked:true}),'경찰');
   assert.equal(libraryExamCategory({exam:'지방직(시도교육청)'}),'교육청');
-  assert.equal(libraryExamCategory({exam:'지방직 9급'}),'국가·지방·서울시');
+  assert.equal(libraryExamCategory({exam:'지방직 9급'}),'지방직');
+  assert.equal(libraryExamCategory({exam:'사회복지직 9급 지방직공무원 시험'}),'지방직');
+  assert.equal(libraryExamCategory({exam:'국가직 7급'}),'국가직');
+  assert.equal(libraryExamCategory({exam:'서울특별시 지방공무원 임용시험'}),'서울시');
   assert.equal(libraryExamCategory({exam:'군무원 7급'}),'군무원');
   assert.equal(libraryExamCategory({exam:'별도 등록'}),'기타 시험');
+});
+test('court exclusion trusts exam identity, never a title mentioning a court',()=>{
+  assert.equal(isCourtExam({exam:'법원행정고등고시'}),true);
+  assert.equal(isCourtExam({exam:'법원직 9급'}),true);
+  assert.equal(isCourtExam({exam:'지방직 7급',title:'법원 판례를 다루는 행정법 시험'}),false);
+  assert.equal(isCourtExam({exam:'변호사시험'}),false);
+  assert.equal(isCourtExam({exam:'서울시',classificationLocked:true},{exam:'법원직'}),false);
+  assert.equal(isCourtExam({exam:''},{sourceExam:'법원공무원'}),true);
 });
 
 test('compact PDF dates classify without trusting a conflicting parent folder',()=>{

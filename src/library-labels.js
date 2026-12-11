@@ -27,10 +27,20 @@ export function libraryExamCategory(d,paper){
   if(/소방/u.test(exam))return '소방';
   if(/군무원/u.test(exam))return '군무원';
   if(/국회|입법고시/u.test(exam))return '국회';
-  if(/법원/u.test(exam))return '법원';
+  if(isCourtExam(d,paper))return '법원';
   if(/교육청|교육행정/u.test(exam))return '교육청';
-  if(/국가직|지방직|서울시|서울특별시/u.test(exam))return '국가·지방·서울시';
+  if(/서울시|서울특별시/u.test(exam))return '서울시';
+  if(/국가직|국가공무원/u.test(exam))return '국가직';
+  if(/지방직|지방공무원/u.test(exam))return '지방직';
   return '기타 시험';
+}
+
+// Trust exam classification, not a reference to a court in a generic title.
+const courtExam=/^(?:(?:19|20)\d{2}(?:년|년도)?)?(?:법원행정(?:고등)?고시|법원사무(?:직렬|직)?|등기사무(?:직렬|직)|법원직|법원공무원|법원행정처|법원(?=$|[1-9]급))/u;
+export function isCourtExam(d,paper){
+  const match=x=>courtExam.test(compact(x));
+  if(d.classificationLocked&&d.exam)return match(d.exam);
+  return [d.exam,paper?.exam,paper?.sourceExam].some(match);
 }
 
 function displayExam(d,exam){

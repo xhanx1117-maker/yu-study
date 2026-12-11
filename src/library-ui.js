@@ -7,7 +7,8 @@ import {gradeOf,bookletLabel} from './exam-identity.js';
 import {searchLibraryQuestions} from './library-question-search.js';
 import {searchView} from './library-search-view.js';
 import {paperCard,cardDetails,paperCardStatus,linkedCardGroup} from './library-card.js';
-import {paperDisplayTitle,libraryExamCategory} from './library-labels.js';
+import {paperDisplayTitle,libraryExamCategory,isCourtExam} from './library-labels.js';
+import {courtPaperIds} from './material-trash.js';
 import {completedPaperRounds} from './paper-grading.js';
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
 import {setBookletPreference} from './booklet-preferences.js';
@@ -33,8 +34,17 @@ export function resetLibrary(subject='',kind='문제지'){
 export const librarySnapshot=()=>({...filters});
 export function restoreLibrary(view){
   for(const key of Object.keys(defaults))filters[key]=view?.[key]??defaults[key];
+  clearLegacyCategory(filters);
   if(!filters.trash&&view?.files===undefined&&filters.kind!=='문제지')filters.files=true;
   if(!filters.files&&!filters.trash)filters.kind='문제지';
+}
+function clearLegacyCategory(f){
+  if(f.category==='법원')f.category='';
+  if(f.category==='국가·지방·서울시'){
+    const group=libraryExamCategory({exam:f.exam});
+    f.category=['국가직','서울시','지방직'].includes(group)?group:'';
+  }
+  if(isCourtExam({exam:f.exam}))f.exam='';
 }
 export function spaceStats(s){
   const byHash=new Map(),bySubject=new Map();let bytes=0,keyBytes=0,unknown=0;
@@ -66,13 +76,14 @@ function libraryCatalogue(s,resources,f){
   const hasCompanions=docs.some(d=>!d.deleted&&['정답지','해설지'].includes(materialKind(d)));
   const byId=new Map(docs.map(d=>[d.id,d]));
   const groupFor=id=>hasCompanions?linkedCardGroup(byId.get(id),resources,linkIndex()):null;
-  const kindCounts=new Map(),optionalSubjects=new Set(),years=new Set(),exams=new Set(s.examTypes),grades=new Set();
-  const rows=docs.filter(d=>!!d.deleted===f.trash&&(f.trash||(f.files?!d.bankOnly:materialKind(d)==='문제지'))).map(d=>{
+  const kindCounts=new Map(),optionalSubjects=new Set(),years=new Set(),exams=new Set(s.examTypes.filter(exam=>!isCourtExam({exam}))),grades=new Set();
+  const rows=docs.filter(d=>!!d.deleted===f.trash&&(f.trash||(f.files?!d.bankOnly:materialKind(d)==='문제지'))&&
+    (f.trash||f.files||!isCourtExam(d,resources.paperFor(d)))).map(d=>{
     const paper=resources.paperFor(d),label=paperDisplayTitle(d,paper),category=libraryExamCategory(d,paper);
     const evidence=yearInfo(paper,d);
     const year=evidence.conflict?'':evidence.held||(evidence.listed!==evidence.recruitment?evidence.listed:'');
     const kind=materialKind(d),grade=gradeOf(d.grade||d.exam)||gradeOf(d.title);
-    years.add(year);if(d.exam)exams.add(d.exam);if(grade)grades.add(grade);
+    years.add(year);if(d.exam&&category!=='법원')exams.add(d.exam);if(grade)grades.add(grade);
     if(f.files||!resources.aliases.has(d.id)&&!resources.exactCopies.has(d.id)){
       const covered=['통합','미분류'].filter(sub=>coversSubject(d,sub));
       for(const group of [kind,'전체 자료']){
@@ -89,14 +100,17 @@ function libraryCatalogue(s,resources,f){
   return {docs,byId,rows,linkIndex,groupFor,kindCounts,optionalSubjects,years,exams,grades};
 }
 export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,counts,openBank,checkpoint=()=>{},back}){
-  const f=filters,{docs,byId,rows,linkIndex,groupFor,kindCounts,optionalSubjects,years,exams,grades}=libraryCatalogue(s,resources,f);
+  const f=filters;clearLegacyCategory(f);
+  const {docs,byId,rows,linkIndex,groupFor,kindCounts,optionalSubjects,years,exams,grades}=libraryCatalogue(s,resources,f);
+  const courtIds=courtPaperIds(s);
   const choices=(items,selected,reverse=false)=>{
     const values=new Set(items);if(selected)values.add(selected);
     const sorted=[...values].sort(titleOrder.compare);return reverse?sorted.reverse():sorted;
   };
   const rounds=completedPaperRounds(s.sessions);
   let automatic=[],booklets=bookletGroups(rows,s,resources,counts);
-  const categories=choices(rows.map(row=>row.category),f.category);
+  const coreCategories=['국가직','서울시','지방직'];
+  const categories=[...coreCategories,...choices(rows.map(row=>row.category).filter(c=>c!=='법원'&&!coreCategories.includes(c)),coreCategories.includes(f.category)?'':f.category)];
   const examChoices=()=>f.category?new Set(rows.filter(row=>row.category===f.category).map(row=>row.d.exam).filter(Boolean)):exams;
   const examOptions=()=>options(['전체 시험',...choices(examChoices(),f.exam)],f.exam);
   const availableYears=choices(years,'',true);
@@ -165,6 +179,13 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     Object.assign(f,defaults,{kind,trash,files,filterOpen});return refresh();
   });
   at('manage-originals').onclick=guard(()=>{if(f.files)return;beforeFiles={view:librarySnapshot(),y:window.scrollY};checkpoint();Object.assign(f,defaults,{files:true,kind:'전체 자료'});return refresh()});
+  if(courtIds.length){
+    const courtButton=document.createElement('button');
+    courtButton.id='purge-court-papers';
+    courtButton.textContent='법원 시험지 영구 삭제 ('+courtIds.length+')';
+    at('manage-originals').after(courtButton);
+    courtButton.onclick=guard(async()=>{const {purgeDialog}=await import('./trash-ui.js');return purgeDialog(courtIds,refresh,{scope:'court'})});
+  }
   at('resource-audit').onclick=guard(()=>showResourceAudit(refresh));
   const themeButton=document.createElement('button');
   themeButton.textContent='검증 테마 가져오기';
