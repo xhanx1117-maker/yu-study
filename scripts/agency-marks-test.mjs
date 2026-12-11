@@ -18,7 +18,7 @@ try{
     ['military','군무원','국방부','2025','mnd.svg'],
     ['police','경찰승진','경찰청','2025','police.svg'],
     ['seoul','서울시','인사혁신처','2019',''],
-    ['local','지방직','인사혁신처','2025',''],
+    ['local','지방직','인사혁신처','2025','mpm.svg'],
     ['coast','해양경찰승진','경찰청','2025','']
   ];
   await page.goto(origin+'/yu-study/proof.html');
@@ -42,6 +42,7 @@ try{
       await badge.waitFor({state:'visible'});
       assert.equal(await badge.getAttribute('src'),src);
       assert.match(await badge.getAttribute('alt'),/시험 구분 마크/);
+      if(id==='local'||id==='national')assert.match(await badge.getAttribute('alt'),new RegExp('^'+exam+' 시험 구분 마크: 대한민국 정부상징$'));
       await badge.evaluate(img=>img.decode());
       assert.ok((await badge.evaluate(img=>img.getBoundingClientRect().width))>=24);
     }else {
@@ -50,6 +51,13 @@ try{
     }
     assert.match(await card.locator('.material-title').innerText(),new RegExp(year));
   }
+  const category=page.locator('#lib-category');
+  for(const [label,id] of [['국가직','national'],['지방직','local'],['서울시','seoul']]){
+    await category.selectOption(label);
+    await page.locator('[data-card="'+id+'"]').waitFor();
+    assert.deepEqual(await page.locator('#library-results [data-card]').evaluateAll(xs=>xs.map(x=>x.dataset.card)),[id]);
+  }
+  await category.selectOption({label:'전체 범주'});
   const sw=await (await page.request.get(origin+'/yu-study/sw.js')).text();
   for(const [, , , , file] of examples.filter(x=>x[4]))assert.ok(sw.includes('"agency/'+file+'"'),file+' offline asset');
   if(process.env.YU_MARK_SCREEN)await page.screenshot({path:process.env.YU_MARK_SCREEN});
@@ -58,5 +66,5 @@ try{
   await credits.locator('summary').click();
   assert.equal(await credits.locator('li').count(),4);
   assert.deepEqual(errors,[]);
-  console.log('Four bundled marks load and remain offline; local, Seoul and Coast Guard keep their own badges.');
+  console.log('National and local share the same bundled Taegeuk; filters stay separate and Seoul and Coast Guard retain their badges.');
 }finally{await context?.close();server.close()}
