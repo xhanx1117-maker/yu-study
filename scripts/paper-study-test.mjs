@@ -15,8 +15,8 @@ async function fixture(){
   const id='PRB-1234567890ABCDEF';
   const rows=[1,2].map(number=>({id:id+'-Q'+number,number,parts:['','가상 문항 '+number,'','보기1','보기2','','',''],group:'',
     answer:'2',source:'정답표',status:'공개 정답',warnings:[],crosscheck:'일치'}));
-  const paper={id,examId:'EXM-2026-01',subjectCode:'1',subjectName:'행정학개론',year:'2026',subject:'행정학',exam:'가상 시험',sourceExam:'가상 시험',
-    form:'가',title:'2026 가상 시험 행정학개론',count:2,available:2,contentHash:asset(Buffer.from(JSON.stringify(rows))),pdfHash:asset(await pdf.save()),answerHash:''};
+  const paper={id,examId:'EXM-2026-01',subjectCode:'1',subjectName:'행정학개론',year:'2026',subject:'행정학',exam:'국가직 9급',sourceExam:'국가직 9급',
+    form:'가',title:'2026 국가직 9급 행정학개론 (가상 시험)',count:2,available:2,contentHash:asset(Buffer.from(JSON.stringify(rows))),pdfHash:asset(await pdf.save()),answerHash:''};
   zip.file('catalog.json',JSON.stringify({format:'yu-study-mpm',version:1,source:bankSource,papers:[paper]}));
   return {name:'synthetic.zip',mimeType:'application/zip',buffer:await zip.generateAsync({type:'nodebuffer'})};
 }
