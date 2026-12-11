@@ -8,6 +8,7 @@ import {keepPreset} from './collection-archive.js';
 import {themePicker} from './collection-themes.js';
 import {previewQuestion,yearCaption,sourceCaption} from './collection-preview.js';
 import {analysisControls,bindAnalysis} from './analysis-ui.js';
+import {mockSourceCaption} from './mock-source-scope.js';
 
 const pageSize=30;
 let draft;
@@ -27,7 +28,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
     '<label class="collect-query">문항 본문·선지 검색<input id="collect-query" type="search" placeholder="지문이나 선지에 포함된 표현"></label>'+
     '<div class="collect-fields" id="sample-options"><label>뽑을 문항 수<input id="collect-count" type="number" min="1" inputmode="numeric"></label><label>선별 방식<select id="collect-draw">'+option('balanced','테마를 고르게')+option('random','전체에서 무작위')+'</select></label></div>'+
     '<details class="collect-options"><summary>시험 범위·중복·출력 설정</summary><div class="collect-fields"><label>연도 기준<select id="collect-yearBasis">'+option('examYear','확인된 시행연도 우선 · 없으면 자료 표기')+option('held','확인된 시행연도만')+option('listed','자료 표기 연도')+option('recruitment','선발연도')+'</select></label><label>자료 출처<select id="collect-source">'+option('all','문제은행 + 등록 PDF')+option('bank','공식 문제은행')+option('library','자료실 PDF')+'</select></label></div>'+
-    '<fieldset><legend>시험 종류 · 미선택 시 전체 시험</legend><div id="collect-exams"></div></fieldset>'+
+    '<fieldset><legend>시험 종류 · 미선택 시 출제 범위 전체</legend><p class="quiet" id="mock-source-scope">'+esc(mockSourceCaption)+'</p><div id="collect-exams"></div></fieldset>'+
     '<label class="tick"><input type="checkbox" id="collect-collapse">같은 내용 합치기</label><label class="tick"><input type="checkbox" id="collect-unseen">이미 풀이한 문항 제외</label><label class="tick"><input type="checkbox" id="collect-unprinted">최근 30일 출력·보관한 문항 제외</label>'+
     '<div class="collect-fields"><label>모음집 정렬<select id="collect-sort">'+option('theme','교재 테마 순서')+option('year','연도 순서')+option('exam','시험 순서')+option('random','무작위 순서')+'</select></label><label>권당 최대 문항 수<input type="number" min="1" id="collect-volume"></label></div></details>'+
     '<details class="collect-options"><summary>출제 조건 저장·불러오기</summary><div class="collect-fields"><label>조건 이름<input id="preset-title" maxlength="80" placeholder="예: 행정법 집중 복습"></label><button id="preset-save">이름 붙여 저장</button></div><div class="collect-fields"><select id="preset-list" aria-label="저장한 출제 조건"></select><button id="preset-load">불러오기</button></div></details></div>'+
@@ -54,7 +55,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
     const labels={examYear:'시행연도 우선 · 미확인 시 자료 표기',held:'확인된 시행연도',listed:'자료 표기 연도',recruitment:'선발연도'};
     el('year-caption').textContent=labels[f.yearBasis];
     const years=f.from||f.to?(f.from||'이전')+' – '+(f.to||'현재'):'전체 연도';
-    return [f.subject,s.books.find(b=>b.id===f.book)?.title,years,f.exams.join('·')||'전체 시험',f.themeIds.length?'테마 '+f.themeIds.length+'개':'전체 테마',
+    return [f.subject,s.books.find(b=>b.id===f.book)?.title,years,f.exams.join('·')||'출제 범위 전체',f.themeIds.length?'테마 '+f.themeIds.length+'개':'전체 테마',
       f.source==='bank'?'공식 문제은행':f.source==='library'?'등록 PDF':'',f.query?'본문 «'+f.query+'»':'',
       f.collapse?'같은 내용 합침':'다른 시험 반복 출제 포함',f.unseen?'풀이 문항 제외':'',f.unprinted?'최근 출력 제외':''].filter(Boolean).join(' · ');
   }
@@ -62,7 +63,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
     if(filterChange){page=reviewPage=0;el('sample-feedback').textContent=''}
     el('conditions').textContent=currentFilters();
     const valid=(!f.from||/^\d{4}$/.test(f.from))&&(!f.to||/^\d{4}$/.test(f.to))&&(!f.from||!f.to||f.from<=f.to);
-    result=valid?filterCollection(index,f,catalog):{matches:[],unclassified:[],pending:[],unknownYear:0,collapsed:0};
+    result=valid?filterCollection(index,{...f,mockExamOnly:true},catalog):{matches:[],unclassified:[],pending:[],unknownYear:0,collapsed:0};
     sorted=sortCollection(result.matches,f,catalog);
     if(valid&&loaded){const allowed=new Set(sorted.map(r=>r.id));chosen=new Set([...chosen].filter(id=>allowed.has(id)))}
     draw();if(!valid)el('collect-list').textContent='시작 연도와 끝 연도를 네 자리로 확인하세요.';
@@ -107,7 +108,9 @@ export function mountCollection(root,archive,seed,onMode,openReader){
     try{
       const next=await loadCollection(s,f.subject,task.signal,(n,total)=>{if(ticket===stamp)el('collect-progress').textContent='시험 자료 '+n+' / '+total+' 확인 중'},catalog);
       if(ticket!==stamp||task.signal.aborted||!running())return;
-      index=next;byId=new Map(index.rows.map(r=>[r.id,r]));loaded=true;el('collect-progress').textContent='';checklistBox();refresh();
+      const rows=next.rows.filter(r=>r.mockEligible),allowed=new Set(rows.map(r=>r.exam).filter(Boolean));
+      index={...next,rows,examNames:next.examNames.filter(name=>allowed.has(name))};
+      f.exams=f.exams.filter(name=>allowed.has(name));byId=new Map(rows.map(r=>[r.id,r]));loaded=true;el('collect-progress').textContent='';checklistBox();refresh();
     }catch(error){if(ticket===stamp){el('collect-progress').textContent=task.signal.aborted?'검색 준비를 취소했습니다.':error.message;el('collect-list').textContent='';el('index-cancel').textContent='검색 준비 다시 시작'}}
     finally{if(ticket===stamp){building=null;el('index-cancel').hidden=loaded}}
   }

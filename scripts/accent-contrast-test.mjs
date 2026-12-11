@@ -21,10 +21,11 @@ try{
    };
    return {nav:get('nav [aria-current=page]'),subject:get('#lib-subjects [aria-pressed=true]'),control:get('#bring')};
  });
+ await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{configurable:true,value:true}));
  await page.goto(root);
  await page.locator('[data-menu="1"]').click();await page.locator('#lib-category').waitFor();
  const d=await styles();
- assert.equal(d.nav.color,'rgb(222, 194, 255)');assert.equal(d.subject.color,d.nav.color);
+ assert.equal(d.nav.color,'rgb(229, 205, 255)');assert.equal(d.subject.color,d.nav.color);
  assert.ok(ratio(d.nav.color,d.nav.bg)>=10);
  assert.ok(ratio(d.control.color,d.control.bg)>=7);
  if(process.env.YU_ACCENT_SCREEN)await page.screenshot({path:process.env.YU_ACCENT_SCREEN});

@@ -40,13 +40,13 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  if(!alive()){await pdf.destroy();return}
  const baseDoc=x=>automatic?{...x,detected:{...automatic,...x.detected}}:x;
  const focus=isPaper&&!context.resume&&(s.questions.find(q=>q.doc===id && q.number===questionNumber&&q.regions.length) || baseDoc(d).detected?.[questionNumber]);
- let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),zoom=[1,1.5,2].includes(position.zoom)?position.zoom:1,regionN=questionNumber||1,edit=false,busy=false,session=d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
- const app=$('#app');app.innerHTML='<div class="row">'+action('view-back','‹ 뒤로')+'</div><h1>'+esc(paperDisplayTitle(d))+'</h1><div class="row workspace-tabs">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts,group)+'</div><div class="workspace"><div><div class="row">'+action('prev','이전')+'<label>페이지 <input id="pg" type="number" min="1" max="'+pdf.numPages+'" value="'+page+'"></label><span>/ '+pdf.numPages+'</span>'+action('next','다음')+action('zoom','확대')+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div><details class="box" open><summary>종이 시험지 채점</summary><label>풀이 회차 <select id="sessions"></select></label>'+action('newSession','새 회차')+'<div class="numbers"></div>'+action('finish-grade','전체 채점 완료','primary')+'<p id="paper-score" class="sub" role="status"></p><div class="row" id="wrong-explanations"></div><div id="next-after-grade"></div><div class="row"><label>문항 번호<input id="mark-number" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('edit-mark','선지·채점 기록')+'</div>'+'</details><details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
+ let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),regionN=questionNumber||1,edit=false,busy=false,session=d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
+ const app=$('#app');app.innerHTML='<header class="reader-header">'+action('view-back','‹ 뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div><details class="box" open><summary>종이 시험지 채점</summary><label>풀이 회차 <select id="sessions"></select></label>'+action('newSession','새 회차')+'<div class="numbers"></div>'+action('finish-grade','전체 채점 완료','primary')+'<p id="paper-score" class="sub" role="status"></p><div class="row" id="wrong-explanations"></div><div id="next-after-grade"></div><div class="row"><label>문항 번호<input id="mark-number" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('edit-mark','선지·채점 기록')+'</div>'+'</details><details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
  const paperStats=isPaper?studyStats(s).get(d.id):null;
  const sheet=app.querySelector('.sheet');let saveTimer,baseline=new Set(),restoreScroll=true,positionDirty=false;
  function persist(){
    clearTimeout(saveTimer);if(!positionDirty)return;positionDirty=false;
-   return writePosition(d,{page,zoom,x:sheet.scrollLeft,y:sheet.scrollTop,windowY:window.scrollY});
+   return writePosition(d,{page,zoom:1,x:sheet.scrollLeft,y:sheet.scrollTop,windowY:window.scrollY});
  }
  function moved(){positionDirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(()=>guard(persist)(),350)}
  async function switchTo(next,anchor,n,targetPage){
@@ -111,20 +111,22 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  async function draw(){
    const token=++rev,drawPage=page,cv=document.createElement('canvas');
    rendering?.abort();const controller=rendering=new AbortController();
-   try{await paint(pdf,drawPage,cv,1100*zoom,null,controller.signal)}
+   try{await paint(pdf,drawPage,cv,1100,null,controller.signal)}
    catch(error){cv.width=cv.height=1;if(controller.signal.aborted||!alive())return;throw error}
    if(!alive()||token!==rev){cv.width=cv.height=1;return}
    const old=paper.querySelector('canvas');old.replaceWith(cv);old.width=old.height=1;
-   paper.style.width=zoom*100+'%';$('#pg').value=drawPage;overlay();
+   $('#pg').value=drawPage;
+   $('#prev').disabled=drawPage<=1;$('#next').disabled=drawPage>=pdf.numPages;overlay();
    if(restoreScroll){
      restoreScroll=false;
      const same=!context.page&&!focus;
-     sheet.scrollTo(same?position.x||0:0,same?position.y||0:0);
+     const previousScale=[1.5,2].includes(position.zoom)?position.zoom:1;
+     sheet.scrollTo(0,same?(position.y||0)/previousScale:0);
      window.scrollTo(0,same?position.windowY||0:0);
    }
    moved();
  }
- async function go(n){sheet.scrollTo(0,0);page=Math.min(pdf.numPages,Math.max(1,Number(n)||1));await draw()}
+ async function go(n){sheet.scrollTo(0,0);page=Math.min(pdf.numPages,Math.max(1,Math.trunc(Number(n))||1));await draw()}
  async function updateRegions(fn){await saveDoc((x,v)=>{const map=savedRegions(x,v),row=map[regionN]||automatic?.[regionN]&&structuredClone(automatic[regionN])||{regions:[]};fn(row.regions);map[regionN]={...row,reviewed:true,text:'',regions:row.regions};x.detected=map;const q=v.questions.find(q=>q.doc===id&&q.number===regionN);if(q)Object.assign(q,map[regionN]);detected={...automatic,...map}});overlay()}
  async function scan(){
    if(busy)return;
@@ -198,7 +200,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    await saveDoc((x,v)=>{v.sessions.push({id:next,doc:id,date:new Date().toISOString()});x.session=next});
    session=next;await panel();
  }));
- on('prev',()=>go(page-1));on('next',()=>go(page+1));on('pg',e=>go(e.target.value),'change');on('zoom',async()=>{zoom=zoom===1?1.5:zoom===1.5?2:1;await draw()});on('original',()=>download(blob,d.filename||d.title+'.pdf'));
+ on('prev',()=>go(page-1));on('next',()=>go(page+1));on('pg',e=>go(e.target.value),'change');on('original',()=>download(blob,d.filename||d.title+'.pdf'));
  on('rn',e=>{regionN=Math.max(1,Math.min(d.count,+e.target.value||1));overlay()},'change');on('auto',scan);
  function drawing(active,range=null){edit=active;sharedRange=range;$('.paper').classList.toggle('edit',active);$('#drag').textContent=active?'그리기 종료':'영역 그리기'}
  on('drag',()=>drawing(!edit));

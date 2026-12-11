@@ -15,6 +15,7 @@ import {regionRecord} from './region-records.js';
 import {bookletLabel} from './exam-identity.js';
 import {notebookIndex} from './notebook-model.js';
 import {roundShelf,showDraftBatches} from './mock-rounds-ui.js';
+import {inMockExamRange,mockSourceCaption} from './mock-source-scope.js';
 
 export async function printable(questions,active,status,customTitle,options={}){
   const {signal,preserveSources,origin,onStored}=options;
@@ -144,14 +145,14 @@ export function mountMock(app,s,seed,openReader){
 }
 
 function mountLegacy(app,s){
-  const catalog=[...(s.officialPapers||[]),...s.documents.filter(d=>!d.deleted)];
+  const catalog=[...(s.officialPapers||[]),...s.documents.filter(d=>!d.deleted)].filter(p=>inMockExamRange(p));
   const styles=['자유 구성','국가직형','지방직형','약점집중형','고난도 만점대비형','최근 기출 경향형','미풀이 우선형'];
   const years=[...new Set(catalog.map(p=>p.year).filter(Boolean))].sort().reverse(),max=years[0]||String(new Date().getFullYear());
   const opts=(selected)=>years.map(y=>'<option '+(y===selected?'selected':'')+'>'+y+'</option>').join('');
   const exams=[...new Set(catalog.map(p=>p.exam).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
-  app.innerHTML='<h2 class="mock-caption">실전 유형·전과목 구성</h2>'+
+  app.innerHTML='<h2 class="mock-caption">실전 유형·전과목 구성</h2><p class="sub">'+esc(mockSourceCaption)+'</p>'+
     '<div class="mock-styles" aria-label="모의고사 유형">'+styles.map((v,i)=>'<button data-mock-style="'+i+'" aria-pressed="'+(!i)+'">'+v+'</button>').join('')+'</div><form id="mock-form"><div class="bank-filters"><label>과목<select id="mock-sub">'+subjects.map(v=>'<option>'+v+'</option>').join('')+'<option value="all">네 과목</option></select></label>'+
-    '<label>과목당 문항 수<input id="mock-n" type="number" min="1" max="50" value="25"></label><label>구성<select id="mock-kind"><option value="official">공식 기출 재구성</option><option value="local">등록한 PDF 재구성</option><option value="generated">검토한 신규·변형</option><option value="mixed">기출·신규 혼합</option></select></label><label id="mock-mix-label" hidden>과목당 신규·변형 수<input id="mock-mix" type="number" min="1" max="49" value="5"></label><label>기출 시험<select id="mock-exam"><option value="">전체 시험</option>'+exams.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label></div>'+
+    '<label>과목당 문항 수<input id="mock-n" type="number" min="1" max="50" value="25"></label><label>구성<select id="mock-kind"><option value="official">공식 기출 재구성</option><option value="local">등록한 PDF 재구성</option><option value="generated">검토한 신규·변형</option><option value="mixed">기출·신규 혼합</option></select></label><label id="mock-mix-label" hidden>과목당 신규·변형 수<input id="mock-mix" type="number" min="1" max="49" value="5"></label><label>기출 시험<select id="mock-exam"><option value="">출제 범위 전체</option>'+exams.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label></div>'+
     '<details class="box"><summary>선별 조건</summary><div class="bank-filters"><label>시작 연도<select id="mock-from">'+opts(years.find(y=>Number(y)<=Number(max)-4)||years.at(-1))+'</select></label><label>끝 연도<select id="mock-to">'+opts(max)+'</select></label>'+
     '<label>문항·선지·세부 개념<input type="search" id="mock-query" placeholder="예: 공정력"></label><label>교재 테마<select id="mock-theme"><option value="">전체</option>'+
     themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.subject+' · '+t.number+' '+t.title)+'</option>').join('')+
@@ -179,7 +180,7 @@ function mountLegacy(app,s){
     e.preventDefault();cancelPreparation();const token=++epoch,which=$('#mock-sub').value,requested=which==='all'?subjects:[which],per=Number($('#mock-n').value);
     list.innerHTML='';
     const resources=await resourcesFor(s);if(!active()||token!==epoch)return;
-    const filters={resources,subjects:requested,exam:$('#mock-exam').value,from:$('#mock-from').value,to:$('#mock-to').value,per,
+    const filters={resources,mockExamOnly:true,subjects:requested,exam:$('#mock-exam').value,from:$('#mock-from').value,to:$('#mock-to').value,per,
       unseen:$('#mock-unseen').checked,excludePrinted:$('#mock-recent').checked,query:$('#mock-query').value,theme:$('#mock-theme').value,difficulty:$('#mock-level').value,weightTopics:$('#mock-weight').checked};
     if((style===1||style===2)&&!filters.exam)filters.examFamily=style===1?'국가직':'지방직';
     if(style===3){

@@ -5,6 +5,7 @@ import {materialKind} from './materials.js';
 import {cropProblem,regionRecord} from './region-records.js';
 import {attemptEvidence} from './mock-model.js';
 import {validDay} from './study-events.js';
+import {inMockExamRange} from './mock-source-scope.js';
 
 const collator=new Intl.Collator('ko',{numeric:true});
 export const normalized=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
@@ -88,6 +89,7 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
     if(p)try{for(const q of await readBank(p))official.set(q.number,q)}catch(e){warnings.push(p.title+' · 문항 텍스트를 읽을 수 없습니다.')}
     for(const d of members){signal?.throwIfAborted();stored.set(d.id,{...d,detected:{...await readRegions(d),...d.detected}})}
     const sourceYears=yearInfo(p,first),notes=resources.notesFor(first||p);
+    const scopeByOriginal=new Map(members.map(d=>[d.id,inMockExamRange(p,d)])),bankScope=inMockExamRange(p);
     const material=members.map(d=>links?.groupFor(d.id)).filter(Boolean);
     const hasKey=Boolean(p?.answerHash&&(!files||files.has(p.answerHash))||material.some(g=>g.answers?.some(d=>fileUsable(files,d))));
     const hasSolution=material.some(g=>g.solutions?.some(d=>fileUsable(files,d)));
@@ -116,7 +118,7 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
       const signature=contentSignature(q,text,subject);
       const row={id:officialId||(first.id+'#'+number),paper:p,doc:chosen,number,subject,exam:meta.exam||'',title:meta.title,
         form:meta.form||first?.form||first?.forms?.join('·')||'',round:meta.round||first?.round||first?.schedule||'',years:sourceYears,
-        bank:Boolean(p),library:Boolean(chosen),text:body,excerpt:q?.parts[1]||text,searchText:localText&&!plain.includes(localText)?plain+' '+localText:plain,
+        bank:Boolean(p),library:Boolean(chosen),mockEligible:chosen?scopeByOriginal.get(chosen.id):bankScope,text:body,excerpt:q?.parts[1]||text,searchText:localText&&!plain.includes(localText)?plain+' '+localText:plain,
         sourceIds:ids,themeIds:[...themeIds],concept:tag?.concept||'',detail:q,signature,
         ready:!localPdf&&!bankPdf?'missing':crop?'ready':'region',
         cropMessage:localPdf?(problem||(chosenRecord?.reviewed===false?'자동 인식 · 미리보기로 확인':'')):'',
@@ -145,6 +147,7 @@ export function filterCollection(index,f,catalog){
   const printQuality=r=>(r.ready==='ready'?4:r.ready==='region'?2:0)+(r.answer==='공개 정답'?1:0);
   let unknownYear=0,collapsed=0;
   for(const r of index.rows){
+    if(f.mockExamOnly&&!(r.mockEligible??inMockExamRange(r.paper,r.doc,{exam:r.exam,title:r.title})))continue;
     if((isPsatVerbal(r.paper)||isPsatVerbal(r.doc)||isPsatVerbal(r))&&!exams.has(r.exam))continue;
     if(r.subject!==f.subject||f.source==='bank'&&!r.bank||f.source==='library'&&!r.library||exams.size&&!exams.has(r.exam)||
       f.unseen&&r.done||f.unprinted&&r.printed||needle&&!r.searchText.includes(needle))continue;

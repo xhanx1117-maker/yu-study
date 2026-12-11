@@ -10,7 +10,6 @@ import {themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
 import {resourcesFor,summaries,fillSummaries,verifyOrders} from './resource-store.js';
 import {materialIndex,materialKind} from './materials.js';
-import {publicSolution} from './public-solutions.js';
 import {explanationBlocks} from './explanation-presentation.js';
 import {sourceHtml} from './question-markup.js';
 import {readingBookletRows} from './reading-booklet.js';
@@ -29,14 +28,12 @@ export function resourceAnswerTitle(count,total){
   if(count.review)return '정답 검토 '+count.review+'문항';
   return '정답 현황';
 }
-export function resourceButtons(d,index,counts,group){
+export function resourceButtons(d,index,counts){
   if(materialKind(d)!=='문제지')return '';
   const p=index.paperFor(d),count=p&&counts.get(p.contentHash),total=p?.count||d.count;
   const notes=readableNoteNumbers(index.notesFor(d),total).size,files=p&&index.members.get(p.id);
   const out=['<button data-resource="notes" title="'+esc(resourceAnswerTitle(count,total))+'">정답·해설'+(notes?' <small>'+notes+'/'+total+'</small>':'')+'</button>'];
   if(files?.length>1)out.push('<button data-resource="copies">관련 원본 '+files.length+'개</button>');
-  const ref=publicSolution(p||d);
-  if(ref)out.push('<a class="publisher-link" href="'+esc(ref[5])+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(ref[4])+' 공개 해설 출처 열기">공개 해설 출처 ↗</a>');
   return out.join('');
 }
 

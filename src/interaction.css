@@ -308,3 +308,24 @@
 .printed-key>div{display:grid;align-content:center;justify-items:center;min-height:42px;
   padding:4px;border:1px solid var(--edge);border-radius:7px}
 .printed-key strong{font-size:1rem;line-height:1.35;overflow-wrap:anywhere;text-align:center}
+
+/* Keep the reader chrome quiet without shrinking mobile touch targets. */
+@media screen {
+  .reader-header h1{margin-block:0 6px}
+  .reader-header #view-back{padding-inline:3px 9px;background:transparent;border-color:transparent;color:var(--muted);font-size:var(--type-control)}
+  .reader-header .reader-actions{gap:2px 4px;margin:0 0 8px;border-bottom:1px solid var(--rule);padding-bottom:3px}
+  .reader-header .reader-actions button,.reader-toolbar button{min-height:44px;padding:3px 9px;border-radius:var(--radius-control);font-size:var(--type-control);line-height:1.3;gap:4px;white-space:nowrap}
+  .reader-header .reader-actions button{background:transparent;border-color:transparent}
+  .reader-header .reader-actions button[aria-pressed=true]{position:relative;isolation:isolate}
+  .reader-header .reader-actions button[aria-pressed=true]::before{content:"";position:absolute;z-index:-1;inset:5px 0;border:1px solid var(--rule);border-radius:inherit;background:var(--wash);pointer-events:none}
+  .reader-header .reader-actions button.material-variants{padding-inline:3px;min-width:44px}
+  .reader-header .reader-actions [data-resource=notes]{color:var(--accent)}
+  .reader-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 8px;margin-bottom:5px}
+  .reader-pages{display:flex;align-items:center;gap:4px;white-space:nowrap}
+  .reader-toolbar button{background:transparent;border-color:transparent}
+  .reader-toolbar #original{color:var(--muted);padding-inline:8px}
+  .reader-pages :is(#prev,#next){min-width:44px;color:var(--ink)}
+  .reader-pages #pg{width:3rem;min-height:44px;margin:0;padding:2px 4px;border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--surface);color:var(--ink);font-size:16px;line-height:1.3;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield}
+  .reader-pages #pg::-webkit-inner-spin-button,.reader-pages #pg::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+  .reader-page-total{font-size:var(--type-control);color:var(--muted);font-variant-numeric:tabular-nums}
+}

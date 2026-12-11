@@ -6,7 +6,12 @@ import {chromium,webkit} from 'playwright';
 import {testServer} from './test-server.mjs';
 import {themeFixture,readPrintedPages} from './theme-fixture.mjs';
 
-const {s,assets}=await themeFixture(),server=testServer({sourceModules:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const {s,assets}=await themeFixture(),server=testServer({sourceModules:true});
+const outsider=Buffer.concat([Buffer.from(assets.find(a=>a.key===s.documents[0].hash).data),Buffer.from('\n% regression: out-of-scope gosi')]);
+const outsiderHash=createHash('sha256').update(outsider).digest('hex');
+assets.push({key:outsiderHash,type:'application/pdf',data:[...outsider]});
+s.documents.push({...s.documents[0],id:'out-of-scope-gosi',hash:outsiderHash,officialPaperId:undefined,session:'out-of-scope-session',exam:'법원행정고등고시',title:'2006_법원행정고등고시_제24회_행정법_문제_변환',year:'2026',count:1});
+s.sessions.push({id:'out-of-scope-session',doc:'out-of-scope-gosi',date:'2026-01-01'});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port,isWebKit=process.env.YU_TEST_ENGINE==='webkit';
 let context,page;
 try{
@@ -104,7 +109,11 @@ try{
   assert.equal(await page.locator('#modal details[open]').count(),0);await button('[data-crop]').click();await button('[data-original] canvas').waitFor();
   await close();assert.equal(await button('#collect-list article').first().getAttribute('data-result-id'),page2);
   await button('#collect-list [data-check]').first().uncheck();await total(75,74);await button('#collect-only').click();await total(75,74);await button('#collect-only').click();
-  await button('[data-workspace="mock"]').click();await input('#collect-count','90');await button('#collect-sample').click();await total(75,75);assert.match(await button('#sample-feedback').innerText(),/15문항 부족/);
+  await button('[data-workspace="mock"]').click();
+  assert.equal(await button('#collect-exams input[data-exam*="고시"]').count(),0);
+  assert.equal(await button('#collect-list [data-result-id*="out-of-scope"]').count(),0);
+  assert.equal((await current()).documents.some(d=>d.id==='out-of-scope-gosi'),true);
+  await input('#collect-count','90');await button('#collect-sample').click();await total(75,75);assert.match(await button('#sample-feedback').innerText(),/15문항 부족/);
   await input('#collect-count','9');await button('#collect-sample').click();await total(75,9);await button('#collect-only').click();
   const prev=await button('#collect-list [data-check]').first().getAttribute('data-check');await button('#collect-list [data-swap]').first().click();assert.notEqual(await button('#collect-list [data-check]').first().getAttribute('data-check'),prev);
   await button('#collect-only').click();await button('[data-workspace="all"]').click();await total(75,9);

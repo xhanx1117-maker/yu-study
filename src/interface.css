@@ -3,7 +3,7 @@
     --light-base:#f6f5f8;--light-surface:#fff;--light-soft:#eeedf2;--light-ink:#211f27;--light-muted:#625e6c;
     --light-edge:#d8d4df;--light-accent:#61469b;--light-wash:#eee8fa;--light-on:#fff;
     --dark-base:#080809;--dark-surface:#0c0c0d;--dark-soft:#151516;--dark-ink:#efedef;--dark-muted:#aaa8ae;
-    --dark-edge:#303033;--dark-accent:#dec2ff;--dark-wash:#201c28;--dark-on:#211b2d;
+    --dark-edge:#303033;--dark-accent:#e5cdff;--dark-wash:#201c28;--dark-on:#211b2d;
     --type-page:clamp(1.3125rem,1.02rem + 1vw,1.625rem);
     --type-section:clamp(1rem,.93rem + .32vw,1.125rem);
     --type-body:.9375rem;--type-control:.8125rem;--type-meta:.75rem;

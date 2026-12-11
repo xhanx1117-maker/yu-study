@@ -80,12 +80,34 @@ try{
   await page.locator('[data-lib-sub="행정법"]').click();await page.locator('#query').fill('가상 행정법');
   await page.waitForFunction(()=>document.querySelectorAll('[data-card]').length===1);
   await page.locator('[data-card="paper"] [data-open-material="paper"]').click();await loaded();
-  await click('next');await page.waitForFunction(()=>document.querySelector('#pg').value==='2');await click('zoom');await page.waitForFunction(()=>document.querySelector('.paper').style.width==='150%');
+  assert.equal(await page.locator('#zoom,.reader-header .publisher-link').count(),0);
+  assert.equal(await page.locator('#prev').isDisabled(),true);
+  assert.equal(await page.locator('#pg').getAttribute('inputmode'),'numeric');
+  for(const width of [320,390,834]){
+    await page.setViewportSize({width,height:1050});
+    const layout=await page.locator('.reader-toolbar').evaluate(toolbar=>{
+      const bounds=toolbar.getBoundingClientRect();
+      const actions=[...document.querySelectorAll('.reader-actions button,.reader-toolbar button,.reader-toolbar input')];
+      return {overflow:actions.some(e=>e.getBoundingClientRect().right>bounds.right+1),min:Math.min(...actions.map(e=>e.getBoundingClientRect().height))};
+    });
+    assert.equal(layout.overflow,false,'Reader actions overflowed at '+width+' px');
+    assert.ok(layout.min>=44,'Reader controls lost mobile hit area');
+    if(process.env.YU_READER_SHOT)await page.screenshot({path:process.env.YU_READER_SHOT+'-'+width+'.png'});
+  }
+  await page.setViewportSize({width:834,height:1194});
+  await page.locator('.reader-actions [data-resource=notes]').click();
+  await page.locator('#modal[open]').waitFor();
+  await page.locator('#modal form button').click();
+  await click('next');await page.waitForFunction(()=>document.querySelector('#pg').value==='2');
+  await page.locator('#pg').fill('1');
+  await page.locator('#pg').press('Tab');
+  await page.waitForFunction(()=>document.querySelector('#prev').disabled);
+  await click('next');await page.waitForFunction(()=>document.querySelector('#pg').value==='2');
   await page.locator('[data-n="4"]').click();
-  const scroll=await page.locator('.sheet').evaluate(el=>{el.scrollTo(32,65);return [el.scrollLeft,el.scrollTop]});
+  const scroll=await page.locator('.sheet').evaluate(el=>{el.scrollTo(0,65);return [el.scrollLeft,el.scrollTop]});
   await switchDoc('key',key.title);assert.equal(await page.locator('.numbers').count(),0);
   await switchDoc('sol',sol.title);await switchDoc('paper',displayPaper);
-  assert.equal(await page.locator('#pg').inputValue(),'2');assert.equal(await page.locator('.paper').evaluate(el=>el.style.width),'150%');
+  assert.equal(await page.locator('#pg').inputValue(),'2');assert.ok(await page.locator('.sheet').evaluate(el=>Math.abs(el.querySelector('.paper').getBoundingClientRect().width-el.clientWidth)<1));
   assert.deepEqual(await page.locator('.sheet').evaluate(el=>[el.scrollLeft,el.scrollTop]),scroll);
   assert.equal(await page.locator('[data-n="4"]').getAttribute('aria-pressed'),'true');
   await swipe(18,100);await heading(displayPaper);await swipe(130,6);
@@ -149,6 +171,6 @@ try{
   if(!tablet&&process.platform!=='win32')await ctx.setOffline(true);
   const restarted=await page.reload();assert.equal(restarted.fromServiceWorker(),true);
   await nav('자료실');await card.locator('[data-card-more]').click();await page.locator('#modal [data-open-material="key"]').click();await heading(key.title);await loaded();
-  await switchDoc('paper',displayPaper);assert.equal(await page.locator('#pg').inputValue(),'2');assert.equal(await page.locator('.paper').evaluate(el=>el.style.width),'150%');
-  assert.deepEqual(errors,[]);console.log('PASS '+(tablet?'WebKit':'Chromium')+' companion roles, matching, selected draft, scroll/zoom, detail return, edge/vertical gesture, mixed ZIP, protected source, purge interruption and offline restart.');
+  await switchDoc('paper',displayPaper);assert.equal(await page.locator('#pg').inputValue(),'2');assert.ok(await page.locator('.sheet').evaluate(el=>Math.abs(el.querySelector('.paper').getBoundingClientRect().width-el.clientWidth)<1));
+  assert.deepEqual(errors,[]);console.log('PASS '+(tablet?'WebKit':'Chromium')+' companion roles, matching, selected draft, compact reader toolbar, page and scroll restore, detail return, edge/vertical gesture, mixed ZIP, protected source, purge interruption and offline restart.');
 }finally{await ctx.close();if(server.listening)server.close()}
