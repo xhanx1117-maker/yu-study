@@ -148,6 +148,12 @@ try{
     await original.locator('summary').click();await original.locator('.question-read').waitFor();
     await original.locator('summary').click();await original.locator('.question-read').waitFor({state:'hidden'});
     assert.equal(await active.locator('.reading-answer').isVisible(),true);
+    const optionType=await active.locator('.option-content').first().evaluate(el=>{
+      const choice=getComputedStyle(el.querySelector('.option-source')),reason=getComputedStyle(el.querySelector('p'));
+      return [choice.fontSize,reason.fontSize,choice.fontWeight,reason.fontWeight,choice.color!==reason.color];
+    });
+    assert.ok(optionType.slice(0,2).every(size=>Math.abs(parseFloat(size)-40/3)<.02));
+    assert.deepEqual(optionType.slice(2),['400','500',true]);
     await shot('explanations');
     if(width===820&&scheme==='dark'){
       await page.evaluate(()=>{

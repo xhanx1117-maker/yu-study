@@ -251,14 +251,15 @@
   .explanation-note{--choice-rule:var(--rule);--section-rule:var(--edge)}
   .reading-options li{padding:.5rem 0;font-size:var(--reading-body);line-height:1.65}
   .resource-question .explanation-note{
-    --reading-body:11pt;--reading-title:12pt;--reading-choice:10pt;
+    --reading-body:11pt;--reading-title:12pt;--reading-choice:10pt;--reading-option-reason:10pt;
     inline-size:min(100%,42rem);margin-inline:auto;line-height:1.58
   }
   .resource-question .explanation-note .reading-options li{padding:.45rem 0;line-height:1.58}
   .resource-question .explanation-note .option-source{
-    font-size:var(--reading-choice);line-height:1.55;margin-block-end:.25rem
+    font-size:var(--reading-choice);font-weight:400;line-height:1.55;margin-block-end:.25rem;
+    color:var(--muted);color:color-mix(in srgb,var(--ink) 62%,var(--muted))
   }
-  .resource-question .explanation-note .option-content>p{font-size:var(--reading-body)}
+  .resource-question .explanation-note .option-content>p{font-size:var(--reading-option-reason);font-weight:500}
   .settings-header{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem 1rem}
   .settings-header h1,.settings-header p{margin:0}
   .settings-header .sub{margin-inline-start:auto;font-size:var(--field-label)}
