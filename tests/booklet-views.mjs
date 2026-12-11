@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readBookletPackage,verifyBookletFiles,mergeBookletPairs} from '../src/booklet-catalog.js';
-import {bookletGroups,collapseBooklets} from '../src/booklet-views.js';
+import {bookletGroups,collapseBooklets,hideUnexplainedBookletCopies} from '../src/booklet-views.js';
 import {setBookletPreference,validateBookletPreferences,mergeBookletPreferences} from '../src/booklet-preferences.js';
 
 const digest=text=>createHash('sha256').update(text).digest('hex');
@@ -79,4 +79,19 @@ test('private package validates every edition, matches available files, and merg
     p=>p.pairs[0][1].subjectCode='other',p=>p.pairs[0][1].id=p.pairs[0][0].id]){
     const wrong=structuredClone(pkg);alter(wrong);assert.throws(()=>readBookletPackage(wrong));
   }
+});
+
+test('personal duplicate filter hides only an empty same-title row verified against an available annotated counterpart',()=>{
+  const {rows,groups,notes,archive}=fixture(),[a,b,c,d]=rows;
+  notes.set(b.d.id,new Map([[1,new Map([['note',{body:'해설 있음'}]])]]));
+  archive.events.push({session:'old',number:1,q:a.d.id+'#1'});
+  archive.sessions.push({id:'old',doc:a.d.id});
+  const old=structuredClone(archive);
+  assert.deepEqual(hideUnexplainedBookletCopies([a,b,c,d],groups()),[b,c,d]);
+  // Do not hide the only search match, a different title, PDF-backed copy or unverified group.
+  assert.deepEqual(hideUnexplainedBookletCopies([a],groups()),[a]);
+  assert.deepEqual(hideUnexplainedBookletCopies([a,b],groups(),id=>id===a.d.id),[a,b]);
+  assert.deepEqual(hideUnexplainedBookletCopies([a,b],new Map()),[a,b]);
+  assert.deepEqual(hideUnexplainedBookletCopies([{d:{...a.d,title:'추가 시험'}},b],groups()).length,2);
+  assert.deepEqual(archive,old);
 });

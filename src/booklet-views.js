@@ -52,3 +52,19 @@ export function collapseBooklets(rows,groups){
     const g=groups.get(d.id);return !g||g.options.find(o=>available.has(o.id))?.id===d.id;
   });
 }
+
+// An opt-in library view: title and verified group must both match. The
+// edited/hidden/trash views and all underlying document records are unchanged.
+export function hideUnexplainedBookletCopies(rows,groups,hasSolution=()=>false){
+  const eligible=new Map(),protectedIds=new Set();
+  for(const {d} of rows){
+    const g=groups.get(d.id);
+    if(!g||!d.title)continue;
+    const o=g.options.find(o=>o.id===d.id);
+    if(!o||!(o.notes>0||hasSolution(d.id)))continue;
+    protectedIds.add(d.id);
+    if(!eligible.has(g.id))eligible.set(g.id,new Set());
+    eligible.get(g.id).add(d.title);
+  }
+  return rows.filter(({d})=>protectedIds.has(d.id)||!eligible.get(groups.get(d.id)?.id)?.has(d.title));
+}
