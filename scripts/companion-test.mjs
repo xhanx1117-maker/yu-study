@@ -85,13 +85,14 @@ try{
   assert.equal(await page.locator('#pg').getAttribute('inputmode'),'numeric');
   for(const width of [320,390,834]){
     await page.setViewportSize({width,height:1050});
-    const layout=await page.locator('.reader-toolbar').evaluate(toolbar=>{
+    const layout=await page.locator('.reader-toolbar').evaluate(async toolbar=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
       const bounds=toolbar.getBoundingClientRect();
       const actions=[...document.querySelectorAll('.reader-actions button,.reader-toolbar button,.reader-toolbar input')];
-      return {overflow:actions.some(e=>e.getBoundingClientRect().right>bounds.right+1),min:Math.min(...actions.map(e=>e.getBoundingClientRect().height))};
+      return {overflow:actions.some(e=>e.getBoundingClientRect().right>bounds.right+1),controls:actions.map(e=>({id:e.id||e.textContent.trim(),h:e.getBoundingClientRect().height,css:getComputedStyle(e).minHeight}))};
     });
     assert.equal(layout.overflow,false,'Reader actions overflowed at '+width+' px');
-    assert.ok(layout.min>=44,'Reader controls lost mobile hit area');
+    assert.ok(layout.controls.every(c=>c.h>=44),'Reader controls lost mobile hit area at '+width+' px: '+JSON.stringify(layout.controls));
     if(process.env.YU_READER_SHOT)await page.screenshot({path:process.env.YU_READER_SHOT+'-'+width+'.png'});
   }
   await page.setViewportSize({width:834,height:1194});
