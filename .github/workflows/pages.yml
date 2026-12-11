@@ -40,6 +40,10 @@ jobs:
         env:
           YU_BROWSER: /usr/bin/google-chrome
       - run: npx playwright install --with-deps webkit
+      - name: Verify library long-press keeps selection out of cards only
+        run: |
+          YU_BROWSER=/usr/bin/google-chrome node scripts/library-card-actions-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/library-card-actions-test.mjs
       - name: Compare complete original PDF pages in Chromium and WebKit
         run: |
           YU_BROWSER=/usr/bin/google-chrome node scripts/original-page-proof-test.mjs

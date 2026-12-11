@@ -54,6 +54,10 @@ try{
   await page.waitForFunction(()=>document.querySelectorAll('#library-results [data-card]').length===2&&document.querySelector('[data-card="paper-0"] [data-card-status]')?.hidden);
   assert.equal(await cards.count(),2);
   assert.equal(await regular.locator('.material-title small').count(),0);
+  assert.equal(await regular.locator('.material-title').evaluate(el=>getComputedStyle(el).userSelect),'none');
+  assert.equal(await regular.evaluate(el=>getComputedStyle(el).userSelect),'none');
+  assert.notEqual(await page.locator('.library-query input').evaluate(el=>getComputedStyle(el).userSelect),'none');
+  assert.notEqual(await page.locator('h1').evaluate(el=>getComputedStyle(el).userSelect),'none');
   await regular.locator('[data-card-more]').click();
   await page.getByText('검증된 다른 책형').waitFor();
   assert.equal(await page.locator('[data-open-booklet]').count(),2);
@@ -72,8 +76,11 @@ try{
     await touch(box.x+20,box.y+12);
     await page.getByRole('heading',{name:'자료실 동작'}).waitFor();await touch(0,0,'touchEnd');
   } else{
-    await regular.locator('[data-card-more]').click();await page.locator('[data-card-menu]').click();
+    await regular.locator('.material-title').dispatchEvent('pointerdown',{pointerId:33,pointerType:'touch',isPrimary:true,button:0});
+    await page.getByRole('heading',{name:'자료실 동작'}).waitFor();
+    await regular.locator('.material-title').dispatchEvent('pointerup',{pointerId:33,pointerType:'touch',isPrimary:true,button:0});
   }
+  assert.equal(await page.evaluate(()=>getSelection().isCollapsed),true);
   await page.locator('[data-library-toggle="favorite"]').tap();
   await regular.locator('.library-favorite').waitFor();
   assert.equal(await page.locator('#modal[open]').count(),0);

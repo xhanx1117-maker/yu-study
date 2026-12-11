@@ -166,7 +166,14 @@
 }
 
   .library-resources[hidden] {display:none}
-  .material-card .material-title { -webkit-touch-callout:none; }
+  /* A long press on a library card opens the app's action sheet, not Safari's
+     selection UI. Keep this scoped to cards; readers and text inputs can select. */
+  #library-results .material-card,
+  #library-results .material-card :not(input, textarea, [contenteditable]) {
+    -webkit-touch-callout:none;
+    -webkit-user-select:none;
+    user-select:none;
+  }
   .library-favorite { font-size:.83em; color:var(--muted); }
   .card-press-actions {display:grid;gap:5px}
   .card-press-actions button {min-height:44px;text-align:left}

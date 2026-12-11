@@ -11,6 +11,11 @@ export function bindCardPress(root,{eligible,open},delay=500){
     if(!target||!root.contains(target)||!eligible(target))return null;
     return e.target.closest('a,input,select,textarea,label,summary,button:not(.material-title)')?null:target;
   }
+  function openCard(card){
+    const selection=win.getSelection();
+    if(selection&&!selection.isCollapsed&&[selection.anchorNode,selection.focusNode].some(node=>node&&card.contains(node)))selection.removeAllRanges();
+    open(card);
+  }
   listen(root,'pointerdown',e=>{
     cancel();
     if(!e.isPrimary||e.button!==0)return;
@@ -18,7 +23,7 @@ export function bindCardPress(root,{eligible,open},delay=500){
     const card=point(e);if(!card)return;
     press={id:e.pointerId,x:e.clientX,y:e.clientY,card,timer:win.setTimeout(()=>{
       if(!root.contains(card)||!eligible(card)){cancel();return}
-      suppressUntil=clock()+1400;cancel();open(card);
+      suppressUntil=clock()+1400;cancel();openCard(card);
     },delay)};
   },{passive:true});
   listen(win,'pointerdown',e=>{if(press&&press.id!==e.pointerId)cancel()},{capture:true,passive:true});
@@ -28,9 +33,9 @@ export function bindCardPress(root,{eligible,open},delay=500){
   for(const type of ['pointerup','pointercancel','blur','pagehide','yu-dialog-open'])listen(win,type,cancel,{passive:true});
   listen(win,'scroll',cancel,{capture:true,passive:true});
   listen(root,'contextmenu',e=>{
-    if(!point(e))return;
+    const card=point(e);if(!card)return;
     e.preventDefault();
-    if(e.pointerType==='mouse'&&e.button===2){cancel();open(point(e))}
+    if(e.pointerType==='mouse'&&e.button===2){cancel();openCard(card)}
   });
   listen(win,'click',e=>{
     if(!suppressUntil||clock()>suppressUntil||e.detail===0)return;
