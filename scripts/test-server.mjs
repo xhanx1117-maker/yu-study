@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root=path.resolve(process.env.YU_TEST_DIST || 'dist');
-const mime={'.html':'text/html','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.wasm':'application/wasm'};
+const mime={'.html':'text/html','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png'};
 export function testServer({sourceModules=false}={}){
   return http.createServer((req,res)=>{
     const pathname=new URL(req.url,'http://localhost').pathname;

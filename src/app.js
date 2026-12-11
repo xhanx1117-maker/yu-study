@@ -7,6 +7,7 @@ import {navigation} from './navigation.js';
 import {materialKind,materialIndex,lawFlags,mixedType} from './materials.js';
 import {classifyExam} from './exam-catalog.js';
 import {paperDisplayTitle} from './library-labels.js';
+import {agencyMarkCredits} from './agency-marks.js';
 import {classificationStamp} from './classification-review.js';
 import {subjects,themes} from './model.js';
 import {mountLibrary,resetLibrary,leaveLibraryTrash,confirmTrash,librarySnapshot,restoreLibrary} from './library-ui.js';
@@ -441,6 +442,7 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
  on('persist',async()=>notice(await navigator.storage?.persist?.()?'영속 저장이 허용되었습니다.':'이 환경에서 영속 저장이 허용되지 않았습니다.'));
  syncTools(data,()=>runRestore(true),syncStatus);
  projectTools(study,s);
+ study.insertAdjacentHTML('beforeend',agencyMarkCredits());
  const backButton=$('#settings-back');
  backButton.onclick=()=>{if(!router.back())root('설정')};
  for(const panel of app.querySelectorAll('details[data-settings-panel]')){

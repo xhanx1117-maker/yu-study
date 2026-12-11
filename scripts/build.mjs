@@ -14,6 +14,7 @@ export async function buildApp(portable=true){
   const legacyIcons=['brand-v11-96.png','brand-v11-48.png',...installIcons.flatMap(([size,name])=>[name,'yu-v11-'+size+'.png'])];
   for(const name of ['brand-v14-96.png','brand-v14-48.png','manifest.webmanifest'])
     await copy(path.join(root,'public',name),name);
+  await copy(path.join(root,'public','agency'),'agency');
   for(const [size,name] of installIcons)
     await copy(path.join(root,'public',name),'yu-v14-'+size+'.png');
   if(portable){

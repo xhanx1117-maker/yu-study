@@ -1,7 +1,8 @@
 import {esc,modal,guard,notice} from './ui.js';
 import {materialKind,answerLabel} from './materials.js';
 import {bookletLabel} from './exam-identity.js';
-import {paperDisplayTitle} from './library-labels.js';
+import {paperDisplayTitle,libraryExamCategory} from './library-labels.js';
+import {brandedAgencyMark} from './agency-marks.js';
 import {publicSolution} from './public-solutions.js';
 import {readableNoteNumbers} from './study-resources.js';
 
@@ -105,7 +106,7 @@ export function paperCard(d,group,inTrash,resources,counts,title,{grade='',categ
   }else actions=openButton(d,'원본 열람');
   if(!inTrash)actions+='<button data-card-more aria-haspopup="dialog">더보기</button>';
   const exam=(d.exam||'').replace(/\s*[1-9]\s*급\s*/gu,' ').trim();
-  const badges=[agencyMark(d,exam),exam?'<span class="card-exam">'+esc(exam)+'</span>':'',grade?'<span class="card-grade">'+esc(grade)+'</span>':''].filter(Boolean);
+  const badges=[brandedAgencyMark(category||libraryExamCategory(d,paper))||agencyMark(d,exam),exam?'<span class="card-exam">'+esc(exam)+'</span>':'',grade?'<span class="card-grade">'+esc(grade)+'</span>':''].filter(Boolean);
   const favorite=d.favorite?'<span class="library-favorite" aria-label="즐겨찾기" title="즐겨찾기">♡</span>':'';
   const stars=completed?'<span class="library-rounds" aria-label="전체 채점 '+completed+'회" title="전체 채점 '+completed+'회">'+('★'.repeat(Math.min(completed,3)))+'</span>':'';
   const cleanTitle=title.replace(/\.pdf$/iu,'').replace(/_+/gu,' ').trim();
