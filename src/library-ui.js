@@ -56,6 +56,7 @@ export function spaceStats(s){
   return {byHash,bySubject,bytes,keyBytes,unknown};
 }
 const pageSize=48,titleOrder=new Intl.Collator('ko',{numeric:true});
+const nationalGradeRank=grade=>grade==='9급'?0:grade==='7급'?1:2;
 const studyYear=year=>/^20\d{2}$/.test(year)&&Number(year)>=2015&&Number(year)<=2026;
 const olderYear=year=>/^(?:19|20)\d{2}$/.test(year)&&Number(year)<2015;
 function yearLabel(value){
@@ -126,8 +127,8 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     '<div class="library-discover"><label class="library-query"><span class="sr-only">제목·태그 검색</span><input id="query" type="search" value="'+esc(f.query)+'" placeholder="시험지 제목·태그 검색"></label>'+
     '<div id="lib-subjects" class="subject-tabs" aria-label="자료 과목"></div><div class="library-primary-filters">'+
     (f.files||f.trash?'<label>파일 유형<select id="file-kind">'+options(['전체 자료',...kinds,'기타 자료'],f.kind)+'</select></label>':'')+
-    '<label><span class="sr-only">급수</span><select id="lib-grade">'+options(['전체 급수',...choices([...grades,'9급','8급','7급','5급'],f.grade,true)],f.grade)+'</select></label>'+
     '<label><span class="sr-only">시험 범주</span><select id="lib-category">'+options(['전체 범주',...categories],f.category)+'</select></label>'+
+    '<label><span class="sr-only">급수</span><select id="lib-grade">'+options(['전체 급수',...choices([...grades,'9급','8급','7급','5급'],f.grade,true)],f.grade)+'</select></label>'+
     '<label><span class="sr-only">시험 종류</span><select id="exam">'+examOptions()+'</select></label></div>'+advanced+'</div>'+
     '<div class="library-layout"><div class="library-years" role="group" aria-label="시험 연도"><div class="library-year-scroll">'+yearButtons+'</div></div><div class="library-list-column"><div id="trash-actions" class="row"></div>'+
     '<div id="library-batch" class="box" hidden></div><div class="row library-results-head"><p id="library-result-count" role="status" aria-atomic="true"></p>'+action('clear-quick-library','검색 조건 지우기')+'</div><div id="question-search-tools" hidden></div><div id="library-results"></div><div class="row" id="library-pages"></div>'+
@@ -295,6 +296,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
       current=current.filter(row=>questionHits.hits.has(row.d.id));
     }
     if(!editing&&!f.files&&!f.trash&&!f.hiddenOnly&&!needle&&!f.question)current=collapseBooklets(current,booklets);
+    if(f.category==='국가직'&&!f.files&&!f.trash)current.sort((a,b)=>nationalGradeRank(a.grade)-nationalGradeRank(b.grade));
     if(reset)page=0;selected.clear();paint();
   }
   const search=bindSearch(at('query'),value=>{if(!f.query&&value)checkpoint();f.query=value;draw()});
