@@ -232,9 +232,10 @@
 .reading-answer[data-key-grade=other] .correct-number{background:transparent;color:var(--muted);border:1px solid var(--rule)}
 .resource-key.answer-grid{grid-template-columns:repeat(auto-fill,minmax(3.45rem,1fr));gap:4px;margin-block:.35rem .65rem}
 .resource-key.answer-grid button{min-height:44px;border-radius:7px;align-content:center;line-height:1.25;overflow-wrap:anywhere}
-.resource-key.answer-grid strong{font-size:1.05rem;font-variant-numeric:tabular-nums}
+.resource-key.answer-grid strong{font-size:1.2rem;font-variant-numeric:tabular-nums;color:var(--accent)}
 .resource-key button[data-key-grade=other]{background:var(--soft);border-style:dashed}
-.resource-key button[data-key-grade=other] strong{color:var(--muted);font-weight:500}
+.resource-key button[data-key-grade=other] strong{font-weight:500}
+.resource-key.answer-grid strong.key-unavailable{color:var(--muted)}
 .resource-originals{margin:0 0 .55rem}
 .resource-navigation{position:sticky;top:0;z-index:1;background:var(--surface);
   padding:.1rem 3rem .1rem 0;border-bottom:1px solid var(--rule)}
@@ -249,7 +250,15 @@
   .reading-answer,.reading-note{--reading-body:1rem;--reading-title:1.0625rem}
   .explanation-note{--choice-rule:var(--rule);--section-rule:var(--edge)}
   .reading-options li{padding:.5rem 0;font-size:var(--reading-body);line-height:1.65}
-  .resource-key.answer-grid strong{font-size:1rem}
+  .resource-question .explanation-note{
+    --reading-body:11pt;--reading-title:12pt;--reading-choice:10pt;
+    inline-size:min(100%,42rem);margin-inline:auto;line-height:1.58
+  }
+  .resource-question .explanation-note .reading-options li{padding:.45rem 0;line-height:1.58}
+  .resource-question .explanation-note .option-source{
+    font-size:var(--reading-choice);line-height:1.55;margin-block-end:.25rem
+  }
+  .resource-question .explanation-note .option-content>p{font-size:var(--reading-body)}
   .settings-header{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem 1rem}
   .settings-header h1,.settings-header p{margin:0}
   .settings-header .sub{margin-inline-start:auto;font-size:var(--field-label)}

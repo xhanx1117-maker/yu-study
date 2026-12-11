@@ -19,6 +19,8 @@ import {paperDisplayTitle} from './library-labels.js';
 import {supplementaryKeyHash} from './official-supplement.js';
 import {inventorySources,readableNoteNumbers} from './study-resources.js';
 
+import {resourceAnswerCell} from './resource-answer-grid.js';
+
 export function resourceAnswerTitle(count,total){
   if(!count)return '문항별 정답';
   if(count.unreadable)return '정답 자료 확인';
@@ -113,25 +115,12 @@ export async function showResource(d,mode,open,initial=0){
       return page?'<button data-printed-number="'+n+'" aria-label="'+esc(n+'번 정답 '+value+' · 해설 PDF '+page+'쪽 열기')+'">'+cell+'</button>':'<div>'+cell+'</div>';
     }).join('')+
     '</div></section>':'';
-  const manuscriptLabel='제작 시 대조한 출제 당시 정답';
-  const originalLabel='개인 해설 · 원본 대조';
-  const manuscriptLegend=questionRows.some(r=>r.answer.status===manuscriptLabel)?
-    '<p class="section-meta">대조 · 해설을 만들 때 확인한 출제 당시 정답</p>':'';
-  const originalLegend=questionRows.some(r=>r.answer.status===originalLabel)?
-    '<p class="section-meta">원본 · 개인 해설 작성 시 시험지와 최종정답표를 대조한 문항</p>':'';
   body.innerHTML=(dataError?'<p role="status">문항 데이터 확인 필요 · '+esc(dataError)+'</p>':'')+
     (checkHint?'<p class="sub">정답 연결 확인 · '+esc(checkHint)+'</p>'+candidateList:'')+
     printedGrid+(printed?'<details><summary>기존 자료실 번호와 정답</summary>':'')+
-    '<h3>'+(printed?'자료실 번호':'정답표')+'</h3>'+manuscriptLegend+originalLegend+'<div class="answer-grid resource-key">'+questionRows.map(({number,answer})=>{
-      const label=answer.status||'미확보',value=String(answer.answer||'');
-      const final=['공개 정답','공식 최종 정답'].includes(label);
-      const symbol=value.normalize('NFKC').replace(/[1-9]/g,n=>'①②③④⑤⑥⑦⑧⑨'[Number(n)-1]);
-      // Preserve nonnumeric published decisions, including a voided question.
-      const display=/^[1-9,·/및와과+\s]+$/u.test(value.normalize('NFKC'))?symbol:value;
-      const compact=label===manuscriptLabel?'대조':label===originalLabel?'원본':label;
-      return '<button data-number="'+number+'" data-key-grade="'+(final?'final':label===originalLabel?'compared':'other')+'" aria-label="'+esc(number+'번 · '+label+' · '+(value||'—'))+'"><small>'+number+'번</small><strong>'+esc(display||'—')+'</strong>'+
-        (final?'':'<span>'+esc(compact)+'</span>')+'</button>';
-    }).join('')+'</div>'+(printed?'</details>':'')+'<details class="resource-originals"><summary>원본·출처 및 인쇄</summary>'+
+    '<h3>'+(printed?'자료실 번호':'정답표')+'</h3><div class="answer-grid resource-key">'+
+    questionRows.map(({number,answer})=>resourceAnswerCell(number,answer)).join('')+
+    '</div>'+(printed?'</details>':'')+'<details class="resource-originals"><summary>원본·출처 및 인쇄</summary>'+
     '<div class="row"><button id="res-print">정답표 A4 PDF</button>'+
     (readable.size?'<button id="res-print-notes">해설집 A4 PDF</button>':'')+fileButtons+solutionFiles+
     (keyFile?'<button id="res-original">공식 정답 원본 PDF</button>':p?.officialEvidenceHash?'<button id="res-evidence">공식 정답 공고 원문 저장</button>':

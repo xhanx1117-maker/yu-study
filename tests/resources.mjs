@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resourceIndex,orderedQuestionsMatch,answerCoverage,inventorySources} from '../src/study-resources.js';
 import {relatedEntries,recoveryEvidence,topicWords} from '../src/related-study.js';
-import {answerStatus,linkedCardGroup,paperCard} from '../src/library-card.js';
+import {answerStatus,linkedCardGroup,paperCard,paperCardStatus} from '../src/library-card.js';
 import {materialIndex} from '../src/materials.js';
 import {explanationState} from '../src/question-reading.js';
 import {lawContext} from '../src/study-exchange.js';
@@ -144,7 +144,7 @@ test('library separates linked PDFs, independent review holds and readable quest
     const s=base([paper,...files],[]);
     for(const number of bodyNumbers)s.questions.push({id:paper.id+'#'+number,doc:paper.id,number,solution:{text:'문항별 본문'}});
     const idx=resourceIndex(s),group=materialIndex(s.documents).groupFor(paper.id);
-    return {group,card:paperCard(paper,group,false,idx,new Map(),'시험지'),empty:explanationState(idx,paper,group)};
+    return {group,card:paperCard(paper,group,false,idx,new Map(),'시험지'),detail:paperCardStatus(paper,group,idx,new Map(),{detail:true}),empty:explanationState(idx,paper,group)};
   };
   const candidate={...solution,form:''};
   const first=describe(original,[key,candidate]);
@@ -153,13 +153,15 @@ test('library separates linked PDFs, independent review holds and readable quest
   assert.match(first.card,/>정답 PDF<\/span>/);
   assert.match(first.card,/>정답·해설<\/button>/);
   assert.equal(first.card.match(/data-resource=/g).length,1);
-  assert.match(first.card,/해설 연결 확인/);
+  assert.doesNotMatch(first.card,/해설 연결 확인/);
+  assert.match(first.card,/>해설 미등록<\/span>/);
   assert.match(first.empty,/해설 연결 확인 · 책형 대조 필요/);
 
   const second=describe(original,[solution,{...key,form:''}]);
   assert.equal(second.group.status.answers.needsReview,true);
   assert.equal(second.group.status.solutions.needsReview,false);
-  assert.match(second.card,/정답 연결 확인/);
+  assert.doesNotMatch(second.card,/정답 연결 확인/);
+  assert.match(second.detail,/정답 연결 확인/);
   assert.match(second.card,/>해설 PDF · 문항해설 미등록<\/span>/);
   assert.match(second.empty,/해설 PDF 보유/);
   const onlyPendingKey=describe(original,[{...key,form:''}]);
@@ -167,8 +169,9 @@ test('library separates linked PDFs, independent review holds and readable quest
   assert.match(onlyPendingKey.card,/해설 미등록/);
   const manualConflict=describe({...original,solutionIds:['sol']},[{...solution,form:'나'}]);
   assert.equal(manualConflict.group.status.solutions.needsReview,true);
-  assert.match(manualConflict.card,/해설 연결 확인/);
-  assert.match(describe(original,[candidate],[1,5,21]).card,/>해설 연결 확인<\/span>/);
+  assert.doesNotMatch(manualConflict.card,/해설 연결 확인/);
+  assert.match(describe(original,[candidate],[1,5,21]).card,/>해설 2\/20<\/span>/);
+  assert.doesNotMatch(describe(original,[candidate],Array.from({length:20},(_,i)=>i+1)).card,/해설 연결 확인|해설 20\/20/);
   assert.match(describe(original,[],[1,5,21]).card,/>해설 2\/20<\/span>/);
   assert.doesNotMatch(describe(original,[],Array.from({length:20},(_,i)=>i+1)).card,/해설 20\/20/);
   assert.match(describe({...original,countKnown:false},[],[2]).card,/>해설 1문항<\/span>/);

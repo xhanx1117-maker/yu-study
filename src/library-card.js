@@ -79,13 +79,14 @@ export function paperCardStatus(d,group,resources,counts,{detail=false}={}){
   let key=answerStatus(paper,summary,group?.answers,resources?.hasManualAnswers(d),held,group?.status?.answers,resources?.hasNoteAnswers?.(d));
   if(held||group?.status?.answers?.needsReview)key='정답 연결 확인';
   let explanations='해설 미등록';
-  if(group?.status?.solutions?.needsReview||held)explanations='해설 연결 확인';
+  if(detail&&(group?.status?.solutions?.needsReview||held))explanations='해설 연결 확인';
   else if(notes)explanations='해설 '+notes+(confirmed?'/'+total:'문항');
   else if(group?.solutions?.length)explanations='해설 PDF · 문항해설 미등록';
   const keyComplete=!held&&!group?.status?.answers?.needsReview&&confirmed&&summary?.final===total;
-  const notesComplete=!held&&!group?.status?.solutions?.needsReview&&confirmed&&notes===total;
+  const notesComplete=confirmed&&notes===total;
   const bankPending=paper&&!summary;
-  const lines=[(detail||!keyComplete)&&key,(detail||!notesComplete)&&explanations].filter(Boolean);
+  // Link checks are kept in the detail, not repeated as vague catalog badges.
+  const lines=[(detail||!keyComplete&&key!=='정답 연결 확인')&&key,(detail||!notesComplete)&&explanations].filter(Boolean);
   if(detail)return lines.join(' · ');
   return '<small class="library-resources" data-card-status'+(bankPending?' data-bank-key':'')+(lines.length?'':' hidden')+'>'+lines.map(t=>'<span>'+esc(t)+'</span>').join(' · ')+'</small>';
 }
