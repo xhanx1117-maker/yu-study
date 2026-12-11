@@ -15,7 +15,7 @@ export async function purgeDialog(ids,refresh,{scope}={}){
   const dialog=document.querySelector('#modal'),status=panel.querySelector('[role=status]');
   panel.querySelector('#stop-purge').onclick=()=>dialog.close();
   panel.querySelector('#purge-files').onclick=guard(async()=>{
-    if((qs||events||reviews||sessions)&&!confirm('연결 문항 '+qs+'개와 풀이 '+sessions+'회, 오답 이력 '+events+'회, 복습 '+reviews+'건을 원본과 함께 영구 삭제할까요?'))return;
+    if((qs||events||reviews||scope==='court'&&sessions)&&!confirm('연결 문항 '+qs+'개와 풀이 '+sessions+'회, 오답 이력 '+events+'회, 복습 '+reviews+'건을 원본과 함께 영구 삭제할까요?'))return;
     panel.setAttribute('aria-busy','true');panel.querySelectorAll('button').forEach(b=>b.disabled=true);
     try{await exclusive(async()=>{
       const old=await get('meta',journal);
