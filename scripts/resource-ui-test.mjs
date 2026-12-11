@@ -122,10 +122,17 @@ try{
     assert.deepEqual(report.unlistedBankPapers,[]);assert.deepEqual(report.solutionFiles,[]);
     assert.deepEqual(entry.explanationNumbers,[2]);assert.deepEqual(entry.reviewNumbers,[4,5]);await close();
     await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();
-    assert.deepEqual(await page.locator('.answer-grid button span').allTextContents(),['가답안','검토 필요']);
+    const keyButtons=page.locator('.answer-grid.resource-key button');
+    assert.deepEqual(await keyButtons.allTextContents(),['1번①','2번①','3번①','4번①','5번①']);
+    assert.match(await keyButtons.nth(3).getAttribute('aria-label'),/4번 · 가답안/);
+    assert.match(await keyButtons.nth(4).getAttribute('aria-label'),/5번 · 검토 필요/);
+    const keySources=page.locator('.resource-originals');
+    assert.equal(await keySources.evaluate(el=>el.open),false);
+    assert.match(await keySources.textContent(),/4번 · 가답안 · 가상 정답표/);
+    assert.match(await keySources.textContent(),/5번 · 검토 필요 · 가상 정답표/);
     assert.equal(await page.locator('.answer-grid [data-key-grade="final"]').count(),3);
     assert.deepEqual(await page.locator('.answer-grid button strong').allTextContents(),['①','①','①','①','①']);
-    assert.match(await page.locator('#res-body details').first().textContent(),/5번 · 검토 필요 · 가상 정답표/);await shot('answers');
+    await shot('answers');
     if(width===820&&scheme==='dark'){
       await page.locator('.resource-originals > summary').click();
       const dl=await saved(page,'#res-print');
