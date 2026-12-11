@@ -1,3 +1,4 @@
+import {bindCardPress} from './card-press.js';
 import {bindYearRail} from './year-rail.js';
 import {kinds,materialIndex,materialKind,coversSubject,setMaterialType} from './materials.js';
 import {coverage} from './material-ui.js';
@@ -5,7 +6,7 @@ import {subjects} from './model.js';
 import {gradeOf,bookletLabel} from './exam-identity.js';
 import {searchLibraryQuestions} from './library-question-search.js';
 import {searchView} from './library-search-view.js';
-import {paperCard,cardDetails,answerStatus,linkedCardGroup} from './library-card.js';
+import {paperCard,cardDetails,paperCardStatus,linkedCardGroup} from './library-card.js';
 import {paperDisplayTitle,libraryExamCategory} from './library-labels.js';
 import {completedPaperRounds} from './paper-grading.js';
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
@@ -21,7 +22,7 @@ import {showResource,showResourceAudit} from './resource-ui.js';
 import {fillSummaries} from './resource-store.js';
 import {yearInfo} from './collection-model.js';
 
-const defaults={subject:'',year:'',category:'',exam:'',query:'',grade:'',question:'',questionDraft:null,questionView:'questions',questionSelected:[],questionOnly:false,trash:false,files:false,kind:'문제지',page:0,filterOpen:false};
+const defaults={subject:'',year:'',category:'',exam:'',query:'',grade:'',question:'',questionDraft:null,questionView:'questions',questionSelected:[],questionOnly:false,trash:false,files:false,hiddenOnly:false,kind:'문제지',page:0,filterOpen:false};
 const filters={...defaults};
 let beforeTrash,beforeFiles;
 export function leaveLibraryTrash(){if(filters.trash)restoreLibrary(beforeTrash?.view||defaults);return beforeTrash?.y||0}
@@ -94,7 +95,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     const sorted=[...values].sort(titleOrder.compare);return reverse?sorted.reverse():sorted;
   };
   const rounds=completedPaperRounds(s.sessions);
-  let booklets=bookletGroups(rows,s,resources,counts);
+  let automatic=[],booklets=bookletGroups(rows,s,resources,counts);
   const categories=choices(rows.map(row=>row.category),f.category);
   const examChoices=()=>f.category?new Set(rows.filter(row=>row.category===f.category).map(row=>row.d.exam).filter(Boolean)):exams;
   const examOptions=()=>options(['전체 시험',...choices(examChoices(),f.exam)],f.exam);
@@ -107,7 +108,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   if(f.year&&!studyYear(f.year)&&!archiveValues.includes(f.year))archiveValues.push(f.year);
   const archiveSelect=archiveValues.length?'<label class="library-archive-year">보관 연도<select id="lib-archive-year"><option value="">기본 목록</option>'+archiveValues.map(y=>'<option value="'+esc(y)+'"'+(y===f.year?' selected':'')+'>'+esc(yearLabel(y))+'</option>').join('')+'</select></label>':'';
   const advanced=!f.trash&&!f.files?'<details class="box library-filters" '+(f.filterOpen?'open':'')+'><summary>검색 조건</summary><form id="library-question-form" class="row filters"><label>문항 본문·선지<input id="lib-question" type="search" value="'+esc(f.questionDraft??f.question)+'"></label><button type="submit">문항 검색</button></form>'+archiveSelect+'</details>':archiveSelect;
-  app.innerHTML='<div class="toolbar catalog-heading"><h1>'+(f.trash?'자료실 휴지통':f.files?'원본 파일 관리':'자료실')+'</h1>'+action(f.trash?'trash-back':'scope-back',f.trash||f.files?'‹ 자료실':'‹ 뒤로')+'<div class="row">'+action('bring','자료 가져오기','primary')+action('library-edit','편집')+action('trash',f.trash?'자료실 보기':'휴지통')+'<details class="library-management"><summary>자료 관리 도구</summary><div class="row">'+action('manage-originals','원본 파일 관리')+action('resource-audit','연결 현황')+action('class-preview','분류 미리보기')+action('import-explanations','해설 가져오기')+action('convert-solutions','해설 PDF 변환')+action('inventory','보유 현황')+'</div></details>'+'</div></div>'+
+  app.innerHTML='<div class="toolbar catalog-heading"><h1>'+(f.trash?'자료실 휴지통':f.files?'원본 파일 관리':f.hiddenOnly?'숨긴 시험지':'자료실')+'</h1>'+action(f.trash?'trash-back':'scope-back',f.trash||f.files?'‹ 자료실':'‹ 뒤로')+'<div class="row">'+action('bring','자료 가져오기','primary')+action('library-edit','편집')+action('trash',f.trash?'자료실 보기':'휴지통')+'<details class="library-management"><summary>자료 관리 도구</summary><div class="row">'+action('manage-originals','원본 파일 관리')+action('library-hidden',f.hiddenOnly?'숨긴 시험지 보기 종료':'숨긴 시험지 보기')+action('resource-audit','연결 현황')+action('class-preview','분류 미리보기')+action('import-explanations','해설 가져오기')+action('convert-solutions','해설 PDF 변환')+action('inventory','보유 현황')+'</div></details>'+'</div></div>'+
     '<div class="library-discover"><label class="library-query"><span class="sr-only">제목·태그 검색</span><input id="query" type="search" value="'+esc(f.query)+'" placeholder="시험지 제목·태그 검색"></label>'+
     '<div id="lib-subjects" class="subject-tabs" aria-label="자료 과목"></div><div class="library-primary-filters">'+
     (f.files||f.trash?'<label>파일 유형<select id="file-kind">'+options(['전체 자료',...kinds,'기타 자료'],f.kind)+'</select></label>':'')+
@@ -173,7 +174,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   bookletButton.textContent='검증 책형 가져오기';themeButton.after(bookletButton);
   bookletButton.onclick=guard(async()=>{
     const {importVerifiedBooklets}=await import('./booklet-catalog-ui.js');
-    importVerifiedBooklets(verified=>{s.verifiedBookletPairs=verified;booklets=bookletGroups(rows,s,resources,counts);draw(false)});
+    importVerifiedBooklets(verified=>{s.verifiedBookletPairs=verified;booklets=bookletGroups(rows,s,resources,counts,automatic);draw(false)});
   });
   at('class-preview').onclick=guard(async()=>{const {previewClassifications}=await import('./classification-review-ui.js');return previewClassifications(edit)});
   const trashActions=at('trash-actions');
@@ -181,7 +182,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   let paintedTabs;
   function tabs(){
     const scopeBack=at('scope-back');
-    if(scopeBack)scopeBack.hidden=!(f.files||f.kind!=='문제지'||f.subject||f.year||f.category||f.exam||f.query||f.grade||f.question||f.filterOpen);
+    if(scopeBack)scopeBack.hidden=!(f.files||f.hiddenOnly||f.kind!=='문제지'||f.subject||f.year||f.category||f.exam||f.query||f.grade||f.question||f.filterOpen);
     const tabState=[f.kind,f.subject].join('|');
     if(tabState===paintedTabs)return;paintedTabs=tabState;
     const visibleSubjects=new Set(['',...subjects]);
@@ -253,7 +254,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
         const owner=byId.get(status.closest('[data-card]').dataset.card),paper=resources.paperFor(owner);
         if(paper){
           const group=groupFor(owner.id);
-          status.textContent=answerStatus(paper,counts.get(paper.contentHash),group?.answers,resources.hasManualAnswers(owner),resources.holds.get(owner.id),group?.status?.answers,resources.hasNoteAnswers(owner));
+          status.outerHTML=paperCardStatus(owner,group,resources,counts);
         }
       }
     }).catch(e=>{if(results.isConnected)notice(e.message)});
@@ -266,12 +267,13 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     const needle=searchKey(f.query).trim();
     missingText=0;
     current=rows.filter(row=>(editing?!row.d.bankOnly:f.files||!resources.aliases.has(row.d.id)&&!resources.exactCopies.has(row.d.id))&&
+      (f.trash||f.files||editing||Boolean(row.d.libraryHidden)===f.hiddenOnly)&&
       (f.kind==='전체 자료'||row.kind===f.kind)&&matchesScope(row)&&row.text.includes(needle));
     if(questionHits){
       for(const row of current)missingText+=questionHits.unindexed.get(row.d.id)||0;
       current=current.filter(row=>questionHits.hits.has(row.d.id));
     }
-    if(!editing&&!f.files&&!f.trash&&!needle&&!f.question)current=collapseBooklets(current,booklets);
+    if(!editing&&!f.files&&!f.trash&&!f.hiddenOnly&&!needle&&!f.question)current=collapseBooklets(current,booklets);
     if(reset)page=0;selected.clear();paint();
   }
   const search=bindSearch(at('query'),value=>{if(!f.query&&value)checkpoint();f.query=value;draw()});
@@ -302,9 +304,42 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   at('bring').onclick=guard(()=>bring());
   at('inventory').onclick=guard(()=>inventory(f.subject));at('trash').onclick=guard(()=>{if(f.trash&&back)return back();beforeTrash={view:librarySnapshot(),y:window.scrollY};checkpoint();Object.assign(f,defaults,{trash:!f.trash,kind:f.trash?'문제지':'전체 자료'});return refresh()});at(f.trash?'trash-back':'scope-back').onclick=f.files&&!f.trash?guard(async()=>{
     const previous=beforeFiles;restoreLibrary(previous?.view||defaults);beforeFiles=null;await refresh();window.scrollTo(0,previous?.y||0);
-  }):back;
+  }):f.hiddenOnly?guard(()=>{f.hiddenOnly=false;return refresh()}):back;
   at('library-edit').onclick=()=>{editing=!editing;at('library-edit').textContent=editing?'편집 마침':'편집';selected.clear();draw(false)};
   pages.onclick=e=>{const b=e.target.closest('button');if(!b)return;page+=b.id==='list-next'?1:-1;paint();results.scrollIntoView({block:'start'})};
+  at('library-hidden').onclick=guard(()=>{
+    if(f.trash||f.files)Object.assign(f,defaults,{hiddenOnly:true});
+    else f.hiddenOnly=!f.hiddenOnly;
+    return refresh();
+  });
+  function showCardMenu(d){
+    const panel=modal('<h2>자료실 동작</h2><p class="sub">'+esc(paperDisplayTitle(d))+'</p><div class="row card-press-actions">'+
+      '<button data-library-toggle="favorite">'+(d.favorite?'즐겨찾기 해제':'즐겨찾기 추가')+'</button>'+
+      '<button data-library-toggle="libraryHidden">'+(d.libraryHidden?'자료실에 다시 표시':'자료실에서 숨기기')+'</button>'+
+      '<button data-library-toggle="deleted" class="danger">휴지통으로 이동</button></div>');
+    panel.onclick=guard(async e=>{
+      const b=e.target.closest('button[data-library-toggle]');if(!b||b.disabled)return;
+      const field=b.dataset.libraryToggle;
+      if(!['favorite','libraryHidden','deleted'].includes(field))return;
+      if(field==='deleted'&&!confirmTrash([d],s))return;
+      for(const button of panel.querySelectorAll('button'))button.disabled=true;
+      try{
+        let id=d.id;
+        if(d.bankOnly){const {registerBankPaper}=await import('./official-bank.js');id=await registerBankPaper(resources.paperFor(d))}
+        await change(v=>{
+          const doc=v.documents.find(p=>p.id===id&&!p.deleted);
+          if(!doc)throw Error('자료가 변경되었습니다. 새로 열어 주세요.');
+          doc[field]=field==='deleted'||!doc[field];
+        });
+        panel.closest('dialog').close();
+        await refresh();
+      }finally{for(const button of panel.querySelectorAll('button'))button.disabled=false}
+    });
+  }
+  const unbindPress=bindCardPress(results,{
+    eligible:card=>!editing&&!f.trash&&!f.files&&byId.has(card.dataset.card),
+    open:card=>showCardMenu(byId.get(card.dataset.card))
+  });
   results.onchange=e=>{if(questions.checked(e.target))return;const id=e.target.dataset.select;if(!id)return;if(e.target.checked)selected.add(id);else selected.delete(id);editBar();trashBar()};
   results.onclick=guard(async e=>{
     const b=e.target.closest('button'),card=e.target.closest('[data-card]');
@@ -322,10 +357,10 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     }
     const booklet=booklets.get(d.id);
     if(b?.hasAttribute('data-card-more'))return cardDetails(d,g||linkIndex().groupFor(d.id),resources,{
-      booklet,chooseBooklet:async paperId=>{
+      booklet,counts,cardMenu:!f.trash&&!f.files?()=>showCardMenu(d):null,chooseBooklet:async paperId=>{
         let saved;
         await change(v=>{setBookletPreference(v,booklet,paperId);saved=v.bookletPreferences});
-        s.bookletPreferences=saved;booklets=bookletGroups(rows,s,resources,counts);draw(false);
+        s.bookletPreferences=saved;booklets=bookletGroups(rows,s,resources,counts,automatic);draw(false);
       },
       openBooklet:async id=>{
         const doc=byId.get(id);if(!doc)return;
@@ -376,9 +411,15 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   app.addEventListener('yu-leave-list',remember);
   const updated=guard(()=>{remember();return refresh()});window.addEventListener('yu-study-resources-changed',updated);
   let mounted=true;
+  if(!f.trash&&!f.files)import('./automatic-booklet-store.js').then(({automaticBooklets})=>
+    automaticBooklets(s,{active:()=>mounted})).then(groups=>{
+      if(!mounted||!groups.length)return;
+      automatic=groups;booklets=bookletGroups(rows,s,resources,counts,automatic);
+      if(!searchPending&&!editing&&!selected.size)draw(false);
+    }).catch(()=>{/* Optional grouping must not block access to originals. */});
   if(resources.holds.size)import('./resource-store.js').then(({verifyOrders})=>verifyOrders(s,{active:()=>mounted})).then(r=>{if(mounted&&r.found)updated()}).catch(e=>{if(mounted)notice(e.message)});
   const ready=findQuestions(false);
-  const dispose=()=>{mounted=false;request++;questions.hide();app.removeEventListener('yu-leave-list',remember);window.removeEventListener('yu-study-resources-changed',updated);drawId++;app.ondrop=app.ondragover=null;search.dispose()};
+  const dispose=()=>{unbindPress();mounted=false;request++;questions.hide();app.removeEventListener('yu-leave-list',remember);window.removeEventListener('yu-study-resources-changed',updated);drawId++;app.ondrop=app.ondragover=null;search.dispose()};
   return Object.assign(dispose,{ready});
 }
 export function confirmTrash(docs,s){

@@ -55,7 +55,7 @@ export function recommendationQuestion(subject,q){
   return {number:q.number,group:q.group||'',content,concepts,challenge};
 }
 
-export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date(),profiles=new Map(),mode='weak'}={}){
+export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date(),profiles=new Map(),mode='weak',booklets=new Map()}={}){
   const day=dayNumber(now),byDoc=new Map(papers.filter(d=>!isPsatVerbal(d)&&!isPsatVerbal(index.paperFor(d))).map(d=>[d.id,d]));
   const knownSittings=new Map(),knownFiles=new Map(),fileScope=new Map();
   function remember(map,key,exam){
@@ -189,7 +189,8 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
   const years=recommendationYears(originals,d=>index.paperFor(d));
   const best=new Map();
   for(const d of originals){
-    if(!years.has(d.id)||d.deleted||!files.has(d.hash)||d.hash===source.hash)continue;
+    const editions=booklets.get(d.id);
+    if(!years.has(d.id)||d.deleted||d.libraryHidden||editions&&editions.options.find(o=>!byDoc.get(o.id)?.libraryHidden)?.id!==d.id||!files.has(d.hash)||d.hash===source.hash)continue;
     const {id:k,keys}=sitting(d),scope=dimensions(d),eligible=target(scope);
     if(k===scopeKey||completed.has(k)||keys.some(key=>excluded.has(key))||!expanded&&!eligible)continue;
     let matches=0,strength=0,repeated=0,previouslySeen=0,challengeCount=0,challengeReason='';

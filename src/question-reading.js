@@ -1,5 +1,5 @@
 import {esc} from './ui.js';
-import {displayedAnswer,explanationView} from './explanation-presentation.js';
+import {displayedAnswer,explanationView,answerWarnings,studyText} from './explanation-presentation.js';
 import {sourceHtml} from './question-markup.js';
 import {splitLocalChoices} from './library-question-search.js';
 
@@ -24,11 +24,8 @@ function renderNote(note,choices,combined){
   const options=rows.length?'<details open class="reading-options"><summary>선지별 해설</summary>'+
     (combined?'<p class="reading-combination">O/X는 각 선택지 조합에 대한 판단입니다.</p>':'')+
     '<ol role="list">'+rows.join('')+'</ol></details>':'';
-  const review=[v.credit,...v.dates].filter(Boolean).join(' · ');
-  return '<article class="reading-note explanation-note"><header class="reading-concept"><small>핵심 개념</small><h3>'+esc(v.title)+'</h3>'+
-    (review?'<small class="source-line">'+esc(review)+'</small>':'')+'</header>'+
-    '<div class="reading-block"><h4>정답 근거</h4><p class="reading-reason">'+esc(v.body)+'</p>'+
-    v.sources.map(t=>'<small class="source-line">'+esc(t)+'</small>').join('')+'</div>'+
+  return '<article class="reading-note explanation-note"><header class="reading-concept"><small>핵심 개념</small><h3>'+esc(v.title)+'</h3></header>'+
+    '<div class="reading-block"><h4>정답 근거</h4><p class="reading-reason">'+esc(v.body)+'</p></div>'+
     options+(v.takeaway?'<div class="reading-block"><h4>핵심 정리</h4><p>'+esc(v.takeaway)+'</p></div>':'')+
     (v.law.length?'<details class="reading-law"><summary>출제 당시와 기준일</summary>'+v.law.map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'')+
     '</article>';
@@ -50,7 +47,8 @@ export function readingHtml(question, notes, emptyState, {original=true,original
   const final=['공식 정답','공개 정답','공식 최종 정답','출제 당시 정답 · 원본 대조'].includes(label);
   return source+'<div class="reading-answer" data-key-grade="'+(final?'final':'other')+'"><strong>'+esc(final?'정답':label)+'</strong> '+answer+
     (combinations.length?'<span class="reading-final-combination">'+combinations.map(esc).join(' / ')+'</span>':'')+(final?' <small>'+esc(label)+'</small>':'')+'</div>'+
-    (evidence?'<p class="source-line" data-final-key>'+esc(evidence.source)+'</p><p class="sub" data-original-warning>원문 확인 · '+esc(evidence.warning)+'</p>':'')+
+    (evidence?'<p class="sub" data-original-warning>원문 확인 · '+esc(studyText(evidence.warning))+'</p>':'')+
+    answerWarnings(question,notes).map(text=>'<p class="sub reading-warning">'+esc(text)+'</p>').join('')+
     (notes.length?notes.map(n=>renderNote(n,choices,combined)).join(''):'<p class="sub">'+esc(emptyState)+'</p>');
 }
 

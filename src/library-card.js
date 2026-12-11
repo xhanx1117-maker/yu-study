@@ -70,6 +70,24 @@ export function answerStatus(paper,summary,originals,manual,hold,status,hasNoteA
   if(pendingLink(hold,status))return '정답 연결 확인';
   return '정답 미등록';
 }
+export function paperCardStatus(d,group,resources,counts,{detail=false}={}){
+  const paper=resources?.paperFor(d),total=paper?.count||d.count;
+  const confirmed=Boolean(total&&(paper||d.countKnown||d.countLocked));
+  const notes=readableNoteNumbers(resources?.notesFor(d),total).size;
+  const held=resources?.holds?.get(d.id),summary=paper&&counts?.get(paper.contentHash);
+  let key=answerStatus(paper,summary,group?.answers,resources?.hasManualAnswers(d),held,group?.status?.answers,resources?.hasNoteAnswers?.(d));
+  if(held||group?.status?.answers?.needsReview)key='정답 연결 확인';
+  let explanations='해설 미등록';
+  if(group?.status?.solutions?.needsReview||held)explanations='해설 연결 확인';
+  else if(notes)explanations='해설 '+notes+(confirmed?'/'+total:'문항');
+  else if(group?.solutions?.length)explanations='해설 PDF · 문항해설 미등록';
+  const keyComplete=!held&&!group?.status?.answers?.needsReview&&confirmed&&summary?.final===total;
+  const notesComplete=!held&&!group?.status?.solutions?.needsReview&&confirmed&&notes===total;
+  const bankPending=paper&&!summary;
+  const lines=[(detail||!keyComplete)&&key,(detail||!notesComplete)&&explanations].filter(Boolean);
+  if(detail)return lines.join(' · ');
+  return '<small class="library-resources" data-card-status'+(bankPending?' data-bank-key':'')+(lines.length?'':' hidden')+'>'+lines.map(t=>'<span>'+esc(t)+'</span>').join(' · ')+'</small>';
+}
 export function paperCard(d,group,inTrash,resources,counts,title,{grade='',category='',completed=0}={}){
   const id=esc(d.id),kind=materialKind(d),paper=resources?.paperFor(d);
   const original=kind==='문제지',form=bookletLabel(d.form||paper?.form);
@@ -82,41 +100,35 @@ export function paperCard(d,group,inTrash,resources,counts,title,{grade='',categ
   let actions='',status='';
   if(inTrash)actions='<button data-restore-one="'+id+'">복원</button><button class="danger" data-purge-one="'+id+'">영구 삭제</button>';
   else if(original){
-    const notes=readableNoteNumbers(resources?.notesFor(d),total).size;
-    const held=resources?.holds?.get(d.id);
-    const summary=paper&&counts?.get(paper.contentHash);
-    const answers=answerStatus(paper,summary,group?.answers,resources?.hasManualAnswers(d),held,group?.status?.answers,resources?.hasNoteAnswers?.(d));
-    let explanations='해설 미등록';
-    if(notes)explanations='해설 '+notes+(confirmed?'/'+total:'문항');
-    else if(group?.status?.solutions?.needsReview)explanations='해설 연결 확인';
-    else if(group?.solutions?.length)explanations='해설 PDF';
-    else if(pendingLink(held,group?.status?.solutions))explanations='해설 연결 확인';
-    status='<small class="library-resources"><span'+(paper&&!summary?' data-bank-key':'')+'>'+esc(answers)+'</span> · <span>'+explanations+'</span></small>';
+    status=paperCardStatus(d,group,resources,counts);
     actions=openButton(d,d.bankOnly&&!paper?.pdfHash?'문항 원문':'문제지')+'<button data-resource="answers">정답·해설</button>';
   }else actions=openButton(d,'원본 열람');
   if(!inTrash)actions+='<button data-card-more aria-haspopup="dialog">더보기</button>';
   const exam=(d.exam||'').replace(/\s*[1-9]\s*급\s*/gu,' ').trim();
   const badges=[agencyMark(d,exam),exam?'<span class="card-exam">'+esc(exam)+'</span>':'',grade?'<span class="card-grade">'+esc(grade)+'</span>':''].filter(Boolean);
+  const favorite=d.favorite?'<span class="library-favorite" aria-label="즐겨찾기" title="즐겨찾기">♡</span>':'';
   const stars=completed?'<span class="library-rounds" aria-label="전체 채점 '+completed+'회" title="전체 채점 '+completed+'회">'+('★'.repeat(Math.min(completed,3)))+'</span>':'';
   const cleanTitle=title.replace(/\.pdf$/iu,'').replace(/_+/gu,' ').trim();
   return '<article class="item material-card" data-card="'+id+'" data-category="'+esc(category)+'">'+
     (badges.length?'<div class="library-badges">'+badges.join('')+'</div>':'')+
-    '<div class="toolbar"><button class="material-title" data-doc="'+id+'"><span><strong>'+esc(cleanTitle)+'</strong>'+stars+'</span>'+
-    (details.length?'<small>'+esc([...new Set(details)].join(' · '))+'</small>':'')+'</button></div>'+status+
+    '<div class="toolbar"><button class="material-title" data-doc="'+id+'"><span><strong>'+esc(cleanTitle)+'</strong>'+favorite+stars+'</span>'+
+    ((inTrash||!original)&&details.length?'<small>'+esc([...new Set(details)].join(' · '))+'</small>':'')+'</button></div>'+status+
     (actions?'<div class="row material-actions">'+actions+'</div>':'')+'</article>';
 }
 
-export function cardDetails(d,group,resources,{open,edit,save,read,review,booklet,chooseBooklet,openBooklet}){
+export function cardDetails(d,group,resources,{open,edit,save,read,review,booklet,chooseBooklet,openBooklet,counts,cardMenu}){
   const paper=resources.paperFor(d),local=group?.paper||d;
   const files=[...(group?.answers||[]),...(group?.solutions||[])];
   const copies=resources.originalsFor(d);
   const ref=publicSolution(paper||d),source=paper?.sourceUrl||d.sourceUrl;
   const sourceLink=/^https?:\/\//i.test(source||'')?'<a href="'+esc(source)+'" target="_blank" rel="noopener noreferrer">시험지 출처 ↗</a>':'';
   const panel=modal('<small class="section-meta">자료 정보</small><h2>'+esc(paperDisplayTitle(d))+'</h2>'+
-    '<p class="sub">'+esc([d.originalFilename||d.filename||d.title,bookletLabel(d.form),d.lawReview].filter(Boolean).join(' · '))+'</p>'+
+    '<p class="sub">'+esc([d.originalFilename||d.filename||d.title,bookletLabel(d.form||paper?.form),materialKind(d)==='문제지'&&(paper?.count||d.count)+'문항',d.date,d.lawReview].filter(Boolean).join(' · '))+'</p>'+
     '<div class="row">'+(d.hash||paper?.pdfHash?'<button data-save-paper>원본 PDF 저장</button>':'')+
     (!d.bankOnly?'<button data-edit="'+esc(d.id)+'">자료 관리</button>':'')+
     (materialKind(d)==='문제지'?'<button data-read>문항별 읽기</button>':'')+'</div>'+
+    (cardMenu?'<button data-card-menu>자료실 동작</button>':'')+
+    (materialKind(d)==='문제지'?'<p class="sub">'+esc(paperCardStatus(d,group,resources,counts,{detail:true}))+'</p>':'')+
     (files.length?'<h3>연결된 원본</h3>'+files.map(f=>openButton(f,materialKind(f)+' · '+f.title)).join(''):'')+
     (copies.length>1?'<h3>같은 시험의 원본</h3>'+copies.map(f=>openButton(f,f.filename||f.title)).join(''):'')+
     (booklet?'<h3>검증된 다른 책형</h3><div class="row">'+booklet.options.map(o=>'<button data-open-booklet="'+esc(o.id)+'">'+esc(bookletLabel(o.form))+' 열기</button>').join('')+
@@ -133,6 +145,7 @@ export function cardDetails(d,group,resources,{open,edit,save,read,review,bookle
     }
     if(b.hasAttribute('data-save-paper'))return save(d.hash||paper.pdfHash,d.filename||d.title+'.pdf');
     if(b.hasAttribute('data-key-original'))return save(paper.answerHash,paper.title+' 정답.pdf');
+    if(b.hasAttribute('data-card-menu'))return cardMenu();
     if(b.hasAttribute('data-read'))return read();
     if(b.hasAttribute('data-link-review'))return review();
     if(b.dataset.edit)return edit();

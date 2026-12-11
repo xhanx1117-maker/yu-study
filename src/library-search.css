@@ -164,3 +164,9 @@
     .catalog-heading #bring { padding-inline:6px }
   }
 }
+
+  .library-resources[hidden] {display:none}
+  .material-card .material-title { -webkit-touch-callout:none; }
+  .library-favorite { font-size:.83em; color:var(--muted); }
+  .card-press-actions {display:grid;gap:5px}
+  .card-press-actions button {min-height:44px;text-align:left}

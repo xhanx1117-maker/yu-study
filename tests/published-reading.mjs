@@ -24,7 +24,8 @@ test('keep extraction warnings and the import-facing bank row when displaying a 
   const view=displayedAnswer(display,[note]);
   assert.ok(view.evidence.source.includes(edition.form+'책형 최종정답표'));
   assert.ok(view.evidence.warning);
-  assert.ok(explanationBlocks(note,row).some(b=>b.text===view.evidence.source));
+  assert.ok(explanationBlocks(note,row).some(b=>b.text.includes(view.evidence.warning)));
+  assert.ok(!explanationBlocks(note,row).some(b=>b.text===view.evidence.source));
   assert.deepEqual(row,untouched);
   assert.equal(answerEvidenceForDisplay(structuredClone(display)),undefined);
 });

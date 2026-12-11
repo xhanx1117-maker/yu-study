@@ -1,22 +1,29 @@
 // Used for both on-device reading and printed explanations.
 import {publishedReading,answerEvidenceForDisplay} from './published-reading.js';
+// Presentation only: keep saved provenance and verification fields unchanged.
+export function studyText(value){
+  return String(value??'').split('\n').map(line=>{
+    const hasUrl=/(?:https?:\/\/|www\.)/iu.test(line);
+    const text=line.replace(/\[([^\]]+)\]\((?:https?:\/\/|www\.)[^)]+\)/giu,'$1')
+      .replace(/(?:https?:\/\/|www\.)[^\s<>()\[\]」』]+/giu,'').trimEnd();
+    return hasUrl&&/^\s*(?:(?:공식\s*)?(?:출처|참고(?:\s*자료)?|다운로드|자료\s*확인|검토\s*정보)\s*[:：·-]?)?\s*$/u.test(text)?'':text;
+  }).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+}
 export function explanationView(note) {
-  const personal = note.personalExplanation === true;
-  const label = note.origin || '사용자';
-  const credit = personal
-    ? [label, note.verified && '사용자 검토 완료'].filter(Boolean).join(' · ')
-    : label + ' · ' + (note.verified ? '검토 완료' : '검토 전');
-  const dates = [
-    note.asOf && note.asOf + ' 기준',
-    personal && note.checkedAt && '자료 확인 ' + note.checkedAt,
-  ].filter(Boolean);
-  const law = note.law ? [
-    '출제 당시 · ' + (note.law.atExam || '미확인'),
-    (note.asOf ? note.asOf + ' 기준' : '비교 기준') + ' · ' + (note.law.current || '미확인'),
-    !personal && [note.law.status, note.law.checkedAt].filter(Boolean).join(' · '),
-  ].filter(Boolean) : [];
-  return {personal, credit, dates, law, title: note.title || '핵심 해설', body: note.body,
-    options: note.options || [], sources: note.sources || [], takeaway: note.takeaway || ''};
+  const law=note.law?[['출제 당시',note.law.atExam],['현행·검토 기준',note.law.current]]
+    .map(([label,value])=>[label,studyText(value)]).filter(([,text])=>text&&!/^(?:미확인|확인 전|재검토 필요|검토 완료)$/u.test(text))
+    .map(([label,text])=>label+' · '+text):[];
+  return {law,title:studyText(note.title)||'핵심 해설',body:studyText(note.body),
+    options:(note.options||[]).map(o=>({...o,reason:studyText(o.reason)})),takeaway:studyText(note.takeaway)};
+}
+const normalizedAnswer=value=>String(value||'').normalize('NFKC').replace(/[\s,·/및와과+]+/gu,'').split('').sort().join('');
+export function answerWarnings(question,notes){
+  const warnings=[];
+  if(question?.status==='검토 필요')warnings.push('정답 대조가 필요합니다.');
+  const key=normalizedAnswer(question?.answer);
+  if(key&&notes.some(note=>note.answer&&normalizedAnswer(note.answer)!==key))
+    warnings.push('정답표와 저장된 해설의 제시 답이 다릅니다.');
+  return warnings;
 }
 
 export function noteAnswer(notes=[]){
@@ -49,8 +56,8 @@ export function explanationBlocks(note, question, {includeStem = false, grade = 
   if(includeStem&&question?.parts?.[1])blocks.push({kind:'stem',text:question.parts[1]});
   blocks.push({kind:'answer',text:answer.label+(answer.value?' · '+answer.value:''),...answer},
     {kind:'concept',text:v.title},{kind:'label',text:'정답 근거'},{kind:'body',text:v.body});
-  if(answer.evidence)blocks.push({kind:'meta',text:answer.evidence.source},
-    {kind:'meta',text:'원문 확인 · '+answer.evidence.warning});
+  if(answer.evidence)blocks.push({kind:'meta',text:'원문 확인 · '+studyText(answer.evidence.warning)});
+  for(const text of answerWarnings(question,[note]))blocks.push({kind:'meta',text});
   if(v.options.length)blocks.push({kind:'label',text:'선지별 해설'});
   for (const o of v.options) {
     const choice = question?.parts?.[o.number + 2] || note.originalChoices?.[o.number - 1];
@@ -58,6 +65,6 @@ export function explanationBlocks(note, question, {includeStem = false, grade = 
   }
   if(v.takeaway)blocks.push({kind:'label',text:'핵심 정리'},{kind:'body',text:v.takeaway});
   if(v.law.length)blocks.push({kind:'label',text:'출제 당시와 기준일'},...v.law.map(text=>({kind:'body',text})));
-  blocks.push({kind:'label',text:'출처 및 검토 정보'},...[v.credit,...v.dates,...v.sources,grade].filter(Boolean).map(text=>({kind:'meta',text})));
+  if(grade)blocks.push({kind:'meta',text:studyText(grade)});
   return blocks;
 }

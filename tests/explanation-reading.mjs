@@ -14,12 +14,12 @@ test('negative stem retains an X verdict for the official answer on screen and i
   for(const [pattern,count] of [[/class="correct-number">2/g,1],[/aria-label="틀린 진술">X/g,1],[/해설 자료 미보유/g,0]])assert.equal([...html.matchAll(pattern)].length,count);
   assert.ok(html.indexOf('정답 근거')<html.indexOf('선지별 해설'));
   assert.ok(html.indexOf('선지별 해설')<html.indexOf('출제 당시와 기준일'));
-  assert.ok(html.includes('&lt;1&gt;'));
+  assert.doesNotMatch(html,/저장한 자료|검토 전|source-line/);
   const blocks=explanationBlocks(note,q,{includeStem:true});
   assert.equal(blocks[0].text,q.parts[1]);
   assert.deepEqual(blocks[1].numbers,['2']);
   assert.deepEqual(blocks.filter(b=>b.kind==='choice').map(b=>b.text),['1번 선지 · O · 첫째','2번 선지 · X · 둘째']);
-  assert.ok(blocks.some(b=>b.text==='2026-11-30 기준 · 기준일의 판단'));
+  assert.ok(blocks.some(b=>b.text==='현행·검토 기준 · 기준일의 판단'));
 });
 
 test('multiple official answers keep separate badges and an unresolved conflict overrides a proposed key',()=>{
@@ -52,4 +52,18 @@ test('explicit combinations show the final choice and keep each recorded verdict
   assert.match(local,/class="reading-final-combination">ㄴ, ㄷ</);
   const regular=readingHtml({...q,parts:['','','','ㄱ을 검토한다.','ㄴ을 검토한다.']},[note],'');
   assert.doesNotMatch(regular,/reading-final-combination/);
+});
+
+test('hides embedded metadata in screen and print, keeps the original records and genuine legal and answer warnings',()=>{
+  const q={status:'공개 정답',answer:'1'};
+  const item={...note,body:'행정절차법 제21조 · https://example.com/inspect\n출처: https://example.com/archive',
+    options:[{number:1,ox:'X',reason:'판례 2013두9287 [판결문](https://example.com/case)'}],
+    law:{atExam:'구법 판례 유지',current:'개정법 제7조 적용',checkedAt:'2026-12-10',status:'검토 완료'}};
+  const before=structuredClone(item);
+  const html=readingHtml(q,[item],'');
+  assert.match(html,/행정절차법 제21조/);assert.match(html,/2013두9287/);assert.match(html,/개정법 제7조 적용/);
+  assert.match(html,/정답표와 저장된 해설의 제시 답이 다릅니다/);
+  const print=explanationBlocks(item,q).map(block=>block.text).join(' ');
+  for(const value of [html,print])assert.doesNotMatch(value,/https?:|저장한 자료|출처 및 검토|2026-12-10|2026-11-30/);
+  assert.deepEqual(item,before);
 });

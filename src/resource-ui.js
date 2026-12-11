@@ -1,3 +1,4 @@
+import {bookletGroups,collapseBooklets} from './booklet-views.js';
 import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
 import {printedSolutionPages} from './printed-pages.js';
 import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
@@ -207,7 +208,7 @@ export async function showResource(d,mode,open,initial=0){
       const covered=questionRows.filter(row=>row.items.some(n=>n.personalExplanation)).length;
       const pending=questionRows.filter(row=>!row.items.some(n=>n.personalExplanation)).map(row=>row.number);
       if(pending.length)entries.unshift({heading:'개인 해설 수록 범위',lines:['전체 '+available.length+'문항 중 개인 해설 '+covered+'문항',
-        '개인 해설 미등록 · '+pending.join(', ')+'번',...(readable.size>covered?['미등록 문항에 저장된 기존 해설은 작성 출처와 함께 표시합니다.']:[])]});
+        '개인 해설 미등록 · '+pending.join(', ')+'번']});
       const edition=covered?'Yu: study 개인 학습 해설':'Yu: study 저장 해설';
       return printEntries(edition+' · '+[title,form].filter(Boolean).join(' '),entries,'문항별 해설',readable.size,d.subject);
     }
@@ -272,15 +273,19 @@ export async function showResourceAudit(refresh){
   const materials=materialIndex(all),docs=all.filter(d=>!d.deleted&&!resources.aliases.has(d.id)&&!resources.exactCopies.has(d.id)&&materialKind(d)==='문제지');
   const panel=modal('<h2>학습 자료 연결</h2><p class="sub">원본 파일, 공식 문항 정답과 저장한 해설을 책형별로 확인합니다.</p><p role="status">정답 확인 중…</p><div id="resource-audit"></div>');
   const active=()=>panel.isConnected&&panel.closest('dialog').open;
-  const map=await summaries();await fillSummaries([...resources.byPaper.values()],map,active);
-  if(!panel.isConnected)return;
-  const totals={papers:docs.length,bank:resources.byPaper.size,linked:resources.local.size,aliases:resources.aliases.size,final:0,preliminary:0,reviewAnswers:0,unreadable:0,answerPdf:0,solutionPdf:0,notePapers:0,noteQuestions:0,holds:resources.holds.size};
+  const map=await summaries();
+  const {automaticBooklets}=await import('./automatic-booklet-store.js');
+  const [automatic]=await Promise.all([automaticBooklets(s,{active}).catch(()=>[]),fillSummaries([...resources.byPaper.values()],map,active)]);
+  if(!active())return;
+  const rows=docs.map(d=>({d})),booklets=bookletGroups(rows,s,resources,map,automatic);
+  const representatives=collapseBooklets(rows,booklets).map(({d})=>d);
+  const totals={papers:representatives.length,alternateBooklets:docs.length-representatives.length,bank:resources.byPaper.size,linked:resources.local.size,aliases:resources.aliases.size,final:0,preliminary:0,reviewAnswers:0,unreadable:0,answerPdf:0,solutionPdf:0,notePapers:0,noteQuestions:0,holds:resources.holds.size};
   for(const [kind,total,unlinked] of [['정답지','storedAnswerPdfs','unlinkedAnswerPdfs'],['해설지','storedSolutionPdfs','unlinkedSolutionPdfs']]){
     const files=s.documents.filter(d=>!d.deleted&&materialKind(d)===kind);
     totals[total]=files.length;totals[unlinked]=files.filter(d=>!materials.parents.has(d.id)).length;
   }
   const subjects={},reasons={};
-  for(const d of docs){
+  for(const d of representatives){
     const p=resources.paperFor(d),counts=p&&map.get(p.contentHash),group=linkedCardGroup(d,resources,materials),notes=resources.notesFor(d);
     const readableCount=readableNoteNumbers(notes,p?.count||d.count).size;
     const sub=subjects[d.subject]??={papers:0,officialAnswers:0,explained:0};sub.papers++;sub.officialAnswers+=counts?.final||0;sub.explained+=readableCount;
@@ -292,7 +297,7 @@ export async function showResourceAudit(refresh){
   }
   for(const h of resources.holds.values())reasons[h.reason]=(reasons[h.reason]||0)+1;
   const report={format:'yu-study-resource-summary',version:1,generated:new Date().toISOString(),totals,subjects,reasons};
-  panel.querySelector('[role=status]').textContent='대표 시험 '+totals.papers+'개 · 기존 원본 연결 '+totals.linked+'개 · 관련 원본 '+totals.aliases+'개';
+  panel.querySelector('[role=status]').textContent='대표 시험 '+totals.papers+'개 · 검증된 다른 책형 '+totals.alternateBooklets+'개 · 기존 원본 연결 '+totals.linked+'개 · 관련 원본 '+totals.aliases+'개';
   const box=panel.querySelector('#resource-audit');
   box.innerHTML='<dl class="audit-summary">'+[['공개 정답',totals.final+'문항'],['가답안',totals.preliminary+'문항'],['정답 검토',totals.reviewAnswers+'문항'],['정답 PDF',totals.answerPdf+'책형'],['해설 PDF',totals.solutionPdf+'책형'],['문항별 해설',totals.noteQuestions+'문항 / '+totals.notePapers+'책형']].map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>'+
     '<p>개별 등록한 정답지 '+totals.storedAnswerPdfs+'개 중 연결 대기 '+totals.unlinkedAnswerPdfs+'개 · 해설지 '+totals.storedSolutionPdfs+'개 중 연결 대기 '+totals.unlinkedSolutionPdfs+'개</p>'+
@@ -308,6 +313,12 @@ export async function showResourceAudit(refresh){
       const papers=await deviceInventory(s,docs,resources,materials,{active,progress:(i,n)=>{line.textContent='기기의 정답·해설 대조 '+i+' / '+n}});
       if(papers&&active()){
         const sources=inventorySources(s.documents,resources,materials,papers);
+        for(const entry of papers){
+          const representative=booklets.get(entry.id)?.representative.id;
+          if(representative&&entry.id!==representative){
+            entry.duplicateBookletOf=representative;entry.excludeFromExplanationBackfill=true;
+          }
+        }
         download(new Blob([JSON.stringify({...report,version:2,papers,...sources})],{type:'application/json'}),'Yu-study-연결진단.json');
       }
     }finally{button.disabled=false;line.textContent=message}

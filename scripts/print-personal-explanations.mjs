@@ -73,8 +73,7 @@ function article(item,figure){
     (n.options.length?'<h3>선지별 해설</h3>':'')+
     n.options.map(o=>'<div class="choice"><strong>'+escape(o.number+'번 선지 · '+o.ox)+(choices[o.number-1]?' · '+sourceHtml(choices[o.number-1]):'')+'</strong>'+paragraph(o.reason)+'</div>').join('')+
     (n.takeaway?'<div class="takeaway"><h3>핵심 정리</h3>'+paragraph(n.takeaway)+'</div>':'')+
-    (n.law.length?'<h3>출제 당시와 기준일</h3>':'')+n.law.map(l=>paragraph(l,'correction')).join('')+
-    '<div class="refs"><h3>근거와 검토 정보</h3>'+paragraph(n.dates.join(' · '),'date')+n.sources.map(v=>paragraph(v)).join('')+'</div></article>';
+    (n.law.length?'<h3>출제 당시와 기준일</h3>':'')+n.law.map(l=>paragraph(l,'correction')).join('')+'</article>';
 }
 const browser=await chromium.launch({headless:true,executablePath:process.env.YU_CHROME_PATH||undefined});
 try {

@@ -1,3 +1,5 @@
+import {automaticBooklets} from './automatic-booklet-store.js';
+import {bookletGroups} from './booklet-views.js';
 import {subjects} from './model.js';
 import {isPsatVerbal} from './psat-scope.js';
 import {transaction,get,change,state,digestBytes,putMeta} from './db.js';
@@ -89,14 +91,16 @@ export async function mountNext(box,s,source,open,archive=null){
     transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done)),archive||state()]);
   if(!box.isConnected)return;
   const papers=[...s.documents,...index.virtual],files=new Set(keys),groups=materialIndex(papers);
-  const {profiles,unavailable}=await questionProfiles(s,source.subject,files,box);
+  const [{profiles,unavailable},automatic]=await Promise.all([questionProfiles(s,source.subject,files,box),
+    automaticBooklets(s,{subject:source.subject,active:()=>box.isConnected}).catch(()=>[])]);
+  const booklets=bookletGroups(papers.map(d=>({d})),s,index,new Map(),automatic);
   const preference='yu-next-paper-expanded',rotated=new Set(),rankings=new Map();
   let prefs=current.nextPaperPreferences||[],expanded=localStorage.getItem(preference)==='1',more=false,managing=false,busy=false,mode='weak';
 
   async function draw(){
     if(!box.isConnected)return;
     const rankingKey=mode+':'+expanded;
-    if(!rankings.has(rankingKey))rankings.set(rankingKey,nextPapers({...s,nextPaperPreferences:prefs},source,papers,files,index,{expanded,profiles,mode}));
+    if(!rankings.has(rankingKey))rankings.set(rankingKey,nextPapers({...s,nextPaperPreferences:prefs},source,papers,files,index,{expanded,profiles,mode,booklets}));
     const rows=rankings.get(rankingKey);
     const ranked=[...rows.filter(r=>!rotated.has(r.id)),...rows.filter(r=>rotated.has(r.id))];
     const excluded=prefs.filter(r=>r.mode!=='available'&&r.subject===source.subject);

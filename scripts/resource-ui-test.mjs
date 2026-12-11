@@ -154,7 +154,8 @@ try{
       const pdf=await saved(page,'#res-print-notes');
       assert.ok((await PDFDocument.load(await readFile(await pdf.path()))).getPageCount()>0);
       const printed=await page.evaluate(()=>window.printedLines.join('\n'));
-      for(const line of ['정답 · 공개 정답','내가 고른 3번','시간 부족','사용자 · 검토 완료','비교 조건을 확인한다.','환경 변화가 결과에 영향을 줄 수 있습니다.'])assert.ok(printed.includes(line),line);
+      for(const line of ['정답 · 공개 정답','내가 고른 3번','시간 부족','비교 조건을 확인한다.','환경 변화가 결과에 영향을 줄 수 있습니다.'])assert.ok(printed.includes(line),line);
+      assert.doesNotMatch(printed,/출처 및 검토 정보|사용자 · 검토 완료/);
       assert.equal(await page.locator('#res-related,[data-note-card],#res-exchange,[data-move],.reading-sources').count(),0);
       await page.locator('.resource-originals > summary').click();
     }

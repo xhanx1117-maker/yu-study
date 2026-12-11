@@ -1,3 +1,4 @@
+import {bookletGroups,collapseBooklets} from './booklet-views.js';
 import {materialKind} from './materials.js';
 import {identity} from './exam-identity.js';
 import {yearInfo} from './collection-model.js';
@@ -31,7 +32,13 @@ export function holdings(s,scope){
 }
 export async function inventory(open,initialSubject){
   const [{resourcesFor},{state,change},{download}]=await Promise.all([import('./resource-store.js'),import('./db.js'),import('./backup.js')]);
-  async function unified(){const archive=await state(),index=await resourcesFor(archive);return {...archive,paperFor:index.paperFor,documents:[...archive.documents.filter(d=>!index.aliases.has(d.id)),...index.virtual]}}
+  async function unified(){
+    const archive=await state(),index=await resourcesFor(archive);
+    const rows=[...archive.documents.filter(d=>!index.aliases.has(d.id)&&!index.exactCopies.has(d.id)),...index.virtual].map(d=>({d}));
+    const {automaticBooklets}=await import('./automatic-booklet-store.js');
+    const automatic=await automaticBooklets(archive).catch(()=>[]);
+    return {...archive,paperFor:index.paperFor,documents:collapseBooklets(rows,bookletGroups(rows,archive,index,new Map(),automatic)).map(({d})=>d)};
+  }
   let s=await unified();
   const stored=s.inventoryScope,subject=subjects.includes(initialSubject)?initialSubject:stored?.subject||'행정법';
   let scope={subject,...holdingsRange(stored),exams:stored?.exams?.length?stored.exams:['국가직 9급','지방직 9급']};
