@@ -162,7 +162,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
     '<label>부록에 넣을 자료의 페이지<input id="solution-page" type="number" min="1" value="'+esc(q.solution?.page||1)+'"></label></details>'+
     '<div class="row"><button id="qsave" class="primary">변경 저장</button><button id="unlink">테마 연결 모두 해제</button></div>'+
     '<details><summary>오답 이력 '+row.count+'회</summary>'+row.events.map(e=>'<p class="toolbar">'+(attempts.get(e.session)||'?')+'회차 · '+esc((e.date||'').slice(0,10))+'<button data-event="'+esc(e.id)+'">이 회차 제거</button></p>').join('')+'</details>'+
-    '<button id="remove-all" class="danger">이 문항의 전체 오답 이력 제거</button></details>',{protectEdits:true});
+    '<button id="remove-all" class="danger">이 문항의 전체 오답 이력 제거</button></details>',{protectEdits:true,swipeClose:true});
   section.dataset.question=q.id;
   for(const [id,delta] of [['prior-detail',-1],['next-detail',1]]){
     const i=neighbors.indexOf(row),target=i>=0&&neighbors[i+delta],button=section.querySelector('#'+id);button.disabled=!target;

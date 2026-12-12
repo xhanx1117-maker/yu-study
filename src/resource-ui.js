@@ -97,7 +97,7 @@ export async function showResource(d,mode,open,initial=0){
   });
   const caption=[p?.date,d.schedule,p?.section,p?.agency,bookletLabel(form)].filter(Boolean).join(' · ');
   const panel=modal('<h2>'+esc(paperDisplayTitle(d,p))+'</h2>'+(caption?'<p class="section-meta">'+esc(caption)+'</p>':'')+
-    '<div id="res-body"></div>'),body=panel.querySelector('#res-body');
+    '<div id="res-body"></div>',{swipeClose:true}),body=panel.querySelector('#res-body');
   panel.closest('dialog').dataset.presentation='document';
   const keyDetails=questionRows.flatMap(({number,answer})=>{
     const warnings=[answer.status==='검토 필요'&&answer.status,answer.status==='가답안'&&answer.status,

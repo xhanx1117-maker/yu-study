@@ -1,4 +1,4 @@
-import {moveDialog} from './motion.js';
+import {moveDialog,bindSheetPull} from './motion.js';
 
 export const $=(s,root=document)=>root.querySelector(s);
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -10,7 +10,7 @@ export function notice(msg,kind='status'){
   notice.timer=setTimeout(()=>{el.dataset.leaving='';notice.hide=setTimeout(()=>{el.hidden=true},180)},5000);
 }
 export function guard(fn){return async(...args)=>{try{return await fn(...args)}catch(e){notice(e.name==='QuotaExceededError'?'저장 공간이 부족합니다. 파일을 백업하고 공간을 확보하세요.':e.message||'작업에 실패했습니다.','error');console.error(e)}}}
-let dialogPolicy;
+let dialogPolicy,cancelPull;
 function values(section){
   return JSON.stringify([...section.querySelectorAll('input:not([type=file]),textarea,select')].map(el=>
     el.type==='checkbox'||el.type==='radio'?el.checked:el.value));
@@ -34,6 +34,7 @@ function bindDialog(d){
     if(implicit&&dialogPolicy?.critical)return;
     if(mayLeaveModal())d.close();
   }
+  cancelPull=bindSheetPull(d,()=>dialogPolicy?.swipeClose&&!dialogPolicy.critical,()=>dismiss(true));
   let start=null,allowClick=null;
   function begin(point,id,valid){
     allowClick=false;
@@ -84,6 +85,7 @@ export function canDismissForBack(){
 export function modal(html,policy={}){
   const d=$('#modal');
   if(!d.dataset.bound){d.dataset.bound='true';bindDialog(d)}
+  cancelPull();
   const previous=d.querySelector('.modal-panel > section'),panel=d.querySelector('.modal-panel');
   const previousTitle=previous.querySelector('h2')?.textContent;
   const focus=d.open&&previous.contains(document.activeElement)?document.activeElement:null;
@@ -93,6 +95,7 @@ export function modal(html,policy={}){
   if(heading){heading.id||='modal-heading';d.setAttribute('aria-labelledby',heading.id)}
   else d.removeAttribute('aria-labelledby');
   dialogPolicy={...policy,section,initial:policy.protectEdits?values(section):null};
+  d.toggleAttribute('data-pull',!!policy.swipeClose&&!policy.critical);
   const wide=section.querySelector('canvas,.sheet,#proof-result,iframe,.workspace,#exchange-request');
   d.dataset.presentation=wide?'document':'sheet';
   if(!d.open){

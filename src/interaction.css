@@ -145,6 +145,16 @@
   #modal[data-visual=open] .modal-panel{opacity:1;transform:none}
   #modal[data-visual=open] .modal-backdrop{opacity:1}
   .modal-panel>form{position:sticky;top:0;height:0;z-index:2;pointer-events:none}
+  /* Keep the grab area above the sticky question selector, even after a jump. */
+  #modal[data-pull][data-presentation] .modal-panel{--grab-height:26px;padding-top:var(--grab-height)}
+  #modal[data-pull] .modal-panel>form::before{
+    content:"";position:absolute;inset:auto 0 0;height:var(--grab-height);
+    background:var(--surface);pointer-events:auto;touch-action:pan-x pinch-zoom;
+  }
+  #modal[data-pull] .modal-panel>form::after{
+    content:"";position:absolute;bottom:calc(var(--grab-height)/2 - 2px);left:calc(50% - 18px);
+    width:36px;height:4px;border-radius:4px;background:var(--muted);opacity:.55;
+  }
   .modal-panel>form>button{display:grid;place-items:center;pointer-events:auto;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--muted)}
   .modal-panel>form>button>span{display:grid;place-items:center;width:30px;height:30px;line-height:1;background:var(--soft);border-radius:50%;font:400 22px/1 system-ui}
   .modal-panel>section{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:10px}

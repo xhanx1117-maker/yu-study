@@ -170,17 +170,97 @@ export function pendingView(main){
   main.toggleAttribute('data-waiting',true);
 }
 const dialogFlights=new WeakMap();
+function stopDialogFlight(dialog){
+  const flight=dialogFlights.get(dialog);
+  if(!flight)return;
+  cancelAnimationFrame(flight.frame);
+  flight.surface.cancel();flight.veil.cancel();dialogFlights.delete(dialog);
+}
+
+// Bind once to the shared dialog. Only a downward, single-touch start on
+// a reading surface can take over from native scrolling.
+export function bindSheetPull(dialog,enabled,dismiss){
+  const panel=dialog.querySelector('.modal-panel'),shade=dialog.querySelector('.modal-backdrop');
+  let drag;
+  function reset(){
+    drag=null;
+    dialog.removeEventListener('touchmove',move);
+  }
+  function cancel(){
+    const restore=drag?.locked&&dialog.open;
+    reset();
+    if(restore)moveDialog(dialog,true);
+  }
+  function start(e){
+    if(drag)cancel();
+    if(!enabled()||e.touches.length!==1||!panel.contains(e.target)||window.visualViewport?.scale>1.01||
+      e.target.closest('button,input,select,textarea,a,summary,label,[contenteditable],.sheet,.paper,[role=slider]')||
+      String(getSelection()||''))return;
+    const finger=e.touches[0];
+    const header=e.target.closest('.modal-panel > form, .modal-panel > section > h2:first-child');
+    if(!header&&panel.scrollTop>1)return;
+    for(let el=e.target;el&&el!==panel;el=el.parentElement){
+      if(el.scrollHeight>el.clientHeight+1&&/auto|scroll/.test(getComputedStyle(el).overflowY))return;
+    }
+    drag={id:finger.identifier,x:finger.clientX,y:finger.clientY,section:panel.querySelector(':scope > section'),
+      time:e.timeStamp,last:0,speed:0,header,locked:false};
+    dialog.addEventListener('touchmove',move,{passive:false});
+  }
+  function valid(){
+    return dialog.open&&enabled()&&drag.section.isConnected&&!(window.visualViewport?.scale>1.01);
+  }
+  function move(e){
+    const t=e.touches[0];
+    if(!drag||!valid()||!e.cancelable||e.touches.length!==1||t.identifier!==drag.id){cancel();return}
+    const dx=Math.abs(t.clientX-drag.x),dy=t.clientY-drag.y;
+    if(!drag.locked){
+      if(Math.max(dx,Math.abs(dy))<6)return;
+      if(dy<=dx*1.25||(!drag.header&&panel.scrollTop>1)||String(getSelection()||'')){cancel();return}
+      stopDialogFlight(dialog);
+      drag.locked=true;
+      drag.distance=Math.min(145,Math.max(72,panel.offsetHeight*.21));
+      drag.travel=dialog.clientHeight-panel.offsetTop;
+    }
+    e.preventDefault();
+    const offset=Math.max(0,dy),elapsed=e.timeStamp-drag.time;
+    if(elapsed>0){
+      const speed=(offset-drag.last)/elapsed;
+      drag.speed=elapsed>90||!drag.last?speed:.6*speed+.4*drag.speed;
+    }
+    drag.last=offset;drag.time=e.timeStamp;
+    panel.style.setProperty('transform','translate3d(0,'+offset+'px,0)','important');
+    shade.style.opacity=String(Math.max(0,1-offset/drag.travel));
+  }
+  function end(e){
+    if(!drag)return;
+    if(!drag.locked||!valid()||e.touches.length||e.changedTouches[0].identifier!==drag.id){cancel();return}
+    if(e.cancelable)e.preventDefault();
+    const flick=drag.last>=36&&drag.speed>.65&&e.timeStamp-drag.time<90;
+    const close=drag.last>=drag.distance||flick;
+    reset();
+    if(close)dismiss();
+    // A rejected unsaved-edit prompt follows the same path as a short pull.
+    if(dialog.open)moveDialog(dialog,true);
+  }
+  dialog.addEventListener('touchstart',start,{passive:true});
+  dialog.addEventListener('touchend',end,{passive:false});
+  dialog.addEventListener('touchcancel',cancel,{passive:true});
+  dialog.addEventListener('close',reset);
+  window.addEventListener('blur',cancel);
+  window.addEventListener('resize',cancel);
+  return cancel;
+}
 export function moveDialog(dialog,open){
   const panel=dialog.querySelector('.modal-panel'),shade=dialog.querySelector('.modal-backdrop');
   const prior=dialogFlights.get(dialog);
   const panelStyle=prior?getComputedStyle(panel):null;
-  const folded='translateY(10px) scale(.985)';
-  const start=prior?{opacity:panelStyle.opacity,transform:panelStyle.transform}:
+  const pulled=panel.style.transform;
+  const folded=pulled?'translateY('+(dialog.clientHeight-panel.offsetTop+2)+'px)':'translateY(10px) scale(.985)';
+  const start=pulled?{opacity:1,transform:pulled}:prior?{opacity:panelStyle.opacity,transform:panelStyle.transform}:
     open?{opacity:0,transform:folded}:{opacity:1,transform:'none'};
-  const shadeStart=prior?getComputedStyle(shade).opacity:start.opacity;
-  if(prior){
-    cancelAnimationFrame(prior.frame);prior.surface.cancel();prior.veil.cancel();dialogFlights.delete(dialog);
-  }
+  const shadeStart=pulled?shade.style.opacity:prior?getComputedStyle(shade).opacity:start.opacity;
+  if(pulled){panel.style.removeProperty('transform');shade.style.removeProperty('opacity')}
+  stopDialogFlight(dialog);
   dialog.dataset.visual=open?'open':'closing';
   function settle(){
     if(!dialog.open){dialog.removeAttribute('data-present');dialog.removeAttribute('data-visual')}
@@ -194,7 +274,7 @@ export function moveDialog(dialog,open){
   const veil=shade.animate([{opacity:shadeStart},{opacity:end.opacity}],timing);
   const flight={surface,veil,frame:0};
   dialogFlights.set(dialog,flight);
-  if(open&&!prior){
+  if(open&&!prior&&!pulled){
     // The first native-dialog paint can include platform control initialization.
     // Start the visual clock after that paint. Focus, history and actions are already live.
     surface.pause();veil.pause();surface.currentTime=0;veil.currentTime=0;

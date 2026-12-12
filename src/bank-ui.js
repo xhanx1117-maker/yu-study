@@ -37,7 +37,7 @@ export async function showPaper(p,openReader,initialNumber) {
     '<button id="bank-key-table">문항별 정답표</button>'+
     (p.answerHash?'<button id="bank-answer">최종 정답표 PDF 저장</button>':'')+
     '</div><label>문항 번호<select id="bank-number">'+rows.map(q=>'<option value="'+q.number+'">'+q.number+'번</option>').join('')+
-    '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항 해설</button><button id="bank-classify">테마·개념 분류</button><button id="bank-related">관련 기출 찾기</button></div><div id="related-results" role="status"></div>');
+    '</select></label><div id="bank-question"></div><div class="row"><button id="bank-explain">이 문항 해설</button><button id="bank-classify">테마·개념 분류</button><button id="bank-related">관련 기출 찾기</button></div><div id="related-results" role="status"></div>',{swipeClose:true});
   const select=$('#bank-number',dialog);
   select.value=String(initialNumber||rows[0].number);
   const draw=()=>{
