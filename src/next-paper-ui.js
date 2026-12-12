@@ -10,7 +10,7 @@ import {resourcesFor} from './resource-store.js';
 import {nextPapers,recommendationQuestion} from './next-paper.js';
 import {setNextPreference} from './next-paper-preferences.js';
 import {bankQuestions,registerBankPaper} from './official-bank.js';
-import {esc,guard} from './ui.js';
+import {esc,guard,notice} from './ui.js';
 import {download} from './backup.js';
 import {materialIndex,materialKind} from './materials.js';
 import {paperDisplayTitle} from './library-labels.js';
@@ -162,11 +162,17 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       if(b.hasAttribute('data-unfocus')){topic=null;more=false;rotated.clear();await draw();return}
       if(b.hasAttribute('data-more')){more=!more;await draw();return}
       if(b.hasAttribute('data-swap')){
-        rotated.delete(ranked[0].id);rotated.add(ranked[0].id);
-        // A deliberate swap pushes this sitting to the end for today only.
-        // It does not modify the archive, correctness or completed status.
-        void putMeta(deferKey,{day:studyDay(now),ids:[...rotated]}).catch(()=>{});
-        await draw();box.querySelector('[data-swap]')?.focus({preventScroll:true});return;
+        // Commit today's order before exposing the new card. A reload right
+        // after a swap must not race a pending IndexedDB write.
+        busy=true;box.inert=true;
+        try{
+          rotated.delete(ranked[0].id);rotated.add(ranked[0].id);
+          try{await putMeta(deferKey,{day:studyDay(new Date()),ids:[...rotated]})}
+          catch{if(box.isConnected)notice('추천 순서를 저장할 수 없어 이 화면에서만 변경했어요.')}
+          await draw();
+        }finally{busy=false;box.inert=false}
+        if(box.isConnected)box.querySelector('[data-swap]')?.focus({preventScroll:true});
+        return;
       }
       if(b.hasAttribute('data-restore')||b.hasAttribute('data-solved')||b.hasAttribute('data-skip')){
         const restoring=b.hasAttribute('data-restore'),item=ranked[Number(b.dataset.solved??b.dataset.skip)];

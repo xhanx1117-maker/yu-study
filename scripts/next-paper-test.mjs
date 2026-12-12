@@ -82,6 +82,10 @@ try{
   assert.doesNotMatch(await root.innerText(),/2014 국가직|2027 국가직/);
   assert.ok((await root.locator('article h3').allTextContents()).every(t=>t.includes('행정법')));
   await root.locator('[data-swap]').click();
+  await page.waitForFunction(previous=>{
+    const heading=document.querySelector('#next-results article h3');
+    return heading&&heading.innerText!==previous;
+  },initial);
   assert.notEqual(await card.locator('h3').innerText(),initial);
   const marked=await card.locator('h3').innerText();
   await page.reload();await header.click();await page.getByRole('button',{name:'행정법',exact:true}).click();
