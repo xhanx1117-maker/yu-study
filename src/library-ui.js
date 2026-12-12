@@ -7,7 +7,7 @@ import {gradeOf,bookletLabel} from './exam-identity.js';
 import {searchLibraryQuestions} from './library-question-search.js';
 import {searchView} from './library-search-view.js';
 import {paperCard,cardDetails,paperCardStatus,linkedCardGroup} from './library-card.js';
-import {paperDisplayTitle,libraryExamCategory,isCourtExam} from './library-labels.js';
+import {paperDisplayTitle,libraryExamCategory,libraryPsatLabel,isCourtExam} from './library-labels.js';
 import {courtPaperIds} from './material-trash.js';
 import {completedPaperRounds} from './paper-grading.js';
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
@@ -80,10 +80,14 @@ function libraryCatalogue(s,resources,f){
   const kindCounts=new Map(),optionalSubjects=new Set(),years=new Set(),exams=new Set(s.examTypes.filter(exam=>!isCourtExam({exam}))),grades=new Set();
   const rows=docs.filter(d=>!!d.deleted===f.trash&&(f.trash||(f.files?!d.bankOnly:materialKind(d)==='문제지'))&&
     (f.trash||f.files||!isCourtExam(d,resources.paperFor(d)))).map(d=>{
-    const paper=resources.paperFor(d),label=paperDisplayTitle(d,paper),category=libraryExamCategory(d,paper);
+    const paper=resources.paperFor(d),category=libraryExamCategory(d,paper);
+    const title=paperDisplayTitle(d,paper),psat=libraryPsatLabel(d,paper);
+    const suffix=psat.replace(/언어논리|7급/g,word=>title.includes(word)?'':word).trim();
+    const label=suffix&&!/PSAT/i.test(title)?[title,suffix].filter(Boolean).join(' · '):title;
     const evidence=yearInfo(paper,d);
     const year=evidence.conflict?'':evidence.held||(evidence.listed!==evidence.recruitment?evidence.listed:'');
-    const kind=materialKind(d),grade=gradeOf(d.grade||d.exam)||gradeOf(d.title);
+    const kind=materialKind(d),grade=gradeOf(d.grade||d.exam)||gradeOf(d.title)||
+      (psat?gradeOf([paper?.grade,paper?.exam,d.filename,d.originalFilename].join(' ')):'');
     years.add(year);if(d.exam&&category!=='법원')exams.add(d.exam);if(grade)grades.add(grade);
     if(f.files||!resources.aliases.has(d.id)&&!resources.exactCopies.has(d.id)){
       const covered=['통합','미분류'].filter(sub=>coversSubject(d,sub));
@@ -94,7 +98,8 @@ function libraryCatalogue(s,resources,f){
     }
     const originals=f.files||f.trash?[d]:resources.originalsFor(d);
     const names=originals.flatMap(doc=>[doc.title,doc.filename,doc.originalFilename,doc.tags]);
-    return {d,label,category,kind,year,grade,text:searchKey([label,...names,d.agency,bookletLabel(d.form||paper?.form),paper?.id].filter(Boolean).join(' '))};
+    const keywords=psat?['국어',psat,psat.replace(' ',''),grade==='7급'?'PSAT 7급 7급 PSAT PSAT7급 7급PSAT':'']:[];
+    return {d,label,category,kind,year,grade,psat,text:searchKey([label,...names,...keywords,d.agency,bookletLabel(d.form||paper?.form),paper?.id].filter(Boolean).join(' '))};
   });
   rows.sort((a,b)=>titleOrder.compare(b.year,a.year)||titleOrder.compare(a.d.exam||'',b.d.exam||'')||
     titleOrder.compare(a.label,b.label)||titleOrder.compare(a.d.title||'',b.d.title||'')||titleOrder.compare(a.d.id,b.d.id));
@@ -139,7 +144,9 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   const questions=searchView({controls:at('question-search-tools'),dock:app.querySelector('.search-print-dock'),results,pages,count:at('library-result-count'),filters:f,open,
     detail:(doc,n)=>showResource(doc,'notes',open,n),redraw:()=>paint(),pageTo:value=>{page=value;paint()}});
   let searchKeys;
-  const matchesScope=({d,year,grade,category})=>yearMatches(f.year,year,f.files||f.trash)&&(!f.category||f.category===category)&&(!f.exam||f.exam===d.exam)&&(!f.grade||f.grade===grade)&&coversSubject(d,f.subject);
+  const matchesScope=({d,year,grade,category,psat})=>yearMatches(f.year,year,f.files||f.trash)&&
+    (!f.category||f.category===category)&&(!f.exam||f.exam===d.exam)&&(!f.grade||f.grade===grade)&&
+    (f.subject==='국어'&&!!psat||coversSubject(d,f.subject));
   async function findQuestions(reset){
     const token=++request;
     const active=()=>results.isConnected&&token===request;

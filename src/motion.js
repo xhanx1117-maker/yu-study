@@ -181,6 +181,7 @@ function stopDialogFlight(dialog){
 // a reading surface can take over from native scrolling.
 export function bindSheetPull(dialog,enabled,dismiss){
   const panel=dialog.querySelector('.modal-panel'),shade=dialog.querySelector('.modal-backdrop');
+  const grip=panel.querySelector('.sheet-grip');
   let drag;
   function reset(){
     drag=null;
@@ -193,35 +194,42 @@ export function bindSheetPull(dialog,enabled,dismiss){
   }
   function start(e){
     if(drag)cancel();
+    const onGrip=e.target===grip;
     if(!enabled()||e.touches.length!==1||!panel.contains(e.target)||window.visualViewport?.scale>1.01||
       e.target.closest('button,input,select,textarea,a,summary,label,[contenteditable],.sheet,.paper,[role=slider]')||
-      String(getSelection()||''))return;
+      (!onGrip&&String(getSelection()||'')))return;
     const finger=e.touches[0];
-    const header=e.target.closest('.modal-panel > form, .modal-panel > section > h2:first-child');
+    const header=onGrip||!!e.target.closest('.modal-panel > section > h2:first-child');
     if(!header&&panel.scrollTop>1)return;
     for(let el=e.target;el&&el!==panel;el=el.parentElement){
       if(el.scrollHeight>el.clientHeight+1&&/auto|scroll/.test(getComputedStyle(el).overflowY))return;
     }
     drag={id:finger.identifier,x:finger.clientX,y:finger.clientY,section:panel.querySelector(':scope > section'),
-      time:e.timeStamp,last:0,speed:0,header,locked:false};
-    dialog.addEventListener('touchmove',move,{passive:false});
+      time:e.timeStamp,last:0,speed:0,onGrip,header,locked:false};
+    if(!onGrip)dialog.addEventListener('touchmove',move,{passive:false});
   }
   function valid(){
     return dialog.open&&enabled()&&drag.section.isConnected&&!(window.visualViewport?.scale>1.01);
   }
   function move(e){
     const t=e.touches[0];
-    if(!drag||!valid()||!e.cancelable||e.touches.length!==1||t.identifier!==drag.id){cancel();return}
+    if(!drag||!valid()||(!drag.onGrip&&!e.cancelable)||e.touches.length!==1||t.identifier!==drag.id){cancel();return}
+    track(t,e);
+  }
+  function track(t,e){
     const dx=Math.abs(t.clientX-drag.x),dy=t.clientY-drag.y;
     if(!drag.locked){
       if(Math.max(dx,Math.abs(dy))<6)return;
-      if(dy<=dx*1.25||(!drag.header&&panel.scrollTop>1)||String(getSelection()||'')){cancel();return}
+      // Allow a little initial sideways drift on the grip or title.
+      const downward=dy>dx*(drag.header?1:1.25);
+      if(drag.header&&!downward&&dx<14&&dy>-14)return;
+      if(!downward||(!drag.header&&panel.scrollTop>1)||(!drag.onGrip&&String(getSelection()||''))){cancel();return}
       stopDialogFlight(dialog);
       drag.locked=true;
-      drag.distance=Math.min(145,Math.max(72,panel.offsetHeight*.21));
+      drag.distance=drag.header?40:Math.min(88,Math.max(64,panel.offsetHeight*.12));
       drag.travel=dialog.clientHeight-panel.offsetTop;
     }
-    e.preventDefault();
+    if(e.cancelable)e.preventDefault();
     const offset=Math.max(0,dy),elapsed=e.timeStamp-drag.time;
     if(elapsed>0){
       const speed=(offset-drag.last)/elapsed;
@@ -233,15 +241,22 @@ export function bindSheetPull(dialog,enabled,dismiss){
   }
   function end(e){
     if(!drag)return;
-    if(!drag.locked||!valid()||e.touches.length||e.changedTouches[0].identifier!==drag.id){cancel();return}
+    const t=e.changedTouches[0];
+    if(!valid()||e.touches.length||t?.identifier!==drag.id){cancel();return}
+    // A short flick may finish between move samples. Include the release
+    // position, but don't turn a native scroll into a pull on touchend.
+    if((drag.onGrip||drag.locked)&&t.clientY-drag.y!==drag.last)track(t,e);
+    if(!drag?.locked){cancel();return}
     if(e.cancelable)e.preventDefault();
-    const flick=drag.last>=36&&drag.speed>.65&&e.timeStamp-drag.time<90;
+    const flick=drag.last>=(drag.header?32:36)&&drag.speed>.5&&e.timeStamp-drag.time<100;
     const close=drag.last>=drag.distance||flick;
     reset();
     if(close)dismiss();
     // A rejected unsaved-edit prompt follows the same path as a short pull.
     if(dialog.open)moveDialog(dialog,true);
   }
+  // Install before first contact so a scroll in progress cannot take the grip.
+  grip?.addEventListener('touchmove',move,{passive:false});
   dialog.addEventListener('touchstart',start,{passive:true});
   dialog.addEventListener('touchend',end,{passive:false});
   dialog.addEventListener('touchcancel',cancel,{passive:true});

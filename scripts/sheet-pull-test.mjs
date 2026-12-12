@@ -53,13 +53,14 @@ try{
       window.hit.dispatchEvent(event);
     },{type,x,y,points});
   }
-  let x,y;
-  async function start(offset=14){
+  let x,y,lastX,lastY;
+  async function start(offset=20){
     const b=await panel.boundingBox();x=Math.round(b.x+b.width*.48);y=Math.round(b.y+offset);
+    lastX=x;lastY=y;
     await send('touchStart',x,y);
   }
-  const move=(dy,dx=0)=>send('touchMove',x+dx,y+dy);
-  const end=()=>send('touchEnd',x,y);
+  const move=(dy,dx=0)=>{lastX=x+dx;lastY=y+dy;return send('touchMove',lastX,lastY)};
+  const end=()=>send('touchEnd',lastX,lastY);
   const offset=()=>panel.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform==='none'?'':getComputedStyle(el).transform).m42);
   const shade=()=>page.locator('.modal-backdrop').evaluate(el=>Number(getComputedStyle(el).opacity));
   const top=n=>panel.evaluate((el,n)=>{el.scrollTop=n},n);
@@ -68,11 +69,32 @@ try{
   };
   for(const size of [{width:390,height:844},{width:834,height:1194},{width:1194,height:834}]){
     await page.setViewportSize(size);await open();
+    // Each trial starts on a freshly opened notebook. Holding the release
+    // rules out velocity as a fallback for a too-large distance threshold.
+    for(const [scroll,hit,dy] of [[0,14,60],[360,14,48],[360,34,55],[0,55,48]]){
+      await top(scroll);
+      await start(hit);await move(3,8);await move(dy,10);
+      await page.waitForTimeout(150);await end();
+      assert.equal(await dialog.evaluate(d=>d.open),false,'one pull at '+hit+'px with scroll '+scroll);
+      await closed();await open();
+    }
+    if(!session){
+      // One last unsampled movement at release and a noncancelable grip move.
+      await start();await move(18);await send('touchEnd',x,y+50);await closed();await open();
+      await start();
+      await page.evaluate(({x,y})=>{
+        const event=new Event('touchmove',{bubbles:true,cancelable:false});
+        const t={identifier:1,clientX:x,clientY:y+52};
+        Object.assign(event,{changedTouches:[t],touches:[t]});window.hit.dispatchEvent(event);
+      },{x,y});
+      assert.ok(await offset()>50);
+      await send('touchEnd',x,y+52);await closed();await open();
+    }
     await start();await move(30);
     assert.ok(Math.abs(await offset()-30)<2,'follow the finger');
     assert.ok(await shade()<1&&await shade()>0);
     await end();await back();
-    await start(45);await move(90);
+    await start(55);await move(90);
     assert.ok(await offset()>80,'pull from title');
     await send('touchCancel',x,y);await back();
     // A second finger cancels even a pull that already passed the distance threshold.
@@ -123,7 +145,7 @@ try{
     await start();await move(45);await move(85);
     assert.ok(await offset()>80,'grab area stays above the question selector');
     await end();await closed();
-    console.log(engine.name(),size,'PASS pull, restore, cancel, scroll, edit guard and explanation flick');
+    console.log(engine.name(),size,'PASS single pull after open and mid-scroll, restore, cancel, scroll, edit guard and explanation flick');
   }
   await open();await dialog.locator('form button').tap();await closed();
   await open();await page.touchscreen.tap(3,200);await closed();

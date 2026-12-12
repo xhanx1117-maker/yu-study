@@ -19,6 +19,20 @@ const examLabels=[
 ];
 const gradeParts=value=>String(value??'').normalize('NFKC').match(/(?<!\d)[1-9]\s*급/gu)?.map(v=>compact(v))||[];
 
+// Browsing only: older PDFs may have no track, and their saved title can be
+// as generic as "국가직 7급 국어". Never change the subject used to link answers.
+export function libraryPsatLabel(d,paper){
+  if(d.track==='psat-verbal'||paper?.track==='psat-verbal')return 'PSAT 언어논리';
+  const fields=p=>[p.exam,p.grade,p.subject,p.subjectName,p.section,p.title,p.filename,p.originalFilename];
+  const source=[...fields(d),...(paper?fields(paper):[])].filter(Boolean).join(' ');
+  const name=compact(source);
+  if(/자료해석|상황판단/.test(name))return '';
+  const psat=/PSAT|피셋/.test(name),seven=gradeParts(source).includes('7급');
+  if(name.includes('언어논리')&&(psat||seven||/민경채|민간경력/.test(name)||d.subject==='언어논리'))return 'PSAT 언어논리';
+  if(psat&&seven)return '7급 PSAT';
+  return isPsatVerbal(d)||isPsatVerbal(paper)?'PSAT 언어논리':'';
+}
+
 // A browsing category only. Never use it as evidence that two documents belong together.
 export function libraryExamCategory(d,paper){
   const exam=compact(publishedExtraSitting(paper||d)||displayExam(d,String(d.exam||'')));
