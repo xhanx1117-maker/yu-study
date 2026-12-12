@@ -81,6 +81,13 @@ function rowValue(g,mode){
 }
 export async function mountDiagnosis(app,s,index,hooks){
   const resources=await resourcesFor(s);if(!hooks.active())return;
+  if(!s.documents.length&&!resources.virtual.length&&!s.books.length&&!s.studyNotes?.length&&!s.worksheets?.length){
+    app.innerHTML='<h1>AI 약점 진단</h1><section id="diag-stats" class="study-empty">'+icon('weak',26)+
+      '<h2>종이로 푼 시험지부터 채점하세요</h2><p>오답을 저장하면 다시 풀 주제를 추천해요. 전체 채점을 마치면 과목별 정답률도 볼 수 있어요.</p>'+
+      '<button data-library>자료실 열기</button></section>';
+    app.querySelector('[data-library]').onclick=guard(()=>hooks.enterLibrary(''));
+    return;
+  }
   const data=diagnosisIndex(s,index,resources),today=studyDay(new Date());
   const tasks=dueCoachTasks(s,today).filter(t=>t.coach.type==='weakness'||t.coach.type==='review');
   const attempts=new Map(s.sessions.map(a=>[a.id,a]));

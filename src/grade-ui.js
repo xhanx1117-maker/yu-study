@@ -57,7 +57,7 @@ export function editMark(n,current,save){
     const value={state:selected,choice:Number($('#mark-choice',panel).value),reason:$('#mark-reason',panel).value,note:$('#mark-note',panel).value.trim()};
     if(selected===unsureLabel)Object.assign(value,{state:'정답',uncertain:true});
     apply.disabled=true;panel.setAttribute('aria-busy','true');
-    try{await save(value);if(panel.isConnected)$('#modal').close()}
+    try{if(await save(value)===false)return;if(panel.isConnected)$('#modal').close()}
     finally{apply.disabled=false;panel.removeAttribute('aria-busy')}
   });
 }

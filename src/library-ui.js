@@ -1,3 +1,4 @@
+import {icon} from './interface.js';
 import {bindCardPress} from './card-press.js';
 import {bindYearRail} from './year-rail.js';
 import {kinds,materialIndex,materialKind,coversSubject,setMaterialType} from './materials.js';
@@ -91,7 +92,7 @@ function libraryCatalogue(s,resources,f){
 export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,counts,openBank,checkpoint=()=>{},back}){
   const f=filters;clearLegacyCategory(f);
   const {docs,byId,rows,linkIndex,groupFor,kindCounts,optionalSubjects,years,exams,grades}=libraryCatalogue(s,resources,f);
-  const courtIds=courtPaperIds(s);
+  const courtIds=courtPaperIds(s),hasFiles=docs.some(d=>!d.deleted);
   const choices=(items,selected,reverse=false)=>{
     const values=new Set(items);if(selected)values.add(selected);
     const sorted=[...values].sort(titleOrder.compare);return reverse?sorted.reverse():sorted;
@@ -277,7 +278,18 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     const label=(scope.length?scope.join(' · ')+'  |  ':'')+(searchLabel||(f.trash?'자료 ':f.files?'파일 ':'시험지 ')+current.length+'개')+(max>1?' · '+(page+1)+' / '+max+'쪽':'');
     const count=at('library-result-count');if(count.textContent!==(searchError||label))count.textContent=searchError||label;
     at('clear-quick-library').hidden=!filterApplied;
-    results.innerHTML=slice.length?slice.map(resultCard).join(''):'<p class="empty">'+(filterApplied?'현재 조건에 맞는 자료가 없습니다. 검색어를 줄이거나 조건을 지워 보세요.':'표시할 자료가 없습니다.')+'</p>';
+    const first=!hasFiles&&!filterApplied&&!f.trash&&!f.files&&!f.hiddenOnly;
+    if(!first&&results.contains(at('bring')))app.querySelector('.catalog-heading>.row').prepend(at('bring'));
+    if(first){
+      const bring=at('bring');
+      results.innerHTML='<section class="study-empty library-start">'+icon('layers',26)+'<h2>첫 시험지를 가져오세요</h2>'+
+        '<p>PDF나 ZIP 파일을 골라 주세요. 과목과 연도별로 정리해 두면 다음에 바로 찾을 수 있어요.</p></section>';
+      results.firstElementChild.append(bring);
+    }else{
+      results.innerHTML=slice.length?slice.map(resultCard).join(''):'<p class="empty">'+
+        (filterApplied?'현재 조건에 맞는 자료가 없습니다. 검색어를 줄이거나 조건을 지워 보세요.':
+        f.trash?'휴지통이 비어 있어요.':f.hiddenOnly?'숨겨 둔 시험지가 없어요.':'표시할 자료가 없습니다.')+'</p>';
+    }
     const token=++drawId,pending=slice.map(r=>resources.paperFor(r.d)).filter(p=>p&&!counts.has(p.contentHash));
     if(pending.length)fillSummaries(pending,counts,()=>results.isConnected&&token===drawId).then(()=>{
       if(!results.isConnected||token!==drawId)return;

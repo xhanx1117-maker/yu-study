@@ -83,6 +83,7 @@ export async function mountHistory(app,s,hooks,prepared){
     Object.assign(historyView,{subject,period,limit,custom:period==='직접 지정'?range:[]});
     const result=selectCounts(subject,...range),m=result.total,inside=v=>v.day>=range[0]&&v.day<=range[1]&&(!subject||v.subjects.includes(subject));
     const list=attempts.filter(inside),outputs=logs.filter(inside);
+    $('#history-stats').hidden=!attempts.length&&!logs.length&&!focus.length&&!m.wrong&&!m.tested;
     $('#history-stats').innerHTML='<dl class="diag-metrics">'+metric(list.length,'풀이 회차')+metric(m.wrong+'회','기록한 오답')+metric(outputs.length+'회','PDF 내보내기')+'</dl><p class="denominator">전체 채점 '+m.tested+'건 · 정답 '+m.correct+'건 · 정답률 '+(result.accuracy===null?'—':result.accuracy+'%')+'</p>';
     mountFocus($('#history-focus'),focus,docs,subject,range,m,hooks.openReader);
     trend.hidden=!m.wrong&&!m.tested;
@@ -96,8 +97,17 @@ export async function mountHistory(app,s,hooks,prepared){
         esc(a.day+' · '+(part?subject+' '+part:a.score)+(flags?' · △ '+flags:''))+'</span>';
       return a.attempt&&(a.sheet||a.doc&&hooks.openRound)?
         '<button data-round-index="'+i+'">'+text+icon('chevron',17)+'</button>':'<div>'+text+'</div>';
-    }).join('')||'<p class="empty">이 기간에 저장한 풀이 회차가 없습니다.</p>';
+    }).join('')||(attempts.length?
+      '<section class="study-empty"><p>이 기간과 과목에 저장된 회차가 없어요.</p><button data-all-rounds>전체 기록 보기</button></section>':
+      '<section class="study-empty">'+icon('history',26)+'<h3>저장한 회차를 다시 열 수 있어요</h3>'+
+      '<p>시험지에서 ‘표시만 저장’을 누르면 풀이 회차가 여기에 남아요. 전체 채점을 마치면 점수도 보여요.</p><button data-library>자료실 열기</button></section>');
     attemptsHost.onclick=guard(async event=>{
+      if(event.target.closest('[data-library]'))return hooks.enterLibrary('');
+      if(event.target.closest('[data-all-rounds]')){
+        app.querySelector('[data-h-sub=""]').click();
+        app.querySelector('[data-period="전체"]').click();
+        return;
+      }
       const button=event.target.closest('[data-round-index]');if(!button)return;
       const row=displayed[Number(button.dataset.roundIndex)];
       if(row.doc)return hooks.openRound(row.doc,row.attempt);
@@ -122,7 +132,19 @@ export function mountReview(app,s,index,hooks,mode){
     if(hooks.active())return openPrint(s,rows,{themeIds:[]});
   }
   const due=queue.filter(e=>e.late>=0),week=queue.filter(e=>e.late>=-6),repeated=queue.filter(e=>e.row.count>1);
-  app.innerHTML='<h1>'+esc(mode==='오늘의 복습'?'오답 복습':mode)+'</h1><div class="bank-filters"><label>대상<select id="review-kind"><option value="due">오늘·밀린 복습</option><option value="week">앞으로 7일 · 밀린 복습 포함</option><option value="repeated">반복 오답</option><option value="all">미숙지 전체</option></select></label>'+
+  const stored=mode==='맞춤 문제지';
+  app.innerHTML='<h1>'+esc(stored?'맞춤 문제지':'오답 복습')+'</h1>';
+  if(!index.rows.length){
+    if(!stored){
+      app.insertAdjacentHTML('beforeend','<section class="study-empty">'+icon('review',26)+'<h2>아직 복습할 오답이 없어요</h2><p>채점할 때 저장한 오답을 모아 다시 풀고 결과를 기록할 수 있어요.</p><button data-library>자료실 열기</button></section>');
+      app.querySelector('[data-library]').onclick=guard(()=>hooks.enterLibrary(''));
+    }
+    return;
+  }
+  const review=document.createElement(stored?'details':'section');
+  if(stored){review.className='box new-worksheet';review.open=!s.worksheets?.length}
+  app.append(review);
+  review.innerHTML=(stored?'<summary>오답으로 새 문제지 만들기</summary>':'')+'<div class="bank-filters"><label>대상<select id="review-kind"><option value="due">오늘·밀린 복습</option><option value="week">앞으로 7일 · 밀린 복습 포함</option><option value="repeated">반복 오답</option><option value="all">미숙지 전체</option></select></label>'+
     '<label>문항 수<input type="number" id="review-limit" min="1" max="300" value="20"></label><button id="review-print" class="primary">A4 문제지 만들기</button></div>'+
     '<p id="review-count" class="sub"></p><div id="review-items" class="study-rows"></div>';
   if(mode==='맞춤 문제지')$('#review-kind').value=repeated.length?'repeated':'all';
@@ -131,7 +153,7 @@ export function mountReview(app,s,index,hooks,mode){
     const limit=Number($('#review-limit').value),set=({due,week,repeated,all:queue})[$('#review-kind').value];
     selected=Number.isInteger(limit)&&limit>=1&&limit<=300?set.slice(0,limit):[];
     $('#review-print').disabled=!selected.length;
-    $('#review-count').textContent=set.length+'문항 중 '+selected.length+'문항 선택';
+    $('#review-count').textContent=!Number.isInteger(limit)||limit<1||limit>300?'문항 수는 1~300 사이의 정수로 입력하세요.':set.length+'문항 중 '+selected.length+'문항 선택';
     $('#review-items').innerHTML=selected.map(({row,due},i)=>'<div><strong>'+esc(row.doc.title)+' · '+row.question.number+'번</strong><span>'+bookThemeText(row.linked[0],row.linked[0]?.title||'미분류')+' · 오답 '+row.count+'회 · 복습일 '+due+'</span>'+
       (mode==='오늘의 복습'?'<div class="row"><button data-result="정답" data-i="'+i+'">다시 맞힘</button><button data-result="오답" data-i="'+i+'">다시 틀림</button></div>':'')+'</div>').join('')||'<p class="empty">현재 조건에 해당하는 복습 문항이 없습니다.</p>';
   }

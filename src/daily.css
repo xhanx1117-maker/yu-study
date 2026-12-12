@@ -134,12 +134,12 @@
   }
 }
 @media screen{
-  #history-attempts button{
+  #history-attempts [data-round-index]{
     display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:3px 12px;width:100%;text-align:left;
     padding:14px 4px;border:0;border-bottom:1px solid var(--rule);border-radius:0;background:transparent;
     font-size:var(--type-body);line-height:1.45;overflow-wrap:anywhere
   }
-  #history-attempts button svg{grid-column:2;grid-row:1/3;align-self:center;color:var(--muted)}
+  #history-attempts [data-round-index] svg{grid-column:2;grid-row:1/3;align-self:center;color:var(--muted)}
   #history-attempts strong{line-height:1.65;overflow-wrap:anywhere}
   #history-attempts strong b{white-space:nowrap;margin-inline-start:4px;color:var(--accent);
     background:var(--wash);border-radius:7px;padding:3px 6px;font-size:.78rem;font-weight:600}
@@ -156,7 +156,7 @@
   #history-trend>summary svg{color:var(--accent)}
   #history-chart{padding-bottom:10px}
   #history-attempts span{color:var(--muted);font-weight:450}
-  #history-attempts button:hover{background:var(--surface)}
+  #history-attempts [data-round-index]:hover{background:var(--surface)}
   #app[data-section="학습 기록"] .home-paths button{word-break:keep-all;line-height:1.45;gap:8px}
   @media(min-width:810px){
     #app[data-section="학습 기록"] .home-paths{grid-template-columns:repeat(4,minmax(0,1fr))}

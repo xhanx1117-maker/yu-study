@@ -28,7 +28,7 @@ import {queryStudy} from './study-query.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
 import {homeOverview,homeActions,homeMetrics,recentHomeWrong,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
 const menus=['홈','자료실','오답노트','학습 기록','설정'],app=$('#app');
-let section='홈',revision=0,cleanup,practiceSnapshot,readerAbort,readerRoute=null,restoreDetail=null;
+let section='홈',revision=0,cleanup,practiceSnapshot,readerAbort,readerFiles,readerRoute=null,restoreDetail=null;
 window.addEventListener('yu-storage-progress',e=>{const loading=document.querySelector('#app > [data-loading]');if(loading)loading.textContent=e.detail});
 bindPress();startAppearance();
 
@@ -64,6 +64,12 @@ function primaryIndex(){
 }
 const cancelSwipe=bindTabSwipe(app,{index:primaryIndex,count:menus.length,
   go:(index,offset)=>guard(()=>root(menus[index],offset))(),move:x=>dragView(app,x),release:(x,settle)=>releaseView(app,x,settle)});
+function enterLibrary(subject,query=''){
+  const previous=router.snapshot();
+  resetLibrary(subject);
+  if(query)restoreLibrary({...librarySnapshot(),query});
+  return root('자료실',0,previous);
+}
 async function root(name,offset=0,origin=null){
   if(pendingTab?.name===name)return;
   if(!pendingTab&&name===section&&primaryIndex()>=0)return;
@@ -99,6 +105,8 @@ async function show(name=section,id,number,position={},direction='forward',landi
  cancelSwipe();stopTab();
  const moved=name!==section||(id||null)!==(readerRoute?.id||null);
  const tab=moved&&typeof direction==='number'&&direction!==0;
+ const related=Boolean(readerFiles&&readerRoute&&id&&position.resume);
+ if(!related){readerFiles?.retire();readerFiles=null}
  app.inert=Boolean(app.firstChild);app.setAttribute('aria-busy','true');
  const progress=$('#view-progress');progress.hidden=true;app.removeAttribute('data-waiting');retireMotion(app);
  if(tab)departTab(app,direction,offset);
@@ -130,7 +138,7 @@ async function show(name=section,id,number,position={},direction='forward',landi
    if(tab)await switchTab(app,direction,commit,active);
    else{
      await commit();
-     if(active()){if(moved&&direction)enterView(app,direction);else releaseView(app,0,false)}
+     if(active()){if(moved&&direction)enterView(app,related?'material':direction);else releaseView(app,0,false)}
    }
    return active();
  }catch(error){if(active())releaseView(app,0,false);throw error}
@@ -170,10 +178,11 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  if(id){
    try{
      readerAbort=new AbortController();
+     readerFiles??=prepared.readerSession();
      // Keep a historical round local to this reader, even across answer/solution tabs.
      const companion=(next,anchor)=>show('자료실',next,number,{anchor,resume:true,round:readerRoute?.round});
      const end=await prepared.reader(id,()=>turn===revision,number,s,companion,{
-       ...position,signal:readerAbort.signal,openNext:openReader,back:()=>router.back()||root('자료실'),
+       ...position,files:readerFiles,signal:readerAbort.signal,openNext:openReader,back:()=>router.back()||root('자료실'),
        onSelectRound:()=>{if(turn===revision)readerRoute.round=null}
      });
      if(turn===revision)cleanup=end;else end?.();
@@ -230,12 +239,6 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const stopClock=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}),refreshDay);
  cleanup=()=>{stopClock();daily.stop()};
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
- function enterLibrary(subject,query=''){
-   const previous=router.snapshot();
-   resetLibrary(subject);
-   if(query)restoreLibrary({...librarySnapshot(),query});
-   return root('자료실',0,previous);
- }
  $('#home-search').onsubmit=guard(e=>{e.preventDefault();return enterLibrary('',$('#home-query').value.trim())});
  on('clear-output-recent',async()=>{await putMeta('home:outputs-cleared-through',output[0].at);await show('홈')});
  on('clear-recent',async()=>{await clearRecent();await show('홈')});
@@ -244,7 +247,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    const {mountNextPage}=await import('./next-paper-ui.js');
    if(turn!==revision)return;
    await mountNextPage(app,s,position.nextSubject,openReader,()=>router.back()||root('홈'),
-     position.practice,snapshot=>{practiceSnapshot=snapshot},()=>turn===revision);
+     position.practice,snapshot=>{practiceSnapshot=snapshot},()=>turn===revision,()=>openImport());
  }else if(name==='자료실'){
  const open=openReader,refresh=()=>show('자료실');
  const [{mountLibrary,confirmTrash},resources]=prepared,counts=new Map();
@@ -259,13 +262,13 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    const {mountBank}=await import('./bank-ui.js');if(turn!==revision)return;
    cleanup=mountBank(app,s,{openReader,refresh:()=>show(name),back:()=>router.back()||root('홈')});
  }else if(name==='학습 기록'){
-   await mountHistory(app,s,{go:root,openReader,openRound:(doc,attempt)=>openReader(doc,null,undefined,undefined,attempt),
+   await mountHistory(app,s,{go:root,enterLibrary,openReader,openRound:(doc,attempt)=>openReader(doc,null,undefined,undefined,attempt),
      refresh:()=>section===name&&show(name,undefined,undefined,{},null,{y:window.scrollY}),active:()=>turn===revision},prepared[1]);
 
  }else if(name==='실전 모의고사'){
    const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader,landing?.workspace);collectionSeed=null}
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
-   await mountReview(app,s,notebookIndex(s),{refresh:()=>show(name),active:()=>turn===revision,openReader,
+   await mountReview(app,s,notebookIndex(s),{enterLibrary,refresh:()=>show(name),active:()=>turn===revision,openReader,
      restore:position.practice,remember:snapshot=>{practiceSnapshot=snapshot},
      recommend:(nextSubject,focus)=>{
        router.step();
@@ -278,7 +281,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  }else{
    app.ondrop=app.ondragover=null;
    const detail=restoreDetail;restoreDetail=null;
-   notebookModule=prepared;cleanup=notebookModule.mountNotebook(app,s,{detail,checkpoint:router.step,back:()=>{if(!router.back())return root('오답노트')},refresh:()=>show('오답노트'),openOriginal:(doc,n,anchor,page)=>openReader(doc,anchor,n,page)});
+   notebookModule=prepared;cleanup=notebookModule.mountNotebook(app,s,{detail,enterLibrary,checkpoint:router.step,back:()=>{if(!router.back())return root('오답노트')},refresh:()=>show('오답노트'),openOriginal:(doc,n,anchor,page)=>openReader(doc,anchor,n,page)});
    return;
  }
  if(turn!==revision)return;

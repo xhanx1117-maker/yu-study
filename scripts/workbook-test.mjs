@@ -139,6 +139,10 @@ try{
   assert.equal(await page.evaluate(()=>window.workbookShareType),'application/pdf');
   assert.ok(await page.locator('#pdfsave').isEnabled());
   await page.waitForFunction(()=>document.querySelector('#modal section')?.getAttribute('aria-busy')==='false');
+  await page.locator('#proof-settings').click();
+  await page.locator('#print-scale').fill('105');
+  assert.equal(await page.locator('#pdfsave').count(),0,'Changing the scale invalidates the prepared download immediately');
+  await page.locator('#print-scale').fill('100');
   await close();
   for(const [subject,n] of [['국어',2],['영어',1],['행정법',8],['행정학',1]])assert.equal(await page.locator('[data-subject="'+subject+'"] b').textContent(),String(n));
   await tab('행정학');await summary('#filters');assert.equal(await page.locator('[data-ft="case"]').count(),0);

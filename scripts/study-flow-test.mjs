@@ -71,6 +71,9 @@ try{
   // Navigating away must not silently write a score or discard this in-memory draft.
   await click('[data-menu="0"]');await ready('#daily-primary');
   assert.equal((await state()).sessions.find(a=>a.id==='round2').grading,undefined);
+  await page.reload();await ready('#daily-primary');
+  assert.match(await loc('#daily-primary').innerText(),/저장 전/);
+  assert.equal((await state()).sessions.find(a=>a.id==='round2').grading,undefined);
   await click('#daily-primary');await ready('#sessions');
   assert.equal(await loc('[data-n="5"].uncertain').count(),1);
   await click('#partial-grade');
@@ -86,6 +89,14 @@ try{
   assert.equal(await loc('[data-n="5"].uncertain').count(),1);
   page.once('dialog',d=>d.accept());await click('#finish-grade');
   await loc('#paper-score').filter({hasText:'96점'}).waitFor();
+  assert.equal(await loc('#finish-grade').isVisible(),false);
+  await loc('[data-uncertain-explanation="5"]').waitFor();
+  await click('[data-n="3"]');
+  assert.equal(await loc('#finish-grade').innerText(),'수정한 채점 저장');
+  assert.equal(await loc('[data-uncertain-explanation="5"]').isVisible(),false);
+  await click('[data-n="3"]');
+  await loc('#paper-score.completed').waitFor();
+  assert.equal(await loc('#finish-grade').isVisible(),false);
   await click('#newSession');await page.waitForFunction(()=>document.querySelector('#sessions').value!=='round2');
   const latest=await loc('#sessions').inputValue();
   await click('[data-menu="3"]');await ready(rows);
@@ -97,7 +108,17 @@ try{
   await round.click();await ready('#sessions');
   assert.equal(await loc('#sessions').inputValue(),'round2');
   assert.equal(await loc('[data-n="1"].selected').count(),1);
+  // A draft from a historical round stays tied to that exact round.
+  await click('[data-n="4"]');await click('[data-menu="0"]');await ready('#daily-primary');
+  await page.reload();await ready('#daily-primary');await click('#daily-primary');await ready('#sessions');
+  assert.equal(await loc('#sessions').inputValue(),'round2');
+  assert.equal(await loc('[data-n="4"].selected').count(),1);
+  page.once('dialog',d=>d.accept());await click('#cancel-marks');
+  await loc('#paper-score.completed').waitFor();assert.equal(await loc('[data-n="4"].selected').count(),0);
   assert.equal((await state()).documents.find(d=>d.id==='doc2').session,latest);
+  await click('[data-menu="3"]');await ready(rows);
+  await click('#history-trend>summary');
+  await loc(rows).filter({hasText:'96점'}).click();await ready('#sessions');
   await click('#view-back');await ready(rows);
   assert.ok(await loc('#history-trend').evaluate(el=>el.open),'restore the selected chart disclosure');
   await loc(rows).filter({hasText:'99 / 100'}).click();
@@ -108,6 +129,8 @@ try{
   await click('[data-serial="100"]');
   assert.match(await loc('[data-mark-group]').last().innerText(),/△ 2개/);
   const bar=await loc('.sheet-mode-bar').boundingBox(),panel=await loc('.modal-panel').boundingBox();
+  const save=await loc('#sheet-confirm').boundingBox();
+  assert.ok(save.y+save.height<=panel.y+panel.height&&save.y>bar.y+bar.height,'save and mode controls both reachable');
   assert.ok(bar.y>=panel.y-1&&bar.y<panel.y+70,'mode selector reachable after scrolling to 100');
   await click('#modal [data-grade-mode="wrong"]');await click('[data-serial="100"]');
   assert.match(await loc('[data-mark-group]').last().innerText(),/오답 1개 · △ 1개/);

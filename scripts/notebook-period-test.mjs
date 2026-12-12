@@ -95,7 +95,7 @@ try{
   assert.deepEqual(saved.events,archive.events);assert.deepEqual(saved.reviews,archive.reviews);
   assert.deepEqual(saved.worksheets[0].refs.map(r=>[r.doc,r.number,r.wrongDay]),[['law',1,'2026-12-02'],['law',1,'2026-12-02']]);
   assert.equal(new Set(saved.worksheets[0].refs.map(r=>r.occurrence)).size,2);
-  await select('print-repeats','once');await count(1);assert.equal(await page.locator('#pdfsave').count(),0);
+  await click('proof-settings');await select('print-repeats','once');await count(1);assert.equal(await page.locator('#pdfsave').count(),0);
   page.on('dialog',d=>d.accept());await page.locator('dialog form button').click();
   await listCount(2);assert.equal(await page.locator('#f-period').inputValue(),'최근 30일');
   await page.locator('[data-menu="1"]').click();await page.locator('[data-menu="2"]').click();await listCount(2);
@@ -117,7 +117,7 @@ try{
   const selectedDownload=page.waitForEvent('download');await click('pdfsave');
   const selectedPdf=await PDFDocument.load(await readFile(await (await selectedDownload).path()));
   assert.match(selectedPdf.getSubject(),/^1 = [^\n]*원문 2번$/);
-  await select('print-period','오늘');await count(0);
+  await click('proof-settings');await select('print-period','오늘');await count(0);
   await select('print-period','어제');await count(1);
   assert.deepEqual(errors,[]);
   console.log('Notebook period, combined filters, selected rows, repeated A4 file, stored serial references and original records passed.');

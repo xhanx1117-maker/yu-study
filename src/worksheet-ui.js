@@ -1,5 +1,5 @@
 import {state,change,get,hash} from './db.js';
-import {download} from './backup.js';
+import {download} from './download.js';
 import {$,esc,modal,guard,notice,markModalSaved,mayLeaveModal} from './ui.js';
 import {bankQuestions} from './official-bank.js';
 import {keepWorksheet,markWorksheet} from './worksheet-model.js';
@@ -32,9 +32,17 @@ export async function storeWorksheet(title,file,refs,origin,daily=false){
 
 export function listWorksheets(app,s,refresh){
   const list=[...(s.worksheets||[])].sort((a,b)=>b.created.localeCompare(a.created));
-  app.insertAdjacentHTML('beforeend','<section><h2>보관한 문제지</h2><div class="bank-list">'+(list.map((w,i)=>
-    '<button class="bank-row" data-sheet="'+i+'"><strong>'+esc(w.title)+'</strong><small>'+studyDay(w.created)+' · '+w.refs.length+'문항 · 채점 '+w.attempts.length+'회</small></button>').join('')||
-    '<p class="empty">A4 미리보기에서 ‘재출력·채점용으로 보관’을 누르면 여기에 표시됩니다.</p>')+'</div></section>');
+  const rows=list.map((w,i)=>{
+    const last=w.attempts.at(-1);
+    const state=!last?'채점 시작':last.confirmed?
+      w.attempts.length+'회 · '+Math.round(1000*(1-last.wrong.length/w.refs.length))/10+'점':
+      w.attempts.length+'회 · 이어서 채점';
+    return '<button class="bank-row saved-sheet" data-sheet="'+i+'"><strong>'+esc(w.title)+'</strong><small>'+
+      studyDay(w.created)+' · '+w.refs.length+'문항</small><span>'+state+'</span></button>';
+  }).join('');
+  app.insertAdjacentHTML('beforeend',rows?
+    '<section class="stored-sheets"><h2>보관한 문제지</h2><div class="bank-list">'+rows+'</div></section>':
+    '<section class="study-empty"><h2>아직 보관한 문제지가 없어요</h2><p>A4 미리보기에서 ‘재출력·채점용으로 보관’을 누르면 출력 번호 그대로 채점할 수 있어요.</p></section>');
   app.querySelectorAll('[data-sheet]').forEach(b=>b.onclick=guard(()=>openSheet(list[Number(b.dataset.sheet)].id,refresh)));
 }
 
@@ -110,16 +118,22 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   const previous=selectedId==='new'?null:selectedId?sheet.attempts.find(a=>a.id===selectedId):sheet.attempts.at(-1);
   if(selectedId&&selectedId!=='new'&&!previous)throw Error('선택한 풀이 회차를 찾을 수 없습니다.');
   const attempt=previous?.id||crypto.randomUUID(),wrong=new Set(previous?.wrong||[]);
-  const score=previous?.confirmed?(sheet.refs.length-wrong.size)+' / '+sheet.refs.length+' · '+Math.round(1000*(1-wrong.size/sheet.refs.length))/10+'점':'전체 채점 전';
+  const complete=Boolean(previous?.confirmed);
+  const score=complete?'채점 완료 · '+(sheet.refs.length-wrong.size)+' / '+sheet.refs.length+' · '+Math.round(1000*(1-wrong.size/sheet.refs.length))/10+'점':
+    previous?'표시 저장됨 · 이어서 채점하세요.':'출력 번호로 채점 · △는 정답에 포함';
   let mode='wrong';
   const uncertain=new Set(previous?.uncertain||[]),baseline=new Set(wrong),priorDoubt=new Set(uncertain);
   const changed=(a,b)=>a.size!==b.size||[...a].some(n=>!b.has(n));
   const dirty=()=>changed(wrong,baseline)||changed(uncertain,priorDoubt);
-  const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row"><button id="sheet-pdf">문제지 PDF</button><button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">해설 PDF</button></div>'+
+  const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row sheet-files"><button id="sheet-pdf">문제지 PDF</button><button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">해설 PDF</button></div>'+
     '<label>풀이 회차<select id="sheet-attempt">'+sheet.attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     '<option value="new" '+(!previous?'selected':'')+'>새 회차</option></select></label><p id="sheet-score" class="sub">'+score+'</p>'+
-    '<p class="sub">출력 번호로 표시하세요. △는 정답에 포함돼요.</p><div class="sheet-mode-bar">'+gradeModeButtons()+'</div>'+sheetMarks(sheet,docs,wrong)+
-    '<div class="row"><strong id="sheet-checked" role="status"></strong><div class="row"><button id="sheet-partial">표시만 저장</button><button id="sheet-confirm" class="primary">전체 채점 확정</button></div></div>',{isDirty:dirty});
+    '<div class="sheet-mode-bar">'+gradeModeButtons()+'</div>'+sheetMarks(sheet,docs,wrong)+
+    '<div class="sheet-save"><strong id="sheet-checked" role="status"></strong><div class="row"><button id="sheet-partial">표시만 저장</button><button id="sheet-confirm" class="primary">전체 채점 완료</button></div></div>',{isDirty:dirty});
+  panel.classList.add('sheet-grading');
+  const finishButton=$('#sheet-confirm',panel),partialButton=$('#sheet-partial',panel);
+  partialButton.hidden=complete;
+  if(complete)finishButton.textContent='수정한 채점 저장';
   const active=()=>panel.isConnected&&$('#modal').open;
   const groups=new Map();
   for(const group of panel.querySelectorAll('[data-mark-group]')){
@@ -131,8 +145,13 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   function update(){
     updateGradeMode(panel,mode,wrong.size,uncertain.size);
     const edited=dirty();
-    $('#sheet-checked',panel).textContent='오답 '+wrong.size+'개 선택'+(uncertain.size?' · △ '+uncertain.size+'개':'')+(edited?' · 저장 전':'');
-    $('#sheet-score',panel).textContent=edited?'수정 중 · 저장 후 결과가 반영됩니다.':score;
+    const done=complete&&!edited;
+    finishButton.disabled=done;
+    partialButton.disabled=!edited;
+    finishButton.parentElement.hidden=done;
+    panel.classList.toggle('sheet-complete',done);
+    $('#sheet-checked',panel).textContent=done?score:'오답 '+wrong.size+'개 선택'+(uncertain.size?' · △ '+uncertain.size+'개':'')+(edited?' · 저장 전':'');
+    $('#sheet-score',panel).textContent=edited?(complete?'저장하면 이번 회차 점수가 바뀔 수 있어요.':'△는 헷갈린 정답이에요.'):score;
   }
   update();
   $('#sheet-attempt',panel).onchange=guard(async e=>{
@@ -151,7 +170,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
       b.classList.toggle('uncertain',uncertain.has(n));
       b.setAttribute('aria-pressed',String(wrong.has(n)||uncertain.has(n)));
       b.setAttribute('aria-label',n+'번'+(wrong.has(n)?' 오답':uncertain.has(n)?' 헷갈린 정답':'')+' · '+b.title);
-      $('b',b).textContent=(uncertain.has(n)?'△ ':wrong.has(n)?'× ':'')+n+'번';
+      $('b',b).textContent=(uncertain.has(n)?'△ ':wrong.has(n)?'× ':'')+n+(group?'':'번');
     };
     paint();
     b.onclick=()=>{
@@ -182,8 +201,10 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     });
   }
   const save=async finish=>{
-    if(finish&&!confirm('오답 '+wrong.size+'문항, 정답 '+(sheet.refs.length-wrong.size)+'문항'+(uncertain.size?'(△ '+uncertain.size+'개 포함)':'')+'으로 확정할까요?'))return;
     if(panel.inert)return;
+    if(!finish&&(complete||!dirty()))return;
+    if(complete&&!dirty())return;
+    if(finish&&!confirm((complete?'이번 회차의 채점 기록을 수정할까요?\n':'')+'오답 '+wrong.size+'문항, 정답 '+(sheet.refs.length-wrong.size)+'문항'+(uncertain.size?'(△ '+uncertain.size+'개 포함)':'')+'으로 확정할까요?'))return;
     panel.inert=true;panel.setAttribute('aria-busy','true');
     try{
       await change(current=>{markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish,[...uncertain])});

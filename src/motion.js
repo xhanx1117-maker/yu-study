@@ -63,6 +63,12 @@ export function enterView(main,direction='forward'){
   viewAnimation?.cancel();
   main.style.removeProperty('transform');
   if(media.matches||!main.animate)return;
+  if(direction==='material'){
+    // Linked documents share the same controls. Keep them stationary and tappable.
+    const page=main.querySelector('.paper canvas');
+    if(page)viewAnimation=page.animate([{opacity:.90},{opacity:1}],timingFor(main,'--time-choice'));
+    return;
+  }
   const tab=typeof direction==='number';
   const delta=tab?'translateX('+(-8*direction)+'px)':direction==='back'?'translateY(-5px)':'translateY(7px)';
   viewAnimation=main.animate([{opacity:tab ? .94 : .82,transform:delta},{opacity:1,transform:'none'}],

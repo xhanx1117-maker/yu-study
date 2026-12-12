@@ -13,6 +13,7 @@ import {mergeWorksheets,worksheetDoubts} from './worksheet-model.js';
 import {mergeOutputs} from './output-log.js';
 import {mergeTags} from './topic-model.js';
 import {projectId,currentProfile} from './project-context.js';
+import {paperDrafts} from './grade-drafts.js';
 import {mergeEdits,mergeBooks,versioned} from './replica.js';
 import {mergeRetirements} from './personal-sync.js';
 import {mergeNextPreferences} from './next-paper-preferences.js';
@@ -291,6 +292,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         for(const k of keys)meta.delete(stage+k);
         restoreStudy(studyLog,read,next,incoming,studyRows,merge,remap,()=>{meta.put(crypto.randomUUID(),revisionKey);meta.put(next,'archive')});
       }));
+      if(!merge)paperDrafts.clear();
       return true;
     }finally{await cleanRestoreStage()}
   });

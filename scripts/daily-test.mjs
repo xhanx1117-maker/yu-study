@@ -48,15 +48,34 @@ try{
   await page.locator('#daily-limit').waitFor();
   assert.equal(await page.locator('#daily-limit').inputValue(),'25');
   assert.equal(await page.locator('[data-scope="flags"]').getAttribute('aria-pressed'),'true');
+  await page.setViewportSize({width:390,height:700});
+  await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false}));
   await page.locator('#daily-print').click();
   await page.locator('#make-proof').click();await page.locator('#proof-canvas canvas').waitFor();
+  await page.waitForFunction(()=>document.querySelector('#modal section')?.getAttribute('aria-busy')==='false');
+  assert.equal(await page.locator('#pdfshare').isVisible(),false);
+  assert.ok(await page.locator('#pdfsave').evaluate(el=>{
+    const r=el.getBoundingClientRect(),p=el.closest('.modal-panel').getBoundingClientRect();
+    return r.top>=p.top&&r.bottom<=p.bottom&&r.bottom<=innerHeight;
+  }));
+  const fileUrl=await page.locator('#pdfpreview').getAttribute('href');
+  assert.equal(await page.locator('#make-proof').isVisible(),false);
+  await page.locator('#proof-settings').click();
+  assert.ok(await page.locator('#print-mode').evaluate(el=>el.getBoundingClientRect().top>0));
+  assert.equal(await page.locator('#pdfsave').isVisible(),false);
+  await page.locator('#make-proof').click();
+  assert.equal(await page.locator('#pdfpreview').getAttribute('href'),fileUrl);
   const downloading=page.waitForEvent('download');await page.locator('#pdfsave').click();
   assert.equal((await downloading).suggestedFilename(),'헷갈린 정답.pdf');
   await page.locator('#proof-keep[data-grade-sheet]').waitFor();
   const before=await current(),sheet=before.worksheets[0];
   assert.deepEqual(sheet.refs.map(r=>r.doc+'#'+r.number),['law#8']);
   assert.equal(sheet.daily,true);assert.deepEqual(before.events,s.events);assert.deepEqual(before.sessions,s.sessions);
+  const overlay=await page.evaluate(()=>history.state);
   await page.locator('#modal form button').first().click();
+  // Wait for the dialog's history entry to be removed before starting a new navigation.
+  await page.waitForFunction(h=>!document.querySelector('#modal').open&&
+    history.state?.yu===h.yu&&history.state?.at===h.at-1,overlay);
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#daily-primary').filter({hasText:'채점하기'}).click();
   await page.locator('[data-grade-mode="uncertain"]').click();await page.locator('[data-serial="1"]').click();
@@ -67,6 +86,13 @@ try{
   await page.locator('[data-grade-mode="uncertain"]').click();await page.locator('[data-serial="1"]').click();
   page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
   await page.locator('#sheet-score').filter({hasText:'100점'}).waitFor();
+  assert.equal(await page.locator('#sheet-confirm').isVisible(),false);
+  await page.locator('[data-serial="1"]').click();
+  assert.equal(await page.locator('#sheet-partial').isVisible(),false);
+  assert.equal(await page.locator('#sheet-confirm').innerText(),'수정한 채점 저장');
+  page.once('dialog',d=>d.dismiss());await page.locator('#sheet-confirm').click();
+  assert.deepEqual((await current()).worksheets[0].attempts[0].wrong,[]);
+  await page.locator('[data-serial="1"]').click();
   await page.locator('#modal form button').first().click();
   await page.locator('#daily-primary').waitFor({state:'detached'});
   await page.locator('#daily-open').click();assert.equal(await page.locator('[data-scope="flags"]').isDisabled(),true);

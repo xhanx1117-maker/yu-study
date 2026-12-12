@@ -5,7 +5,9 @@
   .sheet-sections .sheet-marks {grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
   @container (min-width:510px) {.sheet-sections .sheet-marks {grid-template-columns:repeat(10,minmax(0,1fr))}}
   .sheet-sections .sheet-marks button {display:flex;justify-content:center;align-items:center;min-height:44px;padding:3px 1px;font-size:var(--type-control);font-variant-numeric:tabular-nums}
-  .sheet-sections .sheet-marks button[aria-pressed=true] {text-decoration:underline;text-underline-offset:4px}
+  .sheet-sections .sheet-marks button b{text-align:center;line-height:1.2;letter-spacing:-.02em}
+  .sheet-sections .sheet-marks button[aria-pressed=true] b{font-weight:700}
+  @container (max-width:310px){.sheet-sections .sheet-marks button{font-size:min(var(--type-control),5cqi)}}
   #sheet-checked {font-size:var(--type-control);color:var(--accent);margin-right:auto}
   .collection-modes.round-modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:4px}
   .exam-planner .exam-order{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;background:var(--wash);

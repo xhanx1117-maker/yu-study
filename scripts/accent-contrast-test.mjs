@@ -23,7 +23,11 @@ try{
  });
  await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{configurable:true,value:true}));
  await page.goto(root);
- await page.locator('[data-menu="1"]').click();await page.locator('#lib-category').waitFor();
+ await page.locator('[data-menu="1"]').click();await page.locator('.library-start #bring').waitFor();
+ assert.equal(await page.locator('.library-years').isVisible(),false);
+ await page.locator('[data-menu="0"]').click();
+ await page.locator('#home-query').fill('국가직');await page.locator('#home-query').press('Enter');
+ await page.locator('#lib-category').waitFor();
  const d=await styles();
  assert.equal(d.nav.color,'rgb(229, 205, 255)');assert.equal(d.subject.color,d.nav.color);
  assert.ok(ratio(d.nav.color,d.nav.bg)>=10);

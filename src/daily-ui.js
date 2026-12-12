@@ -1,7 +1,7 @@
 import {$,esc,guard,modal} from './ui.js';
 import {icon} from './interface.js';
 import {dailyPlan,shortSet} from './daily-plan.js';
-import {readDraft} from './reader-memory.js';
+import {paperDrafts} from './grade-drafts.js';
 import {materialKind} from './materials.js';
 import {pdfPicker} from './import-pdf.js';
 import {paperDisplayTitle} from './library-labels.js';
@@ -10,10 +10,12 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent}){
   const life=new AbortController(),signal=life.signal;
   // Only the last visible paper is eligible. Older or hidden rounds stay in history.
   const paper=recent?.doc;
-  const current=paper?.hash&&materialKind(paper)==='문제지'&&paper.session&&
+  const eligible=paper?.hash&&materialKind(paper)==='문제지';
+  const draft=eligible&&paperDrafts.latest(paper,s.sessions);
+  const current=draft||eligible&&paper.session&&
     s.sessions.find(a=>a.id===paper.session&&a.doc===paper.id&&a.kind!=='worksheet');
   const partial=current?.grading;
-  const resume=current&&(readDraft(paper.id,current.id)||
+  const resume=current&&(draft||
     partial&&!partial.confirmed&&(partial.wrong.length||Object.keys(partial.details||{}).length));
   let plan,pending;
   function render(){
@@ -21,7 +23,7 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent}){
     const size=pending?.refs.length;
     const title=pending?'복습지 채점하기':resume?'채점 이어서 하기':count?'오늘의 복습 '+count+'문항':
       recent?'이어서 보기':docs.length?'다음 시험지 고르기':'시험지 가져오기';
-    const hint=pending?size+'문항 · '+pending.title:resume?paperDisplayTitle(paper):
+    const hint=pending?size+'문항 · '+pending.title:resume?(draft?'저장 전 · ':'')+paperDisplayTitle(paper):
       count?describe(shortSet(plan.due)):recent?paperDisplayTitle(recent.doc):
       docs.length?'내 기록에 맞춰 추천받기':'PDF 또는 ZIP 파일 선택';
     const extra=(pending||resume||!count)&&plan.all.length;

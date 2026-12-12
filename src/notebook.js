@@ -76,6 +76,12 @@ export function mountNotebook(app,archive,hooks){
   }
   app.addEventListener('keydown',dismissFilters);app.addEventListener('click',dismissFilters);
   const field=$('#f-search'),themeField=$('#f-theme-search'),grid=$('.filter-grid'),cards=$('.notebook-list');
+  if(!index.rows.length){
+    // Keep recovery and study-log tools within reach without leading with zero counts.
+    $('.notebook-heading').after(cards);
+    cards.classList.add('first-mistakes');
+    $('#mistake-trash').hidden=!archive.removedMistakes?.length;
+  }
   filterPanel.open=filtersOpen;groupPanel.open=groupOpen;
   filterPanel.ontoggle=()=>{if(filterPanel.isConnected)filtersOpen=filterPanel.open};
   groupPanel.ontoggle=()=>{if(groupPanel.isConnected)groupOpen=groupPanel.open};
@@ -88,7 +94,12 @@ export function mountNotebook(app,archive,hooks){
   }
   function drawList(){
     page=Math.max(0,Math.min(page,Math.ceil(list.length/pageSize)-1));
-    cards.innerHTML=list.slice(page*pageSize,(page+1)*pageSize).map(questionCard).join('')||'<p class="empty">조건에 맞는 오답이 없습니다.</p>';
+    cards.innerHTML=list.slice(page*pageSize,(page+1)*pageSize).map(questionCard).join('')||
+      (index.rows.length?'<section class="study-empty"><h2>조건에 맞는 오답이 없어요</h2><button data-all-mistakes>전체 오답 보기</button></section>':
+        '<section class="study-empty">'+icon('notebook',26)+'<h2>틀린 문항이 여기에 모여요</h2>'+
+        '<p>채점할 때 틀린 번호를 눌러 저장하세요. 헷갈린 정답은 △로 표시해 홈에서 복습할 수 있어요.</p><button data-library>자료실 열기</button></section>');
+    $('#print').hidden=!list.length;
+    $('#edit-notebook').hidden=!archive.documents.length&&!editing;
     $('.pager').hidden=list.length<=pageSize;
     $('#nb-page').textContent=(page+1)+' / '+Math.max(1,Math.ceil(list.length/pageSize));
     $('#nb-prev').disabled=page===0;$('#nb-next').disabled=(page+1)*pageSize>=list.length;
@@ -111,7 +122,7 @@ export function mountNotebook(app,archive,hooks){
       const range=wrongDateRange(filters.period,filters.start,filters.end);
       list=range?sortRows(datedNotebookRows(matching,range,false),filters.sort):matching;
     }catch(error){invalid=error.message;list=[]}
-    $('#print').disabled=Boolean(invalid)||!matching.length;
+    $('#print').disabled=Boolean(invalid)||!list.length;
     if(chosen.size){
       const ids=new Set(list.map(row=>row.id));
       for(const id of chosen)if(!ids.has(id))chosen.delete(id);
@@ -151,8 +162,8 @@ export function mountNotebook(app,archive,hooks){
     if(!filterPanel.open||!filtersDirty)return;
     filtersDirty=false;
     grid.innerHTML=drop('f-period','오답 기록 기간 (한국시간)',wrongPeriods.slice(1).map(v=>[v,v]),filters.period,'전체 기간')+
-      '<div id="f-custom-dates" '+(filters.period==='직접 기간 지정'?'':'hidden')+'><label>시작일<input id="f-start" type="date" value="'+esc(filters.start)+'"></label>'+
-      '<label>종료일<input id="f-end" type="date" value="'+esc(filters.end)+'"></label></div>'+
+      '<div id="f-custom-dates" '+(filters.period==='직접 기간 지정'?'':'hidden')+'><label>시작일<input id="f-start" type="date" placeholder="YYYY-MM-DD" value="'+esc(filters.start)+'"></label>'+
+      '<label>종료일<input id="f-end" type="date" placeholder="YYYY-MM-DD" value="'+esc(filters.end)+'"></label></div>'+
       drop('f-year','시험 연도',plainOptions(scope.rows.map(r=>r.doc.year)),filters.year)+
       '<label>정렬<select id="f-sort">'+Object.entries(orders).map(([id,name])=>'<option value="'+id+'" '+(filters.sort===id?'selected':'')+'>'+name+'</option>').join('')+'</select></label>';
     themesDirty=true;
@@ -243,7 +254,7 @@ export function mountNotebook(app,archive,hooks){
     else applyFilters();
   }
   grid.onchange=guard(changeFilter);
-  grid.oninput=e=>{if(e.target.type==='date')changeFilter(e)};
+  grid.oninput=e=>{if(e.target.matches('input[type=date]'))changeFilter(e)};
   $('.theme-scope',themesPanel).onchange=guard(changeFilter);
   $('.check-list',themesPanel).onchange=guard(e=>{
     const input=e.target.closest('[data-ft]');if(!input)return;
@@ -261,7 +272,10 @@ export function mountNotebook(app,archive,hooks){
   });
   on('study-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(hooks.refresh,archive)});
   on('edit-notebook',()=>{editing=!editing;chosen.clear();drawList()});
-  cards.onclick=guard(e=>{const b=e.target.closest('[data-detail]');if(b)return openDetail(archive,index,index.byId.get(b.dataset.detail),{...hooks,neighbors:list})});
+  cards.onclick=guard(e=>{
+    if(e.target.closest('[data-all-mistakes]'))return reset({});
+    if(e.target.closest('[data-library]'))return hooks.enterLibrary('');
+    const b=e.target.closest('[data-detail]');if(b)return openDetail(archive,index,index.byId.get(b.dataset.detail),{...hooks,neighbors:list})});
   cards.onchange=e=>{const b=e.target.closest('[data-pick]');if(!b)return;if(b.checked)chosen.add(b.dataset.pick);else chosen.delete(b.dataset.pick);updateSelection()};
   on('select-all',()=>{list.forEach(r=>chosen.add(r.id));drawList()});on('select-none',()=>{chosen.clear();drawList()});
   on('bulk-regions',()=>compareRegions(selected(),hooks));
