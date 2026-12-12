@@ -427,3 +427,57 @@
     .practice-details li small{grid-column:2}
   }
 }
+
+@media screen {
+  .diagnosis .score-ledger{margin:0;font-size:var(--type-control);color:var(--muted)}
+  .score-ledger summary,.reach-guide summary{display:flex;align-items:center;min-height:42px;padding:4px 0}
+  .diagnosis .score-ledger p,.diagnosis .reach-guide p{margin:.2rem 0 .65rem;font-size:var(--type-control);line-height:1.65}
+  .diagnosis .retest-line{display:flex;gap:.25rem .75rem;align-items:baseline;flex-wrap:wrap;margin:.15rem 0 .65rem;font-size:var(--type-control)}
+  .retest-line span:last-child,.rank-line .rank-sub,.theme-coverage .reach-guide{color:var(--muted);font-size:var(--type-control)}
+  .retest-line b,.diagnosis .insight-why{color:light-dark(#006358,#70ebca)}
+  .diagnosis .insight-why{font-size:var(--type-control);margin-top:.1rem}
+  .diagnosis .rank-line{padding:.66rem 0}
+  .rank-line+.rank-line{border-top:1px solid var(--rule);border-radius:0}
+  .rank-line .rank-sub,.coverage-row summary small{display:block;margin-top:.22rem;line-height:1.45}
+  .diagnosis .rank-card .panel-heading,.theme-coverage .panel-heading{flex-wrap:wrap}
+  .theme-coverage select,.diagnosis #diag-metric{max-width:100%;width:auto}
+  .theme-coverage [data-level="urgent"]{--level:light-dark(#b52243,#ff7e89)}
+  .theme-coverage [data-level="review"]{--level:light-dark(#aa4700,#ff9f43)}
+  .theme-coverage [data-level="stable"]{--level:light-dark(#007357,#56e4b7)}
+  .theme-coverage [data-level="light"]{--level:light-dark(#7347a6,#d6b5ff)}
+  .theme-coverage [data-level="empty"]{--level:var(--muted)}
+  .reach-title{display:flex;justify-content:space-between;gap:1rem;margin:.85rem 0 .45rem;font-size:var(--type-body)}
+  .reach-track{display:flex;overflow:hidden;block-size:8px;border-radius:8px}
+  .reach-track i{background:var(--level)}
+  .reach-track [data-level="empty"]{opacity:.22}
+  .reach-filters{display:flex;align-items:center;flex-wrap:wrap;column-gap:.55rem;margin:.45rem 0 0}
+  .reach-filters button{display:flex;align-items:center;gap:.35rem;font-size:var(--type-control);white-space:nowrap;min-height:44px;padding:0 .35rem;background:transparent;border-color:transparent}
+  .reach-filters button[aria-pressed=true]{background:var(--soft);border-color:var(--level)}
+  .reach-filters button::before{content:"";background:var(--level);block-size:.52rem;inline-size:.52rem;border-radius:50%}
+  .reach-filters b,.theme-coverage .coverage-row em{color:var(--level);font-variant-numeric:tabular-nums}
+  .theme-coverage .coverage-row summary{min-height:48px}
+  .theme-coverage .coverage-row small{font-size:var(--type-control)}
+  .theme-coverage .coverage-row b{word-break:keep-all;overflow-wrap:anywhere}
+  .theme-coverage .coverage-row,.theme-coverage .reach-guide{margin:0}
+  .theme-coverage #coverage-more{width:100%;margin-top:.6rem}
+}
+
+@media screen {
+  .paper-facts{display:flex;gap:.35rem 1rem;flex-wrap:wrap;align-items:center;margin:.65rem 0 .3rem;font-size:var(--type-control);color:var(--muted)}
+  .paper-facts b{font-size:var(--type-body);font-weight:var(--weight-heading);color:light-dark(#006554,#66ebc1);font-variant-numeric:tabular-nums}
+  .practice-panel .fit-notes{border-top:0}
+  .fit-notes p,.paper-compare small{color:var(--muted);font-size:var(--type-control);line-height:1.55}
+  .paper-compare{background:var(--surface);border:1px solid var(--edge);border-radius:var(--radius-panel);padding:.68rem var(--space-panel);margin-top:.7rem}
+  .paper-compare :is(div,button){display:grid;grid-template-columns:minmax(0,1fr) 5rem 5rem 3rem;align-items:center;gap:.36rem;font-size:var(--type-control);color:var(--muted);text-align:center;padding:.3rem 0}
+  .paper-compare button{width:100%;min-height:48px;white-space:normal;line-height:1.45;color:var(--ink);border:0;border-top:1px solid var(--rule);border-radius:0;background:none;font-variant-numeric:tabular-nums}
+  .paper-compare span:first-child{text-align:start;word-break:keep-all;overflow-wrap:anywhere}
+  .paper-compare b,.paper-compare button span:nth-child(2){color:var(--accent)}
+  .paper-compare small{display:block;margin-top:.4rem}
+  .practice-details li span{min-width:0;overflow-wrap:anywhere}
+  .practice-details li small{text-align:end}
+  @container (max-width:390px){.practice-details li small{text-align:start}}
+  @media (max-width:530px){
+    .paper-compare :is(div,button){grid-template-columns:minmax(0,1fr) 3.9rem 3.8rem 2.35rem;gap:.15rem;font-size:var(--type-meta)}
+    .paper-compare{padding:.55rem}
+  }
+}

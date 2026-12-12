@@ -1,4 +1,5 @@
 import {dueCoachTasks} from './study-coach.js';
+import {coverageSummary,levels} from './study-insights.js';
 import {reviewPanel} from './practice-panel.js';
 import {icon} from './interface.js';
 import {esc,guard} from './ui.js';
@@ -7,8 +8,8 @@ import {diagnosisIndex,periods,rangeFor,rankedGroups} from './diagnosis-model.js
 import {resourcesFor} from './resource-store.js';
 import {studyDay} from './study-events.js';
 
-const views=[['top','취약 개념 TOP'],['repeat','반복 오답'],['fresh','새로 틀린 개념'],['long','장기 취약'],['stale','오래 안 본 개념'],['under','출제 대비 학습 부족'],['unseen','검증 부족']];
-const explanations={top:'기록한 오답 횟수 순',repeat:'이전에도 틀린 고유 문항 수',fresh:'종료일 기준 최근 7일에 첫 오답이 생긴 개념',long:'첫 오답과 후속 오답이 30일 이상 떨어진 개념',stale:'종료일 기준 30일 이상 학습 기록이 없는 개념',under:'분류한 기출 시험 수가 많고 기간 내 전체 채점 문항은 3개 미만인 개념',unseen:'기간 내 전체 채점을 확인한 고유 문항이 3개 미만인 개념'};
+const views=[['priority','복습 우선순위'],['top','오답 횟수 순'],['repeat','반복 오답'],['fresh','새로 틀린 개념'],['long','장기 취약'],['stale','오래 안 본 개념'],['under','출제 대비 학습 부족'],['unseen','검증 부족']];
+const explanations={priority:'최근 오답과 반복 실수, 과목별 정답률을 반영해 다시 풀 주제를 골랐어요.',top:'기록한 오답 횟수 순',repeat:'이전에도 틀린 고유 문항 수',fresh:'종료일 기준 최근 7일에 첫 오답이 생긴 개념',long:'첫 오답과 후속 오답이 30일 이상 떨어진 개념',stale:'종료일 기준 30일 이상 학습 기록이 없는 개념',under:'분류한 기출 시험 수가 많고 기간 내 전체 채점 문항은 3개 미만인 개념',unseen:'기간 내 전체 채점을 확인한 고유 문항이 3개 미만인 개념'};
 const fmt=(correct,total)=>total?Math.round(100*correct/total)+'%':'—';
 export function rangeControls(prefix,period){
   return '<div class="period-strip" aria-label="분석 기간">'+periods.slice(0,4).map(p=>'<button type="button" data-period="'+p+'" aria-pressed="'+(p===period)+'">'+p+'</button>').join('')+
@@ -63,18 +64,22 @@ export async function mountDiagnosis(app,s,index,hooks){
   const notes=(s.studyNotes||[]).filter(n=>n.kind==='diagnosis'&&!n.hiddenAt).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
   const restored=hooks.restore||{};
   let subject=restored.subject||'',period=restored.period||'30일',range=rangeFor(period,today,restored.range);
-  let mode=restored.mode||'top',result,ranks=[],limit=16,view=0,detailKey='';
+  let mode=restored.mode||'priority',result,ranks=[],limit=6,view=0,detailKey='',summary;
   app.innerHTML='<div class="diagnosis" id="diagnosis"><header class="diagnosis-title"><div><h1>AI 약점 진단</h1><p>종이 채점과 복습 기록</p></div><span class="section-symbol">'+icon('weak',24)+'</span></header>'+
     rangeControls('diag',period)+'<div class="diag-subjects" aria-label="분석 과목">'+['',...subjects].map(v=>'<button data-subject="'+v+'" aria-pressed="'+(v===subject)+'">'+(v||'전체')+'</button>').join('')+'</div>'+
     '<div id="diag-stats"></div><section class="practice-panel" id="diag-plan" aria-label="맞춤 복습"></section><section class="rank-card"><div class="panel-heading"><div><small id="diag-caption"></small><h2 id="rank-title"></h2></div><label><span class="sr-only">진단 지표</span><select id="diag-metric">'+views.map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label></div><p id="diag-definition" class="quiet"></p><div id="diag-ranking"></div></section>'+
     '<details class="deep-panel" id="deep"><summary>'+icon('weak',18)+'<span><b>취약 개념 심층 진단</b><small>문항 근거 · 오답 원인 · 맞춤 재출력</small></span></summary><div id="diag-detail"></div></details>'+
     '<details class="analysis-section" id="diag-saved"><summary><h2>ChatGPT 분석 보관함</h2></summary><div id="diag-saved-list"></div></details><section class="analysis-section"><h2>학습 추세</h2><p class="quiet">기간별 오답 횟수와 전체 채점 정답률</p><div id="diag-trend"></div></section>'+
     '<details class="analysis-section" id="recovery"><summary><h2>다시 풀어 확인한 문항</h2></summary><p id="diag-recovery"></p></details>'+
-    '<section class="analysis-section"><div class="panel-heading"><h2>개념별 학습 범위</h2><label><span class="sr-only">표시할 범위</span><select id="coverage-filter"><option value="all">전체 목차</option><option value="unseen">풀이 근거 없음</option><option value="light">검증 부족</option><option value="exam">기출 연결</option><option value="unknown">미분류</option></select></label></div><div id="coverage-list"></div><button id="coverage-more">더 보기</button></section></div>';
+    '<section class="analysis-section theme-coverage"><div class="panel-heading"><h2>개념별 학습 범위</h2><label><span class="sr-only">표시할 범위</span><select id="coverage-filter">'+
+    '<option value="priority">복습 우선</option><option value="all">교재 순서</option>'+levels.map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+
+    '<option value="exam">기출 연결</option><option value="detail">세부 개념</option><option value="unknown">미분류</option></select></label></div>'+
+    '<div id="coverage-summary"></div><div id="coverage-list"></div><button id="coverage-more">더 보기</button></section></div>';
   const root=app.querySelector('#diagnosis'),el=id=>root.querySelector('#'+id),active=()=>root.isConnected&&hooks.active();
+  el('coverage-filter').value=restored.coverage||'priority';
   bindRange(root,'diag',period,(p,r)=>{period=p;range=r;draw()},range);
   el('diag-metric').value=mode;
-  hooks.remember?.(()=>({subject,period,range,mode,detailKey,deep:el('deep').open}));
+  hooks.remember?.(()=>({subject,period,range,mode,coverage:el('coverage-filter').value,detailKey,deep:el('deep').open}));
   root.querySelectorAll('[data-subject]').forEach(b=>b.onclick=()=>{subject=b.dataset.subject;root.querySelectorAll('[data-subject]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));draw()});
   el('diag-metric').onchange=()=>{mode=el('diag-metric').value;draw()};
   const scope=()=>({subject:subject||'전체',from:range[0]||'전체',to:range[1],confirmedAnswers:result.total.tested,correct:result.total.correct,wrongOccurrences:result.total.wrong});
@@ -152,12 +157,33 @@ export async function mountDiagnosis(app,s,index,hooks){
   }
   function focusGroup(g){el('deep').open=true;showDetail(g);el('deep').scrollIntoView({block:'nearest'})}
   function coverage(){
-    const f=el('coverage-filter').value,groups=result.groups.filter(g=>f==='unknown'?!g.unit.theme&&!g.unit.concept:(g.unit.theme||g.unit.concept)&&(f==='all'||f==='unseen'&&!g.answered.size||f==='light'&&g.marked.size<3||f==='exam'&&g.unit.sources.size));
-    const shown=groups.slice(0,limit);
-    el('coverage-list').innerHTML=shown.map((g,i)=>'<details class="coverage-row"><summary><span><small>'+esc([g.unit.subject,g.unit.path,g.unit.concept&&g.unit.themeTitle].filter(Boolean).join(' › '))+'</small><b>'+esc(g.unit.title)+'</b></span><em>'+g.mastery+'</em></summary><p>연결 '+g.unit.linked.size+'문항 · 풀이 근거 '+g.answered.size+'문항 · 전체 채점 '+g.tested+'건 · 오답 '+g.wrong+'회 · 반복 '+g.repeated.size+'문항</p><p>정답률 '+fmt(g.correct,g.tested)+' · 최근 학습 '+(g.lastKnown||'기록 없음')+' · 기출 '+g.unit.editions.size+'개 시험 · 직접 숙지 표시 '+[...g.rows.values()].filter(r=>r.question.status==='숙지 완료').length+' / '+g.rows.size+'문항</p><button data-unit="'+i+'">문항 근거와 연습</button></details>').join('')||'<p class="quiet">해당 범위에 등록한 테마가 없습니다.</p>';
-    el('coverage-list').querySelectorAll('[data-unit]').forEach(b=>b.onclick=()=>focusGroup(shown[+b.dataset.unit]));el('coverage-more').hidden=groups.length<=limit;
+    const f=el('coverage-filter').value,{rows,priority,totals,studied}=summary;
+    const names=Object.fromEntries(levels),n=rows.length,stats=el('coverage-summary');
+    const list=f==='detail'||f==='unknown'?result.groups.filter(g=>f==='detail'?g.unit.concept:!g.unit.theme&&!g.unit.concept)
+      .map(summary.rowFor):
+      f==='all'?rows:f==='priority'?priority:rows.filter(r=>f==='exam'?r.g.unit.sources.size:r.level===f);
+    stats.innerHTML=n?'<div class="reach-title"><b>학습한 테마 '+studied+' / '+n+'</b><b>'+fmt(studied,n)+'</b></div>'+
+      '<div class="reach-track" aria-hidden="true">'+levels.map(([k])=>'<i data-level="'+k+'" style="flex:'+totals[k]+'"></i>').join('')+'</div>'+
+      '<div class="reach-filters">'+levels.map(([k,name])=>'<button data-level="'+k+'" aria-pressed="'+(k===f)+'">'+name+' <b>'+totals[k]+'</b></button>').join('')+'</div>'+
+      '<details class="reach-guide"><summary>이 기간의 학습 범위와 판정 기준</summary><p>풀이·복습 기록이 있는 교재 테마의 비율입니다. 같은 테마의 세부 개념은 한 번만 셉니다.</p>'+
+      '<p>반복 오답이 남았거나 다시 풀 문항이 2개 이상이면 집중 보완입니다. 다시 풀 문항이 없고 서로 다른 3문항 이상을 전체 채점했을 때 정답률 90% 이상이면 안정, 그보다 낮으면 복습 권장입니다.</p></details>':'';
+    stats.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+      const select=el('coverage-filter');select.value=f===b.dataset.level?'priority':b.dataset.level;
+      limit=6;coverage();stats.querySelector('[data-level="'+b.dataset.level+'"][aria-pressed]')?.focus({preventScroll:true});
+    });
+    const shown=list.slice(0,limit);
+    el('coverage-list').innerHTML=shown.map(({g,level,count},i)=>{
+      const info=[!subject&&g.unit.subject,g.unit.concept&&g.unit.themeTitle,count&&'다시 풀기 '+count+'문항',
+        g.tested&&'정답 '+g.correct+'/'+g.tested+' · '+fmt(g.correct,g.tested),g.wrong&&'오답 기록 '+g.wrong+'회'].filter(Boolean).join(' · ');
+      return '<details class="coverage-row"><summary><span><b>'+esc(g.unit.title)+'</b>'+(info?'<small>'+esc(info)+'</small>':'')+'</span>'+
+        '<em data-level="'+level+'">'+names[level]+'</em></summary>'+
+        '<p>'+esc([g.unit.subject,g.unit.path].filter(Boolean).join(' › '))+' · 연결 '+g.unit.linked.size+'문항 · 풀이 근거 '+g.answered.size+'문항 · 반복 오답 '+g.repeated.size+'문항</p><p>최근 학습 '+(g.lastKnown||'기록 없음')+' · 기출 '+g.unit.editions.size+'개 시험 · 숙지 표시 '+[...g.rows.values()].filter(r=>r.question.status==='숙지 완료').length+'문항</p><button data-unit="'+i+'">문항 근거와 연습</button></details>';
+    }).join('')||'<p class="quiet">'+(n?'이 조건에 해당하는 테마가 없습니다.':'연결된 교재 테마가 없습니다. 세부 개념이나 미분류에서 기록을 확인하세요.')+'</p>';
+    el('coverage-list').querySelectorAll('[data-unit]').forEach(b=>b.onclick=()=>focusGroup(shown[+b.dataset.unit].g));
+    el('coverage-more').hidden=list.length<=limit;
+    el('coverage-more').textContent='더 보기 · '+shown.length+' / '+list.length;
   }
-  el('coverage-filter').onchange=()=>{limit=16;coverage()};el('coverage-more').onclick=()=>{limit+=16;coverage()};
+  el('coverage-filter').onchange=()=>{limit=6;coverage()};el('coverage-more').onclick=()=>{limit+=12;coverage()};
   async function recovery(){
     if(!el('recovery').open)return;const token=view;
     const {recoveryEvidence}=await import('./related-study.js');if(!active()||token!==view)return;
@@ -175,17 +201,36 @@ export async function mountDiagnosis(app,s,index,hooks){
   }
   el('diag-saved').ontoggle=guard(saved);
   el('recovery').ontoggle=guard(recovery);
+  function totalsPanel(m){
+    const {counts:k,retest:r}=result.audit;
+    const extra=[k.partial&&'부분 채점 '+k.partial+'회',k.individual&&'개별 오답 '+k.individual+'회',
+      k.sheet&&'별도 문제지 기록 '+k.sheet+'회',k.graded&&'채점과 기간·연결이 다른 기록 '+k.graded+'회'].filter(Boolean);
+    const matched='전체 채점 오답과 일치 '+k.matched+'회';
+    const performance=r.tested?'<div class="retest-line"><span>같은 문항 재채점 '+r.tested+'개</span><b>'+fmt(r.before,r.tested)+' → '+fmt(r.after,r.tested)+'</b><span>오답에서 정답 '+r.improved+'개 · 정답에서 오답 '+r.lost+'개</span></div>':'';
+    return '<dl class="diag-metrics">'+metric(m.wrong+'회','오답 기록')+metric(m.repeated.size+'문항','반복 오답')+metric(fmt(m.correct,m.tested),'전체 채점 정답률')+'</dl>'+
+      '<details class="score-ledger"><summary>전체 채점 '+m.tested+'건 · 정답 '+m.correct+'건 · 오답 '+(m.tested-m.correct)+'건</summary>'+
+      '<p>오답 기록 '+m.wrong+'회 중 '+[matched,...extra].join(' · ')+'</p>'+
+      (k.unlinked?'<p>같은 기간 오답 기록과 연결되지 않은 전체 채점 오답 '+k.unlinked+'건</p>':'')+
+      '<p>정답률은 전체 채점한 답만 계산합니다. 부분 채점과 개별 오답은 복습에만 반영합니다. 같은 문항을 여러 번 틀리면 기록은 매번, 반복 문항은 한 번 셉니다.</p>'+
+      (r.tested?'<p>재채점은 기간 안에 두 번 이상 전체 채점한 같은 문항의 첫 결과와 최근 결과를 비교합니다.</p>':'')+'</details>'+performance;
+  }
   function draw(){
-    view++;limit=16;result=data.select(subject,...range);const m=result.total;
+    view++;limit=6;result=data.select(subject,...range);const m=result.total;summary=coverageSummary(result);
     el('diag-caption').textContent=(subject||'전체 과목')+' · '+(period==='직접 지정'?range.join(' – '):period);
-    const label=views.find(([v])=>v===mode)[1];el('rank-title').textContent=label+(mode==='top'?' 4':'');
+    const label=views.find(([v])=>v===mode)[1];el('rank-title').textContent=mode==='priority'?'먼저 복습할 주제':label;
     el('diag-definition').textContent=explanations[mode];
-    el('diag-stats').innerHTML='<dl class="diag-metrics">'+metric(m.wrong+'회','오답 기록')+metric(m.repeated.size+'문항','반복 오답')+metric(fmt(m.correct,m.tested),'전체 채점 정답률')+'</dl><p class="denominator">전체 채점 '+m.tested+'건 중 정답 '+m.correct+'건'+(m.partial?' · 부분 채점 정답 '+m.partial+'건 별도':'')+'</p>';
+    el('diag-stats').innerHTML=totalsPanel(m);
     drawPlan();
-    ranks=rankedGroups(result,mode).slice(0,mode==='top'?4:8);
-    el('diag-ranking').innerHTML=ranks.map((g,i)=>{const [value,unit]=rowValue(g,mode);return '<button class="rank-line" data-rank="'+i+'"><span><b>'+ (i+1)+'. '+esc(g.unit.title)+'</b><small>'+esc(value)+' '+unit+'</small></span>'+
-      (['top','fresh','repeat','long','under'].includes(mode)?'<i><em style="width:'+Math.round(Number(value)/Math.max(1,Number(rowValue(ranks[0],mode)[0]))*100)+'%"></em></i>':'')+'</button>'}).join('')||
-      '<p class="quiet">'+(m.wrong&&mode==='top'?'기록한 오답에 교재 테마나 세부 개념을 지정하면 순위가 표시됩니다.':'이 조건에 해당하는 개념이 없습니다.')+'</p>';
+    ranks=rankedGroups(result,mode).slice(0,mode==='priority'||mode==='top'?4:8);
+    el('diag-ranking').innerHTML=ranks.map((g,i)=>{
+      const [value,unit]=rowValue(g,mode),t=mode==='priority'&&result.plan.ranked.find(t=>t.group===g);
+      const end=t?'다시 풀기 '+t.items.length+'문항':esc(value)+' '+unit;
+      const detail=[!subject&&g.unit.subject,g.tested?'정답 '+g.correct+'/'+g.tested+' · '+fmt(g.correct,g.tested):'전체 채점 없음',
+        g.wrong&&'오답 '+g.wrong+'회',g.unit.editions.size&&'연결 기출 '+g.unit.editions.size+'회',g.lastWrong&&'최근 오답 '+g.lastWrong].filter(Boolean).join(' · ');
+      return '<button class="rank-line" data-rank="'+i+'"><span><b>'+ (i+1)+'. '+esc(g.unit.title)+'</b><small>'+end+'</small></span>'+
+        '<span class="rank-sub">'+esc(detail)+'</span>'+
+        (['top','fresh','repeat','long','under'].includes(mode)?'<i><em style="width:'+Math.round(Number(value)/Math.max(1,Number(rowValue(ranks[0],mode)[0]))*100)+'%"></em></i>':'')+'</button>';
+    }).join('')||'<p class="quiet">'+(result.plan.active.size&&mode==='priority'?'오답에 테마나 세부 개념을 연결하면 주제별로 표시됩니다.':'이 조건에 해당하는 개념이 없습니다.')+'</p>';
     el('diag-ranking').querySelectorAll('[data-rank]').forEach(b=>b.onclick=()=>focusGroup(ranks[+b.dataset.rank]));
     showDetail(ranks[0]||result.groups.find(g=>g.wrong));el('diag-trend').innerHTML=trendChart(result.days,...range);
     if(!subject)el('diag-trend').insertAdjacentHTML('beforeend','<div class="subject-rates">'+subjects.map(sub=>{const g=result.subjects.get(sub);return '<div><span>'+sub+'</span><b>'+fmt(g?.correct,g?.tested)+'</b><small>'+(g?.correct||0)+' / '+(g?.tested||0)+'</small></div>'}).join('')+'</div>');

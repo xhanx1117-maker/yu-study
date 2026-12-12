@@ -1,5 +1,6 @@
 // Each real question contributes at most one outstanding item, even if it was
 // graded, copied into a worksheet and reviewed in a different booklet.
+import {focusDrill} from './study-insights.js';
 const dayMs=86400000;
 const byUrgency=(a,b)=>b.score-a.score||b.last.localeCompare(a.last)||a.key.localeCompare(b.key);
 
@@ -75,6 +76,7 @@ const suggestions={
 export function practiceAdvice(topic){
   const cause=topic.reason?.[0];
   if(Object.hasOwn(suggestions,cause))return suggestions[cause];
+  const drill=focusDrill(topic);if(drill)return drill;
   if(topic.repeated)return '반복해서 틀린 문항부터 답을 가리고 다시 풀고, 고른 이유를 한 줄로 적어 보세요.';
   return ({
     국어:'정답의 근거가 된 표현에 밑줄을 긋고, 오답 선지에서 달라진 말을 표시하세요.',

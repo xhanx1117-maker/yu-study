@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>PSAT · 푸른 방패와 P</title>
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2=".6" y2="1">
+      <stop stop-color="#13c4ff"/><stop offset=".55" stop-color="#1066fa"/><stop offset="1" stop-color="#1425a0"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".2" y2="1">
+      <stop stop-color="#b5faff"/><stop offset="1" stop-color="#3eb3ff"/>
+    </linearGradient>
+  </defs>
+  <path fill="#102d77" stroke="#102d77" stroke-width="2" stroke-linejoin="round" d="M31 2 59 10v17Q59 48 31 62 3 48 3 27V10Z"/>
+  <path fill="url(#blue)" stroke="url(#edge)" stroke-width="3" d="M31 4 57 12v15Q57 46 31 60 5 46 5 27V12Z"/>
+  <path fill="#092778" opacity=".55" d="M7 31q32 10 48-14v11Q54 45 31 58 11 47 7 31Z"/>
+  <path fill="white" fill-rule="evenodd" d="M21 15h13q13 0 13 10 0 14-17 14h-4l-2 10h-9Zm8 8-2 9h4q7 0 7-6 0-3-5-3Z"/>
+  <path fill="#ffb21c" d="m29 48 7-9 4 3 14-17 7 5-21 23Z"/>
+  <path fill="#ffde46" d="m29 45 6-7 5 4 15-18 6 4-21 22Z"/>
+</svg>

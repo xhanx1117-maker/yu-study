@@ -1,6 +1,7 @@
 import {learningPlan} from './learning-plan.js';
 import {isPsatVerbal} from './psat-scope.js';
 import {subjects as studySubjects} from './model.js';
+import {auditAttempts} from './study-insights.js';
 import {studyDay,validDay} from './study-events.js';
 
 export const periods=['7일','30일','3개월','전체','오늘','6개월','직접 지정'];
@@ -42,17 +43,23 @@ function visitStudyEvents(s,questions,visit){
   const sessions=new Map(s.sessions.map(a=>[a.id,a]));
   for(const e of s.events){
     const a=sessions.get(e.session),q=questions.get(e.q);
-    if(q)visit(q.doc,e.number,e.date,'wrong',false,a?.grading?.details?.[e.number]?.reason||'',e);
+    if(q)visit(q.doc,e.number,e.date,'wrong',false,a?.grading?.details?.[e.number]?.reason||'',e,e.session,
+      a?.kind==='worksheet'?'sheet':a?.grading?.confirmed?'graded':a?.grading?'partial':'individual');
   }
   for(const a of s.sessions){
     const g=a.grading;if(!g)continue;
     if(g.confirmed){
       const wrong=new Set(g.wrong);
-      for(let n=1;n<=g.total;n++)visit(a.doc,n,g.updated,'grade',!wrong.has(n));
+      for(let n=1;n<=g.total;n++)visit(a.doc,n,g.updated,'grade',!wrong.has(n),'',null,a.id);
     }else for(const [n,value] of Object.entries(g.details||{}))if(value.state==='정답')visit(a.doc,Number(n),g.updated,'partial',true);
   }
   for(const w of s.worksheets||[])for(const a of w.attempts||[])if(a.confirmed){
-    const wrong=new Set(a.wrong);w.refs.forEach((r,i)=>visit(r.doc,r.number,a.updated,'grade',!wrong.has(i+1)));
+    const wrong=new Set(a.wrong),first=new Map();
+    w.refs.forEach((r,i)=>{
+      // markWorksheet creates one source session for every document.
+      if(!first.has(r.doc))first.set(r.doc,i);
+      visit(r.doc,r.number,a.updated,'grade',!wrong.has(i+1),'',null,a.id+'/source-'+first.get(r.doc));
+    });
   }
   for(const v of s.reviews||[]){
     const q=questions.get(v.q);if(q&&['정답','오답'].includes(v.outcome))visit(q.doc,q.number,v.date,'review',v.outcome==='정답');
@@ -143,13 +150,13 @@ export function diagnosisIndex(s,notebook,resources){
     for(const g of groups)g.linked.add(key);
     const value={id,key,subject:d.subject,groups};references.set(id,value);return value;
   }
-  function add(r,time,kind,correct=false,reason='',event=null){
+  function add(r,time,kind,correct=false,reason='',event=null,session,source){
     if(!r||!time)return;
     const clock=typeof time==='string'&&time.endsWith('Z')?time.slice(0,13):time;
     if(!dates.has(clock))dates.set(clock,studyDay(time));
-    const day=dates.get(clock);if(day)events.push({...r,day,time,kind,correct,reason,event});
+    const day=dates.get(clock);if(day)events.push({...r,day,time,kind,correct,reason,event,session,source});
   }
-  visitStudyEvents(s,questions,(doc,n,time,kind,correct,reason,event)=>add(ref(doc,n),time,kind,correct,reason,event));
+  visitStudyEvents(s,questions,(doc,n,...fields)=>add(ref(doc,n),...fields));
   events.sort((a,b)=>a.day.localeCompare(b.day)||a.time.localeCompare(b.time));
   const seen=new Set();
   for(const e of events){
@@ -185,6 +192,7 @@ export function diagnosisIndex(s,notebook,resources){
     const cutoff=at(to)-30*dayMs, recent=iso(new Date(at(to)-6*dayMs));
     for(const g of stats.values()){
       const wrongs=g.unit.wrongs,first=wrongs[0]?.day||'',lastWrong=wrongs[lower(wrongs,to,true)-1]?.day;
+      g.lastWrong=g.wrong?lastWrong:'';
       g.accuracy=ratio(g.correct,g.tested);
       g.fresh=Boolean(g.wrong&&first>=recent&&first<=to);
       g.long=Boolean(g.wrong&&first&&lastWrong&&at(lastWrong)-at(first)>=30*dayMs);
@@ -192,7 +200,8 @@ export function diagnosisIndex(s,notebook,resources){
       g.mastery=g.marked.size<3?'검증 부족':g.wrong?'복습 권장':g.accuracy>=90?'정답 근거 충분':'추가 점검';
     }
     const result={subject,from,to,total,subjects,days,groups:[...stats.values()],evidence:[...evidence.values()],accuracy:ratio(total.correct,total.tested)};
-    let plan;
+    let plan,audit;
+    Object.defineProperty(result,'audit',{get:()=>audit??=auditAttempts(events,start,stop,subject)});
     Object.defineProperty(result,'plan',{get:()=>plan??=learningPlan(result,events,start,stop,recentFrom)});
     cache.set(cacheKey,result);if(cache.size>12)cache.delete(cache.keys().next().value);
     return result;
@@ -201,6 +210,7 @@ export function diagnosisIndex(s,notebook,resources){
 }
 
 export function rankedGroups(result,mode){
+  if(mode==='priority')return result.plan.ranked.filter(t=>t.theme||t.concept).map(t=>t.group);
   const candidates=result.groups.filter(g=>g.unit.theme||g.unit.concept);
   const primary=candidates.filter(g=>!g.unit.concept);
   // Prefer precise concepts. Keep a theme row for wrong questions with no finer tag.

@@ -55,6 +55,7 @@ export function examPriority(target,now){
   const today=studyDay(now);
   const goals=[target,target?.secondary].filter(g=>g?.name&&(!g.day||g.day>=today))
     .sort((a,b)=>(a.day||'9999').localeCompare(b.day||'9999'));
+  const ordered=goals.map((g,rank)=>({name:g.name,rank}));
   return (d,paper,scope,expanded)=>{
     const category=libraryExamCategory(d,paper);
     const names=compact([d.title,d.filename,paper?.exam,paper?.sourceExam,paper?.title].join(' '));
@@ -63,6 +64,6 @@ export function examPriority(target,now){
     const basic=(preferred||category==='서울시')&&scope.grade==='9급';
     if(!basic&&(!expanded||!['국가직','지방직','서울시','군무원','국회','소방'].includes(category)))return null;
     const i=goals.findIndex(({name})=>compact(name).includes(category)&&(!gradeOf(name)||scope.grade===gradeOf(name)));
-    return {basic,goal:goals[i]?.name||'',bonus:(basic&&preferred?4:0)+(i===0?6:i>0?3:0)};
+    return {basic,goal:goals[i]?.name||'',target:ordered[i],bonus:(basic&&preferred?4:0)+(i===0?6:i>0?3:0)};
   };
 }
