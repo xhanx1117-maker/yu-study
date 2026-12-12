@@ -1,5 +1,5 @@
 import {esc,guard,modal,pick,mayLeaveModal} from './ui.js';
-import {state,change,hash,get} from './db.js';
+import {state,change,hash,get,transaction} from './db.js';
 import {download} from './backup.js';
 import {notebookIndex} from './notebook-model.js';
 import {resourcesFor,proofKeys} from './resource-store.js';
@@ -12,16 +12,16 @@ import {regionRecord} from './region-records.js';
 import {recommendationYears} from './recommendation-years.js';
 import {studyDay} from './study-events.js';
 import {gradeSummary} from './paper-grading.js';
-import {coachKinds,coachQuestion,scopedWrongRows,parseCoachPlan,coachPrompt} from './study-coach.js';
+import {coachPaperRef,coachKinds,coachQuestion,scopedWrongRows,parseCoachPlan,coachPrompt} from './study-coach.js';
 
 function availablePapers(s,resources){
   const byRef=new Map();
   const originals=[...s.documents,...resources.virtual].filter(d=>materialKind(d)==='문제지');
   const years=recommendationYears(originals,d=>resources.paperFor(d));
   for(const doc of originals){
-    if(!years.has(doc.id)||doc.deleted||resources.aliases.has(doc.id)||resources.exactCopies.has(doc.id))continue;
+    if(!years.has(doc.id)||doc.deleted||doc.libraryHidden||resources.aliases.has(doc.id)||resources.exactCopies.has(doc.id))continue;
     const p=resources.paperFor(doc);
-    const ref=p?.id||JSON.stringify([doc.hash,doc.subject,doc.year||'',doc.exam||'',doc.form||'',doc.count]);
+    const ref=coachPaperRef(doc,p);
     if(!byRef.has(ref))byRef.set(ref,{...doc,heldYear:years.get(doc.id)});else byRef.set(ref,null);
   }
   return new Map([...byRef].filter(([,doc])=>doc));
@@ -59,10 +59,12 @@ async function coachExport(s,resources,papers,rows,subject,range){
     return [{id:a.id,paperId:a.doc,title:doc.title,form:doc.form||'',subject:doc.subject,date:time,kind:a.kind||'paper',
       ...(a.grading?{confirmed:a.grading.confirmed,wrongNumbers:a.grading.wrong,score:gradeSummary(a)?.score??null}:{})}];
   });
-  return {format:'yu-study-coach-record',version:1,today:studyDay(new Date()),subject:subject||'전체',period:{from:range[0]||null,to:range[1],timezone:'Asia/Seoul'},
+  const [{personalStudy},files]=await Promise.all([import('./study-brief.js'),
+    transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done))]);
+  return {format:'yu-study-coach-record',version:1,today:studyDay(new Date()),personalStudy:personalStudy(s,resources,papers,new Set(files),subject,range),subject:subject||'전체',period:{from:range[0]||null,to:range[1],timezone:'Asia/Seoul'},
     questions,attempts,availablePapers:[...papers].filter(([,d])=>!subject||d.subject===subject).map(([ref,d])=>({ref,title:d.title,heldYear:d.heldYear,subject:d.subject,form:d.form||'',count:d.count})),
     responseFormat:{format:'yu-study-coach-plan',version:1,taskFields:['day','type','title','instruction','questionIds'],types:coachKinds,
-      guidance:'기록된 근거만 사용하세요. review와 weakness는 questions의 id를, paper는 availablePapers의 ref를 paperRef로 사용합니다. 날짜는 YYYY-MM-DD입니다.'}};
+      guidance:'기록된 근거만 사용하세요. review와 weakness는 questions의 id를, paper는 personalStudy.nextCandidates의 ref만 paperRef로 사용합니다. 날짜는 YYYY-MM-DD입니다.'}};
 }
 
 export async function openStudyCoach({subject,range},hooks){
@@ -70,6 +72,7 @@ export async function openStudyCoach({subject,range},hooks){
   const papers=availablePapers(s,resources),rows=scopedWrongRows(index.rows,subject,range);
   if(!hooks.active())return;
   const panel=modal('<h2>AI 학습 코치</h2><p class="sub">'+esc((subject||'전체 과목')+' · '+(range[0]||'처음')+' ~ '+range[1]+' · 오답 '+rows.length+'문항')+'</p>'+
+    '<p class="sub">요청문에는 해당 기간의 오답 원문, 선택 기록과 목표 시험이 포함됩니다. 직접 저장해 ChatGPT에 전달하면 받은 계획을 아래에서 가져올 수 있습니다.</p>'+
     '<div class="row"><button data-export="json">학습 자료 JSON</button><button data-export="txt">ChatGPT 요청문 TXT</button></div>'+
     '<label>복습 계획 JSON<textarea data-plan placeholder="ChatGPT가 작성한 계획을 붙여넣으세요"></textarea></label>'+
     '<div class="row"><button data-pick>파일 선택</button><button data-import>계획 가져오기</button></div><p role="status"></p>'+

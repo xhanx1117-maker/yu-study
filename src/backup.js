@@ -84,6 +84,10 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   if(incoming.bookletPreferences)existing.bookletPreferences=mergeBookletPreferences(existing.bookletPreferences,incoming.bookletPreferences,choices);
   if(incoming.verifiedBookletPairs)existing.verifiedBookletPairs=mergeBookletPairs(existing.verifiedBookletPairs,incoming.verifiedBookletPairs);
   if(incoming.officialPapers)existing.officialPapers=mergeCatalog(existing.officialPapers||[],incoming.officialPapers);
+  if(incoming.libraryCards){
+    const local=new Set((existing.libraryCards||[]).map(c=>c.id));
+    existing.libraryCards=[...(existing.libraryCards||[]),...incoming.libraryCards.filter(c=>!local.has(c.id))];
+  }
   if(incoming.bankTags)existing.bankTags=mergeTags(existing.bankTags||[],incoming.bankTags,choices);
   const byHash=new Map(),byId=new Map(existing.documents.map(d=>[d.id,d])),matches=new Map();
   for(const doc of existing.documents){if(!byHash.has(doc.hash))byHash.set(doc.hash,[]);byHash.get(doc.hash).push(doc)}

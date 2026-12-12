@@ -75,3 +75,32 @@ test('caption bands move with the question and both columns leave the footer cle
   const bare=block('unnumbered');bare.labels=[];
   const plan=planWorkbook([bare],{});assert.equal(crops(plan)[0].y,plan.top);
 });
+
+test('optional final two-column balance keeps sizes, order, captions, gaps and appendix',()=>{
+  const items=[100,130,80,60].map((h,i)=>block('q'+i,180,h));
+  const appendix={...block('answers',350,80),newPage:true,full:true};
+  const original=planWorkbook([...items,appendix],{}),balanced=planWorkbook([...items,appendix],{balance:true});
+  assert.equal(original.pages.length,2);
+  assert.equal(balanced.pages.length,2);
+  assert.deepEqual(original.pages[1],balanced.pages[1]);
+  assert.ok(crops(original).slice(0,4).every(p=>p.x===original.margin));
+  const left=balanced.pages[0].placements.filter(p=>p.x===balanced.margin);
+  const right=balanced.pages[0].placements.filter(p=>p.x>balanced.width/2);
+  assert.deepEqual(left.map(p=>p.item),['q0','q0','q1','q1']);
+  assert.deepEqual(right.map(p=>p.item),['q2','q2','q3','q3']);
+  const geometry=plan=>crops(plan).map(({item,scale,w,h,sourceY,sourceH})=>({item,scale,w,h,sourceY,sourceH}));
+  assert.deepEqual(geometry(original),geometry(balanced));
+  for(const lane of [left,right]){
+    assert.equal(lane[0].y,balanced.top);
+    for(let i=1;i<lane.length;i++)assert.ok(lane[i].y>=lane[i-1].y+lane[i-1].h-.001);
+    assert.ok(lane.at(-1).y+lane.at(-1).h<=balanced.bottom+.01);
+  }
+  assert.deepEqual(planWorkbook(items,{mode:'one',balance:true}),planWorkbook(items,{mode:'one'}));
+});
+test('a continuation, an oversized item and mixed-width pages are never rebalanced',()=>{
+  for(const items of [
+    [block('a',220,1900),block('b',220,35),block('c',220,35)],
+    [block('a',220,860),block('b',220,75)],
+    [block('a',420,90),block('b',220,35),block('c',220,35)]
+  ])assert.deepEqual(planWorkbook(items,{balance:true}),planWorkbook(items,{}));
+});

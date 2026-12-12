@@ -82,8 +82,14 @@ try{
   assert.doesNotMatch(await root.innerText(),/2014 국가직|2027 국가직/);
   assert.ok((await root.locator('article h3').allTextContents()).every(t=>t.includes('행정법')));
   await root.locator('[data-swap]').click();
+  await page.waitForFunction(previous=>{
+    const heading=document.querySelector('#next-results article h3');
+    return heading&&heading.innerText!==previous;
+  },initial);
   assert.notEqual(await card.locator('h3').innerText(),initial);
   const marked=await card.locator('h3').innerText();
+  await page.reload();await header.click();await page.getByRole('button',{name:'행정법',exact:true}).click();
+  assert.equal(await card.locator('h3').innerText(),marked);
   await card.getByText('추천 조정',{exact:true}).click();
   await card.locator('[data-solved]').click();
   await root.locator('[data-manager] summary').filter({hasText:'1개'}).waitFor();
@@ -119,6 +125,54 @@ try{
   await card.locator('[data-open]').click();await page.locator('.paper canvas').waitFor();
   await page.locator('#view-back').click();await card.locator('h3').waitFor();
   assert.equal(await page.getByRole('button',{name:'행정법',exact:true}).getAttribute('aria-pressed'),'true');
+  // The same local trial is read by both the diagnosis and print workflow.
+  await page.evaluate(async()=>{
+    const {change}=await import('/proof-src/db.js');
+    const {saveGrade}=await import('/proof-src/paper-grading.js');
+    await change(s=>{
+      s.nextPaperPreferences=[];
+      s.books.push({id:'textbook',subject:'행정법',title:'가상 목차',themes:[{id:'unit',title:'대집행',number:'43'}]});
+      const source=s.documents.find(d=>d.id==='paper-0');
+      saveGrade(s,source,source.session,[1],{finish:true});
+      Object.assign(s.questions.find(q=>q.doc===source.id),{theme:'unit',text:'1. Test 0',regions:[{page:1,x:0,y:.03,w:1,h:.4}],reviewed:true});
+      s.questions.push({doc:'paper-3',number:1,id:'paper-3#1',regions:[],theme:'unit',secondary:[],status:'미복습',memo:''});
+    });
+  });
+  const graded=await snapshot();
+  await page.locator('#brand-home').click();await page.locator('#home-weak').click();
+  await page.locator('[data-subject="행정법"]').click();
+  await page.locator('[data-period="7일"]').click();
+  const plan=page.locator('#diag-plan');
+  await plan.getByText(/43 대집행/).waitFor();
+  assert.equal(await plan.locator('[data-book-theme]').evaluate(el=>getComputedStyle(el).color),'rgb(255, 159, 67)');
+  assert.match(await plan.innerText(),/재확인 1문항/);
+  await capture('diagnosis-action');
+  await plan.locator('[data-practice-print]').click();
+  await page.locator('#make-proof').click();
+  // Save controls appear before the first page finishes rendering. Dismissal
+  // is intentionally guarded until rendering and settings persistence finish.
+  const proof=page.locator('#modal[open]');
+  await proof.locator('section[aria-busy="false"] #proof-canvas canvas').waitFor();
+  assert.equal(await proof.locator('#proof-page').innerText(),'1 / 1');
+  assert.ok(await proof.locator('#pdfsave').isEnabled());
+  await proof.locator('form button').click();
+  await proof.waitFor({state:'hidden'});
+  await plan.locator('[data-recommend]').click();
+  await root.locator('[data-unfocus]').waitFor();
+  assert.match(await card.locator('h3').innerText(),/2024/);
+  assert.equal(await root.locator('[data-more]').count(),0);
+  await card.locator('.practice-details summary').click();
+  assert.match(await card.locator('.practice-details').innerText(),/1번.*대집행/s);
+  await capture('focused-paper');
+  await card.locator('[data-open]').click();await page.locator('.paper canvas').waitFor();
+  await page.locator('#view-back').click();await root.locator('[data-unfocus]').waitFor();
+  assert.match(await card.locator('h3').innerText(),/2024/);
+  await root.locator('[data-unfocus]').click();await root.locator('[data-more]').waitFor();
+  await page.locator('#next-back').click();await plan.waitFor();
+  assert.equal(await page.locator('[data-period="7일"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('[data-subject="행정법"]').getAttribute('aria-pressed'),'true');
+  assert.deepEqual(await snapshot(),graded);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   console.log('PASS',isWebKit?'WebKit':'Chromium','home recommendations without grades, scope, alternate, rotation, exclusion, reopen, release, backup merge/full restore, preserved study history, PDF download and reader.');
 }finally{
   await context?.close();

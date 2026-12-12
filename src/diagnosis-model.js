@@ -1,3 +1,4 @@
+import {learningPlan} from './learning-plan.js';
 import {isPsatVerbal} from './psat-scope.js';
 import {subjects as studySubjects} from './model.js';
 import {studyDay,validDay} from './study-events.js';
@@ -132,8 +133,13 @@ export function diagnosisIndex(s,notebook,resources){
     if(!paperByDoc.has(doc))paperByDoc.set(doc,resources?.paperFor(d)?.id||d.officialPaperId||'');
     const paper=paperByDoc.get(doc);
     if(isPsatVerbal(d)||isPsatVerbal(papers.get(paper))){references.set(id,null);return null}
-    const official=paper&&paper+'-Q'+n,t=tags.get(official),q=questions.get(id);
-    const key=t?.group?d.subject+'|'+t.group:official||id,groups=levels(d.subject,validTheme(q?.theme,d.subject)||t?.theme,t?.concept);
+    const official=paper&&paper+'-Q'+n,q=questions.get(id),tag=tags.get(official);
+    const t=tag?.subject===d.subject?tag:null;
+    const local=validTheme(q?.theme,d.subject);
+    const override=Boolean(q?.editVersions?.theme||local&&local!==t?.theme);
+    const theme=q?.classificationNeedsReview?'':local||(!override&&t?.theme)||'';
+    const concept=q?.classificationNeedsReview?'':q?.concept?.trim()||(!override&&t?.concept?.trim())||'';
+    const key=t?.group?d.subject+'|'+t.group:official||id,groups=levels(d.subject,theme,concept);
     for(const g of groups)g.linked.add(key);
     const value={id,key,subject:d.subject,groups};references.set(id,value);return value;
   }
@@ -155,8 +161,8 @@ export function diagnosisIndex(s,notebook,resources){
   const orderedUnits=[...units.values()].sort((a,b)=>subjectOrder.get(a.subject)-subjectOrder.get(b.subject)||
     (bookOrder.get(a.theme)??1e9)-(bookOrder.get(b.theme)??1e9)||Number(Boolean(a.concept))-Number(Boolean(b.concept)));
   const cache=new Map();
-  function select(subject='',from='',to=studyDay(new Date())){
-    const cacheKey=JSON.stringify([subject,from,to]);if(cache.has(cacheKey))return cache.get(cacheKey);
+  function select(subject='',from='',to=studyDay(new Date()),recentFrom=''){
+    const cacheKey=JSON.stringify([subject,from,to,recentFrom]);if(cache.has(cacheKey))return cache.get(cacheKey);
     const stats=new Map(),subjects=new Map(),days=new Map(),total=metrics(),evidence=new Map();
     const items=orderedUnits.filter(u=>!subject||u.subject===subject);
     for(const u of items){
@@ -186,6 +192,8 @@ export function diagnosisIndex(s,notebook,resources){
       g.mastery=g.marked.size<3?'검증 부족':g.wrong?'복습 권장':g.accuracy>=90?'정답 근거 충분':'추가 점검';
     }
     const result={subject,from,to,total,subjects,days,groups:[...stats.values()],evidence:[...evidence.values()],accuracy:ratio(total.correct,total.tested)};
+    let plan;
+    Object.defineProperty(result,'plan',{get:()=>plan??=learningPlan(result,events,start,stop,recentFrom)});
     cache.set(cacheKey,result);if(cache.size>12)cache.delete(cache.keys().next().value);
     return result;
   }

@@ -1,4 +1,6 @@
 import {materialIndex,materialKind} from './materials.js';
+import {resourceIndex} from './study-resources.js';
+import {excludeCards} from './library-cards.js';
 import {isCourtExam} from './library-labels.js';
 
 // Resolve references as if the selected originals were restored. Trashing a key
@@ -19,6 +21,17 @@ export function trashPlan(s,ids,{scope='trash'}={}){
   for(const q of s.questions)if(q.solution?.doc&&!paperIds.has(q.doc))protectedIds.add(q.solution.doc);
   const eligible=targets.filter(d=>!protectedIds.has(d.id)),removing=new Set(eligible.map(d=>d.id));
   const stats=new Map(eligible.map(d=>[d.id,{id:d.id,hash:d.hash,questions:0,events:0,reviews:0,trash:0,sessions:0}]));
+  if(s.officialPapers?.length){
+    const index=resourceIndex(s);
+    for(const d of eligible){
+      const paperId=index.deletedLinks.get(d.id)||d.officialPaperId;
+      if(paperId)stats.get(d.id).paperId=paperId;
+    }
+    const local=new Set(s.documents.map(d=>d.id));
+    if(!court)for(const d of index.virtualTrash)if(wanted.has(d.id)&&!local.has(d.id)){
+      stats.set(d.id,{id:d.id,bankOnly:true,hash:d.contentHash,paperId:d.id,questions:0,events:0,reviews:0,trash:0,sessions:0});
+    }
+  }
   const questions=new Map();
   for(const q of s.questions)if(removing.has(q.doc)){const row=stats.get(q.doc);row.questions++;questions.set(q.id,row)}
   for(const e of s.events)if(questions.has(e.q))questions.get(e.q).events++;
@@ -32,7 +45,11 @@ export function trashPlan(s,ids,{scope='trash'}={}){
   return {rows:[...stats.values()].sort((a,b)=>Number(paperIds.has(b.id))-Number(paperIds.has(a.id))),protectedCount:targets.length-eligible.length,bytes};
 }
 export function removeSources(s,items){
-  const ids=new Set(items.map(row=>row.id)),qs=new Set(s.questions.filter(q=>ids.has(q.doc)).map(q=>q.id));
+  // Never recreate the same paper from the catalogue or remove shared assets.
+  excludeCards(s,items.map(row=>row.paperId).filter(Boolean));
+  const ids=new Set(items.filter(row=>!row.bankOnly).map(row=>row.id));
+  if(!ids.size)return;
+  const qs=new Set(s.questions.filter(q=>ids.has(q.doc)).map(q=>q.id));
   s.documents=s.documents.filter(d=>!ids.has(d.id));
   s.questions=s.questions.filter(q=>!qs.has(q.id));s.sessions=s.sessions.filter(a=>!ids.has(a.doc));
   s.events=s.events.filter(e=>!qs.has(e.q));s.reviews=s.reviews.filter(r=>!qs.has(r.q));

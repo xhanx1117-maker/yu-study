@@ -6,7 +6,7 @@ import {linkEditor} from './link-editor.js';
 import {navigation} from './navigation.js';
 import {materialKind,materialIndex,lawFlags,mixedType} from './materials.js';
 import {classifyExam} from './exam-catalog.js';
-import {paperDisplayTitle} from './library-labels.js';
+import {paperDisplayTitle,examSuggestions} from './library-labels.js';
 import {agencyMarkCredits} from './agency-marks.js';
 import {classificationStamp} from './classification-review.js';
 import {subjects,themes} from './model.js';
@@ -14,7 +14,7 @@ import {mountLibrary,resetLibrary,leaveLibraryTrash,confirmTrash,librarySnapshot
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
 import {state,change,readViewState,get,putMeta} from './db.js';
 import {pdfPicker,savePdf,importError} from './import-pdf.js';
-import {$,esc,options,action,on,pick,notice,guard,modal,canDismissForBack,markModalSaved} from './ui.js';
+import {bookThemeAttr,$,esc,options,action,on,pick,notice,guard,modal,canDismissForBack,markModalSaved} from './ui.js';
 import {backup,restore} from './backup.js';
 import {mountNotebook,notebookSnapshot,restoreNotebook} from './notebook.js';
 import {changeDocumentSubject,notebookIndex} from './notebook-model.js';
@@ -26,7 +26,7 @@ import {resourcesFor} from './resource-store.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
 import {homeOverview,recentHomeWrong,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
 const menus=['홈','자료실','오답노트','학습 기록','설정'],app=$('#app');
-let section='홈',revision=0,cleanup,readerAbort,readerRoute=null,restoreDetail=null;
+let section='홈',revision=0,cleanup,practiceSnapshot,readerAbort,readerRoute=null,restoreDetail=null;
 window.addEventListener('yu-storage-progress',e=>{const loading=document.querySelector('#app > [data-loading]');if(loading)loading.textContent=e.detail});
 bindPress();startAppearance();
 
@@ -48,13 +48,13 @@ function rememberList(){
 const router=navigation(()=>{
   if(pendingTab)return pendingTab.snapshot;
   rememberList();
-  return {section,nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
+  return {section,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
     notebook:notebookSnapshot(),history:historySnapshot(),y:window.scrollY};
 },async (view,direction)=>{
   pendingTab=null;restoreLibrary(view.library);restoreNotebook(view.notebook);restoreHistory(view.history);restoreDetail=view.overlay?.detail;
   const tab=menus.indexOf(view.section)-menus.indexOf(section);
   if(tab&&menus.includes(section)&&menus.includes(view.section)&&!readerRoute&&!view.reader)direction=Math.sign(tab);
-  await show(view.section,view.reader?.id,view.reader?.number,view.reader||{nextSubject:view.nextSubject},direction,view.reader?null:view);
+  await show(view.section,view.reader?.id,view.reader?.number,view.reader||{nextSubject:view.nextSubject,practice:view.practice},direction,view.reader?null:view);
 },canDismissForBack);
 function primaryIndex(){
   if(app.inert||readerRoute||$('#modal').open||section==='자료실'&&app.querySelector('#trash-back'))return -1;
@@ -102,7 +102,7 @@ async function show(name=section,id,number,position={},direction='forward',landi
  if(tab)departTab(app,direction,offset);
  const slow=setTimeout(()=>{if(active()){progress.hidden=false;pendingView(app)}},250);
  app.ondrop=app.ondragover=null;readerAbort?.abort();readerAbort=null;
- const closing=cleanup?.();cleanup=null;
+ const closing=cleanup?.();cleanup=null;practiceSnapshot=null;
  section=name;readerRoute=id?{id,number,...position}:null;
  if(!app.firstChild)app.innerHTML='<p data-loading role="status">자료를 불러오는 중…</p>';
  try{
@@ -206,7 +206,8 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  }else if(name==='다음 시험지 추천'){
    const {mountNextPage}=await import('./next-paper-ui.js');
    if(turn!==revision)return;
-   await mountNextPage(app,s,position.nextSubject,openReader,()=>router.back()||root('홈'));
+   await mountNextPage(app,s,position.nextSubject,openReader,()=>router.back()||root('홈'),
+     position.practice,snapshot=>{practiceSnapshot=snapshot},()=>turn===revision);
  }else if(name==='자료실'){
  const open=openReader,refresh=()=>show('자료실');
  const resources=prepared,counts=new Map();
@@ -226,7 +227,13 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  }else if(name==='실전 모의고사'){
    const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader);collectionSeed=null}
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
-   await mountReview(app,s,notebookIndex(s),{refresh:()=>show(name),active:()=>turn===revision,openReader,collect:(subject,theme)=>{collectionSeed={subject,theme};return root('실전 모의고사')}},name);
+   await mountReview(app,s,notebookIndex(s),{refresh:()=>show(name),active:()=>turn===revision,openReader,
+     restore:position.practice,remember:snapshot=>{practiceSnapshot=snapshot},
+     recommend:(nextSubject,focus)=>{
+       router.step();
+       return show('다음 시험지 추천',undefined,undefined,{nextSubject,practice:{focus}},'forward',{y:0});
+     },
+     collect:(subject,theme)=>{collectionSeed={subject,theme};return root('실전 모의고사')}},name);
    if(name==='맞춤 문제지'){
      const {listWorksheets}=await import('./worksheet-ui.js');if(turn===revision)listWorksheets(app,s,()=>show(name));
    }
@@ -278,7 +285,7 @@ async function openImport(files){
     const dialog=$('#modal');await new Promise(resolve=>{dialog.addEventListener('close',resolve,{once:true});dialog.close()});return imports(files);
   }},files);
 }
-function fields(d,s){return '<label>제목<input id="title" value="'+esc(d.title)+'"></label><div class="row"><label>과목<select id="sub">'+options(['미분류',...subjects,'통합'],d.subject)+'</select></label><label>연도<input id="yr" value="'+esc(d.year)+'" size="5"></label><label>시험 종류<input id="et" list="ets" value="'+esc(d.exam)+'"><datalist id="ets">'+options(s.examTypes)+'</datalist></label></div><label>유형<select id="type">'+options([...new Set(['기출문제지','정답지','해설지',mixedType,'모의고사','기본서','요약서','추가자료','개인 정리자료','기타',d.type].filter(Boolean))],d.type)+'</select></label><label>문항 수 (1~300)<input id="num" type="number" min="1" max="300" value="'+d.count+'"></label><label>태그<input id="tags" value="'+esc(d.tags)+'"></label>'}
+function fields(d,s){return '<label>제목<input id="title" value="'+esc(d.title)+'"></label><div class="row"><label>과목<select id="sub">'+options(['미분류',...subjects,'통합'],d.subject)+'</select></label><label>연도<input id="yr" value="'+esc(d.year)+'" size="5"></label><label>시험 종류<input id="et" list="ets" value="'+esc(d.exam)+'"><datalist id="ets">'+options(examSuggestions(s))+'</datalist></label></div><label>유형<select id="type">'+options([...new Set(['기출문제지','정답지','해설지',mixedType,'모의고사','기본서','요약서','추가자료','개인 정리자료','기타',d.type].filter(Boolean))],d.type)+'</select></label><label>문항 수 (1~300)<input id="num" type="number" min="1" max="300" value="'+d.count+'"></label><label>태그<input id="tags" value="'+esc(d.tags)+'"></label>'}
 function values(){const count=+$('#num').value,title=$('#title').value.trim();if(!title||!Number.isInteger(count)||count<1||count>300)throw Error('제목과 문항 수를 확인하세요.');return {title,count,year:$('#yr').value.trim(),exam:$('#et').value.trim(),subject:$('#sub').value,type:$('#type').value,tags:$('#tags').value.trim()}}
 async function imports(files){
   if(!files.length||$('#modal').open)return;
@@ -432,7 +439,7 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
    const populate=()=>{
      if(panel.childElementCount>1)return;
      const rows=byBook.get(panel.dataset.settingsPanel.slice(5))||[];
-     panel.insertAdjacentHTML('beforeend',rows.map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join(''));
+     panel.insertAdjacentHTML('beforeend',rows.map(t=>'<p'+bookThemeAttr(t.subject)+'>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join(''));
    };
    panel.addEventListener('yu-unfold',populate,{once:true});
    panel.addEventListener('toggle',()=>{if(panel.open)populate()});

@@ -1,5 +1,5 @@
 import {subjects,themes} from './model.js';
-import {esc,guard,modal,notice,markModalSaved} from './ui.js';
+import {bookThemeText,esc,guard,modal,notice,markModalSaved} from './ui.js';
 import {bindSearch} from './search.js';
 import {change,state} from './db.js';
 import {collectionFilters,filterCollection,sortCollection,sampleCollection,sourceRef,volumeRanges} from './collection-model.js';
@@ -74,7 +74,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
   function card(r,review=false,serial=0){
     const tags=r.themeIds.map(id=>themeMap.get(id)).filter(Boolean),summary=tags.slice(0,2).map(t=>[t.number,t.title].join(' ')).join(' · ')+(tags.length>2?' 외 '+(tags.length-2):'');
     return '<article data-result-id="'+esc(r.id)+'">'+(review?'':'<label class="candidate-pick"><input type="checkbox" aria-label="'+esc(sourceCaption(r)+' 선택')+'" data-check="'+esc(r.id)+'" '+(chosen.has(r.id)?'checked':'')+'></label>')+
-      '<div><button class="candidate-title" data-preview="'+esc(r.id)+'">'+(serial?'<span class="candidate-serial">'+serial+'번</span>':'')+esc(sourceCaption(r))+'</button><small>'+esc(yearCaption(r))+' · '+esc(summary||'테마 미분류')+'</small><p>'+esc(r.excerpt.slice(0,110)||'저장된 문항 본문 없음')+'</p><span class="candidate-state">'+esc(r.cropMessage||readyText[r.ready])+' · '+esc(r.answer)+' · '+(r.explanation?'해설 연결':'해설 미등록')+'</span></div>'+
+      '<div><button class="candidate-title" data-preview="'+esc(r.id)+'">'+(serial?'<span class="candidate-serial">'+serial+'번</span>':'')+esc(sourceCaption(r))+'</button><small>'+esc(yearCaption(r))+' · '+bookThemeText(tags[0],summary||'테마 미분류')+'</small><p>'+esc(r.excerpt.slice(0,110)||'저장된 문항 본문 없음')+'</p><span class="candidate-state">'+esc(r.cropMessage||readyText[r.ready])+' · '+esc(r.answer)+' · '+(r.explanation?'해설 연결':'해설 미등록')+'</span></div>'+
       (!review&&f.mode==='mock'&&chosen.has(r.id)?'<button class="swap" data-swap="'+esc(r.id)+'">교체</button>':'')+'</article>';
   }
   function reviewRows(){return (tab==='pending'?result?.pending:result?.unclassified)||[]}

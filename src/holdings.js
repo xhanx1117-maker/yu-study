@@ -1,4 +1,5 @@
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
+import {examSuggestions} from './library-labels.js';
 import {materialKind} from './materials.js';
 import {identity} from './exam-identity.js';
 import {yearInfo} from './collection-model.js';
@@ -41,9 +42,10 @@ export async function inventory(open,initialSubject){
   }
   let s=await unified();
   const stored=s.inventoryScope,subject=subjects.includes(initialSubject)?initialSubject:stored?.subject||'행정법';
-  let scope={subject,...holdingsRange(stored),exams:stored?.exams?.length?stored.exams:['국가직 9급','지방직 9급']};
+  const availableNames=new Set(examSuggestions(s,stored?.exams)),saved=stored?.exams?.filter(e=>availableNames.has(e));
+  let scope={subject,...holdingsRange(stored),exams:saved?.length?saved:['국가직 9급','지방직 9급']};
   function render(){
-    const cells=holdings(s,scope),years=[...new Set(cells.map(c=>c.year))],available=[...new Set([...commonExams,...s.examTypes,...scope.exams])];
+    const cells=holdings(s,scope),years=[...new Set(cells.map(c=>c.year))],available=examSuggestions(s,[...commonExams,...scope.exams]);
     const section=modal('<h2>기출문제 보유 현황</h2><label>과목<select id="holding-sub">'+options(subjects,scope.subject)+'</select></label>'+
       '<details class="box"><summary>수집 범위</summary><div class="row"><label>시작 연도<input id="collect-from" type="number" min="'+firstYear+'" max="'+lastYear+'" value="'+scope.from+'"></label><label>끝 연도<input id="collect-to" type="number" min="'+firstYear+'" max="'+lastYear+'" value="'+scope.to+'"></label></div>'+
       '<div class="row">'+available.map((e,i)=>'<label><input type="checkbox" data-exam="'+i+'" '+(scope.exams.includes(e)?'checked':'')+'>'+esc(e)+'</label>').join('')+'</div>'+action('collect-save','범위 적용')+'</details>'+

@@ -169,6 +169,8 @@ export function registerCatalogDocuments(s,papers,proofs,questionRows){
       doc = {id,session,created,hash:paper.pdfHash,officialPaperId:paper.id,title:paper.title,
         subject:paper.subject,exam:paper.exam,year:paper.year,form:paper.form,count:paper.count,
         filename:paper.title+' '+paper.form+'.pdf',type:'기출문제지',classificationLocked:true,countLocked:true,favorite:false};
+      const card=s.libraryCards?.find(c=>c.id===paper.id);
+      if(card){doc.favorite=!!card.favorite;doc.libraryHidden=!!card.libraryHidden}
       s.documents.push(doc);
       s.sessions.push({id:session,doc:id,date:created});
       if (!s.examTypes.includes(paper.exam)) s.examTypes.push(paper.exam);

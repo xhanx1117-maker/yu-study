@@ -1,4 +1,4 @@
-import {modal,esc,guard} from './ui.js';
+import {bookThemeText,modal,esc,guard} from './ui.js';
 import {get} from './db.js';
 import {cropProblem,regionRecord} from './region-records.js';
 import {openPdf} from './pdf.js';
@@ -14,7 +14,7 @@ export function sourceCaption(row){
   return [name,exam,row.round,form,'원문 '+row.number+'번'].filter(Boolean).join(' · ');
 }
 export function previewQuestion(s,r,themeMap,openReader){
-  const q=r.detail,area=modal('<h2>'+esc(sourceCaption(r))+'</h2><p class="quiet">'+esc(yearCaption(r))+'</p><p>'+esc(r.themeIds.map(id=>themeMap.get(id)).filter(Boolean).map(t=>[t.number,t.title].join(' ')).join(' · ')||'테마 미분류')+'</p>'+
+  const q=r.detail,area=modal('<h2>'+esc(sourceCaption(r))+'</h2><p class="quiet">'+esc(yearCaption(r))+'</p><p>'+(r.themeIds.map(id=>themeMap.get(id)).filter(Boolean).map(t=>bookThemeText(t,[t.number,t.title].join(' '))).join(' · ')||'테마 미분류')+'</p>'+
     (q?'<div class="question-original">'+q.parts.slice(0,3).filter(Boolean).map(p=>'<p>'+esc(p)+'</p>').join('')+'<ol>'+q.parts.slice(3).filter(Boolean).map(c=>'<li>'+esc(c)+'</li>').join('')+'</ol></div>':'<p class="question-original">'+esc(r.text||'저장된 문항 텍스트가 없습니다.')+'</p>')+
     '<button data-crop>원본 PDF / 문항 영역 보기</button><div data-original></div>'+(openReader&&r.ready!=='missing'?'<button data-reader>자료실에서 원본·문항 영역 확인</button>':'')+'<details class="box"><summary>정답·해설 확인</summary><p>'+esc(r.answer)+(q?.answer?' · '+esc(q.answer):'')+'</p><p>'+esc(r.explanation?'해설이 연결되어 있습니다.':'해설 미등록')+'</p>'+(r.explanation?'<button data-notes>문항별 해설 열기</button>':'')+'</details>');
   const notes=area.querySelector('[data-notes]');if(notes)notes.onclick=guard(async()=>{

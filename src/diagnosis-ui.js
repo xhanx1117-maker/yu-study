@@ -1,3 +1,5 @@
+import {dueCoachTasks} from './study-coach.js';
+import {reviewPanel} from './practice-panel.js';
 import {icon} from './interface.js';
 import {esc,guard} from './ui.js';
 import {subjects} from './model.js';
@@ -56,21 +58,52 @@ function rowValue(g,mode){
 export async function mountDiagnosis(app,s,index,hooks){
   const resources=await resourcesFor(s);if(!hooks.active())return;
   const data=diagnosisIndex(s,index,resources),today=studyDay(new Date());
+  const tasks=dueCoachTasks(s,today).filter(t=>t.coach.type==='weakness'||t.coach.type==='review');
   const attempts=new Map(s.sessions.map(a=>[a.id,a]));
   const notes=(s.studyNotes||[]).filter(n=>n.kind==='diagnosis'&&!n.hiddenAt).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
-  let subject='',period='30일',range=rangeFor(period,today),mode='top',result,ranks=[],limit=16,view=0;
+  const restored=hooks.restore||{};
+  let subject=restored.subject||'',period=restored.period||'30일',range=rangeFor(period,today,restored.range);
+  let mode=restored.mode||'top',result,ranks=[],limit=16,view=0,detailKey='';
   app.innerHTML='<div class="diagnosis" id="diagnosis"><header class="diagnosis-title"><div><h1>AI 약점 진단</h1><p>종이 채점과 복습 기록</p></div><span class="section-symbol">'+icon('weak',24)+'</span></header>'+
-    rangeControls('diag',period)+'<div class="diag-subjects" aria-label="분석 과목">'+['',...subjects].map(v=>'<button data-subject="'+v+'" aria-pressed="'+(!v)+'">'+(v||'전체')+'</button>').join('')+'</div>'+
-    '<div id="diag-stats"></div><section class="rank-card"><div class="panel-heading"><div><small id="diag-caption"></small><h2 id="rank-title"></h2></div><label><span class="sr-only">진단 지표</span><select id="diag-metric">'+views.map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label></div><p id="diag-definition" class="quiet"></p><div id="diag-ranking"></div></section>'+
+    rangeControls('diag',period)+'<div class="diag-subjects" aria-label="분석 과목">'+['',...subjects].map(v=>'<button data-subject="'+v+'" aria-pressed="'+(v===subject)+'">'+(v||'전체')+'</button>').join('')+'</div>'+
+    '<div id="diag-stats"></div><section class="practice-panel" id="diag-plan" aria-label="맞춤 복습"></section><section class="rank-card"><div class="panel-heading"><div><small id="diag-caption"></small><h2 id="rank-title"></h2></div><label><span class="sr-only">진단 지표</span><select id="diag-metric">'+views.map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label></div><p id="diag-definition" class="quiet"></p><div id="diag-ranking"></div></section>'+
     '<details class="deep-panel" id="deep"><summary>'+icon('weak',18)+'<span><b>취약 개념 심층 진단</b><small>문항 근거 · 오답 원인 · 맞춤 재출력</small></span></summary><div id="diag-detail"></div></details>'+
     '<details class="analysis-section" id="diag-saved"><summary><h2>ChatGPT 분석 보관함</h2></summary><div id="diag-saved-list"></div></details><section class="analysis-section"><h2>학습 추세</h2><p class="quiet">기간별 오답 횟수와 전체 채점 정답률</p><div id="diag-trend"></div></section>'+
     '<details class="analysis-section" id="recovery"><summary><h2>다시 풀어 확인한 문항</h2></summary><p id="diag-recovery"></p></details>'+
     '<section class="analysis-section"><div class="panel-heading"><h2>개념별 학습 범위</h2><label><span class="sr-only">표시할 범위</span><select id="coverage-filter"><option value="all">전체 목차</option><option value="unseen">풀이 근거 없음</option><option value="light">검증 부족</option><option value="exam">기출 연결</option><option value="unknown">미분류</option></select></label></div><div id="coverage-list"></div><button id="coverage-more">더 보기</button></section></div>';
   const root=app.querySelector('#diagnosis'),el=id=>root.querySelector('#'+id),active=()=>root.isConnected&&hooks.active();
-  bindRange(root,'diag',period,(p,r)=>{period=p;range=r;draw()});
+  bindRange(root,'diag',period,(p,r)=>{period=p;range=r;draw()},range);
+  el('diag-metric').value=mode;
+  hooks.remember?.(()=>({subject,period,range,mode,detailKey,deep:el('deep').open}));
   root.querySelectorAll('[data-subject]').forEach(b=>b.onclick=()=>{subject=b.dataset.subject;root.querySelectorAll('[data-subject]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));draw()});
   el('diag-metric').onchange=()=>{mode=el('diag-metric').value;draw()};
   const scope=()=>({subject:subject||'전체',from:range[0]||'전체',to:range[1],confirmedAnswers:result.total.tested,correct:result.total.correct,wrongOccurrences:result.total.wrong});
+  function recommend(t){
+    const topic=t&&(t.theme||t.concept)?{key:t.key,label:t.label}:null;
+    return hooks.recommend(t?.subject||subject,{range,topic});
+  }
+  function drawPlan(){
+    const area=el('diag-plan'),t=result.plan.focus;
+    const ids=new Set(t?.items.map(q=>q.id));
+    const related=tasks.find(n=>n.questionIds.some(id=>ids.has(id)));
+    area.innerHTML=reviewPanel(result,t,related);
+    area.onclick=guard(async e=>{
+      const b=e.target.closest('button');if(!b)return;
+      if(b.hasAttribute('data-recommend'))return recommend(t);
+      if(b.hasAttribute('data-practice-detail'))return focusGroup(t.group);
+      if(b.hasAttribute('data-practice-open')){
+        const row=t.rows[0];return hooks.openReader(row.doc.id,null,row.question.number);
+      }
+      if(b.hasAttribute('data-practice-print')){
+        const {openPrint}=await import('./print-ui.js');
+        if(active()&&b.isConnected)return openPrint(s,t.rows,{themeIds:[]},{title:t.subject+' 재확인 · '+t.label,resources});
+      }
+      if(b.hasAttribute('data-coach')){
+        const {openStudyCoach}=await import('./study-coach-ui.js');
+        if(active()&&b.isConnected)return openStudyCoach({subject,range},hooks);
+      }
+    });
+  }
   function evidence(g){
     const rows=[...g.rows.values()].sort((a,b)=>b.latest.localeCompare(a.latest)),reasons=[...g.reasons].sort((a,b)=>b[1]-a[1]);
     return '<article><small>'+esc([g.unit.subject,g.unit.path,g.unit.concept&&g.unit.themeTitle].filter(Boolean).join(' › '))+'</small><h3>'+esc(g.unit.title)+'</h3>'+
@@ -83,7 +116,12 @@ export async function mountDiagnosis(app,s,index,hooks){
   }
   function showDetail(g){
     if(!g){el('diag-detail').innerHTML='<p>오답을 기록하거나 교재 테마를 연결하면 문항 근거를 확인할 수 있습니다.</p>';return}
-    const area=el('diag-detail');area.innerHTML=evidence(g);
+    const area=el('diag-detail');area.innerHTML=evidence(g);detailKey=g.unit.key;
+    const topic=result.plan.ranked.find(t=>t.key===detailKey);
+    if(topic&&(topic.theme||topic.concept)){
+      const next=document.createElement('button');next.textContent='이 약점으로 시험지 찾기';
+      next.onclick=guard(()=>recommend(topic));area.querySelector('.action-rail').prepend(next);
+    }
     const rows=[...g.rows.values()].sort((a,b)=>b.latest.localeCompare(a.latest));
     area.querySelectorAll('[data-evidence]').forEach(b=>b.onclick=guard(()=>{const r=rows[+b.dataset.evidence];return hooks.openReader(r.doc.id,null,r.question.number)}));
     area.querySelectorAll('[data-task]').forEach(b=>b.onclick=guard(async()=>{
@@ -143,6 +181,7 @@ export async function mountDiagnosis(app,s,index,hooks){
     const label=views.find(([v])=>v===mode)[1];el('rank-title').textContent=label+(mode==='top'?' 4':'');
     el('diag-definition').textContent=explanations[mode];
     el('diag-stats').innerHTML='<dl class="diag-metrics">'+metric(m.wrong+'회','오답 기록')+metric(m.repeated.size+'문항','반복 오답')+metric(fmt(m.correct,m.tested),'전체 채점 정답률')+'</dl><p class="denominator">전체 채점 '+m.tested+'건 중 정답 '+m.correct+'건'+(m.partial?' · 부분 채점 정답 '+m.partial+'건 별도':'')+'</p>';
+    drawPlan();
     ranks=rankedGroups(result,mode).slice(0,mode==='top'?4:8);
     el('diag-ranking').innerHTML=ranks.map((g,i)=>{const [value,unit]=rowValue(g,mode);return '<button class="rank-line" data-rank="'+i+'"><span><b>'+ (i+1)+'. '+esc(g.unit.title)+'</b><small>'+esc(value)+' '+unit+'</small></span>'+
       (['top','fresh','repeat','long','under'].includes(mode)?'<i><em style="width:'+Math.round(Number(value)/Math.max(1,Number(rowValue(ranks[0],mode)[0]))*100)+'%"></em></i>':'')+'</button>'}).join('')||
@@ -153,4 +192,8 @@ export async function mountDiagnosis(app,s,index,hooks){
     coverage();guard(recovery)();guard(saved)();
   }
   draw();
+  if(restored.deep){
+    const g=result.groups.find(g=>g.unit.key===restored.detailKey);
+    if(g){showDetail(g);el('deep').open=true}
+  }
 }

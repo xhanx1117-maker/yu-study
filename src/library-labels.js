@@ -1,6 +1,37 @@
 import {isPsatVerbal} from './psat-scope.js';
 import {compact,subjectName,sitting,publishedExtraSitting} from './exam-identity.js';
 
+
+// Use saved names for import recognition even after their last study card is gone.
+// Suggestions and inventory controls only need the active entries for these groups.
+const cleanupLabels=[
+  ['해양경찰승진',/(?:해경|해양경찰)(?:청|공무원)?승진/u],
+  ['해양경찰간부',/(?:해경|해양경찰)(?:청)?(?:간부|경위공채)/u],
+  ['경찰간부',/경찰(?:청)?간부|경위(?:공개경쟁|공채)/u],
+  ['경찰승진',/경찰(?:청|공무원)?승진/u],
+  ['교육청',/교육청|교육행정직?/u],
+  ['전직시험',/전직시험|직종개편전직/u],
+  ['고시',/고등고시|입법고시|행정고시|외무고시|고시문제|^고시$|5급공채/u],
+  ['기타 유효 시험지',/기타유효시험지/u]
+];
+export function cleanupCategory(exam,extra=''){
+  return cleanupLabels.find(([,match])=>match.test(exam)||match.test(extra))?.[0];
+}
+export function examSuggestions(s,extra=[]){
+  const blocked=new Set((s.libraryCards||[]).filter(c=>c.deleted||c.excluded||c.libraryHidden).map(c=>c.id));
+  const active=new Set();
+  for(const d of s.documents){
+    if(d.deleted||d.libraryHidden){if(d.officialPaperId)blocked.add(d.officialPaperId);continue}
+    if(!/정답|해설/.test(d.type||'')&&!libraryPsatLabel(d))active.add(d.exam);
+  }
+  for(const p of s.officialPapers||[])if(!blocked.has(p.id)&&!libraryPsatLabel(p))active.add(p.exam);
+  return [...new Set([...extra,...s.examTypes])].filter(exam=>{
+    if(active.has(exam))return true;
+    const name=compact(exam);
+    return !cleanupCategory(name)&&!isCourtExam({exam})&&!/^(경찰|해양경찰|해경)$/.test(name);
+  });
+}
+
 const unsafeTitle=/^(?:과목|시험|연도|시행연도|시행일|자료 유형) 불일치$|^문제지·정답지 불일치$/u;
 const aliases=new Map([
   ['국가','국가직'],['국가직','국가직'],['국가공무원','국가직'],

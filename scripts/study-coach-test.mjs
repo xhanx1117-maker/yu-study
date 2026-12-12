@@ -42,6 +42,10 @@ try{
   const report=JSON.parse(await readFile(await (await exported).path(),'utf8'));
   assert.deepEqual(report.availablePapers.map(p=>p.heldYear),[2026]);
   assert.equal(await page.getByText('2014 시험 추천 기록').count(),0);
+  const subjectPlan=report.personalStudy.priorities.find(r=>r.subject==='행정학');
+  assert.equal(subjectPlan.review[0].repeated,1);
+  assert.equal(subjectPlan.review[0].recordedReasons['단순 실수'],1);
+  assert.deepEqual(report.personalStudy.nextCandidates,[]);
   const [item]=report.questions;
   assert.equal(item.wrongCount,2);assert.equal(item.answer,'1');assert.ok(item.originalText.includes('Original question'));
   assert.equal(item.explanations[0].body,'기존 해설 원고');assert.equal(report.attempts.length,2);

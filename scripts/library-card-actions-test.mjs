@@ -110,3 +110,5 @@ try{
   assert.deepEqual(errors,[]);
   console.log('PASS: verified automatic booklets, compact ready card, other booklet access, card hold/favorite, hide/unhide, trash/restore, immutable notes and study history.');
 }finally{await context?.close();server.close()}
+
+await import('./library-cleanup-test.mjs');

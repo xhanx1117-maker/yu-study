@@ -1,4 +1,4 @@
-import {esc} from './ui.js';
+import {bookThemeAttr,esc} from './ui.js';
 import {bindSearch} from './search.js';
 import {normalized} from './collection-model.js';
 
@@ -8,7 +8,7 @@ export function themePicker(root,catalog,filters,changed){
   const available=()=>catalog.filter(t=>t.subject===filters.subject&&(!filters.book||t.book===filters.book));
   const label=t=>[t.number,t.title].filter(Boolean).join(' ');
   function row(t,selected){
-    return '<label class="theme-choice"><input type="checkbox" data-theme="'+esc(t.id)+'" '+(selected.has(t.id)?'checked':'')+'><b>'+esc(t.number)+'</b><span>'+esc(t.title)+'</span></label>';
+    return '<label class="theme-choice"'+bookThemeAttr(t.subject)+'><input type="checkbox" data-theme="'+esc(t.id)+'" '+(selected.has(t.id)?'checked':'')+'><b>'+esc(t.number)+'</b><span>'+esc(t.title)+'</span></label>';
   }
   function render(){
     const all=available(),selected=new Set(filters.themeIds),groups=new Map(),visible=all.filter(t=>!needle||normalized(label(t)).includes(needle)||
@@ -22,7 +22,7 @@ export function themePicker(root,catalog,filters,changed){
       return '<details data-branch="'+esc(id)+'" '+(needle||open.has(id)||groups.size===1&&!t.partId?'open':'')+'><summary>'+esc(label)+'</summary>'+groupButtons(t.partId?'partId':'book',id)+nested+'</details>';
     }).join('')||'<p class="quiet">'+(all.length?'검색에 맞는 테마가 없습니다.':'이 과목에 등록한 교재 목차가 없습니다.')+'</p>';
     const active=all.filter(t=>selected.has(t.id));
-    chips.innerHTML=active.length?'<strong>선택 '+active.length+'개</strong>'+active.map(t=>'<button type="button" class="theme-chip" data-remove="'+esc(t.id)+'" aria-label="'+esc(label(t)+' 해제')+'">'+esc(t.number||t.title)+' ×</button>').join('')+'<button type="button" data-clear>전체 해제</button>':'<strong>전체 테마</strong>';
+    chips.innerHTML=active.length?'<strong>선택 '+active.length+'개</strong>'+active.map(t=>'<button type="button" class="theme-chip"'+bookThemeAttr(t.subject)+' data-remove="'+esc(t.id)+'" aria-label="'+esc(label(t)+' 해제')+'">'+esc(t.number||t.title)+' ×</button>').join('')+'<button type="button" data-clear>전체 해제</button>':'<strong>전체 테마</strong>';
   }
   function remember(){open=new Set([...tree.querySelectorAll('details[open]')].map(d=>d.dataset.branch))}
   function update(ids){remember();filters.themeIds=[...ids];render();changed()}

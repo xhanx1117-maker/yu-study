@@ -1,5 +1,5 @@
 import {icon} from './interface.js';
-import {$,esc,guard,notice} from './ui.js';
+import {bookThemeText,$,esc,guard,notice} from './ui.js';
 import {studyDay} from './study-events.js';
 import {gradeSummary} from './paper-grading.js';
 import {reviewQueue} from './review-plan.js';
@@ -91,7 +91,7 @@ export function mountReview(app,s,index,hooks,mode){
     selected=Number.isInteger(limit)&&limit>=1&&limit<=300?set.slice(0,limit):[];
     $('#review-print').disabled=!selected.length;
     $('#review-count').textContent=set.length+'문항 중 '+selected.length+'문항 선택';
-    $('#review-items').innerHTML=selected.map(({row,due},i)=>'<div><strong>'+esc(row.doc.title)+' · '+row.question.number+'번</strong><span>'+esc(row.linked[0]?.title||'미분류')+' · 오답 '+row.count+'회 · 복습일 '+due+'</span>'+
+    $('#review-items').innerHTML=selected.map(({row,due},i)=>'<div><strong>'+esc(row.doc.title)+' · '+row.question.number+'번</strong><span>'+bookThemeText(row.linked[0],row.linked[0]?.title||'미분류')+' · 오답 '+row.count+'회 · 복습일 '+due+'</span>'+
       (mode==='오늘의 복습'?'<div class="row"><button data-result="정답" data-i="'+i+'">다시 맞힘</button><button data-result="오답" data-i="'+i+'">다시 틀림</button></div>':'')+'</div>').join('')||'<p class="empty">현재 조건에 해당하는 복습 문항이 없습니다.</p>';
   }
   $('#review-kind').onchange=draw;$('#review-limit').oninput=draw;$('#review-print').onclick=guard(()=>print(selected.map(e=>e.row)));

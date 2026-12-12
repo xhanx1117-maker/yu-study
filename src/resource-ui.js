@@ -2,7 +2,7 @@ import {bookletGroups,collapseBooklets} from './booklet-views.js';
 import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
 import {printedSolutionPages} from './printed-pages.js';
 import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
-import {esc,modal,guard,notice} from './ui.js';
+import {bookThemeText,esc,modal,guard,notice} from './ui.js';
 import {state,get,transaction} from './db.js';
 import {logOutput} from './output-log.js';
 import {download} from './backup.js';
@@ -91,7 +91,8 @@ export async function showResource(d,mode,open,initial=0){
     const local=localQuestions.get(number),detected=d.detected?.[number]||external?.[number];
     const crop=local?.regions?.length?local:detected?.regions?.length?detected:local?.text?local:detected;
     const tag=q&&tags.get(q.id),theme=themeList.get(tag?.theme||local?.theme);
-    const labels=[theme&&[theme.number,theme.title].filter(Boolean).join(' '),tag?.concept,tag?.difficulty].filter(Boolean);
+    const title=theme&&[theme.number,theme.title].filter(Boolean).join(' ');
+    const labels=[title&&bookThemeText(theme,title),...[tag?.concept,tag?.difficulty].filter(Boolean).map(esc)].filter(Boolean);
     const answer=questionAnswer(rawByNum.get(number),mapped.get(number),manualAnswers.get(number),d.generatedItem,items);
     return {number,q,items,local,crop,labels,answer};
   });
@@ -127,7 +128,7 @@ export async function showResource(d,mode,open,initial=0){
     (available.length?'<div class="resource-navigation"><label>문항 선택<select id="res-number">'+available.map(n=>
       '<option value="'+n+'">'+n+'번'+(readable.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label></div>':'')+
     questionRows.map(({number,q,items,local,crop,labels,answer})=>'<section class="resource-question" data-reading-number="'+number+'" aria-labelledby="res-question-'+number+'">'+
-      '<h3 id="res-question-'+number+'">'+number+'번</h3>'+(labels.length?'<p class="section-meta">'+esc(labels.join(' · '))+'</p>':'')+
+      '<h3 id="res-question-'+number+'">'+number+'번</h3>'+(labels.length?'<p class="section-meta">'+labels.join(' · ')+'</p>':'')+
       readingHtml(answer,items,explanationState(index,d,group,local?.solution?.doc),{originalContent:'<div data-source-slot></div>',parts:q?.parts,text:crop?.text||''})+'</section>').join('');
 
   // Decode and paint an original only when its own disclosure is opened.
