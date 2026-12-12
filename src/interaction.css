@@ -265,6 +265,13 @@
   padding:.1rem 3rem .1rem 0;border-bottom:1px solid var(--rule)}
 .resource-navigation label{display:flex;align-items:center;gap:.5rem;margin:0}
 .resource-navigation select{width:auto;max-width:100%;min-height:44px}
+@media screen {
+  :is(#app,#modal) [data-book-theme]:not(select),
+  :is(#app,#modal) .theme-choice[data-book-theme] :is(b,span),
+  :is(#app,#modal) select[data-book-theme]:has(option:checked:not([value=""])) {
+    color:#FF9F43;
+  }
+}
 .resource-question{display:block;min-width:0;padding-block:.7rem 1rem}
 .resource-question+.resource-question{border-top:1px solid var(--rule)}
 .resource-question>h3{display:inline;margin:0;color:var(--accent);font-size:1.05rem}

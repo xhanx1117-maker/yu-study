@@ -14,7 +14,7 @@ import {mountLibrary,resetLibrary,leaveLibraryTrash,confirmTrash,librarySnapshot
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
 import {state,change,readViewState,get,putMeta} from './db.js';
 import {pdfPicker,savePdf,importError} from './import-pdf.js';
-import {$,esc,options,action,on,pick,notice,guard,modal,canDismissForBack,markModalSaved} from './ui.js';
+import {bookThemeAttr,$,esc,options,action,on,pick,notice,guard,modal,canDismissForBack,markModalSaved} from './ui.js';
 import {backup,restore} from './backup.js';
 import {mountNotebook,notebookSnapshot,restoreNotebook} from './notebook.js';
 import {changeDocumentSubject,notebookIndex} from './notebook-model.js';
@@ -432,7 +432,7 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
    const populate=()=>{
      if(panel.childElementCount>1)return;
      const rows=byBook.get(panel.dataset.settingsPanel.slice(5))||[];
-     panel.insertAdjacentHTML('beforeend',rows.map(t=>'<p>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join(''));
+     panel.insertAdjacentHTML('beforeend',rows.map(t=>'<p'+bookThemeAttr(t.subject)+'>'+esc(t.path+' / '+(t.number||'')+' '+t.title+(t.page?' · p.'+t.page:''))+'</p>').join(''));
    };
    panel.addEventListener('yu-unfold',populate,{once:true});
    panel.addEventListener('toggle',()=>{if(panel.open)populate()});

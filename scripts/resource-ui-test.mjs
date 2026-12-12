@@ -146,6 +146,11 @@ try{
     }
     await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);
     const active=page.locator('[data-reading-number="2"]'),original=active.locator('.reading-original');
+    const themeStyle=await active.locator('.section-meta [data-book-theme]').evaluate(el=>{
+      const style=getComputedStyle(el),parent=getComputedStyle(el.parentElement);
+      return [el.textContent,style.color,style.fontSize===parent.fontSize,style.fontWeight===parent.fontWeight,style.opacity];
+    });
+    assert.deepEqual(themeStyle,['01 정책평가','rgb(255, 159, 67)',true,true,'1']);
     assert.deepEqual(await page.locator('.resource-question > h3').allTextContents(),['1번','2번','3번','4번','5번']);
     assert.equal(await page.locator('#res-number').inputValue(),'2');
     assert.equal(await original.evaluate(el=>el.open),false);

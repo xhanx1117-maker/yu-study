@@ -2,7 +2,7 @@ import {subjects} from './model.js';
 import {icon} from './interface.js';
 import {setDisclosure} from './motion.js';
 import {change} from './db.js';
-import {$,esc,guard,modal,notice,on} from './ui.js';
+import {bookThemeAttr,$,esc,guard,modal,notice,on} from './ui.js';
 import {analysisControls,bindAnalysis} from './analysis-ui.js';
 import {emptyFilters,notebookFilters,notebookIndex,filterCandidates,searchRows,sortRows,groupCounts,totals,orders,setStatus,assignTheme} from './notebook-model.js';
 import {openDetail,openTrash,confirmRemoval,selectOptions,themeName} from './notebook-detail.js';
@@ -35,7 +35,7 @@ function questionCard(row){
       const {question:q,doc}=row, preview=(q.text||doc.detected?.[q.number]?.text||'').trim().slice(0,120);
       return '<article class="notebook-card" data-q="'+esc(q.id)+'">'+(editing?'<label class="pick-row"><input type="checkbox" data-pick="'+esc(q.id)+'" aria-label="'+esc(doc.title+' '+q.number+'번 선택')+'" '+(chosen.has(q.id)?'checked':'')+'></label>':'')+
         '<button class="open-question" data-detail="'+esc(q.id)+'"><strong>'+esc(doc.title)+' · '+q.number+'번</strong><small>'+esc([doc.subject,doc.year,doc.exam,row.matchedEvents&&'기간 내 '+row.matchedEvents.length+'회','누적 '+row.count+'회',q.status].filter(Boolean).join(' · '))+'</small>'+
-        '<span class="theme-line">'+esc(row.linked.map(themeName).join(' · ')||'테마 미분류')+'</span>'+(preview?'<span class="question-text">'+esc(preview)+'</span>':'')+'</button></article>';
+        '<span class="theme-line"'+bookThemeAttr(row.linked[0]?.subject)+'>'+esc(row.linked.map(themeName).join(' · ')||'테마 미분류')+'</span>'+(preview?'<span class="question-text">'+esc(preview)+'</span>':'')+'</button></article>';
 
 }
 
@@ -162,7 +162,7 @@ export function mountNotebook(app,archive,hooks){
       (partThemes.some(t=>t.chapterId)?drop('f-chapter','CHAPTER',uniquePairs(partThemes.map(t=>[t.chapterId,t.chapterTitle])),filters.chapter):'');
     const available=catalog.filter(t=>eligible(t,filters));
     const checks=$('.check-list',themesPanel);
-    checks.innerHTML=available.map(t=>'<label><input type="checkbox" data-ft="'+esc(t.id)+'" '+(filters.themeIds.includes(t.id)?'checked':'')+'> '+esc(t.path+' · '+themeName(t))+'</label>').join('');
+    checks.innerHTML=available.map(t=>'<label'+bookThemeAttr(t.subject)+'><input type="checkbox" data-ft="'+esc(t.id)+'" '+(filters.themeIds.includes(t.id)?'checked':'')+'> '+esc(t.path+' · '+themeName(t))+'</label>').join('');
     themeChoices=Array.from(checks.children,label=>({label,text:searchKey(label.textContent)}));
     showThemes();
   }
@@ -175,7 +175,7 @@ export function mountNotebook(app,archive,hooks){
     $('#group-type').innerHTML=Object.entries(facets).filter(([k])=>groupChoices[k].length).map(([k,name])=>'<option value="'+k+'" '+(groupType===k?'selected':'')+'>'+name+'</option>').join('');
     $('.facet-list').innerHTML=(groupChoices[groupType]||[]).map(([key,name])=>{
       const n=scopedCounts.get(groupType+':'+key)||totals([]);
-      return '<button data-group="'+esc(key)+'"><strong>'+esc(name)+'</strong><small>'+textCounts(n)+'</small></button>';
+      return '<button data-group="'+esc(key)+'"><strong'+bookThemeAttr(groupType==='theme'?filters.subject:'')+'>'+esc(name)+'</strong><small>'+textCounts(n)+'</small></button>';
     }).join('');
   }
   function applyFilters(){
@@ -268,7 +268,7 @@ export function mountNotebook(app,archive,hooks){
   on('bulk-master',async()=>{await change(s=>{setStatus(s,[...chosen],'숙지 완료')});await hooks.refresh();notice('숙지 완료로 변경했습니다.')});
   on('bulk-theme',()=>{const rows=selected(),sub=rows[0].doc.subject;
     if(rows.some(r=>r.doc.subject!==sub))return notice('한 과목의 문항을 선택하세요.');
-    modal('<h2>선택 '+rows.length+'문항의 주 테마</h2><select id="bulk-target">'+selectOptions(index.catalog.filter(t=>t.subject===sub).map(t=>[t.id,t.path+' · '+themeName(t)]),'','테마 연결 모두 해제')+'</select>'+button('bulk-apply','적용','primary'),{protectEdits:true});
+    modal('<h2>선택 '+rows.length+'문항의 주 테마</h2><select id="bulk-target"'+bookThemeAttr(sub)+'>'+selectOptions(index.catalog.filter(t=>t.subject===sub).map(t=>[t.id,t.path+' · '+themeName(t)]),'','테마 연결 모두 해제')+'</select>'+button('bulk-apply','적용','primary'),{protectEdits:true});
     on('bulk-apply',async()=>{const id=$('#bulk-target').value;await change(s=>{assignTheme(s,rows.map(r=>r.id),id)});$('#modal').close();await hooks.refresh()});
   });
   let printRequest=0;
