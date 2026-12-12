@@ -257,6 +257,9 @@
 .resource-key.answer-grid{grid-template-columns:repeat(auto-fill,minmax(3.45rem,1fr));gap:4px;margin-block:.35rem .65rem}
 .resource-key.answer-grid button{min-height:44px;border-radius:7px;align-content:center;line-height:1.25;overflow-wrap:anywhere}
 .resource-key.answer-grid strong{font-size:1.2rem;font-variant-numeric:tabular-nums;color:var(--accent)}
+@media screen {
+  .resource-key [data-numeric-key] strong,.answer-grid.printed-key strong{color:#2ED3B7}
+}
 .resource-key button[data-key-grade=other]{background:var(--soft);border-style:dashed}
 .resource-key button[data-key-grade=other] strong{font-weight:500}
 .resource-key.answer-grid strong.key-unavailable{color:var(--muted)}

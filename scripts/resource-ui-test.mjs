@@ -137,6 +137,9 @@ try{
     assert.doesNotMatch(await keySources.textContent(),/가상 정답표|https?:\/\//);
     assert.equal(await page.locator('.answer-grid [data-key-grade="final"]').count(),3);
     assert.deepEqual(await page.locator('.answer-grid button strong').allTextContents(),['①','①','①','①','①']);
+    const mint=await page.locator('.answer-grid button strong').evaluateAll(keys=>keys.every(key=>
+      getComputedStyle(key).color==='rgb(46, 211, 183)'&&getComputedStyle(key.previousElementSibling).color!=='rgb(46, 211, 183)'));
+    assert.ok(mint,'mint is reserved for the answer number');
     await shot('answers');
     if(width===820&&scheme==='dark'){
       await page.locator('.resource-originals > summary').click();
