@@ -198,9 +198,22 @@ try{
   await page.locator('[data-subject="영어"]').click();await page.locator('[data-period="전체"]').click();
   assert.match(await page.locator('#diag-stats').innerText(),/1회/);
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
+  step('offline practice by subject');
+  await page.locator('[data-workspace="session"]').click();
+  for(const [id,count] of [['admin-law-v1',25],['public-admin-v1',25],['admin-pair-v1',50],['four-subject-v1',100]]){
+    await page.locator('[data-format="'+id+'"]').click();
+    assert.equal(await page.locator('#session-workspace [data-total]').innerText(),'총 '+count+'문항');
+  }
+  await page.locator('#session-workspace [type=submit]').click();
+  await page.locator('#session-workspace .exam-results').waitFor();
+  assert.equal(await page.locator('#session-workspace .exam-results .need').count(),4);
+  assert.equal(await page.locator('[data-print-session]').count(),0);
   await page.locator('[data-workspace="legacy"]').click();await page.locator('#mock-sub').selectOption('all');assert.equal(await page.locator('#mock-sub').inputValue(),'all');
+  assert.match(await page.locator('#custom-scope').innerText(),/2025년 이후 국가직·지방직 9급/);
+  await page.locator('#mock-sub').selectOption('행정법');
+  assert.equal(await page.locator('#custom-scope').isVisible(),false);
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({version,url,status:response.status(),registration,manifest,verified:['native PDF picker','local PDF storage','question extraction','wrong-answer record','offline reload','offline notebook rendering','subject tab','offline native Korean composition and committed search','offline detail backdrop tap','offline workbook preview','offline nested ZIP import, deduplication and question analysis','offline unified exam list, original file management and settings footer','subject-period diagnosis and four-subject mock configuration']}));
+  console.log(JSON.stringify({version,url,status:response.status(),registration,manifest,verified:['native PDF picker','local PDF storage','question extraction','wrong-answer record','offline reload','offline notebook rendering','subject tab','offline native Korean composition and committed search','offline detail backdrop tap','offline workbook preview','offline nested ZIP import, deduplication and question analysis','offline unified exam list, original file management and settings footer','subject-period diagnosis, administration-only practice, four-subject configuration and explicit shortages']}));
 }finally{
   await browser?.close();
   clearTimeout(deadline);

@@ -17,7 +17,7 @@ import {regionRecord,cropProblem} from './region-records.js';
 import {bookletLabel} from './exam-identity.js';
 import {notebookIndex} from './notebook-model.js';
 import {roundShelf,showDraftBatches} from './mock-rounds-ui.js';
-import {inMockExamRange,mockSourceCaption} from './mock-source-scope.js';
+import {inMockExamRange,isLanguage,mockSourceCaption} from './mock-source-scope.js';
 
 export async function printable(questions,active,status,customTitle,options={}){
   const {signal,preserveSources,origin,onStored}=options;
@@ -173,7 +173,7 @@ function mountLegacy(app,s){
     themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.subject+' · '+t.number+' '+t.title)+'</option>').join('')+
     '</select></label><label>내가 평가한 난이도<select id="mock-level"><option value="">전체</option>'+topicLevels.map(v=>'<option>'+v+'</option>').join('')+'</select></label></div>'+
     '<label class="tick"><input type="checkbox" id="mock-weight" checked>선택 기간의 테마별 기출 비중 반영</label><label class="tick"><input type="checkbox" id="mock-unseen" checked>풀이 기록이 없는 문항</label><label class="tick"><input type="checkbox" id="mock-recent" checked>최근 30일 보관한 문제지 제외</label></details>'+
-    '<button class="primary mock-submit">문항 선별 '+icon('arrow',15)+'</button></form><p id="mock-status" role="status">'+(years.length?'':'문제은행의 기출과 검토한 신규 문항으로 구성할 수 있습니다.')+'</p><div id="mock-list"></div>';
+    '<p id="custom-scope" class="sub" hidden></p><button class="primary mock-submit">문항 선별 '+icon('arrow',15)+'</button></form><p id="mock-status" role="status">'+(years.length?'':'문제은행의 기출과 검토한 신규 문항으로 구성할 수 있습니다.')+'</p><div id="mock-list"></div>';
   const form=$('#mock-form'),status=$('#mock-status'),list=$('#mock-list');
   const active=()=>form.isConnected&&!app.hidden;
   let preparation;
@@ -190,7 +190,17 @@ function mountLegacy(app,s){
     form.dispatchEvent(new Event('input'));
   });
   $('#mock-kind').onchange=()=>{$('#mock-mix-label').hidden=$('#mock-kind').value!=='mixed'};
-  form.oninput=()=>{cancelPreparation();epoch++;list.innerHTML='';status.textContent=''};
+  function scopeHint(){
+    const hint=$('#custom-scope'),which=$('#mock-sub').value;
+    const language=which==='all'?subjects.some(isLanguage):isLanguage(which);
+    hint.hidden=!language||$('#mock-kind').value==='generated';
+    if(hint.hidden)return;
+    const from=$('#mock-from').value,to=$('#mock-to').value;
+    hint.textContent='국어·영어도 여기서 고른 시험과 연도'+(from&&to?'('+from+'~'+to+'년)':'')+'를 따릅니다.'+
+      (formatsFor(subjects).some(f=>f.subjects.length===4)?' 2025년 이후 국가직·지방직 9급 기출만 쓰려면 과목별 실전에서 네 과목을 선택하세요.':'');
+  }
+  scopeHint();
+  form.oninput=()=>{cancelPreparation();epoch++;list.innerHTML='';status.textContent='';scopeHint()};
   form.onsubmit=guard(async e=>{
     e.preventDefault();cancelPreparation();const token=++epoch,which=$('#mock-sub').value,requested=which==='all'?subjects:[which],per=Number($('#mock-n').value);
     list.innerHTML='';

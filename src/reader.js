@@ -74,12 +74,14 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  app.querySelector('.paper canvas').replaceWith(firstPage);files.clearFrame();
  const paperStats=isPaper?studyStats(s).get(d.id):null;
  const sheet=app.querySelector('.sheet');let saveTimer,baseline=new Set(),restoreScroll=true,positionDirty=false;
- let savedPosition=position;
+ // readPosition also returns a fallback for first visits. That fallback is
+ // not stored yet, even if page, scroll and zoom match exactly.
+ let savedPosition=position.id===d.id&&position.hash===d.hash?position:null;
  function persist(){
    clearTimeout(saveTimer);if(!positionDirty)return;positionDirty=false;
    const value={page:painted||page,zoom:1,x:sheet.scrollLeft,y:sheet.scrollTop,windowY:window.scrollY,
      ...(sheet.scrollTop?{pageWidth:sheet.clientWidth}:{})};
-   if(Object.keys(value).every(k=>value[k]===(savedPosition[k]??(k==='zoom'?1:0))))return;
+   if(savedPosition&&Object.keys(value).every(k=>value[k]===(savedPosition[k]??(k==='zoom'?1:0))))return;
    const prior=savedPosition;savedPosition=value;
    return writePosition(d,value).catch(error=>{
      if(savedPosition===value){savedPosition=prior;positionDirty=true}
@@ -142,14 +144,25 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    wideButton.innerHTML=wide?icon('panel',17)+(isPaper?'채점 보기':'자료 정보'):icon('expand',17)+'넓게 보기';
  }
  layout();
+ // A page's text scales with its displayed width. Preserve the top reading
+ // line on tablet rotation and split-view resizes, including when WebKit
+ // clamps scrollTop before dispatching the resize notification.
+ let pageWidth=0,offset=0;
+ function readOffset(){
+   if(pageWidth&&pageWidth===sheet.clientWidth)offset=Math.max(0,sheet.scrollTop)/pageWidth;
+ }
+ function fitWidth(){
+   const width=sheet.clientWidth;
+   if(!width||width===pageWidth||!alive())return;
+   pageWidth=width;
+   sheet.scrollTop=offset*width;
+   readOffset();moved();
+ }
  tablet.addEventListener('change',layout,{signal:lifetime.signal});
  on('reader-wide',async()=>{
    if(!tablet.matches)return;
    if(edit)drawing(false);
-   const before=sheet.clientWidth,offset=sheet.scrollTop/Math.max(1,before);
-   files.wide=!files.wide;layout();
-   sheet.scrollTop=offset*sheet.clientWidth;
-   moved();
+   readOffset();files.wide=!files.wide;layout();fitWidth();
    if(files.wide&&renderWidth()>paper.querySelector('canvas').width+60)await draw(true);
  });
 
@@ -315,7 +328,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    }
    moved();
  }
- async function go(n){sheet.scrollTo(0,0);page=Math.min(pdf.numPages,Math.max(1,Math.trunc(Number(n))||1));await draw()}
+ async function go(n){offset=0;sheet.scrollTo(0,0);page=Math.min(pdf.numPages,Math.max(1,Math.trunc(Number(n))||1));await draw()}
  async function updateRegions(fn){await saveDoc((x,v)=>{const map=savedRegions(x,v),row=map[regionN]||automatic?.[regionN]&&structuredClone(automatic[regionN])||{regions:[]};fn(row.regions);map[regionN]={...row,reviewed:true,text:'',regions:row.regions};x.detected=map;const q=v.questions.find(q=>q.doc===id&&q.number===regionN);if(q)Object.assign(q,map[regionN]);detected={...automatic,...map}});overlay()}
  async function scan(){
    if(busy)return;
@@ -488,7 +501,13 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  });
  if(isPaper){$('#rn').value=regionN;$('#mark-number').value=regionN;await panel(s)}await draw();
  if(!alive()){await teardown();return}
- sheet.addEventListener('scroll',moved,{passive:true,signal:lifetime.signal});window.addEventListener('scroll',moved,{passive:true,signal:lifetime.signal});
+ pageWidth=sheet.clientWidth;readOffset();
+ if(typeof ResizeObserver!=='undefined'){
+   const observer=new ResizeObserver(fitWidth);observer.observe(sheet);
+   lifetime.signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+ }
+ sheet.addEventListener('scroll',()=>{readOffset();moved()},{passive:true,signal:lifetime.signal});
+ window.addEventListener('scroll',moved,{passive:true,signal:lifetime.signal});
  window.addEventListener('pagehide',guard(persist),{signal:lifetime.signal});
  // Queue the recent-list write in visit order without blocking the first tap.
  void guard(viewed)(d,group?.paper?.id||context.anchor);

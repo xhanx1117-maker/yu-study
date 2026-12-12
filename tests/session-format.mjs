@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sessionNumbering as numbering,sessionSubjects,formatsFor,validNumbering,checkSessionOrder,sheetPosition,keyRows} from '../src/session-format.js';
+import {sessionNumbering as numbering,sessionSubjects,formatsFor,nextRound,validNumbering,checkSessionOrder,sheetPosition,keyRows} from '../src/session-format.js';
 import {markWorksheet,mergeWorksheets,checkWorksheets} from '../src/worksheet-model.js';
 import {initial,validate} from '../src/model.js';
 import {languageType} from '../src/session-language.js';
@@ -144,4 +144,37 @@ test('detected and manually linked shared areas stay adjacent, with post-repair 
   a.doc.detected={5:{regions:[area]}};
   assert.throws(()=>sessionPassageLabels(printed,pos,keys));
   for(const text of ['[문 3. ~ 문 4.]','[3～4]','【3–4】'])assert.deepEqual(passagePrefix.exec(text).slice(1),['3','4']);
+});
+
+test('incomplete shared ranges stay out even when the first or middle question is missing',()=>{
+  const m=n=>row('incomplete',n,undefined,undefined,{detail:{answer:'1',parts:['[문 3.~문 5.] 공통 지문','문제','']}});
+  for(const ns of [[3],[5],[4,5],[3,5],[3,4]]){
+    const result=pick(ns.map(m));
+    assert.equal(result.available,0);
+  }
+  assert.equal(pick([m(3),m(4),m(5)]).available,3);
+});
+test('history filters only count otherwise usable original blocks',()=>{
+  const old=row('old',1,undefined,'2024',{done:true,signature:'older'});
+  const missing=row('missing',1,undefined,'2025',{printed:true,ready:'missing'});
+  assert.equal(pick([old,missing]).solved,0);
+  assert.equal(pick([old,missing]).recent,0);
+  const alias=row('newer',1,undefined,'2025',{signature:'older'});
+  assert.equal(pick([old,alias]).solved,1);
+  assert.equal(pick([old,alias]).available,0);
+  assert.equal(pick([old,alias],{unseen:false}).available,1);
+});
+
+test('round names increment only for an equal subject set and paper size',()=>{
+  const [law,admin,both]=formatsFor(sessionSubjects);
+  const sample=[
+    {numbering:law.numbering,refs:Array(25),title:'행정법 실전 25문항 · 제3회'},
+    {numbering:admin.numbering,refs:Array(25),title:'행정학 실전 25문항 · 제1회'},
+    {numbering:law.numbering,refs:Array(20),title:'행정법 연습 20문항'},
+    {refs:Array(25),title:'기존 모의고사 제9회'}
+  ];
+  assert.equal(nextRound(sample,law.numbering,25),4);
+  assert.equal(nextRound(sample,law.numbering,20),2);
+  assert.equal(nextRound(sample,admin.numbering,25),2);
+  assert.equal(nextRound(sample,both.numbering,50),1);
 });

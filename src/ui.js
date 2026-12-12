@@ -25,7 +25,9 @@ export function markModalSaved(){if(dialogPolicy)dialogPolicy.initial=values(dia
 export function mayLeaveModal(){
   const p=dialogPolicy;
   const changed=p?.isDirty?p.isDirty():p?.protectEdits&&values(p.section)!==p.initial;
-  return !changed || confirm('저장하지 않은 변경 사항을 버리고 닫을까요?');
+  if(!changed)return true;
+  if(!confirm('저장하지 않은 변경 사항을 버리고 닫을까요?'))return false;
+  p.onDiscard?.();return true;
 }
 function bindDialog(d){
   const backdrop=d.querySelector('.modal-backdrop');

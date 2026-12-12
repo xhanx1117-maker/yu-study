@@ -21,11 +21,15 @@ export function passageBlocks(rows){
     const shared=new Map(readingBookletRows(details).map(q=>[q.number,clean(q.parts[0])]));
     function pair(first,last){
       if(last<=first||first<1)return;
-      if(last-first>=source.length){missing.add(first);return}
-      for(let n=first;n<=last;n++){
-        if(n!==first)linked.add(n);
-        if(!numbers.has(n))missing.add(first);
+      // Mark every surviving part of an incomplete range. The first
+      // question itself can be the one missing from the local collection.
+      let complete=last-first<source.length;
+      for(let n=first;complete&&n<=last;n++)complete=numbers.has(n);
+      if(!complete){
+        for(const n of numbers)if(n>=first&&n<=last)missing.add(n);
+        return;
       }
+      for(let n=first+1;n<=last;n++)linked.add(n);
     }
     for(const row of source){
       const n=row.number,passage=shared.get(n);

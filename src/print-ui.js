@@ -182,19 +182,20 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result',section).innerHTML='<div class="row proof-output"><button id="pdfshare" class="primary">공유</button><button id="pdfsave">PDF 파일 저장</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>'+
         '<p id="pdf-print-status" class="sub" role="status"></p><div class="proof-store"></div>'+
+        '<div class="row proof-companions"></div>'+
         '<div class="proof-paging"><button id="proof-prev">이전 쪽</button><span id="proof-page" aria-live="polite"></span><button id="proof-next">다음 쪽</button></div>'+
-        '<div id="proof-canvas" class="proof"></div><div class="row proof-companions"></div>';
+        '<div id="proof-canvas" class="proof"></div>';
       let keeping;
       async function keepForGrading(){
         keeping??=import('./worksheet-ui.js')
           .then(({storeWorksheet})=>storeWorksheet(title,file,book.questionOrder,undefined,Boolean(daily),numbering))
-          .then(id=>{if(daily&&!daily.signal.aborted)daily.onStored?.(id);return id})
+          .then(id=>{if(daily&&!daily.signal.aborted)daily.onStored?.(id);if(numbering)onStored?.(id);return id})
           .catch(error=>{keeping=null;throw error});
         const stored=await keeping;
         const button=$('#proof-keep',section);
         if(button&&readyFile===file){
-          if(daily){
-            button.disabled=false;button.textContent='출력 번호로 채점하기';button.dataset.gradeSheet=stored;
+          if(daily||numbering){
+            button.disabled=false;button.textContent=numbering?'보관됨 · 지금 채점하기':'출력 번호로 채점하기';button.dataset.gradeSheet=stored;
           }else{
             button.disabled=true;button.textContent=keepOnOutput?'보관됨 · 출력 번호로 채점':'보관됨 · 맞춤 문제지에서 채점';
           }
@@ -222,11 +223,11 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         if(origin){$('#proof-keep',section).disabled=true;$('#proof-keep',section).textContent='보관됨 · 출력 번호로 채점'}
         on('proof-keep',async()=>{
           const button=$('#proof-keep',section);
-          if(daily&&button.dataset.gradeSheet){
+          if((daily||numbering)&&button.dataset.gradeSheet){
             if(!mayLeaveModal())return;
-            const active=()=>!daily.signal.aborted&&dialog.open&&section.isConnected&&readyFile===file;
+            const active=()=>!daily?.signal.aborted&&dialog.open&&section.isConnected&&readyFile===file;
             const {openSheet}=await import('./worksheet-ui.js');
-            if(active()){await openSheet(button.dataset.gradeSheet,daily.refresh,undefined,active);if(!section.isConnected)abort()}
+            if(active()){await openSheet(button.dataset.gradeSheet,daily?.refresh,undefined,active);if(!section.isConnected)abort()}
             return;
           }
           button.disabled=true;
@@ -248,4 +249,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     }catch(error){if(token===revision){discard();$('#print-status').textContent=signal.aborted?'출력을 취소했습니다.':error.message}}
     finally{if(token===revision)busy(false)}
   });
+  // The session picker already fixed the order and numbering. Opening the
+  // preview renders the document but does not print it or save a new round.
+  if(numbering)$('#make-proof',section).click();
 }

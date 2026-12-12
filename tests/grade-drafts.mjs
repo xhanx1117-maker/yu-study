@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {gradeDrafts,mergeDraft} from '../src/grade-drafts.js';
+import {gradeDrafts,mergeDraft,worksheetDraft} from '../src/grade-drafts.js';
 
 const doc={id:'paper',count:25,hash:'file-v1',title:'Not part of a draft'};
 const first={id:'one',doc:doc.id,grading:{revision:'r1',details:{1:{note:'Private note'}}}};
@@ -65,4 +65,34 @@ test('storage restrictions never block marking or clearing a draft in memory',()
     mark(cache);cache.flushPending();assert.deepEqual(cache.read(doc,first).add,[2]);
     cache.clear();assert.equal(cache.latest(doc,[first]),undefined);
   }
+});
+
+test('worksheet drafts follow serials across reload, cancellation and explicit saves without changing history',()=>{
+  const storage=memory(),cache=()=>gradeDrafts(storage,'a');
+  const sheet={id:'s',hash:'h',numbering:'admin-pair-v1',refs:Array(50).fill({doc:'secret-title'}),
+    attempts:[{id:'older',revision:'v1',wrong:[2],uncertain:[1]},{id:'latest',revision:'v3',wrong:[]}]};
+  const original=structuredClone(sheet);
+  const first=cache(),draft=worksheetDraft(sheet,'older',first);
+  draft.wrong.delete(2);draft.uncertain.delete(1);draft.wrong.add(1);draft.uncertain.add(26);
+  draft.remember();first.flushPending();
+  assert.doesNotMatch([...storage.data.values()].join(''),/secret-title/);
+  assert.deepEqual(sheet,original);
+  assert.equal(worksheetDraft(sheet,'latest',cache()).dirty(),false);
+  const restored=worksheetDraft(sheet,undefined,cache());
+  assert.equal(restored.previous.id,'older');
+  assert.deepEqual([...restored.wrong],[1]);assert.deepEqual([...restored.uncertain],[26]);
+  assert.ok(restored.dirty());
+  assert.equal(worksheetDraft({...sheet,hash:'changed'},'older',cache()).dirty(),false);
+  assert.equal(worksheetDraft({...sheet,numbering:'other'},'older',cache()).dirty(),false);
+  restored.forget();
+  assert.equal(worksheetDraft(sheet,undefined,cache()).previous.id,'latest');
+  const next=cache(),fresh=worksheetDraft(sheet,'new',next);
+  fresh.wrong.add(26);fresh.remember();next.flushPending();
+  assert.equal(worksheetDraft(sheet,undefined,cache()).previous,null);
+  const concurrent=structuredClone(sheet);concurrent.attempts[1].revision='v4';
+  assert.equal(worksheetDraft(concurrent,undefined,cache()).dirty(),false);
+  fresh.saved();
+  assert.equal(fresh.dirty(),false);assert.equal(storage.data.size,0);
+  assert.deepEqual(sheet,original);
+  assert.throws(()=>worksheetDraft(sheet,'missing',next));
 });

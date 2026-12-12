@@ -286,6 +286,39 @@
   #proof-canvas.proof canvas{width:auto;height:auto;max-width:100%;max-height:min(56dvh,600px);margin:auto;object-fit:contain;box-shadow:0 1px 6px rgb(0 0 0 / .08)}
 }
 
+/* A full-page preview with the paper and its actions in the same viewport. */
+@media screen and (min-width:700px){
+  #modal[data-presentation=document] .modal-panel:has(.print-panel[data-step=preview]){
+    width:min(880px,100% - 36px);
+    max-height:calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  #proof-result{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+  #proof-result>*{grid-column:1/-1;min-width:0}
+  #proof-result .proof-store{grid-column:1;grid-row:3}
+  #proof-result .proof-companions{grid-column:2;grid-row:3}
+  #proof-result .proof-companions button{flex:1}
+  #proof-canvas.proof canvas{max-height:clamp(370px,100dvh - 350px - env(safe-area-inset-top) - env(safe-area-inset-bottom),980px)}
+}
+@media screen and (min-width:980px) and (orientation:landscape){
+  #modal[data-presentation=document] .modal-panel:has(.print-panel[data-step=preview]){width:min(1080px,100% - 40px)}
+  #proof-result{grid-template-columns:minmax(0,1.6fr) minmax(310px,1fr);
+    grid-template-rows:auto auto auto 1fr auto;gap:12px 22px}
+  #proof-result>*,#proof-result .proof-store,#proof-result .proof-companions{grid-column:2;align-self:start}
+  #proof-result .proof-output{flex-direction:column;align-items:stretch}
+  #proof-result #pdf-print-status{grid-row:2}
+  #proof-result .proof-store{grid-row:3}
+  #proof-result .proof-companions{grid-row:4}
+  #proof-result .proof-paging{grid-row:5;align-self:end;padding-block:12px 0}
+  #proof-result #proof-canvas{grid-column:1;grid-row:1/-1;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;min-width:0}
+  #proof-canvas.proof canvas{max-height:clamp(340px,100dvh - 178px - env(safe-area-inset-top) - env(safe-area-inset-bottom),980px)}
+}
+@media screen and (max-width:699px){
+  #proof-canvas.proof canvas{max-height:clamp(320px,100dvh - 412px,580px)}
+}
+@media screen{
+  .print-panel #print-status[tabindex="-1"]:focus{outline:none}
+}
+
 .reading-answer,.reading-note{
   --reading-body:.9375rem;--reading-title:1rem;--reading-label:.875rem;--reading-meta:.8125rem;
   color:var(--ink);font-size:var(--reading-body);line-height:1.6;letter-spacing:-.012em

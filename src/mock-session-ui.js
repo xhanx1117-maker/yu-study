@@ -3,7 +3,7 @@ import {studyDay} from './study-events.js';
 import {state} from './db.js';
 import {esc,guard} from './ui.js';
 import {resourcesFor} from './resource-store.js';
-import {sessionSizes} from './session-format.js';
+import {sessionSizes,nextRound} from './session-format.js';
 import {isLanguage,mockSourceCaption} from './mock-source-scope.js';
 import {projectId} from './project-context.js';
 
@@ -11,7 +11,7 @@ export function mountSession(box,formats,printable,showRounds){
   const key='yu-study:session-format:'+projectId;
   let chosen=formats[0];
   try{chosen=formats.find(f=>f.numbering===localStorage.getItem(key))||chosen}catch{}
-  box.innerHTML='<section class="exam-planner"><div class="exam-heading"><h2 data-session-title>2027 대비 실전</h2><strong data-total></strong></div>'+
+  box.innerHTML='<section class="exam-planner"><div class="exam-heading"><h2 data-session-title></h2><strong data-total></strong></div>'+
     (formats.length===1?'':'<div class="exam-choice" role="group" aria-label="실전 과목">'+
       formats.map(f=>'<button type="button" data-format="'+f.numbering+'"><b>'+esc(f.label)+'</b><small></small></button>').join('')+'</div>')+
     '<p class="sub" data-session-intro></p>'+
@@ -40,13 +40,13 @@ export function mountSession(box,formats,printable,showRounds){
       unseen:field('unseen').checked,unprinted:field('unprinted').checked,publicOnly:field('publicOnly').checked,readyOnly:field('readyOnly').checked};
   }
   function changed(){
-    cancel();result.replaceChildren();status.textContent='';
+    cancel();result.replaceChildren();status.textContent='';start.classList.add('primary');
     const {per,focus}=settings(),{subjects,label}=chosen;
     const full=subjects.some(isLanguage);
     box.querySelector('[data-session-title]').textContent=label+' '+(per===25?'실전':'연습');
     box.querySelector('[data-session-intro]').textContent=full?
       '기출 재구성 · 국어와 영어는 2025년 이후 국가직·지방직 9급만 사용해요.':
-      '기출 재구성 · '+label+' 기출에서만 골라요. '+(subjects.length===1?'1~'+per+'번으로 구성해요.':'과목마다 1~'+per+'번으로 구성해요.');
+      '기출 재구성 · 보유한 2015~2026년 '+label+' 기출에서 골라요.';
     for(const [i,button] of [...box.querySelectorAll('[data-format]')].entries()){
       button.setAttribute('aria-pressed',String(chosen===formats[i]));
       button.querySelector('small').textContent=per*formats[i].subjects.length+'문항';
@@ -78,10 +78,11 @@ export function mountSession(box,formats,printable,showRounds){
     };
     result.querySelector('[data-adjust]').append(button);
   }
-  function render(sections,opts,date){
+  function render(sections,opts,date,round){
     const {per,format}=opts,short=sections.filter(s=>s.deficit),items=sections.flatMap(s=>s.items);
     const total=k=>sections.reduce((n,s)=>n+s[k],0);
-    status.textContent=short.length?'조건에 맞는 문항이 부족해요.':(sections.length>1?'과목마다 ':format.label+' ')+'1~'+per+'번으로 채점해요.';
+    status.textContent=short.length?'조건에 맞는 문항이 부족해요.':'';
+    if(!short.length){start.textContent='다시 뽑기';start.classList.remove('primary')}
     result.innerHTML='<div class="exam-results">'+sections.map(({subject,items,weak,deficit})=>{
       const note=deficit?deficit+'문항 부족':short.length?'구성 가능':'1~'+per+'번';
       return '<div><strong>'+esc(subject)+'</strong><b class="'+(deficit?'need':'')+'">'+note+'</b><small>'+
@@ -104,23 +105,38 @@ export function mountSession(box,formats,printable,showRounds){
       return;
     }
     const summary=values=>[...values].map(([name,count])=>esc(name)+' '+count+'문항').join(' · ');
-    const details=!format.subjects.some(isLanguage)?'':'<details class="exam-evidence"><summary>국어·영어 기출과 유형 확인</summary>'+
-      sections.filter(s=>isLanguage(s.subject)).map(s=>'<h3>'+s.subject+'</h3><p>'+summary(s.origins)+'</p><p class="sub">'+
-        summary(s.types)+(s.passages?' · 공통 지문 '+s.passages+'묶음':'')+'</p>').join('')+
-      '<p class="sub">발문과 지문으로 유형을 추정해 보유 기출의 분포를 참고해요. 실제 시험의 유형별 문항 수는 달라질 수 있어요.</p></details>';
+    const language=format.subjects.some(isLanguage);
+    const details='<details class="exam-evidence"><summary>'+(language?'기출 출처와 국어·영어 유형 확인':'기출 출처 확인')+'</summary>'+
+      sections.map(s=>(sections.length>1?'<h3>'+s.subject+'</h3>':'')+
+        '<p class="sub">'+summary([...s.origins].sort(([a],[b])=>b.localeCompare(a,'ko')))+'</p>'+
+        (s.types.size?'<p class="sub">'+summary(s.types)+(s.passages?' · 공통 지문 '+s.passages+'묶음':'')+'</p>':'')).join('')+
+      (language?'<p class="sub">발문과 지문으로 유형을 추정해 보유 기출의 분포를 참고해요. 실제 시험의 유형별 문항 수는 달라질 수 있어요.</p>':'')+'</details>';
     const extra=items.length-total('publicKeys');
     result.insertAdjacentHTML('beforeend',details+'<p class="sub">공개 정답 '+total('publicKeys')+'문항'+(extra?' · 정답 PDF 원본 확인 '+extra+'문항':'')+
       (total('pending')?' · 인쇄 영역 확인 예정 '+total('pending')+'문항':'')+'</p>'+
-      '<div class="row"><button data-print-session class="primary">A4 미리보기</button><button data-session-shelf>회차 목록에서 채점</button></div>'+
-      '<p class="sub">PDF로 저장하거나 인쇄하면 문제지가 보관됩니다. 종이로 푼 뒤 회차 목록에서 틀린 번호를 선택하세요.</p>');
-    result.querySelector('[data-session-shelf]').onclick=guard(showRounds);
+      '<div class="row exam-output"><button data-print-session class="primary">A4 미리보기</button><button data-session-shelf hidden>회차 목록에서 채점</button></div>'+
+      '<p class="sub">PDF로 저장하거나 인쇄하면 회차 목록에도 보관돼요.</p>');
+    const shelf=result.querySelector('[data-session-shelf]');
+    shelf.onclick=guard(showRounds);
     const print=result.querySelector('[data-print-session]');
+    let stored;
     print.onclick=guard(async()=>{
+      if(stored){
+        const {openSheet}=await import('./worksheet-ui.js');
+        const active=()=>print.isConnected&&!box.hidden;
+        if(active())await openSheet(stored,undefined,undefined,active);
+        return;
+      }
       cancel();controller=new AbortController();const {signal}=controller;
       busy(true);print.disabled=true;
       try{
-        const title=date+' · '+format.label+' '+(per===25?'실전':'연습')+' '+items.length+'문항 · 기출 재구성 모의고사'+(opts.focus?' · 약점 보완':'');
-        await printable(items,()=>current(signal),status,title,{signal,preserveSources:true,keepOnOutput:true,blindMock:true,numbering:format.numbering});
+        const title=date+' · '+format.label+' '+(per===25?'실전':'연습')+' '+items.length+'문항 · 제'+round+'회 · 기출 재구성'+(opts.focus?' · 약점 보완':'');
+        await printable(items,()=>current(signal),status,title,{signal,preserveSources:true,keepOnOutput:true,blindMock:true,numbering:format.numbering,
+          onStored:id=>{
+            if(!print.isConnected)return;
+            stored=id;shelf.hidden=false;shelf.textContent='회차 목록';
+            print.textContent='지금 채점하기';status.textContent='제'+round+'회 문제지를 보관했어요.';
+          }});
         if(current(signal))status.textContent='인쇄 전 문항 번호와 지문이 온전히 보이는지 확인해 주세요.';
       }catch(error){
         if(current(signal))status.textContent=error.message+' 조건에서 인쇄 영역이 준비된 문항만 선택해 다시 구성할 수 있습니다.';
@@ -147,7 +163,7 @@ export function mountSession(box,formats,printable,showRounds){
         },undefined,true);
         sections.push(chooseSection(data.rows,plan(subject,now),{...opts,subject,year:Number(date.slice(0,4)),target,blocked,tags}));
       }
-      if(current(signal))render(sections,opts,date);
+      if(current(signal))render(sections,opts,date,nextRound(archive.worksheets,opts.format.numbering,opts.per*sections.length));
     }catch(error){if(current(signal))status.textContent=error.message}
     finally{if(controller?.signal===signal){controller=null;busy(false)}}
   });

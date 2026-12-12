@@ -281,7 +281,8 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
           const hashForId=new Map(next.documents.map(d=>[d.id,d.hash]));
           for(const p of Array.isArray(viewer.positions)?viewer.positions:[]){
             const id=remap.get(p?.id);if(!id||hashForId.get(id)!==p.hash||!Number.isInteger(p.page)||p.page<1||![1,1.5,2].includes(p.zoom))continue;
-            const value={id,hash:p.hash,page:p.page,zoom:p.zoom,x:Math.max(0,+p.x||0),y:Math.max(0,+p.y||0),windowY:Math.max(0,+p.windowY||0)};
+            const value={id,hash:p.hash,page:p.page,zoom:p.zoom,x:Math.max(0,+p.x||0),y:Math.max(0,+p.y||0),windowY:Math.max(0,+p.windowY||0),
+              ...(Number.isSafeInteger(p.pageWidth)&&p.pageWidth>0?{pageWidth:p.pageWidth}:{})};
             if(merge)read(meta.getKey('reader:'+id),key=>{if(!key)meta.put(value,'reader:'+id)});else meta.put(value,'reader:'+id);
           }
           if(Array.isArray(viewer.recent))read(meta.get('library:recent'),previous=>{

@@ -26,6 +26,10 @@
   .exam-planner form button[type=submit]{gap:6px;font-weight:600;min-height:46px;border-radius:11px}
   .exam-planner form .row:has([data-cancel][hidden]) button{width:100%}
   .exam-planner [role=status]:empty{display:none}
+  .exam-output button{flex:1 1 auto;min-height:46px;border-radius:11px}
+  .exam-output [data-print-session]{font-weight:600}
+  .exam-planner .exam-evidence h3{font-size:1rem;margin:.8rem 0 .3rem}
+  .exam-evidence p{margin:.25rem 0 .8rem}
   .collection-modes.round-modes button {flex:1 1 auto;min-height:44px;white-space:normal;word-break:keep-all}
   .exam-planner {margin-top:1rem;padding:clamp(14px,3vw,24px);border:1px solid var(--edge);border-radius:16px;background:var(--surface)}
   .exam-planner .sub,.exam-report .sub {font-size:var(--type-control);color:var(--muted);line-height:1.65;word-break:keep-all;overflow-wrap:anywhere}
@@ -47,7 +51,9 @@
   .exam-results b.need {color:light-dark(#ab4600,#ff9f43)}
   .exam-results small {color:var(--muted);font-size:var(--type-meta)}
   .exam-report {border-block:1px solid var(--rule);margin-top:1rem;padding-block:1rem}
-  .exam-report [data-miss] {min-width:44px;color:var(--accent);min-height:44px}
+  .exam-links{margin-top:.55rem;gap:6px}
+  .exam-links strong{font-size:var(--type-control);margin-right:.4rem}
+  .exam-report :is([data-miss],[data-doubt]) {min-width:44px;color:var(--accent);min-height:44px}
   @media (max-width:650px){
     .exam-choice,.exam-planner .exam-fields,.exam-results {grid-template-columns:repeat(2,minmax(0,1fr))}
     .exam-planner .exam-fields label:last-child {grid-column:1/-1}

@@ -27,6 +27,19 @@ export function validNumbering(numbering,total){
   return Boolean(format&&Number.isInteger(total)&&sessionSizes.includes(total/format.subjects.length));
 }
 
+// A printed round is distinct from a grading attempt. Count equal-length
+// forms separately and leave earlier names, PDF identities and attempts alone.
+export function nextRound(sheets=[],numbering,total){
+  let count=0,highest=0;
+  for(const sheet of sheets){
+    if(sheet.numbering!==numbering||sheet.refs.length!==total)continue;
+    count++;
+    const round=sheet.title.match(/제\s*(\d{1,8})\s*회/u);
+    if(round)highest=Math.max(highest,Number(round[1]));
+  }
+  return Math.max(count,highest)+1;
+}
+
 // Grading, attempts and source links always use the one-based serial.
 export function sessionPosition(numbering,total,serial){
   if(numbering===undefined)return null;

@@ -84,13 +84,17 @@ try{
     await page.setViewportSize({width,height:width===390?844:1194});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
-  await session.locator('[data-print-session]').click();await page.locator('#make-proof').waitFor();
+  await session.locator('[data-print-session]').click();
+  await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+  assert.equal((await current()).worksheets?.length||0,0);
+  await page.locator('#proof-settings').click();await page.locator('#make-proof').waitFor();
   for(const key of ['theme','bookPage','memo','count','answers','source','number'])
     assert.equal(await page.locator('#modal [data-option="'+key+'"]').count(),0);
   await page.locator('#make-proof').click();await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
   const downloading=page.waitForEvent('download');await page.locator('#pdfsave').click();
   assert.match((await downloading).suggestedFilename(),/\.pdf$/i);
-  await page.waitForFunction(async()=>(await (await import('/proof-src/db.js')).state()).worksheets?.length===1);
+  await page.locator('#proof-keep[data-grade-sheet]').waitFor();
+  assert.equal((await current()).worksheets.length,1);
   const saved=await current(),refs=saved.worksheets[0].refs;
   assert.equal(refs.length,40);assert.equal(new Set(refs.map(r=>r.doc+'#'+r.number)).size,40);
   assert.deepEqual(refs.map(r=>r.doc),s.documents.flatMap(d=>Array(10).fill(d.id)));
@@ -134,7 +138,7 @@ try{
   await session.locator('form summary').click();
   await session.locator('button[type=submit]').click();
   await session.locator('[data-print-session]').click();
-  await page.locator('#make-proof').click();await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+  await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
   async function pdfFrom(button){
     const ready=page.waitForEvent('download');await page.locator(button).click();
     const pdf=await PDFDocument.load(await readFile(await (await ready).path()));
@@ -146,7 +150,8 @@ try{
   const paper=await pdfFrom('#pdfsave');
   const labels=subjects.flatMap(sub=>Array.from({length:25},(_,i)=>sub+' '+(i+1)+'번'));
   assert.deepEqual(paper.getSubject().split('\n').map(line=>line.split(' = ')[0]),labels);
-  await page.waitForFunction(async()=>(await (await import('/proof-src/db.js')).state()).worksheets?.length===2);
+  await page.locator('#proof-keep[data-grade-sheet]').waitFor();
+  assert.equal((await current()).worksheets.length,2);
   const key=await pdfFrom('#proof-key');
   assert.equal(key.getPageCount(),1);
   const full=(await current()).worksheets[1];
@@ -190,6 +195,14 @@ try{
   await show.click();
   assert.equal(await page.locator('.sheet-key').count(),0);
   assert.equal(await fields.evaluateAll(buttons=>buttons.filter(b=>b.getAttribute('aria-pressed')==='true').length),3);
+  // An interrupted grade in the same tab may recover marks, never the hidden answer key.
+  await page.reload();await page.locator('#home-mock').click();
+  await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-grade]').click();
+  await page.locator('#modal[open] [data-serial="100"]').waitFor();
+  assert.equal((await current()).worksheets[1].attempts.length,0);
+  assert.deepEqual(await page.locator('[data-serial][aria-pressed=true]').evaluateAll(list=>list.map(b=>b.dataset.serial)),['1','26','100']);
+  assert.equal(await page.locator('.sheet-key').count(),0);
+  assert.equal(await page.locator('[data-serial="26"]').getAttribute('class'),'uncertain');
   page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
   await page.locator('#sheet-score').filter({hasText:'99점'}).waitFor();
   const result=await current(),attempt=result.worksheets[1].attempts[0];
@@ -197,10 +210,33 @@ try{
   assert.deepEqual(result.events.filter(e=>e.session.startsWith(attempt.id+'/')).map(e=>e.q),[full.refs[0].doc+'#'+full.refs[0].number]);
   assert.deepEqual(result.worksheets[0],final.worksheets[0]);
   assert.deepEqual(result.printSettings,hints);validate(result);
+  // Round-trip the actual archive and merge it twice. A saved serial, source
+  // ID, PDF hash or event must never depend on a title or the active picker.
+  page.once('dialog',d=>d.accept());
+  const restored=await page.evaluate(async()=>{
+    const db=await import('/proof-src/db.js'),{transferPackage,restore}=await import('/proof-src/backup.js');
+    const source=(await db.state()).documents[0];
+    const key='reader:'+source.id;
+    await db.putMeta(key,{id:source.id,hash:source.hash,page:2,zoom:1,x:0,y:127,windowY:0,pageWidth:778});
+    const {blob}=await transferPackage();
+    const file=new File([blob],'synthetic.zip',{type:'application/zip'});
+    if(!await restore(file))throw Error('가상 백업 복원이 취소되었습니다.');
+    for(let i=0;i<2;i++)await restore(file,{merge:true,interactive:false});
+    const {worksheets,events}=await db.state(),hashes=[];
+    for(const sheet of worksheets)hashes.push(await db.hash(await db.get('files',sheet.hash)));
+    return {worksheets,events,hashes,position:await db.get('meta',key)};
+  });
+  assert.deepEqual(restored.worksheets,result.worksheets);
+  assert.deepEqual(restored.hashes,result.worksheets.map(w=>w.hash));
+  assert.equal(restored.position.pageWidth,778);
+  assert.equal(restored.position.page,2);assert.equal(restored.position.y,127);
+  assert.deepEqual(restored.events.map(e=>e.q).sort(),result.events.map(e=>e.q).sort());
   await page.reload();await page.locator('#home-mock').click();
   await shelf.locator('[data-round="0"]').click();
   assert.equal(await shelf.locator('[data-miss="1"]').innerText(),'국어 1번');
-  await shelf.locator('[data-number]').selectOption('25');
+  assert.equal(await shelf.locator('[data-doubt="26"]').innerText(),'영어 1번');
+  await shelf.locator('[data-doubt="26"]').click();
+  assert.equal(await shelf.locator('[data-number]').inputValue(),'25');
   await shelf.locator('[data-question] .round-stem').filter({hasText:'1번 과목의 '+full.refs[25].number+'번'}).waitFor();
   assert.equal(await shelf.locator('[data-number] option:checked').innerText(),'영어 1번');
   // A project with only the requested PDFs can print, reopen and grade.
@@ -212,6 +248,16 @@ try{
     sample.questions=sample.questions.filter(q=>sample.documents.some(d=>d.id===q.doc));
     sample.sessions=indices.map(i=>s.sessions[i]);
     sample.officialPapers=indices.map(i=>s.officialPapers[i]);
+    // One valid public key has multiple answers. The quick key must
+    // preserve its position, direct the reader to the appendix and not guess.
+    const multiple=format==='public-admin-v1';
+    if(multiple){
+      const paper=structuredClone(sample.officialPapers[0]);
+      const questions=JSON.parse(Buffer.from(assets.find(a=>a.hash===paper.contentHash).data).toString());
+      questions.at(-1).answer='1,3';
+      paper.contentHash=asset(JSON.stringify(questions),'application/json');
+      checkQuestions(paper,questions);sample.officialPapers=[paper];
+    }
     const files=new Set(sample.officialPapers.flatMap(p=>[p.contentHash,p.pdfHash]));
     validate(sample);
     await page.goto(origin+'/seed.html');
@@ -235,23 +281,51 @@ try{
     assert.equal(await session.locator('[data-session-title]').innerText(),heading+' 실전');
     assert.equal(await session.locator('[data-total]').innerText(),'총 '+total+'문항');
     assert.deepEqual(await session.locator('.exam-results strong').allTextContents(),names);
-    assert.equal(await session.locator('.exam-evidence').count(),0);
+    assert.equal(await session.locator('.exam-evidence summary').innerText(),'기출 출처 확인');
+    assert.ok((await session.locator('.exam-evidence').textContent()).includes('2025 국가직 25문항'));
+    assert.equal(await session.locator('[data-session-shelf]').isVisible(),false);
     await session.locator('[data-print-session]').click();
-    await page.locator('#modal[open] #make-proof').waitFor();
-    assert.match(await page.locator('#modal').innerText(),/1~25번/);
-    await page.locator('#make-proof').click();
     await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+    if(indices.length===2){
+      for(const [width,height] of [[834,1194],[1194,834],[768,1024],[1024,768],[1133,744],[744,1133],[650,960],[390,844],[834,1194]]){
+        await page.setViewportSize({width,height});
+        const layout=await page.locator('#proof-result').evaluate(async result=>{
+          await document.fonts.ready;
+          await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
+          const panel=result.closest('.modal-panel'),rect=panel.getBoundingClientRect();
+          const buttons=[...result.querySelectorAll('button,a')].filter(el=>el.offsetHeight);
+          const paper=result.querySelector('canvas').getBoundingClientRect();
+          return {overflow:panel.scrollWidth-panel.clientWidth,
+            clipped:buttons.filter(el=>el.getBoundingClientRect().bottom>rect.bottom+1).map(el=>el.id),
+            width:paper.width,visible:paper.top>=rect.top-1&&paper.bottom<=rect.bottom+1};
+        });
+        assert.ok(layout.overflow<=1&&layout.clipped.length===0,width+' '+JSON.stringify(layout));
+        if(width>=740)assert.ok(layout.visible&&layout.width>=370,width+' '+JSON.stringify(layout));
+      }
+    }
     const output=await pdfFrom('#pdfsave');
-    await page.waitForFunction(async()=>(await (await import('/proof-src/db.js')).state()).worksheets?.length===1);
+    await page.locator('#proof-keep[data-grade-sheet]').waitFor();
+    assert.equal((await current()).worksheets.length,1);
     const source=(await current()).worksheets[0];
-    assert.equal(source.numbering,format);assert.ok(source.title.includes(heading+' 실전 '+total+'문항'));
+    assert.ok(source.title.includes('제1회'));assert.equal(source.numbering,format);assert.ok(source.title.includes(heading+' 실전 '+total+'문항'));
     assert.deepEqual(source.refs.map(r=>r.doc),sample.documents.flatMap(d=>Array(25).fill(d.id)));
     const titles=names.flatMap(name=>Array.from({length:25},(_,i)=>name+' '+(i+1)+'번'));
     assert.deepEqual(output.getSubject().split('\n').map(line=>line.split(' = ')[0]),titles);
-    const digits=source.refs.map(r=>answerFor(s.documents.findIndex(d=>d.id===r.doc),r.number));
+    const digits=source.refs.map(r=>multiple&&r.number===25?'*':answerFor(s.documents.findIndex(d=>d.id===r.doc),r.number));
     const values=titles.map((name,i)=>name+' = '+digits[i]).join('\n');
     const key=await pdfFrom('#proof-key');
-    assert.equal(key.getPageCount(),1);assert.equal(key.getSubject(),values);
+    assert.equal(key.getPageCount(),multiple?2:1);assert.equal(key.getSubject(),values);
+    await page.locator('#proof-keep[data-grade-sheet]').click();
+    await page.locator('#modal[open] [data-serial="25"]').waitFor();
+    assert.equal(await page.locator('[data-serial]').count(),total);
+    assert.equal(await page.locator('.sheet-key').count(),0);
+    assert.equal((await current()).worksheets[0].attempts.length,0);
+    await page.locator('[data-serial="20"]').click();
+    const overlay=await page.evaluate(()=>history.state.at);
+    page.once('dialog',d=>d.accept());
+    await page.locator('#modal form button').first().click();
+    await page.locator('#modal[open]').waitFor({state:'hidden'});
+    await page.waitForFunction(at=>history.state?.at===at-1,overlay);
     await page.reload();await page.locator('#home-mock').click();
     await page.locator('[data-workspace="session"]').click();
     assert.equal(await session.locator('[data-format][aria-pressed=true]').getAttribute('data-format'),format);
@@ -262,6 +336,11 @@ try{
     assert.deepEqual(await fields.evaluateAll(nodes=>nodes.map(b=>b.getAttribute('aria-label').split(' · ')[0])),titles);
     await show.click();await page.locator('#sheet-key-toggle[aria-pressed=true]').waitFor();
     assert.deepEqual(await page.locator('.sheet-key').allTextContents(),digits);
+    if(multiple){
+      const n=digits.indexOf('*')+1;
+      assert.match(await page.locator('[data-serial="'+n+'"]').getAttribute('aria-label'),/정답 확인 필요/);
+      assert.match(await page.locator('#sheet-score').innerText(),/정답표 PDF/);
+    }
     const miss=indices.length===1?1:26;
     await page.locator('[data-serial="'+miss+'"]').click();
     if(miss===26){
@@ -276,6 +355,20 @@ try{
     assert.deepEqual(attempt.uncertain||[],miss===26?[1]:[]);
     assert.deepEqual(recorded.events.map(e=>e.q),[source.refs[miss-1].doc+'#'+source.refs[miss-1].number]);
     validate(recorded);
+    assert.deepEqual(await page.locator('[data-mark-group] .sheet-group-title small').allTextContents(),
+      miss===26?['100점 · 오답 0개 · △ 1개','96점 · 오답 1개']:['96점 · 오답 1개']);
+    const savedOverlay=await page.evaluate(()=>history.state.at);
+    await page.locator('#modal form button').first().click();
+    await page.waitForFunction(at=>history.state?.at===at-1,savedOverlay);
+    assert.equal(await shelf.locator('[data-miss]').innerText(),names.at(-1)+' 1번');
+    if(miss===26){
+      assert.equal(await shelf.locator('[data-doubt]').innerText(),'행정법 1번');
+      assert.deepEqual(await shelf.locator('.exam-results small').allTextContents(),['100점 · △ 1개','96점']);
+      await shelf.locator('[data-doubt]').click();
+      assert.equal(await shelf.locator('[data-number]').inputValue(),'0');
+      await shelf.locator('[data-miss]').click();
+      assert.equal(await shelf.locator('[data-number]').inputValue(),'25');
+    }
   }
   console.log('PASS law alone, administration alone, administration pair without language files, matching PDFs, keys, serials and results');
   assert.deepEqual(errors,[]);

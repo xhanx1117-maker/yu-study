@@ -123,6 +123,19 @@ try{
   assert.equal(await page.locator('#reader-panel').isVisible(),false);
   assert.equal(await page.locator('#reader-wide').getAttribute('aria-expanded'),'false');
   assert.equal(await page.locator('#pg').inputValue(),'2');
+  const sheet=page.locator('.sheet');
+  const position=()=>sheet.evaluate(async el=>{
+    await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
+    return {width:el.clientWidth,y:el.scrollTop};
+  });
+  await sheet.evaluate(el=>el.scrollTop=55);
+  const portrait=await position();assert.ok(portrait.y>0);
+  await page.setViewportSize({width:1194,height:834});
+  const landscape=await position();assert.ok(landscape.width>portrait.width+120);
+  assert.ok(Math.abs(landscape.y-portrait.y*landscape.width/portrait.width)<=2,JSON.stringify({portrait,landscape}));
+  await page.setViewportSize({width:834,height:1194});
+  const returned=await position();
+  assert.ok(Math.abs(returned.y-portrait.y)<=2,JSON.stringify({portrait,returned}));
   await page.setViewportSize({width:640,height:950});
   await page.locator('#reader-panel').waitFor();
   await page.locator('#reader-wide').waitFor({state:'hidden'});

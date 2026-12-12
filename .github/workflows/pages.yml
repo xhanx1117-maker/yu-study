@@ -122,7 +122,7 @@ jobs:
           YU_TEST_ENGINE=webkit node scripts/paper-study-test.mjs
           node scripts/sync-test.mjs
           YU_TEST_ENGINE=webkit node scripts/sync-test.mjs
-          for script in notebook-period-test original-grading-test study-flow-test study-coach-test mock-rounds-test mock-session-test next-paper-test library-filter-flow-test psat-package-test; do
+          for script in notebook-period-test original-grading-test study-flow-test study-coach-test mock-rounds-test next-paper-test library-filter-flow-test psat-package-test; do
             node "scripts/$script.mjs"
             YU_TEST_ENGINE=webkit node "scripts/$script.mjs"
           done
@@ -268,6 +268,20 @@ jobs:
           YU_BROWSER: /usr/bin/google-chrome
           YU_PREVIOUS_VERSION: 0.19.10
           YU_PREVIOUS_DIST: deployed-v01910/dist
+      - uses: actions/checkout@v4
+        with:
+          ref: 30b2c826b37641eb6f5a659f2b1cbfdf7b8412fc
+          path: deployed-v0220
+      - name: Upgrade the 0.22.0 release with the original PDF and saved grades
+        run: |
+          ln -s "$GITHUB_WORKSPACE/node_modules" deployed-v0220/node_modules
+          npm --prefix deployed-v0220 run build
+          node scripts/browser-test.mjs
+          YU_TEST_ENGINE=webkit node scripts/browser-test.mjs
+        env:
+          YU_BROWSER: /usr/bin/google-chrome
+          YU_PREVIOUS_VERSION: 0.22.0
+          YU_PREVIOUS_DIST: deployed-v0220/dist
   performance:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

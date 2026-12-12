@@ -1,3 +1,4 @@
+import {sheetPosition} from './session-format.js';
 import {gradeOf} from './exam-identity.js';
 import {topicLevels} from './topic-model.js';
 
@@ -17,11 +18,11 @@ export function storedRounds(s,index){
       return {ref,source,paper,question:q,themeIds:unique([q?.theme||tag?.theme,...(q?.secondary||[]),...(tag?.secondary||[])]),
         level:topicLevels.includes(level)?level:'',hasExplanation};
     });
-    const subjects=unique([doc?.subject,...rows.map(r=>r.source?.subject)]);
+    const subjects=unique([doc?.subject,...rows.map((r,i)=>sheetPosition(doc?null:item,i+1)?.subject||r.source?.subject)]);
     const kinds=rows.map(r=>r.source?.generatedItem?.variant||'');
     const anyGenerated=kinds.some(Boolean),allGenerated=kinds.length&&kinds.every(Boolean);
     const kind=doc?'등록 모의고사':allGenerated?kinds.every(k=>k==='신규')?'AI 신규 문항':'신규·변형 문항':
-      anyGenerated?'기출·신규 혼합':plan?.mode==='mock'||item.title.includes('기출 재구성 모의고사')?'기출 재구성':
+      anyGenerated?'기출·신규 혼합':item.numbering||plan?.mode==='mock'||item.title.includes('기출 재구성 모의고사')?'기출 재구성':
       plan?.mode==='all'?'테마별 기출':'맞춤 문제지';
     const rated=rows.filter(r=>r.level),levels=unique(rated.map(r=>r.level));
     const level=rows.length&&rated.length===rows.length?(levels.length===1?levels[0]:'혼합'):'';

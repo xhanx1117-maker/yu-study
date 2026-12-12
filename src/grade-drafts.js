@@ -2,7 +2,7 @@ import {projectId} from './project-context.js';
 
 // Uncommitted marks belong to this tab only. The archive, Drive sync, daily
 // counts and exports continue to see the last explicitly saved grade.
-const keyOf=(doc,attempt)=>JSON.stringify([doc.id,attempt.id]);
+const keyOf=(doc,attempt)=>JSON.stringify(attempt.sheetMarks?['sheet',doc.id,attempt.id]:[doc.id,attempt.id]);
 function delta(selected,baseline){
   return {add:[...selected].filter(n=>!baseline.has(n)),remove:[...baseline].filter(n=>!selected.has(n))};
 }
@@ -79,6 +79,40 @@ export function gradeDrafts(storage,project){
   }
   return {read,latest,remember,forget,clear:()=>{entries.clear();flush()},flushPending:()=>{if(pending)flush()}};
 }
+// Sheet serials are independent of the source paper's numbers. Keep one
+// temporary key for a not-yet-created attempt and invalidate it once the
+// underlying history changes. No generated attempt ID enters the archive.
+export function worksheetDraft(sheet,selectedId,cache=paperDrafts){
+  const ref={id:sheet.id,hash:sheet.hash,count:sheet.refs.length};
+  const last=sheet.attempts.at(-1);
+  const target=previous=>({
+    sheetMarks:true,doc:ref.id,id:previous?.id||'new',previous,
+    grading:{revision:JSON.stringify([sheet.numbering||'',previous?.revision||
+      [sheet.attempts.length,last?.id,last?.revision]])}
+  });
+  const attempts=[...sheet.attempts.map(target),target(null)];
+  const current=selectedId?attempts.find(a=>a.id===selectedId):
+    cache.latest(ref,attempts)||attempts.at(-2)||attempts.at(-1);
+  if(!current)throw Error('선택한 풀이 회차를 찾을 수 없습니다.');
+  const {previous}=current,draft=cache.read(ref,current);
+  const baseline=new Set(previous?.wrong||[]),priorDoubt=new Set(previous?.uncertain||[]);
+  const wrong=mergeDraft(baseline,draft),uncertain=mergeDraft(priorDoubt,draft?.flags);
+  const changed=(a,b)=>a.size!==b.size||[...a].some(n=>!b.has(n));
+  const dirty=()=>changed(wrong,baseline)||changed(uncertain,priorDoubt);
+  const forget=()=>cache.forget(ref,current);
+  const remember=()=>cache.remember(ref,current,wrong,baseline,uncertain,priorDoubt);
+  const saved=()=>{
+    forget();
+    baseline.clear();for(const n of wrong)baseline.add(n);
+    priorDoubt.clear();for(const n of uncertain)priorDoubt.add(n);
+  };
+  // Ignore malformed tab data. The recorded marks remain authoritative.
+  if(draft&&[...wrong].some(n=>uncertain.has(n))){
+    forget();return worksheetDraft(sheet,current.id,cache);
+  }
+  return {previous,wrong,uncertain,dirty,forget,remember,saved};
+}
+
 let store;
 try{if(typeof window!=='undefined')store=window.sessionStorage}catch{}
 export const paperDrafts=gradeDrafts(store,projectId);

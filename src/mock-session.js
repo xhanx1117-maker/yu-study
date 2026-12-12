@@ -82,12 +82,13 @@ function candidate(row,options,targets,random){
 // evidence (solved/printed), but their stems and page crops cannot be mixed.
 function sectionPool(rows,options,targets,random){
   const byRow=new Map(),required=new Map(),blocked=new Set();
-  let solved=0,recent=0,id=0;
+  const reason=new Map(),solved=new Set(),recent=new Set();
+  let id=0;
   for(const bucket of groupRows(rows)){
     const key=++id;
     for(const r of bucket.rows)byRow.set(r,key);
-    if(options.unseen&&bucket.rows.some(r=>r.done)){blocked.add(key);solved++}
-    else if(options.unprinted&&bucket.rows.some(r=>r.printed)){blocked.add(key);recent++}
+    if(options.unseen&&bucket.rows.some(r=>r.done))reason.set(key,solved);
+    else if(options.unprinted&&bucket.rows.some(r=>r.printed))reason.set(key,recent);
   }
   const blocks=passageBlocks(rows),best=new Map();
   for(const block of blocks){
@@ -106,13 +107,20 @@ function sectionPool(rows,options,targets,random){
   for(const {rows:members,keys} of blocks){
     if(members.some(r=>blocked.has(byRow.get(r))))continue;
     if([...keys].some(k=>required.has(k)&&required.get(k).size!==keys.size))continue;
-    const items=members.map(row=>candidate(row,options,targets,random));
+    // Only offer to relax a history filter when the complete block can
+    // otherwise be used. An old language paper cannot resolve a shortage.
+    const excluded=[...keys].filter(k=>reason.has(k));
+    const items=members.map(row=>candidate(row,options,targets,excluded.length?()=>0:random));
     if(items.some(item=>!item))continue;
+    if(excluded.length){
+      for(const k of excluded)reason.get(k).add(k);
+      continue;
+    }
     const score=items.reduce((v,item)=>v+item.score,0)/items.length;
     const key=Math.min(...keys);
     if(!best.has(key)||score>best.get(key).score)best.set(key,{items,score});
   }
-  return {pool:[...best.values()],solved,recent};
+  return {pool:[...best.values()],solved:solved.size,recent:recent.size};
 }
 
 // With a maximum of 25 slots a bit set covers every reachable length. Never
@@ -182,15 +190,16 @@ export function chooseSection(rows,plan,options,random=Math.random){
 export function roundOutcome(round){
   const attempts=round.sheet?.attempts||[],latest=attempts.at(-1);
   if(!latest||!round.rows.length)return null;
-  const subjects=new Map(),wrong=new Set(latest.wrong);
+  const subjects=new Map(),wrong=new Set(latest.wrong),flags=new Set(latest.uncertain);
   round.rows.forEach((row,i)=>{
     const key=sheetPosition(round.sheet,i+1)?.subject||row.source?.subject||'기타';
-    if(!subjects.has(key))subjects.set(key,{subject:key,total:0,wrong:[]});
+    if(!subjects.has(key))subjects.set(key,{subject:key,total:0,wrong:[],flags:0});
     const result=subjects.get(key);result.total++;
     if(wrong.has(i+1))result.wrong.push(i+1);
+    if(flags.has(i+1))result.flags++;
   });
   const score=a=>Math.round(1000*(1-a.wrong.length/round.rows.length))/10;
   const confirmed=attempts.filter(a=>a.confirmed);
-  return {subjects:[...subjects.values()],wrong:[...wrong],attempt:attempts.length,
+  return {subjects:[...subjects.values()],wrong:[...wrong],flags:[...flags],attempt:attempts.length,
     score:latest.confirmed?score(latest):null,first:latest.confirmed&&confirmed.length>1?score(confirmed[0]):null};
 }
