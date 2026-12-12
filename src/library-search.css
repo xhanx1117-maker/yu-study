@@ -39,7 +39,7 @@
     padding-block-start:clamp(12px,2.2vw,25px);
   }
   @media (min-width:64rem) {
-    main[data-section="자료실"][data-layout=catalog] { padding-inline:var(--catalog-gutter); max-width:55rem }
+    main[data-section="자료실"][data-layout=catalog] { padding-inline:var(--catalog-gutter); max-width:62rem }
   }
   .catalog-heading { gap:2px 8px; margin-block:0 8px }
   .catalog-heading h1 { font-size:clamp(1.17rem,2.3vw,1.48rem); font-weight:650 }
@@ -47,17 +47,18 @@
   .catalog-heading :is(button,.library-management summary) {
     position:relative; min-height:44px; padding:3px 6px; margin:0;
     border:0; background:transparent; color:var(--muted); border-radius:6px;
-    font-size:.76rem; font-weight:530;
+    font-size:.8125rem; font-weight:550;
   }
-  .catalog-heading #bring { color:var(--accent) }
-  .catalog-heading #bring::after { content:""; position:absolute; inset:8px 0; border:1px solid var(--rule); border-radius:7px }
+  .catalog-heading #library-edit { min-width:44px }
+  .catalog-heading #bring { isolation:isolate; color:var(--accent); font-weight:600; padding-inline:12px }
+  .catalog-heading #bring::after { content:""; position:absolute; inset:3px 0; background:var(--wash); z-index:-1; border-radius:10px }
   .catalog-heading .library-management { margin:0; padding:0 }
   .catalog-heading .library-management summary { align-content:center }
   .library-discover { display:flex; flex-wrap:wrap; align-items:center; column-gap:10px }
-  .library-discover > .library-query { flex:1 0 100%; display:grid; margin:0 0 2px; position:relative }
+  .library-discover > .library-query { flex:1 0 100%; display:grid; margin:0 0 7px; position:relative }
   .library-query::before { content:""; position:absolute; left:11px; top:50%; width:9px; height:9px; border:1.4px solid var(--muted); border-radius:50%; transform:translateY(-60%); pointer-events:none }
   .library-query::after { content:""; position:absolute; left:20px; top:calc(50% + 4px); width:5px; border-top:1.4px solid var(--muted); transform:rotate(45deg); pointer-events:none }
-  .library-discover .library-query input { min-height:38px; padding-inline-start:32px; background:var(--base); border-radius:8px }
+  .library-discover .library-query input { min-height:48px; padding-inline-start:36px; background:var(--surface); border-radius:13px }
   .library-discover > .subject-tabs { flex:0 1 auto; max-width:100%; gap:0 2px; padding:0; margin:0; border:0; border-radius:0; background:transparent; scrollbar-width:none }
   .library-discover .subject-tabs button {
     flex:0 0 auto; position:relative; isolation:isolate; min-width:44px; min-height:44px; padding:2px 8px;
@@ -102,7 +103,7 @@
   }
   .library-year-scroll::-webkit-scrollbar { display:none }
   .library-years button {
-    position:relative; flex:none; align-self:stretch; justify-content:center; width:44px; min-width:44px; min-height:40px;
+    position:relative; flex:none; align-self:stretch; justify-content:center; width:44px; min-width:44px; min-height:42px;
     border:0; padding:0; margin:0; border-radius:0; background:transparent; color:var(--ink);
     font-family:inherit; font-size:.72rem; font-weight:540; line-height:1.22; font-variant-numeric:tabular-nums;
   }
@@ -128,18 +129,18 @@
   @media (prefers-reduced-motion:reduce) {
     .library-years.year-dragging::after,.library-years.year-dragging .year-drag-label { transition:none }
   }
-  .library-list-column #library-results { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-block-start:5px }
+  .library-list-column #library-results { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-block-start:8px }
   .library-list-column #library-results:has(.search-question) { display:block }
-  .library-layout .material-card { display:flex; flex-direction:column; padding:7px 11px 0; border:1px solid var(--rule); border-radius:9px; background:var(--base); box-shadow:none }
+  .library-layout .material-card { display:flex; flex-direction:column; padding:13px 16px 3px; border:1px solid var(--rule); border-radius:15px; background:var(--surface); box-shadow:none }
   .library-layout .material-card .toolbar { gap:4px; margin:0; align-items:center }
   .library-layout .material-title { padding:2px 0; margin:0; display:flex; gap:1px; line-height:1.4; min-height:44px }
   .library-layout .material-title > span { display:block }
-  .library-layout .material-title strong { font-size:.89rem; font-weight:575; line-height:1.42; letter-spacing:-.025em }
-  .library-layout .material-title small,.library-resources { font-size:.70rem; line-height:1.45; font-weight:450; color:var(--muted) }
-  .library-resources { display:block; margin:0 0 3px }
-  .library-badges { display:flex; align-items:center; flex-wrap:wrap; gap:3px 4px; min-height:17px; font-size:.63rem; line-height:1.3; font-weight:570 }
+  .library-layout .material-title strong { font-size:.965rem; font-weight:620; line-height:1.42; letter-spacing:-.025em }
+  .library-layout .material-title small,.library-resources { font-size:.8125rem; line-height:1.45; font-weight:450; color:var(--muted) }
+  .library-resources { display:block; margin:0 0 9px }
+  .library-badges { display:flex; align-items:center; flex-wrap:wrap; gap:4px 6px; min-height:20px; font-size:.7rem; line-height:1.3; font-weight:570 }
   .library-badges span { max-width:100%; overflow-wrap:anywhere }
-  .library-badges :is(.card-exam,.card-grade) { padding:1px 4px; border:1px solid var(--rule); border-radius:4px; color:var(--muted) }
+  .library-badges :is(.card-exam,.card-grade) { padding:3px 6px; background:var(--soft); border-radius:6px; color:var(--muted) }
   .library-badges .card-agency { display:inline-grid; place-items:center; width:18px; height:17px; white-space:nowrap; color:var(--accent); font-size:.65rem }
   .library-badges .card-agency--brand { width:28px; height:26px; margin-inline-end:2px; flex:none; user-select:none; -webkit-user-select:none }
   .library-badges .card-agency--custom { width:30px; height:26px; overflow:visible }
@@ -148,9 +149,12 @@
   .material-card:is([data-category="경찰"],[data-category="해양경찰"],[data-category="군무원"]) .card-agency { color:light-dark(#38675d,#97bfb6) }
   .material-card[data-category="소방"] .card-agency { color:light-dark(#855333,#d9b49f) }
   .library-rounds { margin-inline-start:.36em; color:light-dark(#85660c,#d6bc73); font-size:.68em; white-space:nowrap }
-  .library-layout .material-actions { gap:0 2px; margin:auto 0 0; border-top:1px solid var(--rule); padding:0 }
-  .library-layout .material-actions button { min-width:44px; min-height:44px; padding:2px 4px; margin:0; font-size:.72rem; font-weight:530 }
-  .library-layout .material-actions [data-card-more] { margin-inline-start:auto }
+  .library-layout .material-actions { gap:0 8px; margin:auto 0 0; border-top:1px solid var(--rule); padding:0 }
+  .library-layout .material-actions button { min-width:44px; min-height:44px; padding:2px 4px; margin:0; font-size:.8125rem; font-weight:550 }
+  .library-layout .material-actions [data-card-more] { margin-inline-start:auto; color:var(--muted) }
+  .library-layout .material-actions [data-open-material] { color:var(--accent); font-weight:620 }
+  .library-layout .material-card .material-title { background:transparent }
+  .library-layout .material-card:focus-within { border-color:var(--accent) }
   @media (max-width:700px) {
     .library-years { --rail-top:calc(env(safe-area-inset-top) + 58px); --rail-bottom:calc(env(safe-area-inset-bottom) + 64px) }
     .library-list-column #library-results { grid-template-columns:minmax(0,1fr) }
@@ -159,7 +163,7 @@
     .library-discover .library-primary-filters select { max-width:none }
     .library-discover .library-query input { min-height:44px; font-size:16px }
     .catalog-heading > .row { width:auto; margin-inline-start:auto }
-    .library-layout .material-card { padding-inline:9px }
+    .library-layout .material-card { padding:11px 13px 2px }
   }
   @media (max-width:480px) {
     .catalog-heading { align-items:center; column-gap:3px }

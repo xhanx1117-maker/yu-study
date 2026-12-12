@@ -10,12 +10,11 @@ import {paperDisplayTitle,examSuggestions} from './library-labels.js';
 import {agencyMarkCredits} from './agency-marks.js';
 import {classificationStamp} from './classification-review.js';
 import {subjects,themes} from './model.js';
-import {mountLibrary,resetLibrary,leaveLibraryTrash,confirmTrash,librarySnapshot,restoreLibrary} from './library-ui.js';
+import {resetLibrary,leaveLibraryTrash,librarySnapshot,restoreLibrary} from './library-state.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
 import {state,change,readViewState,get,putMeta} from './db.js';
 import {pdfPicker,savePdf,importError} from './import-pdf.js';
-import {bookThemeAttr,$,esc,options,action,on,pick,notice,guard,modal,canDismissForBack,markModalSaved} from './ui.js';
-import {backup,restore} from './backup.js';
+import {bookThemeAttr,$,esc,options,action,on,pick,notice,clearNotice,guard,modal,canDismissForBack,markModalSaved} from './ui.js';
 let notebookModule;
 const notebookSnapshot=()=>notebookModule?.notebookSnapshot();
 function restoreNotebook(view){
@@ -26,9 +25,8 @@ import {mountDaily} from './daily-ui.js';
 import {homeSources} from './home-recent.js';
 import {studyDay} from './study-events.js';
 import {queryStudy} from './study-query.js';
-import {resourcesFor} from './resource-store.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
-import {homeOverview,homeMetrics,recentHomeWrong,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
+import {homeOverview,homeActions,homeMetrics,recentHomeWrong,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
 const menus=['홈','자료실','오답노트','학습 기록','설정'],app=$('#app');
 let section='홈',revision=0,cleanup,practiceSnapshot,readerAbort,readerRoute=null,restoreDetail=null;
 window.addEventListener('yu-storage-progress',e=>{const loading=document.querySelector('#app > [data-loading]');if(loading)loading.textContent=e.detail});
@@ -52,7 +50,7 @@ function rememberList(){
 const router=navigation(()=>{
   if(pendingTab)return pendingTab.snapshot;
   rememberList();
-  return {section,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
+  return {section,homeQuery:$('#home-query')?.value,workspace:app.querySelector('.round-modes [aria-pressed=true]')?.dataset.workspace,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
     notebook:notebookSnapshot(),history:historySnapshot(),y:window.scrollY};
 },async (view,direction)=>{
   pendingTab=null;restoreLibrary(view.library);restoreNotebook(view.notebook);restoreHistory(view.history);restoreDetail=view.overlay?.detail;
@@ -86,8 +84,8 @@ async function root(name,offset=0,origin=null){
     if(trip&&arrived&&pendingTab===trip&&name!==from)router.step(previous);
   }finally{if(pendingTab===trip)pendingTab=null}
 }
-function openReader(id,anchor,number,page){
-  rememberList();router.step();return show('자료실',id,number,{anchor,page});
+function openReader(id,anchor,number,page,attempt){
+  rememberList();router.step();return show('자료실',id,number,{anchor,page,round:attempt?{doc:id,attempt}:null});
 }
 nav.onclick=guard(e=>{const b=e.target.closest('button');if(b)return root(menus[b.dataset.menu])});
 $('#brand-home').onclick=guard(()=>root('홈'));
@@ -121,6 +119,7 @@ async function show(name=section,id,number,position={},direction='forward',landi
      await mountView(name,id,number,position,turn,s,prepared,landing);
      if(!active())return;
      if(landing){
+       if(name==='홈'&&landing.homeQuery)$('#home-query').value=landing.homeQuery;
        if(name==='설정')for(const panel of app.querySelectorAll('details[data-settings-panel]')){
          panel.open=(landing.settings||[]).includes(panel.dataset.settingsPanel);
          if(panel.open)panel.dispatchEvent(new Event('yu-unfold'));
@@ -151,8 +150,8 @@ async function prepareView(name,id,snapshot,active){
  }
  if(name==='설정')return Promise.all([import('./storage-ui.js'),import('./sync-ui.js').then(async m=>[m,await m.readSyncStatus()]),import('./project-ui.js')]);
  if(name==='학습 기록'||name==='자료실'){
-   const catalog=snapshot.then(s=>active()?resourcesFor(s):undefined);
-   return name==='자료실'?catalog:Promise.all([import('./diagnosis-ui.js'),catalog]);
+   const catalog=Promise.all([snapshot,import('./resource-store.js')]).then(([s,store])=>active()?store.resourcesFor(s):undefined);
+   return Promise.all([name==='자료실'?import('./library-ui.js'):import('./diagnosis-ui.js'),catalog]);
  }
 }
 function selectNav(name){
@@ -170,7 +169,13 @@ function selectNav(name){
 async function mountView(name,id,number,position,turn,s,prepared,landing){
  if(id){
    try{
-     readerAbort=new AbortController();const end=await prepared.reader(id,()=>turn===revision,number,s,(next,anchor)=>show('자료실',next,number,{anchor,resume:true}),{...position,signal:readerAbort.signal,openNext:openReader,back:()=>router.back()||root('자료실')});
+     readerAbort=new AbortController();
+     // Keep a historical round local to this reader, even across answer/solution tabs.
+     const companion=(next,anchor)=>show('자료실',next,number,{anchor,resume:true,round:readerRoute?.round});
+     const end=await prepared.reader(id,()=>turn===revision,number,s,companion,{
+       ...position,signal:readerAbort.signal,openNext:openReader,back:()=>router.back()||root('자료실'),
+       onSelectRound:()=>{if(turn===revision)readerRoute.round=null}
+     });
      if(turn===revision)cleanup=end;else end?.();
    }catch(error){
      if(turn===revision){
@@ -190,12 +195,14 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  if(turn!==revision)return;
  const recent=recentGroups(docs,views).slice(0,5);
  const recentWrong=recentHomeWrong(s,docs);
- const outputList=output.length?'<ul class="recent-outputs">'+output.map(e=>'<li><strong>'+esc(e.title||[...(e.subjects||[]),e.type].filter(Boolean).join(' · '))+'</strong><small>'+esc(e.method==='print-request'?'인쇄 요청':'PDF 생성·내보내기')+' · '+esc(studyDay(e.at))+'</small></li>').join('')+'</ul>':empty('최근 인쇄·생성 기록이 없습니다.');
- const recentOutput='<div class="recent-heading"><h2>최근 인쇄·생성</h2>'+(output.length?action('clear-output-recent','인쇄·생성 기록 지우기'):'')+'</div>'+outputList;
- const latest='<h2>최근 오답</h2>'+(recentWrong.length?'<div class="recent-wrong">'+recentWrong.map((r,i)=>'<button data-home-wrong="'+i+'"><span>'+esc(paperDisplayTitle(r.doc))+'</span><strong>'+r.question.number+'번</strong></button>').join('')+'</div>':empty('종이로 풀고 틀린 번호를 기록하면 여기에 표시됩니다.'));
- app.innerHTML=header('학습 서재',pdfPicker())+homeOverview(log)+'<div class="home-shelf"><h2>과목별 서재</h2><div class="subject-shelf">'+
+ const outputList='<ul class="recent-outputs">'+output.map(e=>'<li><strong>'+esc(e.title||[...(e.subjects||[]),e.type].filter(Boolean).join(' · '))+'</strong><small>'+esc(e.method==='print-request'?'인쇄 요청':'PDF 생성·내보내기')+' · '+esc(studyDay(e.at))+'</small></li>').join('')+'</ul>';
+ const recentOutput=output.length?'<div class="recent-heading"><h2>최근 인쇄·생성</h2>'+action('clear-output-recent','인쇄·생성 기록 지우기')+'</div>'+outputList:'';
+ const latest=recentMistakes(recentWrong);
+ const lastRead=recent.length?'<div class="recent-heading"><h2>최근 열람한 PDF</h2>'+action('clear-recent','열람 기록 지우기')+'</div>'+recentList(docs,recent):'';
+ const history=lastRead||latest?'<div class="home-lower">'+[lastRead,latest].filter(Boolean).map(group=>'<div>'+group+'</div>').join('')+'</div>':'';
+ app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+homeOverview(log)+'<div class="home-shelf"><h2>과목별 서재</h2><div class="subject-shelf">'+
    subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+
-   '</div></div><div class="home-lower"><div><div class="recent-heading"><h2>최근 열람한 PDF</h2>'+(recent.length?action('clear-recent','열람 기록 지우기'):'')+'</div>'+recentList(docs,recent)+'</div><div>'+latest+'</div></div>'+recentOutput+action('home-daily-log','오늘 오답 복사·내보내기');
+   '</div></div>'+homeActions()+(docs.length?history:firstSteps())+recentOutput+action('home-daily-log','오늘 오답 복사·내보내기');
  const latestView=recent[0];
  const daily=mountDaily($('#home-daily'),s,docs,loadedDay,{
    open:openReader,go:root,refresh:()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈'),
@@ -240,9 +247,9 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
      position.practice,snapshot=>{practiceSnapshot=snapshot},()=>turn===revision);
  }else if(name==='자료실'){
  const open=openReader,refresh=()=>show('자료실');
- const resources=prepared,counts=new Map();
+ const [{mountLibrary,confirmTrash},resources]=prepared,counts=new Map();
  const openBank=async p=>(await import('./bank-ui.js')).showPaper(p,openReader);
- cleanup=mountLibrary(app,s,{open,resources,counts,openBank,edit:editDoc,refresh,checkpoint:router.step,back:()=>{if(!router.back()){resetLibrary();return refresh()}},bring:openImport,inventory:async sub=>(await import('./holdings.js')).inventory(id=>resources.byPaper.has(id)?openBank(resources.byPaper.get(id)):open(id),sub)});
+ cleanup=mountLibrary(app,s,{open,resources,counts,openBank,edit:(...args)=>editDoc(confirmTrash,...args),refresh,checkpoint:router.step,back:()=>{if(!router.back()){resetLibrary();return refresh()}},bring:openImport,inventory:async sub=>(await import('./holdings.js')).inventory(id=>resources.byPaper.has(id)?openBank(resources.byPaper.get(id)):open(id),sub)});
  // Deep restoration needs the full result height. A new search at the top
  // can show its progress and accept input while the question index resolves.
  if(landing?.y>0)await cleanup.ready;
@@ -252,10 +259,11 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    const {mountBank}=await import('./bank-ui.js');if(turn!==revision)return;
    cleanup=mountBank(app,s,{openReader,refresh:()=>show(name),back:()=>router.back()||root('홈')});
  }else if(name==='학습 기록'){
-   await mountHistory(app,s,{go:root,openReader,refresh:()=>show(name),active:()=>turn===revision});
+   await mountHistory(app,s,{go:root,openReader,openRound:(doc,attempt)=>openReader(doc,null,undefined,undefined,attempt),
+     refresh:()=>section===name&&show(name,undefined,undefined,{},null,{y:window.scrollY}),active:()=>turn===revision},prepared[1]);
 
  }else if(name==='실전 모의고사'){
-   const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader);collectionSeed=null}
+   const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader,landing?.workspace);collectionSeed=null}
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
    await mountReview(app,s,notebookIndex(s),{refresh:()=>show(name),active:()=>turn===revision,openReader,
      restore:position.practice,remember:snapshot=>{practiceSnapshot=snapshot},
@@ -285,8 +293,30 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
 const recentClock=new Intl.DateTimeFormat('sv-SE',{
   timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
 });
+function firstSteps(){
+  const steps=[
+    ['file','시험지 찾기','PDF를 가져온 뒤 과목이나 연도로 찾아보세요.'],
+    ['print','종이로 풀기','시험지에서 인쇄를 눌러 A4로 출력하세요.'],
+    ['review','채점하고 복습하기','틀린 번호와 헷갈린 정답(△)을 표시하면 복습지로 모아 볼 수 있어요.']
+  ];
+  return '<section class="first-steps"><h2>첫 시험지부터 복습까지</h2><ol>'+steps.map(([symbol,title,text])=>
+    '<li>'+icon(symbol)+'<div><strong>'+title+'</strong><p>'+text+'</p></div></li>').join('')+'</ol></section>';
+}
+function recentMistakes(rows){
+  if(!rows.length)return '';
+  const grouped=new Map();
+  for(const [i,{doc,question}] of rows.entries()){
+    if(!grouped.has(doc.id))grouped.set(doc.id,{title:esc(paperDisplayTitle(doc)),items:[]});
+    grouped.get(doc.id).items.push({i,n:question.number});
+  }
+  return '<h2>최근 오답</h2><div class="recent-wrong">'+[...grouped.values()].map(({title,items})=>{
+    const label=icon('bookmark',17)+'<span>'+title+'</span>';
+    if(items.length===1)return '<button data-home-wrong="'+items[0].i+'">'+label+'<strong>'+items[0].n+'번</strong></button>';
+    return '<div class="recent-set"><div>'+label+'</div><div class="row">'+items.map(({i,n})=>
+      '<button data-home-wrong="'+i+'" aria-label="'+title+' '+n+'번 열기">'+n+'번</button>').join('')+'</div></div>';
+  }).join('')+'</div>';
+}
 function recentList(docs,entries){
-  if(!entries.length)return empty('최근 열람한 자료가 없습니다.');
   const byId=new Map(docs.map(d=>[d.id,d]));
   return entries.map(({id,anchor,time})=>{
     const paper=byId.get(anchor)||byId.get(id);
@@ -294,18 +324,29 @@ function recentList(docs,entries){
     // Older entries may only have a calendar date.
     const stamp=time.length>10&&Number.isFinite(+viewedAt)?recentClock.format(viewedAt):time.slice(0,10);
     return '<button class="recent-pdf" data-doc="'+esc(id)+'" data-owner="'+esc(paper.id)+'">'+
-      '<strong>'+esc(paperDisplayTitle(paper))+'</strong><time>'+esc(stamp)+'</time></button>';
+      icon('file',18)+'<strong>'+esc(paperDisplayTitle(paper))+'</strong><time title="'+esc(stamp)+'">'+esc(stamp)+'</time></button>';
   }).join('');
 }
 async function runRestore(merge=false){
+  // A previous success message must not look like completion of this merge.
+  clearNotice();
   const [file]=await pick('.zip');if(!file)return;
-  const panel=modal('<h2>전체 백업 '+(merge?'병합':'복원')+'</h2><p role="status">백업의 무결성을 확인하고 있습니다.</p>');
-  panel.setAttribute('aria-busy','true');
+  function progress(){
+    const panel=modal('<h2>전체 백업 '+(merge?'병합':'복원')+'</h2><p role="status">백업 파일을 확인하고 있습니다.</p>');
+    panel.setAttribute('aria-busy','true');
+    return panel;
+  }
+  let panel=progress();
   try{
-    const {resolveMerges}=await import('./sync-ui.js');
-    if(await resolveMerges(choices=>restore(file,{merge,choices,interactive:choices.size===0,onProgress:(i,n)=>{
-      const line=panel.querySelector('[role=status]');if(line)line.textContent='원본 확인 · '+i+' / '+n;
-    }}))){await show();notice('복원했습니다.')}
+    const [{resolveMerges},{restore}]=await Promise.all([import('./sync-ui.js'),import('./backup.js')]);
+    const restored=await resolveMerges(choices=>{
+      // Conflict resolution replaces the section. Cover the resumed write as well.
+      if(!panel.isConnected)panel=progress();
+      return restore(file,{merge,choices,interactive:choices.size===0,onProgress:(i,n)=>{
+        const line=panel.querySelector('[role=status]');if(line)line.textContent='원본 확인 · '+i+' / '+n;
+      }});
+    });
+    if(restored){await show();notice('복원했습니다.')}
   }finally{if(panel.isConnected)$('#modal').close()}
 }
 async function openImport(files){
@@ -407,7 +448,7 @@ async function imports(files){
   }
   await next();
 }
-function editDoc(s,d,recommendation){const stat=studyStats(s).get(d.id);modal('<h2>자료 관리</h2>'+(recommendation?'<p>원본 PDF를 대조해 찾은 분류 후보입니다. 저장을 누르기 전에는 기존 자료가 바뀌지 않습니다.</p>':'')+fields({...d,...recommendation},s)+extraFields({...d,...recommendation},s,stat)+action('apply','변경 저장','primary')+action('fav',d.favorite?'즐겨찾기 해제':'즐겨찾기 추가')+action('remove',d.deleted?'복구':'휴지통으로 이동'),{protectEdits:true});const links=$('#doc-links')?linkEditor($('#doc-links'),d,s.documents):null;markModalSaved();async function modify(fn){await change(v=>{
+function editDoc(confirmTrash,s,d,recommendation){const stat=studyStats(s).get(d.id);modal('<h2>자료 관리</h2>'+(recommendation?'<p>원본 PDF를 대조해 찾은 분류 후보입니다. 저장을 누르기 전에는 기존 자료가 바뀌지 않습니다.</p>':'')+fields({...d,...recommendation},s)+extraFields({...d,...recommendation},s,stat)+action('apply','변경 저장','primary')+action('fav',d.favorite?'즐겨찾기 해제':'즐겨찾기 추가')+action('remove',d.deleted?'복구':'휴지통으로 이동'),{protectEdits:true});const links=$('#doc-links')?linkEditor($('#doc-links'),d,s.documents):null;markModalSaved();async function modify(fn){await change(v=>{
    const current=v.documents.find(x=>x.id===d.id);
    if(!current||recommendation&&classificationStamp(current)!==classificationStamp(d))throw Error('자료가 바뀌었습니다. 다시 검토해 주세요.');
    return fn(current,v);
@@ -450,15 +491,15 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
    '<div><dt>문제지 보관</dt><dd>'+(s.worksheets||[]).length+'</dd></div>'+
    '<div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl>'+groups;
  const study=app.querySelector('#settings-study'),data=app.querySelector('#settings-data');
- study.innerHTML='<section class="settings-group"><h2 id="profile-settings">화면 및 학습</h2>'+
+ study.innerHTML='<section class="settings-group"><h2 id="profile-settings">'+icon('settings',17)+'화면 및 학습</h2>'+
    '<label class="appearance-setting">화면 모드<select id="appearance">'+
    '<option value="system">시스템 설정</option><option value="light">라이트</option><option value="dark">다크</option></select></label>'+
    '<details class="box" data-settings-panel="target"><summary>목표 시험 D-day</summary>'+targetFields(s.targetExam)+'</details></section>'+
-   '<section class="settings-group settings-books"><h2>교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+
+   '<section class="settings-group settings-books"><h2>'+icon('book',17)+'교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+
    s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary></details>').join('')+'</section>';
- data.innerHTML='<section class="settings-group settings-backup"><h2>전체 백업 및 복원</h2>'+
-   '<div class="setting-line"><span>전체 백업<small>최근 '+esc(s.lastBackup?.slice(0,10)||'백업 기록 없음')+'</small></span>'+action('backup','전체 백업 저장')+'</div>'+
-   '<div class="setting-line"><span>백업 파일 복원</span>'+action('restore','백업 복원')+'</div>'+
+ data.innerHTML='<section class="settings-group settings-backup"><h2>'+icon('layers',17)+'전체 백업 및 복원</h2>'+
+   '<div class="setting-line"><span><small>최근 백업</small>'+esc(s.lastBackup?.slice(0,10)||'기록 없음')+'</span>'+action('backup','전체 백업 저장','primary')+'</div>'+
+   '<div class="setting-line"><span>현재 자료 교체</span>'+action('restore','백업 복원')+'</div>'+
    '<div class="setting-line"><span>기존 자료와 합치기</span>'+action('merge-restore','백업 병합')+'</div></section>';
  const byBook=new Map();
  for(const theme of ts){
@@ -482,7 +523,7 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
  on('backup',async()=>{
    const panel=modal('<h2>전체 백업</h2><p role="status">원본 PDF와 학습 기록을 ZIP에 담고 있습니다.</p>');
    panel.setAttribute('aria-busy','true');
-   try{await backup();await show();notice('백업 ZIP을 생성했습니다.')}finally{if(panel.isConnected)$('#modal').close()}
+   try{const {backup}=await import('./backup.js');await backup();await show();notice('백업 ZIP을 생성했습니다.')}finally{if(panel.isConnected)$('#modal').close()}
  });on('restore',()=>runRestore());on('merge-restore',()=>runRestore(true));
  storageTools(data,s);
  const storage=data.querySelector('[data-settings-panel="storage"]');

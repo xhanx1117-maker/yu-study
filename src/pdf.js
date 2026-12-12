@@ -13,10 +13,11 @@ export async function batchWorker(){
   try{await worker.promise;return worker}catch(error){worker.destroy();throw error}
 }
 export async function openPdf(blob,worker,signal){
-  await pdfEngine();
-  const data=blob instanceof Uint8Array?blob:new Uint8Array(await blob.arrayBuffer());
   signal?.throwIfAborted();
-  const task=engine.getDocument({data,worker,cMapUrl:new URL('cmaps/',base).href,cMapPacked:true,standardFontDataUrl:new URL('standard_fonts/',base).href,wasmUrl:new URL('wasm/',base).href,useWorkerFetch:true,isEvalSupported:false});
+  const [pdf,buffer]=await Promise.all([pdfEngine(),blob instanceof Uint8Array?blob:blob.arrayBuffer()]);
+  const data=buffer instanceof Uint8Array?buffer:new Uint8Array(buffer);
+  signal?.throwIfAborted();
+  const task=pdf.getDocument({data,worker,cMapUrl:new URL('cmaps/',base).href,cMapPacked:true,standardFontDataUrl:new URL('standard_fonts/',base).href,wasmUrl:new URL('wasm/',base).href,useWorkerFetch:true,isEvalSupported:false});
   const cancel=()=>task.destroy().catch(()=>{});signal?.addEventListener('abort',cancel,{once:true});
   try{return await task.promise}catch(error){await task.destroy().catch(()=>{});throw error}finally{signal?.removeEventListener('abort',cancel)}
 }

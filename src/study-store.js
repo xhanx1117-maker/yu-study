@@ -11,7 +11,7 @@ export function upgradeStudy(db,tx,progress){
     const rows=legacyRows(archive.result);let i=0;
     function batch(){
       let last;const end=Math.min(i+200,rows.length);
-      if(rows.length>1000&&i%1000===0)progress(i,rows.length);
+      if(rows.length>200)progress(i,rows.length);
       while(i<end)last=store.add(rows[i++]);
       if(i<rows.length)last.onsuccess=batch;
     }

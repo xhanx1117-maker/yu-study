@@ -57,7 +57,13 @@
     html:not([data-pointer=touch]) :is(button:not(:disabled),label.btn):active{transform:translateY(0)}
     summary:hover{color:var(--accent)}
   }
-  :is(button,label.btn)[data-pressed]{transform:translateY(-1px);border-color:var(--control-edge)}
+  :is(button,label.btn)[data-pressed]{transform:scale(.975);border-color:var(--control-edge)}
+  :is(.numbers,.sheet-marks) button[data-pressed]{transform:scale(.96)}
+  :is(.daily-main,.material-title,.recent-wrong button,#history-attempts button)[data-pressed]{transform:scale(.99)}
+  @media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+    .daily-main>svg,#history-attempts button>svg{transition:transform var(--time-choice) var(--ease-settle)}
+    html:not([data-pointer=touch]) :is(.daily-main,#history-attempts button):hover>svg{transform:translateX(3px)}
+  }
   summary[data-pressed]{color:var(--accent)}
   main[data-waiting]{opacity:.91;transition:opacity 120ms ease-out}
   #view-progress{position:fixed;z-index:4;top:calc(66px + env(safe-area-inset-top));left:50%;translate:-50% 0;
@@ -125,7 +131,23 @@
   .notebook-summary button,.notebook-foot>button,.action-rail button{padding:4px 10px;font-size:13px;min-height:var(--hit)}
   .notebook-foot .analysis-tools{margin:0}
   .notebook-card .question-text,.question-read,.question-text ol,.print-preview,.note-body{line-height:1.7}
-  .question-read{padding:var(--space-4);font-size:1rem;overflow-wrap:anywhere}.notebook-card .open-question{padding:.6rem .2rem}.open-question strong{font-size:var(--type-body);font-weight:var(--weight-heading)}
+  .question-read{padding:var(--space-4);font-size:1rem;overflow-wrap:anywhere}
+  .notebook-card{border-color:var(--rule)}
+  .notebook-card .open-question{
+    min-width:0;position:relative;padding:15px 28px 15px 6px;gap:5px;
+    grid-template-columns:minmax(0,1fr);font-size:var(--type-body);border-radius:10px
+  }
+  .open-question strong{font-size:var(--type-body);font-weight:var(--weight-heading);word-break:keep-all;overflow-wrap:anywhere;line-height:1.55}
+  .open-question strong b{
+    display:inline-block;margin-inline-start:4px;padding:1px 7px;background:var(--wash);border-radius:6px;
+    color:var(--accent);font-weight:650;font-size:.8125rem;white-space:nowrap;vertical-align:1px
+  }
+  .open-question small{font-size:.8125rem;color:var(--muted);word-break:keep-all;overflow-wrap:anywhere}
+  .open-question .theme-line{color:var(--accent);font-size:.8125rem;word-break:keep-all;overflow-wrap:anywhere}
+  .open-question .question-text{font-size:.875rem;color:var(--ink);font-weight:420}
+  .open-question>svg{position:absolute;right:4px;top:calc(50% - 8px);color:var(--muted)}
+  @media(hover:hover){.notebook-card .open-question:hover{background:var(--surface)}}
+  :is(#app,#modal) .open-question [data-book-theme]{color:light-dark(#92450c,#ffb469)}
   .question-read li+li{margin-top:.48em}
   .coverage-row summary em{margin-inline-start:auto}
   .coverage-row summary::after{margin-inline-start:1px}
@@ -312,7 +334,16 @@
   .settings-column{display:grid;align-content:start;gap:.9rem;min-width:0}
   .settings-group,.settings-columns .settings-update{min-width:0;padding:0 .75rem .25rem;border:1px solid var(--rule);
     border-radius:var(--radius-panel);background:var(--surface)}
-  .settings-columns h2{font-size:var(--field-title);font-weight:650;margin:.65rem 0 .25rem}
+  .settings-columns h2{display:flex;align-items:center;gap:7px;font-size:.95rem;font-weight:650;margin:.85rem 0 .45rem}
+  .settings-columns h2 svg{color:var(--accent);flex:none}
+  .settings-group,.settings-columns .settings-update,.settings-column>details.box{border-radius:14px}
+  .settings-group,.settings-columns .settings-update{padding-inline:clamp(12px,2vw,18px);padding-bottom:.38rem}
+  .settings-backup .setting-line{font-size:var(--type-control);line-height:1.5;min-height:52px;gap:6px}
+  .settings-backup .setting-line:first-of-type{padding-bottom:9px;min-height:60px}
+  .settings-backup .setting-line small{font-size:.75rem}
+  .settings-backup .setting-line button{white-space:nowrap}
+  .settings-columns .setting-line button,.settings-columns .settings-books>.row button{color:var(--accent);font-weight:600}
+  .settings-columns .setting-line button.primary{border-radius:10px}
   .settings-columns .sub,.settings-columns p,.settings-columns li{font-size:var(--field-label);line-height:1.55;overflow-wrap:anywhere}
   .settings-columns .row{justify-content:flex-start;gap:.2rem .35rem}
   .settings-columns button,.settings-header button{flex:0 1 auto;min-height:var(--hit);width:fit-content;max-width:100%;padding:.25rem .5rem;

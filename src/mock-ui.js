@@ -84,10 +84,10 @@ export async function storedRegions(doc){
   const file=await get('files',doc.hash);if(!file)return {};
   const pdf=await openPdf(file);try{const areas=await detect(pdf,doc.count);await putMeta(cache,areas);return areas}finally{await pdf.destroy()}
 }
-export function mountMock(app,s,seed,openReader){
+export function mountMock(app,s,seed,openReader,workspace){
   const enabled=sessionSubjects.every(sub=>subjects.includes(sub));
-  app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick">신규·변형 원고 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
-    '<div class="collection-modes round-modes" aria-label="모의고사">'+(enabled?'<button data-workspace="session">네 과목 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="all">테마별 전 문항 모음</button><button data-workspace="mock">문항 수 지정 모의고사</button><button data-workspace="legacy">실전 유형·전과목</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
+  app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick" aria-label="신규·변형 원고 가져오기">원고 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
+    '<div class="collection-modes round-modes" role="group" aria-label="모의고사">'+(enabled?'<button data-workspace="session">네 과목 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="all" aria-label="테마별 전 문항 모음">테마별 모음</button><button data-workspace="mock" aria-label="문항 수 지정 모의고사">문항 수 지정</button><button data-workspace="legacy" aria-label="실전 유형·전과목">실전 유형</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
   const reviewSlot=app.querySelector('#mock-drafts'),batchBox=app.querySelector('#mock-batches');
   function drawDrafts(notes){
     guard(()=>showDraftBatches(batchBox,notes,printable))();
@@ -153,7 +153,9 @@ export function mountMock(app,s,seed,openReader){
   }
   modes.forEach(b=>b.onclick=guard(()=>select(b.dataset.workspace)));
   const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem);
-  guard(()=>select(!seed&&hasRounds?'shelf':null))();
+  const previous=modes.some(b=>b.dataset.workspace===workspace)?workspace:null;
+  const landing=hasRounds?'shelf':enabled?'session':null;
+  guard(()=>select(seed?null:previous||landing))();
   return ()=>{shelf.hide();cancelSession?.();cancelPreparation?.();collection?.dispose()};
 }
 

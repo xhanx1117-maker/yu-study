@@ -76,3 +76,22 @@ test('period analysis preserves official score and separates marked-correct and 
   assert.equal(focusRows(rows,'행정학',range).flags.length,0);
   assert.equal(focusRows(rows,'',['','2026-05-03']).flags.length,0);
 });
+test('a shorter round cannot clear later numbers on a longer original or a different paper',()=>{
+  const s=data();
+  s.sessions.push({id:'short',doc:'a',solvedAt:'2026-05-06',grading:{total:2,confirmed:true,wrong:[]}},
+    {id:'other',doc:'b',solvedAt:'2026-05-07',grading:{total:20,confirmed:true,wrong:[]}});
+  const plan=dailyPlan(s,s.documents,'2026-05-08');
+  assert.deepEqual(plan.flags.map(x=>x.id),['a#3']);
+  assert.equal(plan.all.find(x=>x.id==='a#1').due,'2026-05-09');
+  assert.equal(plan.all.find(x=>x.id==='a#1').streak,1);
+});
+test('sparse marks keep the same source number and Seoul day across a long paper',()=>{
+  const s=data();
+  s.documents[0].count=300;
+  const date='2026-05-09T15:00:00.000Z';
+  s.sessions.push({id:'long',doc:'a',solvedAt:date,grading:{total:300,confirmed:true,wrong:[],
+    details:{300:{uncertain:true,state:'정답'}}}});
+  const plan=dailyPlan(s,s.documents,'2026-05-11');
+  assert.deepEqual(plan.flags.map(x=>[x.id,x.due]),[['a#300','2026-05-11']]);
+  assert.ok(plan.due.some(x=>x.id==='a#300'));
+});

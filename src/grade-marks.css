@@ -17,6 +17,31 @@
     background:var(--wash);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 42%,var(--edge));
     text-decoration:none;
   }
+  .grade-modes b{font-variant-numeric:tabular-nums}
+  @supports selector(:has(*)){
+    .grade-modes{position:relative;isolation:isolate}
+    .grade-modes::before{
+      content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 9px)/2);border-radius:8px;
+      background:light-dark(#fff1f3,#302026);box-shadow:inset 0 0 0 1px light-dark(#ecc6cc,#6e414d);
+      pointer-events:none;z-index:-1;
+    }
+    .grade-modes:has([data-grade-mode=uncertain][aria-pressed=true])::before{
+      transform:translateX(calc(100% + 3px));background:var(--wash);
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 42%,var(--edge));
+    }
+    .grade-modes button[data-grade-mode][aria-pressed=true]{border-color:transparent;background:transparent}
+    @media(prefers-reduced-motion:no-preference){
+      .grade-modes::before{transition:transform var(--time-choice) var(--ease-settle),background-color 125ms,box-shadow 125ms}
+    }
+  }
+  .sheet-mode-bar .grade-modes{margin:0}
+  @media(min-height:460px){
+    .sheet-mode-bar{position:sticky;top:0;z-index:1;background:var(--surface);padding-inline-end:46px;
+      box-shadow:0 -14px 0 6px var(--surface),0 5px 0 var(--surface)}
+    .sheet-marks button{scroll-margin-block-start:58px}
+  }
+  .sheet-marks b{font-variant-numeric:tabular-nums}
+  .sheet-marks button{min-height:var(--hit);overflow-wrap:anywhere}
   .grade-round,.grade-editor{display:flex;align-items:center;gap:6px;min-width:0;margin-block:8px}
   .grade-round #sessions{flex:1 1 0;min-width:0}
   .grade-editor label{margin:0;font-size:var(--type-control);color:var(--muted)}
@@ -32,7 +57,49 @@
   .paper-grading .numbers small:empty{display:none}
   .paper-grading .numbers :is(.selected,.uncertain) small,
   .sheet-marks button:is([aria-pressed=true],.uncertain) small{color:inherit}
-  #finish-grade{width:100%}
+  .reader-title{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin-bottom:6px}
+  .reader-header .reader-title h1{flex:1 1 12rem;min-width:0;margin:0;font-size:clamp(1.12rem,2.4vw,1.45rem);line-height:1.4}
+  .reader-header #view-back{gap:3px;padding:0;min-width:44px}
+  .reader-tools{display:flex;align-items:center;gap:8px;margin-inline-start:auto}
+  .reader-tools button{gap:6px;padding:6px 14px;border-radius:11px;color:var(--accent);font-weight:600;font-size:.875rem}
+  #print-original{background:var(--wash);border-color:transparent}
+  #jump-grade,#jump-paper{display:none}
+  #jump-paper[data-other-page]{display:inline-flex}
+  .paper-grading #jump-paper{gap:6px;margin-top:4px;border:none;padding-inline:0;background:none;color:var(--accent);font-size:var(--type-control)}
+  .reader-header .reader-actions{margin-bottom:12px}
+  .reader-header .reader-actions [aria-pressed=true]{color:var(--accent);font-weight:600}
+  .workspace .sheet{line-height:0;border-radius:12px}
+  .paper .rect{border:2px solid #694abb;background:#8460de0c;border-radius:3px}
+  .paper.edit .rect{border-style:dashed;background:#8460de16}
+  .workspace details.box{border-radius:14px}
+  .workspace details.box+details.box{margin-top:10px}
+  .reader-header,.paper-grading{scroll-margin-top:calc(62px + env(safe-area-inset-top))}
+  .grade-save{display:flex;align-items:stretch;gap:6px;margin-top:12px}
+  .grade-save button{padding:6px 8px;line-height:1.3;word-break:keep-all;border-radius:10px;font-size:var(--type-control)}
+  #partial-grade{flex:none}
+  #partial-grade[hidden]{display:none}
+  #finish-grade{flex:1;font-weight:650}
+  .grade-round select,.grade-editor input{font-size:max(1rem,16px)}
+  .paper-grading .numbers{gap:6px}
+  .paper-grading .numbers button{border-radius:10px;font-variant-numeric:tabular-nums}
+  .paper-grading .numbers button:not(.selected,.uncertain){background:var(--base);border-color:var(--rule)}
+  .paper-grading .numbers button:is(.selected,.uncertain){font-weight:650}
+  @media(min-width:760px){
+    .workspace:has(#grading){grid-template-columns:minmax(0,1fr) clamp(276px,31%,360px);gap:clamp(14px,2vw,26px)}
+  }
+  @media(max-width:759px){
+    #jump-paper{display:inline-flex}
+    #jump-grade{display:inline-flex;background:var(--accent);color:var(--on);border-color:transparent}
+    .reader-header .reader-title h1{order:1;flex-basis:100%;padding-inline:3px}
+    .reader-header .reader-actions{margin-bottom:6px}
+    .reader-title{gap:7px}
+    .reader-tools button{padding-inline:12px}
+  }
+  @media(max-width:359px){
+    .workspace .paper-grading{padding-inline:8px}
+    .paper-grading .numbers{gap:4px}
+    .grade-editor #edit-mark,.grade-round button{padding-inline:4px}
+  }
   #paper-score{margin:8px 0 0;word-break:keep-all;font-size:var(--type-control)}
   #wrong-explanations>.row{margin-top:6px;gap:4px}
   #wrong-explanations button{font-size:var(--type-control);padding-inline:8px;min-width:var(--hit)}

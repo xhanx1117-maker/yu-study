@@ -20,6 +20,11 @@ export async function installShell(cacheName,files,indexURL,marker){
       await retry(()=>store.addAll(chunk));
     }
     await store.put(indexURL,shell);
+    // A resolved addAll() is not proof that earlier batches are still present.
+    // Check the published cache, not just our handle to a possibly evicted store.
+    const stored=await caches.open(cacheName);
+    const urls=new Set((await stored.keys()).map(request=>request.url));
+    if(files.some(url=>!urls.has(url)))throw Error('Incomplete offline release');
   }catch(error){
     await caches.delete(cacheName);
     throw error;

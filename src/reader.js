@@ -1,3 +1,5 @@
+import {markFeedback} from './motion.js';
+import {icon} from './interface.js';
 import {canDiscoverCount,expandedScanCount} from './scan-count.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {gradeSummary,saveGrade,sessionWrongNumbers,uncertainNumbers} from './paper-grading.js';
@@ -11,18 +13,18 @@ import {companionButtons,chooseVariant} from './material-ui.js';
 import {readPosition,writePosition,readDraft,rememberDraft,mergeDraft,viewed} from './reader-memory.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
 import {stats} from './model.js';
-import {regionRecord,protectedRegion} from './region-records.js';
+import {regionRecord,protectedRegion,usableRegion} from './region-records.js';
 import {openPdf,paint,detect,textContent} from './pdf.js';
 import {$,esc,notice,guard,on,action,options} from './ui.js';
-import {download} from './backup.js';
+import {download} from './download.js';
 function gradingControls(count){
- return '<details class="box paper-grading" open><summary>종이 시험지 채점</summary>'+
+ return '<details id="grading" class="box paper-grading" open><summary>종이 시험지 채점</summary>'+
    '<div class="grade-round"><select id="sessions" aria-label="풀이 회차"></select>'+action('newSession','새 회차')+'</div>'+
    gradeModeButtons()+'<div class="numbers" role="group" aria-label="채점할 문항"></div>'+
    '<div class="grade-editor"><label for="mark-number">문항</label><input id="mark-number" type="number" inputmode="numeric" min="1" max="'+count+'" value="1">'+
    action('edit-mark','선지·오답 원인')+'</div>'+
-   action('finish-grade','전체 채점 완료','primary')+'<p id="paper-score" class="sub" role="status"></p>'+
-   '<div id="wrong-explanations"></div><div id="next-after-grade"></div></details>';
+   '<div class="grade-save">'+action('partial-grade','표시만 저장')+action('finish-grade','전체 채점 완료','primary')+'</div><p id="paper-score" class="sub" role="status"></p>'+
+   '<button id="jump-paper">'+icon('file',16)+'<span>시험지로 돌아가기</span></button><div id="wrong-explanations"></div><div id="next-after-grade"></div></details>';
 }
 // Older archives can keep validated rectangles only on the question.
 function savedRegions(doc,archive){
@@ -44,13 +46,15 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    if(doc&&!doc.deleted&&doc.hash===owner.hash&&doc.year===owner.year&&doc.exam===owner.exam&&doc.subject===owner.subject&&doc.form===owner.form&&!doc.officialPaperId)doc.officialPaperId=official.id;
  });}
  if(!alive())return;if(!blob)throw Error('이 기기에서 원본 PDF를 찾을 수 없습니다.');
+ const requested=context.round?.doc===id?context.round.attempt:undefined;
+ if(requested&&!s.sessions.some(a=>a.doc===id&&a.id===requested&&a.kind!=='worksheet'))throw Error('선택한 풀이 회차를 찾을 수 없습니다.');
  const pdf=await openPdf(blob,undefined,context.signal);if(!alive()){await pdf.destroy();return}
  const automatic=isPaper&&d.externalRegions?await get('meta','auto-regions:'+d.id+':'+d.hash):null;
  if(!alive()){await pdf.destroy();return}
  const baseDoc=x=>automatic?{...x,detected:{...automatic,...x.detected}}:x;
  const focus=isPaper&&!context.resume&&(s.questions.find(q=>q.doc===id && q.number===questionNumber&&q.regions.length) || baseDoc(d).detected?.[questionNumber]);
- let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),regionN=questionNumber||1,edit=false,busy=false,session=d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
- const app=$('#app');app.innerHTML='<header class="reader-header">'+action('view-back','‹ 뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div>'+gradingControls(d.count)+'<details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
+ let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),regionN=questionNumber||1,edit=false,busy=false,session=requested||d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
+ const app=$('#app');app.innerHTML='<header class="reader-header"><div class="reader-title">'+action('view-back',icon('back',18)+'뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1>'+(isPaper?'<div class="reader-tools">'+action('print-original',icon('print',18)+'인쇄')+'<button id="jump-grade" aria-controls="grading">'+icon('review',18)+'채점</button></div>':'')+'</div><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div>'+gradingControls(d.count)+'<details class="box region-tools"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
  const paperStats=isPaper?studyStats(s).get(d.id):null;
  const sheet=app.querySelector('.sheet');let saveTimer,baseline=new Set(),restoreScroll=true,positionDirty=false;
  function persist(){
@@ -66,7 +70,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    }
    if(next!==id)return n&&context.openNext?context.openNext(next,ownerId,n):openDoc(next,ownerId);
    if(!isPaper||!Number.isInteger(n)||n<1||n>d.count)return;
-   regionN=n;$('#rn').value=n;$('#mark-number').value=n;
+   showMark=true;regionN=n;$('#rn').value=n;$('#mark-number').value=n;
    const found=detected[n]?.regions?.[0];
    if(found)await go(found.page);
    if(!alive())return;
@@ -81,8 +85,24 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  });
  on('view-back',context.back||(()=>{}));
  if(isPaper){
-   const reading=app.querySelector('.workspace-tabs [data-resource="notes"]');
-   reading.insertAdjacentHTML('afterend',action('print-original','인쇄'));
+   function jump(target,control){
+     control.focus({preventScroll:true});
+     const instant=matchMedia('(prefers-reduced-motion: reduce)').matches;
+     target.scrollIntoView({block:'start',behavior:instant?'instant':'smooth'});
+   }
+   on('jump-grade',()=>{
+     const grading=app.querySelector('#grading');
+     grading.open=true;
+     jump(grading,grading.querySelector('summary'));
+   });
+   on('jump-paper',async()=>{
+     const target=markedPage();
+     if(target&&target!==painted)await go(target);
+     if(!alive())return;
+     const region=target&&paper.querySelector('.rect');
+     if(region)region.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+     else jump(app.querySelector('.reader-header'),$('#jump-grade'));
+   });
    on('print-original',()=>printOriginal(d,blob,lifetime.signal));
  }
  const column=app.querySelector('.workspace > div:last-child');
@@ -101,9 +121,12 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  function refreshGrades(){
    updateGradeMode(column,mode,selected.size,uncertain.size);
    const dirty=!!readDraft(id,session),tag=uncertain.size?' · △ 정답 '+uncertain.size:'';
-   $('#paper-score').textContent=dirty?'전체 채점 완료를 누르면 변경 사항이 저장됩니다.':
+   const partial=$('#partial-grade');
+   partial.hidden=Boolean(shownAttempt?.grading?.confirmed);
+   partial.disabled=!dirty;
+   $('#paper-score').textContent=dirty?(partial.hidden?'전체 채점 완료를 누르면 기록이 바뀌어요.':'저장 전 · 표시만 저장하거나 전체 채점을 완료하세요.'):
      summary?summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+' · '+summary.score+'점'+tag:
-     (selected.size||Object.keys(shownAttempt?.grading?.details||{}).length?'부분 풀이'+tag+' · ':'')+'전체 채점을 완료하면 점수가 표시됩니다.';
+     (selected.size||uncertain.size||Object.keys(shownAttempt?.grading?.details||{}).length?'부분 풀이'+tag+' · ':'')+'전체 채점을 완료하면 점수가 표시됩니다.';
    $('#wrong-explanations').hidden=dirty;$('#next-after-grade').hidden=dirty;
  }
  function paintNumber(b){
@@ -118,8 +141,9 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  async function panel(v){
    v??=await state();if(!alive())return;
    const list=v.sessions.filter(a=>a.doc===id&&a.kind!=='worksheet');
-   $('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10))+'</option>').join('');
+   $('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10).replaceAll('-','.'))+'</option>').join('');
    if(shownAttempt?.id!==session)mode='wrong';
+   $('#sessions').title=$('#sessions').selectedOptions[0]?.textContent||'';
    shownAttempt=list.find(a=>a.id===session);summary=gradeSummary(shownAttempt);
    baseline=sessionWrongNumbers(shownAttempt,v.events);flagBaseline=uncertainNumbers(shownAttempt);
    const draft=readDraft(id,session);
@@ -156,23 +180,67 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    for(const b of column.querySelectorAll('[data-n]'))paintNumber(b);
    refreshGrades();
  }
- function overlay(){if(!alive()||!isPaper)return;const p=$('.paper'),rs=detected[regionN]?.regions||[];p.querySelectorAll('.rect').forEach(x=>x.remove());for(const r of rs.filter(r=>r.page===page)){const el=document.createElement('i');el.className='rect';Object.assign(el.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});p.append(el)}$('#reginfo').textContent=regionN+'번 · 영역 '+rs.length+'개 · '+(detected[regionN]?.reviewed?'수동 지정':'검수 필요')}
- let rendering;
+ let showMark=Boolean(questionNumber);
+ const regionTools=column.querySelector('.region-tools');
+ regionTools?.addEventListener('toggle',overlay);
+ function markedPage(){
+   const row=detected[regionN];
+   if(!showMark||!row?.reviewed)return;
+   return row.regions?.find(r=>usableRegion(r)&&!r.shared&&r.page<=pdf.numPages)?.page;
+ }
+ function overlay(){
+   if(!alive()||!isPaper)return;
+   const target=markedPage(),jump=$('#jump-paper');
+   jump.toggleAttribute('data-other-page',Boolean(target&&target!==painted));
+   $('span',jump).textContent=target?regionN+'번 원문 보기 · '+target+'쪽':'시험지로 돌아가기';
+   const rs=detected[regionN]?.regions||[];
+   paper.querySelectorAll('.rect').forEach(x=>x.remove());
+   if(showMark||regionTools.open)for(const r of rs){
+     if(r.page!==painted)continue;
+     const el=document.createElement('i');el.className='rect';
+     Object.assign(el.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});
+     paper.append(el);
+   }
+   $('#reginfo').textContent=regionN+'번 · 영역 '+rs.length+'개 · '+(detected[regionN]?.reviewed?'수동 지정':'검수 필요');
+ }
+ // Retain one adjacent screen canvas at most, never a crop, print canvas or PDF.
+ // Discard it before rendering a third page and when the tab goes into the background.
+ let rendering,painted=0,previousPage;
+ function dropPrevious(){
+   if(!previousPage)return;
+   previousPage.canvas.width=previousPage.canvas.height=1;previousPage=null;
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)dropPrevious()},{signal:lifetime.signal});
  async function draw(){
-   const token=++rev,drawPage=page,cv=document.createElement('canvas');
-   rendering?.abort();const controller=rendering=new AbortController();
-   try{await paint(pdf,drawPage,cv,1100,null,controller.signal)}
-   catch(error){cv.width=cv.height=1;if(controller.signal.aborted||!alive())return;throw error}
-   if(!alive()||token!==rev){cv.width=cv.height=1;return}
-   const old=paper.querySelector('canvas');old.replaceWith(cv);old.width=old.height=1;
+   const token=++rev,drawPage=page;
+   rendering?.abort();
+   if(drawPage!==painted){
+     let cv;
+     if(previousPage?.number===drawPage){
+       cv=previousPage.canvas;previousPage=null;
+     }else{
+       dropPrevious();
+       cv=document.createElement('canvas');
+       const controller=rendering=new AbortController();
+       try{await paint(pdf,drawPage,cv,1100,null,controller.signal)}
+       catch(error){cv.width=cv.height=1;if(controller.signal.aborted||!alive())return;page=painted||1;$('#pg').value=page;throw error}
+       if(!alive()||token!==rev){cv.width=cv.height=1;return}
+     }
+     const old=paper.querySelector('canvas');old.replaceWith(cv);
+     if(painted&&Math.abs(drawPage-painted)===1&&old.width*old.height<=2000000&&!document.hidden)
+       previousPage={canvas:old,number:painted};
+     else old.width=old.height=1;
+     painted=drawPage;
+   }
    $('#pg').value=drawPage;
    $('#prev').disabled=drawPage<=1;$('#next').disabled=drawPage>=pdf.numPages;overlay();
    if(restoreScroll){
      restoreScroll=false;
-     const same=!context.page&&!focus;
+     const same=!context.page&&!focus&&(!requested||context.resume);
      const previousScale=[1.5,2].includes(position.zoom)?position.zoom:1;
      sheet.scrollTo(0,same?(position.y||0)/previousScale:0);
      window.scrollTo(0,same?position.windowY||0:0);
+     if(requested&&!context.resume&&gradingPanel&&matchMedia('(max-width:759px)').matches)gradingPanel.scrollIntoView({block:'start'});
    }
    moved();
  }
@@ -214,7 +282,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    }finally{busy=false}
  }
  function focusMark(n){
-   $('#mark-number').value=n;regionN=n;$('#rn').value=n;overlay();
+   showMark=true;$('#mark-number').value=n;regionN=n;$('#rn').value=n;overlay();
  }
  function editNumber(n){
    if(!Number.isInteger(n)||n<1||n>d.count)throw Error('문항 번호를 확인하세요.');
@@ -235,7 +303,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      (flag?selected:uncertain).delete(n);
      if(marks.has(n))marks.delete(n);else marks.add(n);
      rememberDraft(id,session,selected,baseline,uncertain,flagBaseline);
-     paintNumber(b);refreshGrades();focusMark(n);
+     paintNumber(b);markFeedback(b);refreshGrades();focusMark(n);
    };
    bindGradeHold(grid,guard(n=>{focusMark(n);editNumber(n)}),lifetime.signal);
  }
@@ -259,18 +327,23 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    const button=e.target.closest('[data-wrong-explanation],[data-uncertain-explanation]');
    if(button)return showResource(owner,'notes',switchTo,Number(button.dataset.wrongExplanation||button.dataset.uncertainExplanation));
  });
+ on('partial-grade',()=>gradeAction(async()=>{
+   if(shownAttempt?.grading?.confirmed||!readDraft(id,session))return;
+   await saveMarks();
+   if(alive())notice('표시를 저장했어요. 남은 문항은 나중에 채점할 수 있어요.');
+ }));
  on('finish-grade',()=>gradeAction(async()=>{
    if(!confirm('전체 '+d.count+'문항을 모두 풀고 채점했나요?\n정답 '+(d.count-selected.size)+'개'+(uncertain.size?' (△ '+uncertain.size+'개 포함)':'')+' · 오답 '+selected.size+'개'))return;
    await saveMarks(true);if(!alive())return;notice('이번 회차 채점을 완료했습니다.');
  }));
  on('edit-mark',()=>editNumber(Number($('#mark-number').value)));
  on('sessions',e=>gradeAction(async()=>{
-   const next=e.target.value;await saveDoc(x=>{x.session=next});session=next;await panel();
+   const next=e.target.value;await saveDoc(x=>{x.session=next});session=next;context.onSelectRound?.();await panel();
  }),'change');
  on('newSession',()=>gradeAction(async()=>{
    const next=crypto.randomUUID();
    await saveDoc((x,v)=>{v.sessions.push({id:next,doc:id,date:new Date().toISOString()});x.session=next});
-   session=next;await panel();
+   session=next;context.onSelectRound?.();await panel();
  }));
  on('prev',()=>go(page-1));on('next',()=>go(page+1));on('pg',e=>go(e.target.value),'change');on('original',()=>download(blob,d.filename||d.title+'.pdf'));
  on('rn',e=>{regionN=Math.max(1,Math.min(d.count,+e.target.value||1));overlay()},'change');on('auto',scan);
@@ -298,7 +371,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  const paper=$('.paper');let destroyed;
  function teardown(){
    if(destroyed)return destroyed;
-   if(positionDirty)guard(persist)();clearTimeout(saveTimer);lifetime.abort();rendering?.abort();
+   if(positionDirty)guard(persist)();clearTimeout(saveTimer);lifetime.abort();rendering?.abort();dropPrevious();
    const canvas=paper.querySelector('canvas');if(canvas)canvas.width=canvas.height=1;
    context.signal?.removeEventListener('abort',teardown);
    destroyed=pdf.destroy().catch(()=>{});return destroyed;

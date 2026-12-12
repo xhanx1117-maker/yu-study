@@ -5,7 +5,7 @@ import {readingHtml,explanationState,paintReadingOriginal} from './question-read
 import {bookThemeText,esc,modal,guard,notice} from './ui.js';
 import {state,get,transaction} from './db.js';
 import {logOutput} from './output-log.js';
-import {download} from './backup.js';
+import {download} from './download.js';
 import {themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
 import {resourcesFor,summaries,fillSummaries,verifyOrders} from './resource-store.js';

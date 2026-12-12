@@ -7,11 +7,12 @@ import {mockSourceCaption} from './mock-source-scope.js';
 
 export function mountSession(box,printable,showRounds){
   box.innerHTML='<section class="exam-planner"><div class="exam-heading"><h2>네 과목 실전</h2><strong data-total></strong></div>'+
-    '<p class="sub">국어 → 영어 → 행정법 → 행정학 순서로 2015~2026년 기출을 재구성합니다. 최근 기출과 인쇄 영역을 확인한 문항을 우선합니다.</p>'+
+    '<p class="sub">2015~2026년 기출을 재구성해요.</p><ol class="exam-order" aria-label="시험지 순서">'+
+    sessionSubjects.map(subject=>'<li>'+esc(subject)+'</li>').join('')+'</ol>'+
     '<form><div class="exam-fields"><label>과목당 문항 수<select name="per"><option value="10">10문항</option><option value="20" selected>20문항</option><option value="25">25문항</option></select></label>'+
     '<label>구성 방식<select name="focus"><option value="balance">실전 균형</option><option value="weak">약점 보완</option></select></label>'+
     '<label>출제 범위<select name="scope"><option value="basic">국가직·지방직·서울시 9급</option><option value="expanded">다른 급수·직렬 포함</option></select></label></div>'+
-    '<p class="sub" data-ratio></p><details><summary>중복 제외와 정답 기준</summary>'+
+    '<details><summary>중복 제외와 정답 기준</summary><p class="sub" data-ratio></p>'+
     '<label class="tick"><input type="checkbox" name="unseen" checked>이미 푼 문항 제외</label>'+
     '<label class="tick"><input type="checkbox" name="unprinted" checked>최근 30일 보관·출력한 문항 제외</label>'+
     '<label class="tick"><input type="checkbox" name="publicOnly">문항별 공개 정답이 확인된 문항만</label>'+
@@ -36,7 +37,7 @@ export function mountSession(box,printable,showRounds){
     cancel();result.replaceChildren();status.textContent='';
     const {per,focus}=settings();
     box.querySelector('[data-total]').textContent='총 '+per*sessionSubjects.length+'문항';
-    box.querySelector('[data-ratio]').textContent='과목당 '+Math.ceil(per*(focus ? .5 : .25))+'문항까지 최근 오답과 같은 테마를 우선하고, 나머지는 주제와 출처를 고르게 섞습니다. 약점 자료가 부족하면 일반 기출로 채웁니다.';
+    box.querySelector('[data-ratio]').textContent='최근 기출과 인쇄 영역을 확인한 문항부터 고릅니다. 과목당 최대 '+Math.ceil(per*(focus ? .5 : .25))+'문항은 최근 오답과 같은 테마로, 나머지는 주제와 출처를 고르게 섞습니다. 약점 자료가 부족하면 일반 기출로 채웁니다.';
   }
   form.onchange=changed;stop.onclick=cancel;changed();
   function nudge(text,field,value){

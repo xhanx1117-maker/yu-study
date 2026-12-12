@@ -5,6 +5,10 @@ export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 export const bookThemeAttr=subject=>['행정법','행정학'].includes(subject)?' data-book-theme':'';
 export const bookThemeText=(theme,label)=>bookThemeAttr(theme?.subject)?'<span data-book-theme>'+esc(label)+'</span>':esc(label);
 export const options=(values,value)=>values.map(x=>'<option '+(x===value?'selected':'')+'>'+esc(x)+'</option>').join('');
+export function clearNotice(){
+  clearTimeout(notice.timer);clearTimeout(notice.hide);
+  const el=$('#notice');el.hidden=true;el.textContent='';el.removeAttribute('data-leaving');
+}
 export function notice(msg,kind='status'){
   const el=$('#notice');clearTimeout(notice.timer);clearTimeout(notice.hide);
   const host=$('#modal[open]')||document.body;if(el.parentElement!==host)host.append(el);

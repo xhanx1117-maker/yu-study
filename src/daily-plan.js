@@ -13,8 +13,13 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
   const docs=new Map(visible.filter(d=>!d.deleted&&!d.libraryHidden&&!isPsatVerbal(d)).map(d=>[d.id,d]));
   const questions=new Map(s.questions.map(q=>[q.id,q])),wrong=new Map(),last=new Map();
   const within=(d,n)=>d&&Number.isInteger(n)&&n>=1&&n<=d.count;
-  const setLast=(id,kind,date)=>{
-    const time=Date.parse(date),past=last.get(id);
+  const tracked=new Map();
+  function track(doc,n,id){
+    if(!tracked.has(doc))tracked.set(doc,new Map());
+    tracked.get(doc).set(n,id);
+  }
+  const setLast=(id,kind,date,time=Date.parse(date))=>{
+    const past=last.get(id);
     if(Number.isFinite(time)&&(!past||past.time<time||past.time===time&&symptoms[kind]>symptoms[past.kind]))
       last.set(id,{kind,date,time});
   };
@@ -26,7 +31,8 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
     const row=wrong.get(e.q)||{id:e.q,question:q,doc,count:0,time:-Infinity};
     row.count++;
     if(row.time<time){row.time=time;row.latest=e.date}
-    wrong.set(e.q,row);setLast(e.q,'wrong',e.date);
+    if(row.count===1)track(q.doc,q.number,key(q.doc,q.number));
+    wrong.set(e.q,row);setLast(e.q,'wrong',e.date,time);
   }
   // Gather flags first. Only inspect later marks for these sources and actual
   // mistakes. No creation of synthetic notebook entries for correct answers.
@@ -34,6 +40,7 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
   function flag(doc,n,date){
     if(!within(docs.get(doc),n))return;
     const id=key(doc,n);
+    track(doc,n,id);
     flagged.set(id,{doc:docs.get(doc),number:n,question:questions.get(id)||null});
     setLast(id,'uncertain',date);
   }
@@ -59,14 +66,16 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
   for(const r of reviews)if(r.outcome==='정답'||r.outcome==='오답')
     setLast(r.q,r.outcome==='정답'?'correct':'wrong',r.date);
   for(const {a,date,flags} of rounds){
-    const misses=new Set(a.grading.wrong),end=Math.min(a.grading.total,docs.get(a.doc).count);
-    for(let n=1;n<=end;n++){
-      const id=key(a.doc,n);
-      if(!flagged.has(id)&&!wrong.has(id))continue;
-      if(misses.has(n))setLast(id,'wrong',date);
+    // A long paper may have just one mark. Iterate only the numbers ever
+    // flagged or missed, bounded by the actual length of this particular round.
+    const numbers=tracked.get(a.doc);if(!numbers)continue;
+    const misses=new Set(a.grading.wrong),time=Date.parse(date);
+    for(const [n,id] of numbers){
+      if(n>a.grading.total)continue;
+      if(misses.has(n))setLast(id,'wrong',date,time);
       else if(!flags.has(n)){
-        setLast(id,'correct',date);
-        if(wrong.has(id)&&Date.parse(date)>wrong.get(id).time)reviews.push({q:id,date,outcome:'정답'});
+        setLast(id,'correct',date,time);
+        if(time>wrong.get(id)?.time)reviews.push({q:id,date,outcome:'정답'});
       }
     }
   }

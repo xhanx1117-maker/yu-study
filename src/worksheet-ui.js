@@ -11,6 +11,7 @@ import {logOutput} from './output-log.js';
 import {studyDay} from './study-events.js';
 import {explanationBlocks} from './explanation-presentation.js';
 import {localAnswers,readingAnswer} from './reading-answers.js';
+import {markFeedback} from './motion.js';
 import {gradeModeButtons,updateGradeMode} from './grade-ui.js';
 
 export async function storeWorksheet(title,file,refs,origin,daily=false){
@@ -106,7 +107,8 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   if(!isCurrent())return;
   const sheet=s.worksheets?.find(w=>w.id===id),docs=new Map(s.documents.map(d=>[d.id,d]));
   if(!sheet)throw Error('보관한 문제지를 찾을 수 없습니다. 목록을 다시 확인하세요.');
-  const previous=selectedId==='new'?null:sheet.attempts.find(a=>a.id===selectedId)||sheet.attempts.at(-1);
+  const previous=selectedId==='new'?null:selectedId?sheet.attempts.find(a=>a.id===selectedId):sheet.attempts.at(-1);
+  if(selectedId&&selectedId!=='new'&&!previous)throw Error('선택한 풀이 회차를 찾을 수 없습니다.');
   const attempt=previous?.id||crypto.randomUUID(),wrong=new Set(previous?.wrong||[]);
   const score=previous?.confirmed?(sheet.refs.length-wrong.size)+' / '+sheet.refs.length+' · '+Math.round(1000*(1-wrong.size/sheet.refs.length))/10+'점':'전체 채점 전';
   let mode='wrong';
@@ -116,18 +118,22 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row"><button id="sheet-pdf">문제지 PDF</button><button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">해설 PDF</button></div>'+
     '<label>풀이 회차<select id="sheet-attempt">'+sheet.attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     '<option value="new" '+(!previous?'selected':'')+'>새 회차</option></select></label><p id="sheet-score" class="sub">'+score+'</p>'+
-    '<p class="sub">출력 번호로 표시하세요. △는 정답에 포함돼요.</p>'+gradeModeButtons()+sheetMarks(sheet,docs,wrong)+
+    '<p class="sub">출력 번호로 표시하세요. △는 정답에 포함돼요.</p><div class="sheet-mode-bar">'+gradeModeButtons()+'</div>'+sheetMarks(sheet,docs,wrong)+
     '<div class="row"><strong id="sheet-checked" role="status"></strong><div class="row"><button id="sheet-partial">표시만 저장</button><button id="sheet-confirm" class="primary">전체 채점 확정</button></div></div>',{isDirty:dirty});
   const active=()=>panel.isConnected&&$('#modal').open;
-  const update=()=>{
+  const groups=new Map();
+  for(const group of panel.querySelectorAll('[data-mark-group]')){
+    groups.set(group,{text:group.querySelector('small'),wrong:0,flags:0});
+  }
+  function groupSummary(group){
+    group.text.textContent='오답 '+group.wrong+'개'+(group.flags?' · △ '+group.flags+'개':'');
+  }
+  function update(){
     updateGradeMode(panel,mode,wrong.size,uncertain.size);
-    for(const group of panel.querySelectorAll('[data-mark-group]')){
-      const n=group.querySelectorAll('[aria-pressed="true"]').length;
-      group.querySelector('small').textContent='오답 '+n+'개';
-    }
-    $('#sheet-checked',panel).textContent='오답 '+wrong.size+'개 선택'+(uncertain.size?' · △ '+uncertain.size+'개':'')+(dirty()?' · 저장 전':'');
-    $('#sheet-score',panel).textContent=dirty()?'수정 중 · 저장 후 결과가 반영됩니다.':score;
-  };
+    const edited=dirty();
+    $('#sheet-checked',panel).textContent='오답 '+wrong.size+'개 선택'+(uncertain.size?' · △ '+uncertain.size+'개':'')+(edited?' · 저장 전':'');
+    $('#sheet-score',panel).textContent=edited?'수정 중 · 저장 후 결과가 반영됩니다.':score;
+  }
   update();
   $('#sheet-attempt',panel).onchange=guard(async e=>{
     if(!mayLeaveModal()){e.target.value=previous?.id||'new';return}
@@ -136,21 +142,32 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   });
   panel.querySelectorAll('[data-grade-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.gradeMode;update()});
   panel.querySelectorAll('[data-serial]').forEach(b=>{
-    const n=Number(b.dataset.serial);
+    const n=Number(b.dataset.serial),group=groups.get(b.closest('[data-mark-group]'));
+    if(group){
+      if(wrong.has(n))group.wrong++;
+      if(uncertain.has(n))group.flags++;
+    }
     const paint=()=>{
       b.classList.toggle('uncertain',uncertain.has(n));
-      b.setAttribute('aria-pressed',String(wrong.has(n)));
+      b.setAttribute('aria-pressed',String(wrong.has(n)||uncertain.has(n)));
       b.setAttribute('aria-label',n+'번'+(wrong.has(n)?' 오답':uncertain.has(n)?' 헷갈린 정답':'')+' · '+b.title);
-      $('b',b).textContent=(uncertain.has(n)?'△ ':'')+n+'번';
+      $('b',b).textContent=(uncertain.has(n)?'△ ':wrong.has(n)?'× ':'')+n+'번';
     };
     paint();
     b.onclick=()=>{
+      const wasWrong=wrong.has(n),wasFlag=uncertain.has(n);
       const target=mode==='wrong'?wrong:uncertain;
       if(target.has(n))target.delete(n);
       else{wrong.delete(n);uncertain.delete(n);target.add(n)}
-      paint();update();
+      if(group){
+        group.wrong+=Number(wrong.has(n))-Number(wasWrong);
+        group.flags+=Number(uncertain.has(n))-Number(wasFlag);
+        groupSummary(group);
+      }
+      paint();markFeedback(b);update();
     };
   });
+  for(const group of groups.values())groupSummary(group);
   $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title})});
   $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
   $('#sheet-notes',panel).onclick=guard(()=>companion(s,sheet,docs,'문항별 해설'));

@@ -29,16 +29,19 @@ export function worksheetHistory(sheet,docs){
   const positions=sheet.refs.map(r=>docs.get(r.doc)?.subject),totals=new Map();
   for(const sub of positions)totals.set(sub,(totals.get(sub)||0)+1);
   const subjects=[...totals.keys()];
-  return sheet.attempts.map(a=>{
+  return sheet.attempts.map((a,index)=>{
     const score=(n,misses)=>a.confirmed?(n-misses)+' / '+n:'부분 채점 · 오답 '+misses+'개';
-    const scores=new Map();
+    const scores=new Map(),subjectFlags=new Map();
     if(subjects.length>1){
       const wrong=new Map();
       for(const n of a.wrong){
         const sub=positions[n-1];wrong.set(sub,(wrong.get(sub)||0)+1);
       }
+      for(const n of a.uncertain||[]){
+        const sub=positions[n-1];subjectFlags.set(sub,(subjectFlags.get(sub)||0)+1);
+      }
       for(const [sub,total] of totals)scores.set(sub,score(total,wrong.get(sub)||0));
     }
-    return {date:a.confirmedAt||a.updated,subjects,title:sheet.title,score:score(positions.length,a.wrong.length),scores};
+    return {sheet:sheet.id,attempt:a.id,number:index+1,flags:a.uncertain?.length||0,subjectFlags,date:a.confirmedAt||a.updated,subjects,title:sheet.title,score:score(positions.length,a.wrong.length),scores};
   });
 }

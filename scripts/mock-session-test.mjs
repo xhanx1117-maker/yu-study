@@ -53,7 +53,12 @@ try{
   const current=()=>page.evaluate(async()=>(await import('/proof-src/db.js')).state());
   await page.goto(origin+'/yu-study/');
   const session=page.locator('#session-workspace'),shelf=page.locator('#round-workspace');
-  await page.locator('#home-mock').click();await page.locator('[data-workspace="session"]').click();
+  await page.locator('#home-mock').click();
+  await page.locator('[data-workspace="session"][aria-pressed=true]').waitFor();
+  assert.equal(await session.locator('select[name=per]').inputValue(),'20');
+  await session.locator('select[name=per]').selectOption('25');
+  assert.equal(await session.locator('[data-total]').innerText(),'총 100문항');
+  await session.locator('select[name=per]').selectOption('20');
   await session.locator('button[type=submit]').click();
   await session.getByText('10문항 부족',{exact:true}).first().waitFor();
   assert.equal(await session.locator('[data-print-session]').count(),0);

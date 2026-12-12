@@ -31,12 +31,17 @@ function uniquePairs(pairs){return [...new Map(pairs.filter(([key])=>key)).entri
 function plainOptions(values){return [...new Set(values.filter(Boolean))].sort().reverse().map(s=>[s,s])}
 const drop=(id,label,choices,current,placeholder='전체')=>'<label>'+label+'<select id="'+id+'">'+selectOptions(choices,current,placeholder)+'</select></label>';
 
-function questionCard(row){
-      const {question:q,doc}=row, preview=(q.text||doc.detected?.[q.number]?.text||'').trim().slice(0,120);
-      return '<article class="notebook-card" data-q="'+esc(q.id)+'">'+(editing?'<label class="pick-row"><input type="checkbox" data-pick="'+esc(q.id)+'" aria-label="'+esc(doc.title+' '+q.number+'번 선택')+'" '+(chosen.has(q.id)?'checked':'')+'></label>':'')+
-        '<button class="open-question" data-detail="'+esc(q.id)+'"><strong>'+esc(doc.title)+' · '+q.number+'번</strong><small>'+esc([doc.subject,doc.year,doc.exam,row.matchedEvents&&'기간 내 '+row.matchedEvents.length+'회','누적 '+row.count+'회',q.status].filter(Boolean).join(' · '))+'</small>'+
-        '<span class="theme-line"'+bookThemeAttr(row.linked[0]?.subject)+'>'+esc(row.linked.map(themeName).join(' · ')||'테마 미분류')+'</span>'+(preview?'<span class="question-text">'+esc(preview)+'</span>':'')+'</button></article>';
-
+function questionCard({question:q,doc,linked,count,matchedEvents}){
+  const id=esc(q.id),title=doc.title||'제목 없는 시험지';
+  const preview=(q.text||doc.detected?.[q.number]?.text||'').trim().slice(0,120);
+  const source=[doc.subject,doc.year,doc.exam].filter(value=>value&&!title.includes(value));
+  const detail=[...source,matchedEvents&&'기간 내 '+matchedEvents.length+'회','누적 '+count+'회',q.status].filter(Boolean).join(' · ');
+  const pick=editing?'<label class="pick-row"><input type="checkbox" data-pick="'+id+'" aria-label="'+esc(title+' '+q.number+'번 선택')+'"></label>':'';
+  return '<article class="notebook-card" data-q="'+id+'">'+pick+
+    '<button class="open-question" data-detail="'+id+'"><strong>'+esc(title)+' <b>'+q.number+'번</b></strong>'+
+    '<small>'+esc(detail)+'</small>'+
+    (linked.length?'<span class="theme-line"'+bookThemeAttr(linked[0].subject)+'>'+esc(linked.map(themeName).join(' · '))+'</span>':'')+
+    (preview?'<span class="question-text">'+esc(preview)+'</span>':'')+icon('chevron',16)+'</button></article>';
 }
 
 export function mountNotebook(app,archive,hooks){

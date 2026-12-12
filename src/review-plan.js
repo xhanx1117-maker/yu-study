@@ -4,7 +4,12 @@ const dayMs=86400000;
 const stamp=day=>Date.parse(day+'T12:00:00Z');
 
 export function reviewQueue(rows,reviews,today=studyDay(new Date())) {
-  const byQuestion=new Map();
+  const byQuestion=new Map(),days=new Map(),todayStamp=stamp(today);
+  function day(time){
+    if(!time)return '';
+    if(!days.has(time))days.set(time,studyDay(time));
+    return days.get(time);
+  }
   for(const review of reviews){
     if(!byQuestion.has(review.q))byQuestion.set(review.q,[]);
     byQuestion.get(review.q).push(review);
@@ -12,17 +17,18 @@ export function reviewQueue(rows,reviews,today=studyDay(new Date())) {
   const result=[];
   for(const row of rows){
     if(row.doc.deleted || row.question.status==='숙지 완료')continue;
-    const lastWrong=studyDay(row.latest);
+    const lastWrong=day(row.latest);
     if(!lastWrong)continue;
     const outcomes=(byQuestion.get(row.id)||[]).filter(r=>['정답','오답'].includes(r.outcome) && r.date>=row.latest)
       .sort((a,b)=>a.date.localeCompare(b.date));
     let streak=0;
     for(const r of outcomes)streak=r.outcome==='정답'?streak+1:0;
-    const anchor=studyDay(outcomes.at(-1)?.date)||lastWrong;
+    const anchor=day(outcomes.at(-1)?.date)||lastWrong;
     const intervals=row.count>1?[1,2,5,10,21]:[1,3,7,14,30];
     const interval=intervals[Math.min(streak,intervals.length-1)];
-    const due=new Date(stamp(anchor)+interval*dayMs).toISOString().slice(0,10);
-    const late=Math.round((stamp(today)-stamp(due))/dayMs);
+    const time=stamp(anchor)+interval*dayMs;
+    const due=new Date(time).toISOString().slice(0,10);
+    const late=Math.round((todayStamp-time)/dayMs);
     result.push({row,due,late,streak,interval});
   }
   return result.sort((a,b)=>b.late-a.late||b.row.count-a.row.count||a.row.id.localeCompare(b.row.id));

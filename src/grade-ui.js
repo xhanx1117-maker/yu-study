@@ -9,8 +9,9 @@ export function gradeModeButtons(){
 export function updateGradeMode(container,mode,wrongCount,uncertainCount){
   for(const b of container.querySelectorAll('[data-grade-mode]')){
     const key=b.dataset.gradeMode;
-    b.setAttribute('aria-pressed',key===mode);
-    $('b',b).textContent=key==='wrong'?wrongCount:uncertainCount;
+    const value=String(key===mode),counter=$('b',b),count=String(key==='wrong'?wrongCount:uncertainCount);
+    if(b.getAttribute('aria-pressed')!==value)b.setAttribute('aria-pressed',value);
+    if(counter.textContent!==count)counter.textContent=count;
   }
 }
 

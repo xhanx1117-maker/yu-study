@@ -19,7 +19,8 @@ import {mergeNextPreferences} from './next-paper-preferences.js';
 import {mergeBookletPreferences} from './booklet-preferences.js';
 import {mergeBookletPairs} from './booklet-catalog.js';
 
-export function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+import {download} from './download.js';
+export {download};
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
 async function portableMeta(s,studyLog){
   // Serialize one paper at a time. Old clients can open this version-1 backup:
