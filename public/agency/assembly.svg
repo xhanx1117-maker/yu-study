@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>국회직 · 청록색 국회의사당</title>
+  <defs>
+    <linearGradient id="roof" x2=".85" y2=".35">
+      <stop stop-color="#a4ffe0"/><stop offset=".48" stop-color="#19d4ad"/><stop offset="1" stop-color="#00888a"/>
+    </linearGradient>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#fff2ac"/><stop offset="1" stop-color="#ffab24"/>
+    </linearGradient>
+  </defs>
+  <path stroke="#113e4e" stroke-width="3" stroke-linejoin="round" fill="#143752" d="M6 28h52v25H6zM11 28Q12 9 32 9t21 19Z"/>
+  <path fill="url(#gold)" d="M29 4h6v9h-6zM25 9h14v5H25z"/>
+  <path fill="url(#roof)" d="M11 27Q12 11 32 11t21 16Z"/>
+  <path d="M32 12q-9 3-10 15m10-15q9 3 10 15M32 12v15" fill="none" stroke="#126972" stroke-width="2.4"/>
+  <path fill="#f9fff5" d="M8 32h6v19H8zm11 0h6v19h-6zm10 0h6v19h-6zm10 0h6v19h-6zm11 0h6v19h-6z"/>
+  <path stroke="#0a4e5b" stroke-width="1.7" fill="url(#gold)" d="M2 26h60l-4 7H6zm4 24h52l4 6H2z"/>
+  <path fill="#14bca1" stroke="#06485e" stroke-width="1.8" d="M2 56h60v5H2z"/>
+</svg>

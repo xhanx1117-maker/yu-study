@@ -142,6 +142,8 @@
   .library-badges :is(.card-exam,.card-grade) { padding:1px 4px; border:1px solid var(--rule); border-radius:4px; color:var(--muted) }
   .library-badges .card-agency { display:inline-grid; place-items:center; width:18px; height:17px; white-space:nowrap; color:var(--accent); font-size:.65rem }
   .library-badges .card-agency--brand { width:28px; height:26px; margin-inline-end:2px; flex:none; user-select:none; -webkit-user-select:none }
+  .library-badges .card-agency--custom { width:30px; height:26px; overflow:visible }
+  .library-badges .card-agency--custom img { width:29px; height:29px; align-self:center }
   .card-agency--brand img { display:block; width:26px; height:26px; object-fit:contain; pointer-events:none; -webkit-user-drag:none }
   .material-card:is([data-category="경찰"],[data-category="해양경찰"],[data-category="군무원"]) .card-agency { color:light-dark(#38675d,#97bfb6) }
   .material-card[data-category="소방"] .card-agency { color:light-dark(#855333,#d9b49f) }

@@ -48,6 +48,8 @@ try{
       await page.setViewportSize({width,height});
       await page.evaluate(async()=>{await Promise.allSettled(document.querySelector('#app').getAnimations().map(a=>a.finished));await new Promise(requestAnimationFrame)});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(label==='coverage-overview')await page.locator('.theme-coverage').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      if(label==='challenge')await page.locator('.practice-details').evaluate(async el=>Promise.allSettled(el.getAnimations({subtree:true}).map(a=>a.finished)));
       await page.screenshot({path:path.join(dir,label+'-'+name+'.png')});
     }
     await page.setViewportSize(original);
@@ -69,7 +71,11 @@ try{
   await page.getByRole('button',{name:'행정법',exact:true}).click();
   const initial=await card.locator('h3').innerText();await capture('recommendation');
   await root.locator('[data-next-mode]').selectOption('challenge');
-  await root.getByText('현재 범위에 문항별 난도 근거가 확인된 미풀이 시험지가 없습니다.').waitFor();
+  await root.getByText('난도 근거 부족',{exact:true}).waitFor();
+  assert.match(await card.innerText(),/일반 기출 대안/);
+  assert.match(await card.locator('h3').innerText(),/행정법/);
+  await root.locator('[data-weak]').click();
+  assert.equal(await root.locator('[data-next-mode]').inputValue(),'weak');
   await root.locator('[data-next-mode]').selectOption('weak');
   assert.equal(await card.locator('h3').innerText(),initial);
   await page.reload();await header.click();await page.getByRole('button',{name:'행정법',exact:true}).click();
@@ -78,6 +84,10 @@ try{
   assert.equal(await root.getByRole('checkbox',{name:'그 외 시험도 포함'}).isChecked(),false);
   await root.locator('[data-more]').click();
   assert.equal(await root.locator('article').count(),3);
+  assert.equal(await root.locator('[data-jump]').count(),3);
+  await capture('comparison');
+  await root.locator('[data-jump="1"]').click();
+  assert.ok(await root.locator('article[data-pick="1"]').evaluate(el=>el===document.activeElement));
   assert.equal(new Set(await root.locator('article h3').allTextContents()).size,3);
   assert.doesNotMatch(await root.innerText(),/2014 국가직|2027 국가직/);
   assert.ok((await root.locator('article h3').allTextContents()).every(t=>t.includes('행정법')));
@@ -147,6 +157,13 @@ try{
   assert.equal(await plan.locator('[data-book-theme]').evaluate(el=>getComputedStyle(el).color),'rgb(255, 159, 67)');
   assert.match(await plan.innerText(),/재확인 1문항/);
   await capture('diagnosis-action');
+  await page.locator('.score-ledger summary').click();
+  assert.match(await page.locator('.score-ledger').innerText(),/일치 1회/);
+  const coverage=page.locator('#coverage-summary');
+  assert.match(await coverage.innerText(),/학습한 테마 1 \/ 1/);
+  await coverage.locator('button[data-level="review"]').click();
+  assert.equal(await page.locator('#coverage-list .coverage-row').count(),1);
+  await capture('coverage-overview');
   await plan.locator('[data-practice-print]').click();
   await page.locator('#make-proof').click();
   // Save controls appear before the first page finishes rendering. Dismissal
@@ -168,8 +185,16 @@ try{
   await page.locator('#view-back').click();await root.locator('[data-unfocus]').waitFor();
   assert.match(await card.locator('h3').innerText(),/2024/);
   await root.locator('[data-unfocus]').click();await root.locator('[data-more]').waitFor();
+  await root.locator('[data-next-mode]').selectOption('challenge');
+  await root.getByText('개인별 도전',{exact:true}).waitFor();
+  assert.match(await card.locator('h3').innerText(),/2024/);
+  await card.locator('.practice-details summary').click();
+  assert.match(await card.locator('.practice-details').innerText(),/개인 도전/);
+  await capture('challenge');
+  await root.locator('[data-weak]').click();
   await page.locator('#next-back').click();await plan.waitFor();
   assert.equal(await page.locator('[data-period="7일"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#coverage-filter').inputValue(),'review');
   assert.equal(await page.locator('[data-subject="행정법"]').getAttribute('aria-pressed'),'true');
   assert.deepEqual(await snapshot(),graded);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

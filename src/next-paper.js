@@ -1,3 +1,4 @@
+import {challengeSignal,structuralChallenge,themeSimilarity} from './challenge.js';
 import {isPsatVerbal} from './psat-scope.js';
 import {identity,gradeOf} from './exam-identity.js';
 import {materialKind} from './materials.js';
@@ -52,6 +53,7 @@ export function recommendationQuestion(subject,q){
   if(scenario&&new Set(statements.match(/[甲乙丙丁]/gu)).size>=2)challenge='사례 속 여러 당사자의 관계에 개념 적용';
   if(readable&&/사례|사안/u.test(stem)&&/예외|단서/u.test(stem)
     &&String(parts[0]||parts[2]||'').trim().length>=40)challenge='사례에서 원칙과 예외 구별';
+  if(!challenge&&readable)challenge=structuralChallenge(subject,parts[1],statements);
   return {number:q.number,group:q.group||'',content,concepts,challenge};
 }
 
@@ -122,7 +124,11 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
       fields.secondary=row.classificationNeedsReview?[]:row.secondary||[];
     }
     if(row.group)fields.group=row.group;
-    if(row.difficulty)fields.challenge=row.difficulty==='고난도'?'기록한 문항별 고난도 평가':'';
+    if(row.difficulty&&!row.classificationNeedsReview)fields.difficulty=row.difficulty;
+    if(row.text&&!row.visual&&!row.warnings?.length&&row.reviewed){
+      const clue=structuralChallenge(source.subject,row.text.split(/[①②③④⑤]/u,1)[0]);
+      if(clue)fields.challenge=clue;
+    }
     if(Object.keys(fields).length)classify(id,number,fields);
   }
   for(const q of s.questions||[])if(byDoc.get(q.doc)?.subject===source.subject)applyTag(q.doc,q.number,q);
@@ -226,6 +232,9 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(entry.id===scopeKey||completed.has(entry.id)||entry.keys.some(key=>excluded.has(key)))blockedEditions.add(editions.id);
   }
   const years=recommendationYears(originals,d=>index.paperFor(d));
+  const identityOf=d=>booklets.get(d.id)?.id||sitting(d).id;
+  const similarity=themeSimilarity(originals,mapping,identityOf,years,
+    d=>priorityFor(d,index.paperFor(d),dimensions(d),true)?.target);
   const recent=[...practiceHistory.values()].sort((a,b)=>a.age-b.age).slice(0,3);
   const concentrated=recent.length>=2&&recent.every(r=>r.exam===recent[0].exam)?recent[0].exam:'';
   const coachPapers=new Map();
@@ -244,8 +253,8 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(k===scopeKey||completed.has(k)||keys.some(key=>excluded.has(key)))continue;
     const priority=priorityFor(d,index.paperFor(d),scope,expanded);
     if(!priority)continue;
-    let matches=0,strength=0,repeated=0,previouslySeen=0,challengeCount=0,challengeReason='';
-    const labels=new Set(),candidateKeys=new Set(),links=[];
+    let matches=0,strength=0,repeated=0,previouslySeen=0;
+    const labels=new Set(),candidateKeys=new Set(),links=[],challenges=[];
     for(let n=1;n<=d.count;n++){
       const row=mapping(d).get(n),keys=questionKeys(d,n,row);
       if(keys.some(id=>seen.has(id)||candidateKeys.has(id))){previouslySeen++;continue}
@@ -261,23 +270,28 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
         labels.add(hit.label);
         links.push({number:n,...hit});
       }
-      if(row.challenge){challengeCount++;challengeReason||=row.challenge}
+      const signal=challengeSignal(row,linked,n);
+      if(signal)challenges.push(signal);
     }
+    const challengeCount=challenges.length;
     if(previouslySeen===d.count||mode==='challenge'&&!challengeCount)continue;
     if(mode!=='challenge'&&!matches&&(focusKey||!priority.basic&&scope.grade!==sourceGrade))continue;
     const targetMatch=Boolean(priority.goal),challenge=mode==='challenge';
-    const evidence=challenge?challengeCount:strength;
+    const fit=similarity(d);
+    const strongest=challenges.reduce((a,b)=>!a||a.tier<b.tier?b:a,null);
+    const challengeTier=strongest?.tier||0,challengeReason=strongest?.reason||'';
+    const evidence=challenge?challenges.reduce((n,q)=>n+[0,.45,1,1.6][q.tier],0):strength;
     const balance=Boolean(concentrated&&scope.exam!==concentrated&&priority.basic&&['국가직','지방직'].includes(scope.exam));
     const task=coachPapers.get(coachPaperRef(d,index.paperFor(d)));
     const score=(evidence?100:0)+60*evidence/(evidence+Math.max(1,d.count*.2))+
       (partial.has(k)?0:6)+priority.bonus+(challenge?0:Math.min(6,2*repeated))-10*previouslySeen/d.count+
-      (balance?2:0)+(task?5:0);
+      (balance?2:0)+(task?5:0)+(fit?fit.percent*.04:0);
     const status=partial.has(k)?'부분 풀이':'완료 기록 없음';
     const item={d,heldYear:years.get(d.id),id:k,keys,status,matches,repeated,concepts:[...labels].sort(),challengeCount,challengeReason,
-      targetMatch,goal:priority.goal,balance,coachTitle:task?.title||'',score,links,previouslySeen,notes:index.notesFor(d).size};
+      fit,challengeTier,challenges,targetMatch,goal:priority.goal,balance,coachTitle:task?.title||'',score,links,previouslySeen,notes:index.notesFor(d).size};
     const old=best.get(k);if(!old||compare(item,old)<0)best.set(k,item);
   }
-  function compare(a,b){return b.score-a.score||b.notes-a.notes||b.heldYear-a.heldYear||a.d.id.localeCompare(b.d.id)}
+  function compare(a,b){return (mode==='challenge'?b.challengeTier-a.challengeTier:0)||b.score-a.score||b.notes-a.notes||b.heldYear-a.heldYear||a.d.id.localeCompare(b.d.id)}
   const filesShown=new Set();
   return [...best.values()].sort(compare).filter(item=>{
     const hash=item.d.hash;
