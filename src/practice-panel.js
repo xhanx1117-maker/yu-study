@@ -4,16 +4,20 @@ import {practiceAdvice} from './learning-plan.js';
 const tag=t=>t.theme||t.concept;
 const label=t=>tag(t)?t.label:'분류 전 오답';
 const count=n=>n+'문항';
-export function reviewPanel(result,topic){
+export function reviewPanel(result,topic,task){
   const {plan,total}=result;
-  const summary=['다시 확인할 문항 '+plan.active.size+'개','재정답 '+count(plan.recovered)].join(' · ');
+  const summary=['재확인 '+count(plan.active.size),'재정답 '+count(plan.recovered),plan.mastered&&'숙지 표시 '+count(plan.mastered)].filter(Boolean).join(' · ');
   const top='<div class="practice-kicker"><b>먼저 할 일</b><span>'+summary+'</span></div>';
+  const basis='<details class="practice-details"><summary>진단 기준과 ChatGPT 분석</summary>'+
+    '<p>이 기기의 기록을 바탕으로 최근 오답과 반복 실수에 우선순위를 둡니다. 전체 채점이 적으면 과목 평균을 함께 반영합니다. 부분 채점은 정답률에서 뺍니다.</p>'+
+    '<p>선택 기간에 틀린 뒤 다시 맞힌 문항은 복습 대상에서 뺍니다. 숙지 표시는 정답으로 집계하지 않습니다. 아래 순위에는 오답 이력이 그대로 남습니다.</p>'+
+    '<button data-coach>ChatGPT 분석 자료·계획 열기</button></details>';
   if(!topic){
-    const msg=plan.recovered?'기록한 오답을 모두 다시 맞혔어요. 새 시험지에서 확인해 보세요.':
+    const msg=plan.mastered?'숙지로 표시한 오답은 복습 목록에서 뺐어요. 새 문항에서 확인해 보세요.':plan.recovered?'기록한 오답을 모두 다시 맞혔어요. 새 시험지에서 확인해 보세요.':
       total.wrong?'오답과 연결된 원본 문항을 확인해 주세요.':
       total.tested?'이 기간에 남은 오답 기록이 없어요. 새 시험지로 다음 범위를 확인하세요.':
       '종이로 풀고 틀린 번호만 기록해도 복습 순서를 정할 수 있어요. 전체 채점을 마치면 정답률도 반영합니다.';
-    return top+'<p>'+msg+'</p><button data-recommend>다음 시험지 추천</button>';
+    return top+'<p>'+msg+'</p><button data-recommend>다음 시험지 추천</button>'+basis;
   }
   const group=topic.group,first=topic.rows[0],cause=topic.reason;
   const stats=['재확인 '+count(topic.items.length),topic.repeated&&'반복 '+count(topic.repeated),
@@ -21,16 +25,15 @@ export function reviewPanel(result,topic){
     cause&&'기록한 원인 · '+esc(cause[0])+' '+cause[1]+'건'].filter(Boolean);
   const topicLabel=esc(label(topic));
   const firstRow=first?'<button class="practice-source" data-practice-open><span>'+esc(first.doc.title)+'</span><b>'+first.question.number+'번 ›</b></button>':'';
-  return top+'<h2><span>'+esc(topic.subject)+'</span> '+topicLabel+'</h2>'+
+  const isTheme=topic.theme&&!topic.concept&&['행정법','행정학'].includes(topic.subject);
+  return top+'<div class="practice-heading"><h2><span>'+esc(topic.subject)+'</span> <b'+(isTheme?' data-book-theme':'')+'>'+topicLabel+'</b></h2>'+
+    '<button data-practice-detail>근거 보기 ›</button></div>'+
     '<p class="practice-meta">'+stats.join(' · ')+'</p>'+
-    '<p>'+esc(practiceAdvice(topic))+'</p>'+firstRow+
+    '<p>'+esc(practiceAdvice(topic))+'</p>'+
+    (task?'<details class="practice-details"><summary>저장한 복습 계획 · '+esc(task.title)+'</summary><p>'+esc(task.body)+'</p></details>':'')+firstRow+
     '<div class="row practice-actions"><button class="primary" data-recommend>'+(tag(topic)?'이 약점으로 시험지 찾기':'다음 시험지 추천')+'</button>'+
     (topic.rows.length?'<button data-practice-print>오답 '+count(topic.rows.length)+' 출력</button>':'')+
-    '<button data-practice-detail>근거 보기</button></div>'+
-    '<details class="practice-details"><summary>진단 기준과 ChatGPT 분석</summary>'+
-    '<p>이 기기의 기록을 바탕으로 최근 오답과 반복 실수에 우선순위를 둡니다. 전체 채점이 적으면 과목 평균을 함께 반영합니다. 부분 채점은 정답률에서 뺍니다.</p>'+
-    '<p>선택 기간에 틀린 뒤 다시 맞힌 문항은 복습 대상에서 뺍니다. 아래 순위에는 오답 이력이 그대로 남습니다.</p>'+
-    '<button data-coach>ChatGPT 분석 자료·계획 열기</button></details>';
+    '</div>'+basis;
 }
 
 export function paperEvidence(item){

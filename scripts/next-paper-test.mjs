@@ -84,6 +84,8 @@ try{
   await root.locator('[data-swap]').click();
   assert.notEqual(await card.locator('h3').innerText(),initial);
   const marked=await card.locator('h3').innerText();
+  await page.reload();await header.click();await page.getByRole('button',{name:'행정법',exact:true}).click();
+  assert.equal(await card.locator('h3').innerText(),marked);
   await card.getByText('추천 조정',{exact:true}).click();
   await card.locator('[data-solved]').click();
   await root.locator('[data-manager] summary').filter({hasText:'1개'}).waitFor();
@@ -128,7 +130,7 @@ try{
       s.books.push({id:'textbook',subject:'행정법',title:'가상 목차',themes:[{id:'unit',title:'대집행',number:'43'}]});
       const source=s.documents.find(d=>d.id==='paper-0');
       saveGrade(s,source,source.session,[1],{finish:true});
-      s.questions.find(q=>q.doc===source.id).theme='unit';
+      Object.assign(s.questions.find(q=>q.doc===source.id),{theme:'unit',text:'1. Test 0',regions:[{page:1,x:0,y:.03,w:1,h:.4}],reviewed:true});
       s.questions.push({doc:'paper-3',number:1,id:'paper-3#1',regions:[],theme:'unit',secondary:[],status:'미복습',memo:''});
     });
   });
@@ -138,8 +140,12 @@ try{
   await page.locator('[data-period="7일"]').click();
   const plan=page.locator('#diag-plan');
   await plan.getByText(/43 대집행/).waitFor();
+  assert.equal(await plan.locator('[data-book-theme]').evaluate(el=>getComputedStyle(el).color),'rgb(255, 159, 67)');
   assert.match(await plan.innerText(),/재확인 1문항/);
   await capture('diagnosis-action');
+  await plan.locator('[data-practice-print]').click();
+  await page.locator('#make-proof').click();await page.locator('#pdfsave').waitFor();
+  await page.locator('dialog form button').click();
   await plan.locator('[data-recommend]').click();
   await root.locator('[data-unfocus]').waitFor();
   assert.match(await card.locator('h3').innerText(),/2024/);

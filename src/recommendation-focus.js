@@ -7,7 +7,11 @@ import {compact,gradeOf} from './exam-identity.js';
 // Share a read-only analysis only during one visit to the recommendations page.
 export function recommendationData(s,index){
   const data=diagnosisIndex(s,notebookIndex(s),index);
-  return (subject,now,range)=>data.select(subject,...(range||rangeFor('30일',studyDay(now)))).plan;
+  return (subject,now,range)=>{
+    if(range)return data.select(subject,...range).plan;
+    const day=studyDay(now);
+    return data.select(subject,...rangeFor('90일',day),rangeFor('30일',day)[0]).plan;
+  };
 }
 
 export const comparable=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/[\s‐‑–—―－-]+/gu,'');
@@ -20,19 +24,26 @@ export function matchTopics(plan,subject,focusKey){
     if(t.subject!==subject||focusKey&&t.key!==focusKey)continue;
     if(t.theme&&!themes.has(t.theme))themes.set(t.theme,t);
     const name=comparable(t.concept);
-    if(name&&!concepts.has(name))concepts.set(name,t);
+    if(name){
+      if(!concepts.has(name))concepts.set(name,new Map());
+      const byTheme=concepts.get(name);
+      if(!byTheme.has(t.theme))byTheme.set(t.theme,t);
+    }
   }
   return row=>{
     let best;
     function consider(t,kind,weight){
       if(!t)return;
       const strength=weight*(1+Math.min(2,t.score));
-      if(!best||best.strength<strength)best={label:kind==='세부 개념'?t.label:t.group.unit.themeTitle,
+      if(!best||best.strength<strength)best={label:kind==='세부 개념'||kind==='발문 단서'?t.label:t.group.unit.themeTitle,
         kind,strength,repeated:Boolean(t.repeated),pending:t.items.length};
     }
     for(const label of row.concepts){
-      const t=concepts.get(comparable(label));
-      if(t&&(!row.theme||!t.theme||row.theme===t.theme))consider(t,'세부 개념',1.25);
+      const name=comparable(label),byTheme=concepts.get(name);
+      if(!byTheme)continue;
+      const t=byTheme.get(row.theme)||byTheme.get('')||(!row.theme&&byTheme.size===1&&byTheme.values().next().value);
+      if(comparable(row.tagConcept)===name)consider(t,'세부 개념',1.25);
+      else consider(t,'발문 단서',.35);
     }
     consider(themes.get(row.theme),'주 테마',1);
     for(const id of row.secondary||[])consider(themes.get(id),'보조 테마',.4);

@@ -3,7 +3,7 @@
 const dayMs=86400000;
 const byUrgency=(a,b)=>b.score-a.score||b.last.localeCompare(a.last)||a.key.localeCompare(b.key);
 
-export function learningPlan(result,events,start,stop){
+export function learningPlan(result,events,start,stop,recentFrom){
   const {subject,to,groups,subjects}=result;
   const byGroup=new Map(groups.map(g=>[g.unit.key,g]));
   const questions=new Map();
@@ -13,7 +13,7 @@ export function learningPlan(result,events,start,stop){
     if(e.kind==='wrong'){
       const old=questions.get(e.key);
       questions.set(e.key,{key:e.key,id:e.id,group:byGroup.get(e.groups.at(-1).key),last:e.day,
-        time:e.time,reason:e.reason,misses:(old?.misses||0)+1,repeat:e.repeat,recovered:false,retryMiss:false});
+        time:e.time,reason:e.reason,misses:(old?.misses||0)+1,repeat:recentFrom?Boolean(old):e.repeat,recovered:false,retryMiss:false});
       continue;
     }
     const q=questions.get(e.key);
@@ -27,10 +27,12 @@ export function learningPlan(result,events,start,stop){
   }
 
   const active=new Map(),topics=new Map();
-  let recovered=0;
+  let recovered=0,mastered=0;
   for(const q of questions.values()){
+    if(recentFrom&&q.last<recentFrom&&!q.repeat&&!q.retryMiss)continue;
     if(q.recovered){recovered++;continue}
     const g=q.group,u=g.unit;
+    if(g.rows.get(q.id)?.question.status==='숙지 완료'&&!q.retryMiss){mastered++;continue}
     const age=Math.max(0,(Date.parse(to)-Date.parse(q.last))/dayMs);
     const retry=q.repeat||q.retryMiss;
     q.score=(1+Number(retry)+.25*Math.min(2,q.misses-1))*Math.pow(.5,age/30);
@@ -59,7 +61,7 @@ export function learningPlan(result,events,start,stop){
   // An unclassified bucket can contain unrelated issues. It can generate a
   // review list but cannot establish a common weakness.
   const focus=ranked.find(t=>t.theme||t.concept)||ranked[0];
-  return {ranked,focus,active,recovered,from:result.from,to};
+  return {ranked,focus,active,recovered,mastered,from:result.from,to};
 }
 
 const suggestions={

@@ -87,6 +87,23 @@ test('official theme tags work with no explanations; different catalog IDs and m
   assert.deepEqual(rank(s,{focusKey:analyze(s).plan.focus.key}),[]);
 });
 
+test('a stem clue is weaker than a recorded concept, and an uncertain tag alone proves nothing',()=>{
+  const s=sample();
+  const tag='계고의 효력';
+  s.questions.find(q=>q.id==='old#1').concept=tag;
+  s.questions.find(q=>q.id==='secondary#2').concept=tag;
+  Object.assign(s.questions.find(q=>q.id==='blank#1'),{concept:tag,classificationNeedsReview:true});
+  const profiles=new Map([['main',[{number:1,concepts:[tag]}]]]);
+  const list=rank(s,{focusKey:analyze(s).plan.focus.key,profiles});
+  assert.equal(list.length,2);
+  const concept=list.find(row=>row.d.id==='secondary').links.find(hit=>hit.number===2);
+  const clue=list.find(row=>row.d.id==='main').links.find(hit=>hit.number===1);
+  assert.equal(concept.kind,'세부 개념');
+  assert.equal(clue.kind,'발문 단서');
+  assert.equal(clue.label,tag);
+  assert.ok(concept.strength>clue.strength);
+});
+
 test('upcoming primary and secondary targets rotate by date; hidden, cleanup and solved editions stay out',()=>{
   const s=sample();
   s.events=[];s.sessions=[];
@@ -112,4 +129,49 @@ test('no cross-subject inferences or invented success with scarce evidence',()=>
   assert.equal(r.focus.group.tested,0);
   assert.equal(analyze(s).plan.focus,undefined);
   assert.ok(rank(s).every(row=>row.matches===0));
+});
+
+test('ordinary misses expire after 30 days but unresolved repeats remain eligible for 90 days',()=>{
+  const s=sample();
+  s.events.forEach(e=>e.date=e.session==='a'?'2026-09-14':'2026-10-31');
+  s.sessions[1].grading.updated='2026-10-31';
+  const profile=()=>recommendationData(s,index)('행정법',now);
+  assert.equal(profile().active.size,1);
+  assert.equal(profile().focus.repeated,1);
+  assert.ok(rank(s)[0].matches);
+  s.events[0].date='2026-09-13';
+  assert.equal(profile().active.size,0);
+  assert.equal(rank(s)[0].matches,0);
+  s.events[1].date='2026-11-13';
+  assert.equal(profile().active.size,1);
+  s.questions[0].status='숙지 완료';
+  const mastered=profile();
+  assert.equal(mastered.active.size,0);
+  assert.equal(mastered.recovered,0);
+  assert.equal(mastered.mastered,1);
+});
+
+test('variety and pending coach tasks adjust only eligible original papers, without changing the grade',()=>{
+  const s=sample();
+  s.documents=[paper('a',2026),paper('b',2025),paper('c',2024),paper('d',2023,{exam:'지방직',title:'2023 지방직 9급 행정법'})];
+  s.sessions=['a','b'].map(doc=>({doc,id:doc,solvedAt:day,grading:{total:3,confirmed:true,wrong:[],updated:day}}));
+  s.questions=[];s.events=[];
+  const suggestions=rank(s);
+  assert.equal(suggestions[0].d.id,'d');
+  assert.equal(suggestions[0].balance,true);
+  s.studyNotes=['a','c'].map(hash=>({title:'실전 점검',kind:'reviewPlan',coach:{type:'paper',day,
+    paperRef:JSON.stringify([hash,'행정법',hash==='a'?2026:2024,'국가직','',3])}}));
+  assert.deepEqual(rank(s).map(row=>row.d.id),['c','d']);
+  s.studyNotes[1].coach.completedAt=now.toISOString();
+  assert.equal(rank(s)[0].d.id,'d');
+  assert.equal(analyze(s).accuracy,100);
+});
+
+test('diagnosis handed to recommendations keeps the exact selected period and no automatic switch of topic',()=>{
+  const s=sample();
+  const specific=recommendationData(s,index)('행정법',now,['2026-12-10','2026-12-10']);
+  const choice=rank(s,{plan:specific,focusKey:specific.focus.key});
+  assert.deepEqual(choice.map(x=>x.d.id),['main','secondary']);
+  const absent=analyze(s).plan.ranked.find(t=>t.theme==='t1');
+  assert.deepEqual(rank(s,{focusKey:absent.key}),[]);
 });

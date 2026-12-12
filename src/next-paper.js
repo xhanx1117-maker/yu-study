@@ -3,6 +3,7 @@ import {identity,gradeOf} from './exam-identity.js';
 import {materialKind} from './materials.js';
 import {recommendationYears} from './recommendation-years.js';
 import {studyDay} from './study-events.js';
+import {coachPaperRef,dueCoachTasks} from './study-coach.js';
 import {comparable,matchTopics,recommendationData,examPriority} from './recommendation-focus.js';
 
 function dimensions(d){
@@ -112,8 +113,10 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
   for(const [id,rows] of profiles)for(const row of rows)classify(id,row.number,row);
   function applyTag(id,number,row){
     const fields={};
-    const concept=row.concept?.trim();
-    if(concept&&concept!==row.theme&&concept!==source.subject&&concept!=='미분류'&&!broadTopics.has(comparable(concept)))fields.concepts=[concept];
+    const concept=!row.classificationNeedsReview&&row.concept?.trim();
+    if(concept&&concept!==row.theme&&concept!==source.subject&&concept!=='미분류'&&!broadTopics.has(comparable(concept))){
+      fields.concepts=[concept];fields.tagConcept=concept;
+    }
     if(row.theme||row.secondary?.length||row.editVersions?.theme||row.editVersions?.secondary||row.classificationNeedsReview){
       fields.theme=row.classificationNeedsReview?'':row.theme||'';
       fields.secondary=row.classificationNeedsReview?[]:row.secondary||[];
@@ -146,8 +149,9 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const rows=new Map(bankRows);
     if(bank!==d.id)for(const [n,row] of classified.get(d.id)||[]){
       const shared=bankRows?.get(n);
-      const replaced=row.theme!==undefined&&row.theme!==shared?.theme;
-      rows.set(n,{...shared,...row,concepts:replaced?row.concepts:[...new Set([...(shared?.concepts||[]),...row.concepts])]});
+      const replaced=row.theme!==undefined&&(row.theme!==shared?.theme||!row.theme);
+      rows.set(n,{...shared,...row,tagConcept:row.tagConcept||(!replaced&&shared?.tagConcept),
+        concepts:replaced?row.concepts:[...new Set([...(shared?.concepts||[]),...row.concepts])]});
     }
     mapped.set(d.id,rows);return rows;
   }
@@ -157,7 +161,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(row?.content)keys.push('text:'+row.content);
     return keys;
   }
-  const partial=new Set(),events=new Map(),wrongCounts=new Map();
+  const partial=new Set(),events=new Map(),wrongCounts=new Map(),practiceHistory=new Map();
   for(const e of s.events||[]){
     if(!events.has(e.session))events.set(e.session,new Map());
     events.get(e.session).set(e.number,e);
@@ -172,6 +176,10 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
       else if(a.grading?.wrong?.length||Object.keys(a.grading?.details||{}).length||marks?.size)partial.add(k);
     }
     const age=day-dayNumber(a.solvedAt||a.grading?.updated||a.date);
+    if(complete&&a.kind!=='worksheet'&&!d.deleted&&age>=0&&age<30&&age<(practiceHistory.get(k)?.age??Infinity)){
+      const scope=dimensions(d);
+      if(scope.grade==='9급'&&['국가직','지방직'].includes(scope.exam))practiceHistory.set(k,{age,exam:scope.exam});
+    }
     const misses=new Set(a.grading?.wrong||marks?.keys()||[]),details=a.grading?.details||{};
     const answered=complete&&a.kind!=='worksheet'?Array.from({length:d.count},(_,i)=>i+1)
       :new Set([...misses,...Object.keys(details).filter(n=>details[n]?.state==='정답').map(Number)]);
@@ -218,6 +226,12 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(entry.id===scopeKey||completed.has(entry.id)||entry.keys.some(key=>excluded.has(key)))blockedEditions.add(editions.id);
   }
   const years=recommendationYears(originals,d=>index.paperFor(d));
+  const recent=[...practiceHistory.values()].sort((a,b)=>a.age-b.age).slice(0,3);
+  const concentrated=recent.length>=2&&recent.every(r=>r.exam===recent[0].exam)?recent[0].exam:'';
+  const coachPapers=new Map();
+  for(const n of dueCoachTasks(s,studyDay(now))){
+    if(n.coach.type==='paper'&&!coachPapers.has(n.coach.paperRef))coachPapers.set(n.coach.paperRef,n);
+  }
   const best=new Map();
   for(const d of originals){
     const editions=booklets.get(d.id);
@@ -253,11 +267,14 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(mode!=='challenge'&&!matches&&(focusKey||!priority.basic&&scope.grade!==sourceGrade))continue;
     const targetMatch=Boolean(priority.goal),challenge=mode==='challenge';
     const evidence=challenge?challengeCount:strength;
+    const balance=Boolean(concentrated&&scope.exam!==concentrated&&priority.basic&&['국가직','지방직'].includes(scope.exam));
+    const task=coachPapers.get(coachPaperRef(d,index.paperFor(d)));
     const score=(evidence?100:0)+60*evidence/(evidence+Math.max(1,d.count*.2))+
-      (partial.has(k)?0:6)+priority.bonus+(challenge?0:Math.min(6,2*repeated))-10*previouslySeen/d.count;
+      (partial.has(k)?0:6)+priority.bonus+(challenge?0:Math.min(6,2*repeated))-10*previouslySeen/d.count+
+      (balance?2:0)+(task?5:0);
     const status=partial.has(k)?'부분 풀이':'완료 기록 없음';
     const item={d,heldYear:years.get(d.id),id:k,keys,status,matches,repeated,concepts:[...labels].sort(),challengeCount,challengeReason,
-      targetMatch,goal:priority.goal,score,links,previouslySeen,notes:index.notesFor(d).size};
+      targetMatch,goal:priority.goal,balance,coachTitle:task?.title||'',score,links,previouslySeen,notes:index.notesFor(d).size};
     const old=best.get(k);if(!old||compare(item,old)<0)best.set(k,item);
   }
   function compare(a,b){return b.score-a.score||b.notes-a.notes||b.heldYear-a.heldYear||a.d.id.localeCompare(b.d.id)}

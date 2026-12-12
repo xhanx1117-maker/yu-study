@@ -386,6 +386,9 @@
     overflow-wrap:anywhere;word-break:keep-all;container-type:inline-size
   }
   .practice-panel :is(h2,h3){font-size:var(--type-section);margin:.42rem 0 .25rem;line-height:1.4}
+  .practice-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+  .practice-heading h2 b{font-weight:var(--weight-heading)}
+  .practice-panel [data-practice-detail]{color:var(--accent);padding:0 .2rem;white-space:nowrap;background:none;border:0}
   .practice-panel h2 span{font-weight:500;margin-right:.25rem;color:var(--muted);font-size:var(--type-body)}
   .practice-panel p{margin:.38rem 0;line-height:1.55}
   .practice-panel .practice-meta,.practice-kicker,.practice-scope,.practice-details p{
@@ -396,7 +399,17 @@
   }
   .practice-kicker b,.practice-source b{color:var(--accent);font-weight:var(--weight-heading)}
   .practice-scope{background:var(--soft);padding:.5rem .75rem;border-radius:.6rem;overflow-wrap:anywhere}
-  .practice-scope b{color:var(--ink)}
+  .practice-scope>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .7rem;flex:1;min-width:0}
+  .practice-scope b{color:var(--ink);font-weight:var(--weight-heading)}
+  .practice-scope button{padding:0 .45rem;background:none;border-color:transparent;color:var(--accent)}
+  .practice-options{display:flex;gap:.3rem .9rem;flex-wrap:wrap;align-items:center;margin:.55rem 0}
+  .practice-options h3,.practice-options label{margin:0}
+  .practice-options h3{font-size:var(--type-body)}
+  .practice-options small{font-weight:400;font-size:var(--type-control);color:var(--muted)}
+  .practice-options>div{margin-inline-end:auto;flex:1 1 16rem}
+  .practice-options label{display:inline-flex;align-items:center;gap:.3rem;font-size:var(--type-control);min-height:44px}
+  .practice-options select{width:auto;min-height:44px}
+  .practice-options input[type=checkbox]{margin:0}
   button.practice-source{width:100%;margin-top:.6rem;padding:.32rem .7rem;text-align:left;border-color:transparent;background:var(--soft)}
   .practice-source span{min-width:0;flex:1}.practice-source b{white-space:nowrap}
   .practice-panel .practice-actions{justify-content:flex-start;margin:.6rem 0;gap:.35rem;flex-wrap:wrap}

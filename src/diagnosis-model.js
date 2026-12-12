@@ -161,8 +161,8 @@ export function diagnosisIndex(s,notebook,resources){
   const orderedUnits=[...units.values()].sort((a,b)=>subjectOrder.get(a.subject)-subjectOrder.get(b.subject)||
     (bookOrder.get(a.theme)??1e9)-(bookOrder.get(b.theme)??1e9)||Number(Boolean(a.concept))-Number(Boolean(b.concept)));
   const cache=new Map();
-  function select(subject='',from='',to=studyDay(new Date())){
-    const cacheKey=JSON.stringify([subject,from,to]);if(cache.has(cacheKey))return cache.get(cacheKey);
+  function select(subject='',from='',to=studyDay(new Date()),recentFrom=''){
+    const cacheKey=JSON.stringify([subject,from,to,recentFrom]);if(cache.has(cacheKey))return cache.get(cacheKey);
     const stats=new Map(),subjects=new Map(),days=new Map(),total=metrics(),evidence=new Map();
     const items=orderedUnits.filter(u=>!subject||u.subject===subject);
     for(const u of items){
@@ -193,7 +193,7 @@ export function diagnosisIndex(s,notebook,resources){
     }
     const result={subject,from,to,total,subjects,days,groups:[...stats.values()],evidence:[...evidence.values()],accuracy:ratio(total.correct,total.tested)};
     let plan;
-    Object.defineProperty(result,'plan',{get:()=>plan??=learningPlan(result,events,start,stop)});
+    Object.defineProperty(result,'plan',{get:()=>plan??=learningPlan(result,events,start,stop,recentFrom)});
     cache.set(cacheKey,result);if(cache.size>12)cache.delete(cache.keys().next().value);
     return result;
   }

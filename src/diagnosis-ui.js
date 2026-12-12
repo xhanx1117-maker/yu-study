@@ -1,3 +1,4 @@
+import {dueCoachTasks} from './study-coach.js';
 import {reviewPanel} from './practice-panel.js';
 import {icon} from './interface.js';
 import {esc,guard} from './ui.js';
@@ -57,6 +58,7 @@ function rowValue(g,mode){
 export async function mountDiagnosis(app,s,index,hooks){
   const resources=await resourcesFor(s);if(!hooks.active())return;
   const data=diagnosisIndex(s,index,resources),today=studyDay(new Date());
+  const tasks=dueCoachTasks(s,today).filter(t=>t.coach.type==='weakness'||t.coach.type==='review');
   const attempts=new Map(s.sessions.map(a=>[a.id,a]));
   const notes=(s.studyNotes||[]).filter(n=>n.kind==='diagnosis'&&!n.hiddenAt).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
   const restored=hooks.restore||{};
@@ -82,7 +84,9 @@ export async function mountDiagnosis(app,s,index,hooks){
   }
   function drawPlan(){
     const area=el('diag-plan'),t=result.plan.focus;
-    area.innerHTML=reviewPanel(result,t);
+    const ids=new Set(t?.items.map(q=>q.id));
+    const related=tasks.find(n=>n.questionIds.some(id=>ids.has(id)));
+    area.innerHTML=reviewPanel(result,t,related);
     area.onclick=guard(async e=>{
       const b=e.target.closest('button');if(!b)return;
       if(b.hasAttribute('data-recommend'))return recommend(t);
