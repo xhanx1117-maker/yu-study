@@ -1,0 +1,44 @@
+import {isCourtExam} from './library-labels.js';
+import {recentOutputs} from './output-log.js';
+
+// Filter the Home shortcuts only. Hidden records must remain in history,
+// grading, backups and the library's hidden-items view.
+export function homeSources(s,views=[],clearedThrough=''){
+  const papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
+  const blocked=new Set((s.libraryCards||[]).filter(c=>c.deleted||c.libraryHidden||c.excluded).map(c=>c.id));
+  const visiblePapers=new Set();
+  const docs=s.documents.filter(d=>{
+    if(d.deleted||d.libraryHidden||isCourtExam(d,papers.get(d.officialPaperId))){
+      blocked.add(d.id);
+      if(d.officialPaperId)blocked.add(d.officialPaperId);
+      return false;
+    }
+    if(d.officialPaperId)visiblePapers.add(d.officialPaperId);
+    return true;
+  });
+  // Another valid copy can share the catalogue ID with a trashed PDF.
+  for(const id of visiblePapers)blocked.delete(id);
+  const allowedViews=(views||[]).filter(v=>!blocked.has(v.id)&&!blocked.has(v.anchor));
+  const outputs=recentOutputs((s.outputLog||[]).filter(e=>
+    !e.questions?.some(q=>blocked.has(q.replace(/(?:#|-Q)\d+$/u,'')))),clearedThrough);
+  return {docs,views:allowedViews,outputs};
+}
+
+// A mixed worksheet uses printed positions, not original question numbers.
+export function worksheetHistory(sheet,docs){
+  const positions=sheet.refs.map(r=>docs.get(r.doc)?.subject),totals=new Map();
+  for(const sub of positions)totals.set(sub,(totals.get(sub)||0)+1);
+  const subjects=[...totals.keys()];
+  return sheet.attempts.map(a=>{
+    const score=(n,misses)=>a.confirmed?(n-misses)+' / '+n:'부분 채점 · 오답 '+misses+'개';
+    const scores=new Map();
+    if(subjects.length>1){
+      const wrong=new Map();
+      for(const n of a.wrong){
+        const sub=positions[n-1];wrong.set(sub,(wrong.get(sub)||0)+1);
+      }
+      for(const [sub,total] of totals)scores.set(sub,score(total,wrong.get(sub)||0));
+    }
+    return {date:a.updated,subjects,title:sheet.title,score:score(positions.length,a.wrong.length),scores};
+  });
+}

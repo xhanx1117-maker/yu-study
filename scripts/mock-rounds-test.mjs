@@ -60,3 +60,6 @@ try{
   await browser.close();await new Promise(ok=>server.close(ok));
   if(path.dirname(dir)===temp&&path.basename(dir).startsWith('yu-round-'))await rm(dir,{recursive:true,force:true,maxRetries:3,retryDelay:150});
 }
+
+// Verify the combined paper and its saved grading in the same browser engine.
+await import('./mock-session-test.mjs');

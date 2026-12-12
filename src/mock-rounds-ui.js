@@ -3,6 +3,7 @@ import {state,get,hash,entries} from './db.js';
 import {esc,guard,modal} from './ui.js';
 import {resourcesFor} from './resource-store.js';
 import {materialIndex} from './materials.js';
+import {roundOutcome} from './mock-session.js';
 import {storedRounds} from './mock-rounds.js';
 import {subjects,themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
@@ -127,17 +128,29 @@ export function roundShelf(box,openReader){
       else if(e.target.matches('[data-level]'))selectedLevel=e.target.value;else return;list()};
     box.onclick=guard(e=>{const b=e.target.closest('[data-round]');if(b)detail(visible[Number(b.dataset.round)])});
   }
+  function report(round){
+    const result=roundOutcome(round);
+    if(!result)return '';
+    const {score,first,subjects,attempt,wrong}=result;
+    const title=score===null?'오답만 저장 · '+wrong.length+'문항':(first!==null?'첫 채점 '+first+'점 → ':'')+score+'점';
+    return '<section class="exam-report"><div class="exam-heading"><h3>'+attempt+'회차 채점</h3><strong>'+title+'</strong></div>'+
+      '<div class="exam-results">'+subjects.map(s=>'<div><strong>'+esc(s.subject)+'</strong><b>'+
+        (score===null?'오답 '+s.wrong.length+'개':(s.total-s.wrong.length)+' / '+s.total+' 정답')+'</b></div>').join('')+'</div>'+
+      (wrong.length?'<p class="sub">틀린 번호를 누르면 해당 문항을 다시 볼 수 있어요.</p><div class="row">'+
+        wrong.map(n=>'<button data-miss="'+n+'">'+n+'번</button>').join('')+'</div>':'')+'</section>';
+  }
   function detail(round){
     activeId=round.id;generation++;
     const topicNames=[...new Set(round.rows.flatMap(row=>row.themeIds).map(id=>themeMap.get(id)?.title).filter(Boolean))];
     box.innerHTML='<button data-list>‹ 회차 목록</button><section class="round-detail"><h2>'+esc(round.title)+'</h2><p>'+
       esc([round.kind,round.subjects.join(' · '),round.round,round.volume?round.volume+'권':'',round.count===null?'문항 수 미확인':round.count+'문항',round.created?studyDay(round.created):''].filter(Boolean).join(' · '))+
       '</p>'+(round.target?'<p>대상 시험 · '+esc(round.target)+'</p>':'')+
-      (round.sources.length?'<p>수록 시험 · '+esc(round.sources.join(', '))+'</p>':'')+
-      (topicNames.length?'<p>교재 테마 · '+esc(topicNames.join(', '))+'</p>':'')+
+      (round.sources.length||topicNames.length?'<details class="round-references"><summary>출제 범위와 교재 테마</summary>'+
+        (round.sources.length?'<p>수록 시험 · '+esc(round.sources.join(', '))+'</p>':'')+
+        (topicNames.length?'<p>교재 테마 · '+esc(topicNames.join(', '))+'</p>':'')+'</details>':'')+
       (round.count?'<p>문항 해설 '+round.explanations+'/'+round.count+(round.rated?' · 난도 평가 '+round.rated+'/'+round.count+(round.level?' ('+esc(round.level)+')':''):'')+'</p>':'')+
       '<div class="row"><button data-paper>시험지 열람·인쇄</button><button data-grade>채점·오답 기록</button></div>'+
-      (round.rows.length?'<label>문항 미리보기 <select data-number>'+round.rows.map((_,i)=>'<option value="'+i+'">'+(i+1)+'번</option>').join('')+'</select></label><div data-question aria-live="polite"></div>':'')+'</section>';
+      report(round)+(round.rows.length?'<label>문항 미리보기 <select data-number>'+round.rows.map((_,i)=>'<option value="'+i+'">'+(i+1)+'번</option>').join('')+'</select></label><div data-question aria-live="polite"></div>':'')+'</section>';
     const slice=box.querySelector('[data-question]'),number=box.querySelector('[data-number]');
     async function showNumber(){
       const turn=++generation,row=round.rows[Number(number.value)],d=row.source,n=row.ref.number;
@@ -153,7 +166,7 @@ export function roundShelf(box,openReader){
       const explanations=notes.map(note=>{
         const v=explanationView(note);
         return '<h4>'+esc(v.title)+'</h4>'+(v.body?'<p>'+esc(v.body)+'</p>':'')+v.options.map(o=>'<p>'+o.number+'번 '+esc(o.ox)+' · '+esc(o.reason)+'</p>').join('');
-      }).join('')+(generated?'<p>'+esc(generated.solution)+'</p>'+generated.optionReasons.map((r,i)=>'<p>'+(i+1)+'번 · '+esc(r)+'</p>').join(''):'');
+      }).join('')+(!notes.length&&row.question?.solution?.text?.trim()?'<p>'+esc(row.question.solution.text)+'</p>':'')+(generated?'<p>'+esc(generated.solution)+'</p>'+generated.optionReasons.map((r,i)=>'<p>'+(i+1)+'번 · '+esc(r)+'</p>').join(''):'');
       slice.innerHTML='<p class="quiet">'+esc(d.title)+' · 원문 '+n+'번</p><p class="round-stem">'+esc(prompt)+'</p>'+
         (choices.length?'<ol>'+choices.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ol>':'')+
         '<details class="round-explanation"><summary>정답·해설</summary><p>'+esc([answerHeading(key?.status),key?.answer].filter(Boolean).join(' · ')||'정답 미확인')+'</p>'+
@@ -164,6 +177,12 @@ export function roundShelf(box,openReader){
     box.onclick=guard(async e=>{
       const b=e.target.closest('button');if(!b)return;
       if(b.hasAttribute('data-list'))return list();
+      if(b.hasAttribute('data-miss')&&number){
+        number.value=String(Number(b.dataset.miss)-1);
+        await showNumber();
+        if(available()){number.focus({preventScroll:true});number.scrollIntoView({block:'center'})}
+        return;
+      }
       if(b.hasAttribute('data-paper'))return round.sheet?sheetPreview(round):openReader(round.doc.id);
       if(b.hasAttribute('data-grade')){
         if(round.doc)return openReader(round.doc.id);
@@ -179,5 +198,5 @@ export function roundShelf(box,openReader){
     });
     if(slice)guard(showNumber)();
   }
-  return {refresh,hide(){generation++}};
+  return {refresh,reset(){selectedSubject='';selectedLevel='';activeId=''},hide(){generation++}};
 }

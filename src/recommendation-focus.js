@@ -18,7 +18,22 @@ export const comparable=text=>String(text||'').normalize('NFKC').toLowerCase().r
 
 // Arrange evidence by the actual catalog ID. A number such as "43" or a
 // display title alone is never enough to transfer a tag across textbooks.
-export function matchTopics(plan,subject,focusKey){
+export function reviewTargets(plan,subject,focusKey){
+  const groups=new Map();
+  for(const topic of plan?.ranked||[]){
+    if(topic.subject!==subject||focusKey&&topic.key!==focusKey||!topic.theme&&!topic.concept)continue;
+    const key=topic.theme||topic.key;
+    const target=groups.get(key)||{key,label:topic.theme?topic.group.unit.themeTitle:topic.label,count:0,repeat:0,score:0};
+    target.count+=topic.items.length;
+    target.repeat+=topic.repeated;
+    target.score+=topic.score;
+    target.urgent=Boolean(target.repeat||target.count>=2);
+    groups.set(key,target);
+  }
+  return groups;
+}
+
+export function matchTopics(plan,subject,focusKey,targets=reviewTargets(plan,subject,focusKey)){
   const themes=new Map(),concepts=new Map();
   for(const t of plan?.ranked||[]){
     if(t.subject!==subject||focusKey&&t.key!==focusKey)continue;
@@ -34,9 +49,13 @@ export function matchTopics(plan,subject,focusKey){
     let best;
     function consider(t,kind,weight){
       if(!t)return;
-      const strength=weight*(1+Math.min(2,t.score));
-      if(!best||best.strength<strength)best={label:kind==='세부 개념'||kind==='발문 단서'?t.label:t.group.unit.themeTitle,
-        kind,strength,repeated:Boolean(t.repeated),pending:t.items.length};
+      const target=targets.get(t.theme||t.key),primary=kind==='주 테마';
+      const direct=primary||kind==='세부 개념';
+      const strength=weight*(1+Math.min(2,primary?target.score:t.score));
+      if(!best||Number(direct)>Number(best.direct)||direct===best.direct&&best.strength<strength)
+        best={label:primary||kind==='보조 테마'?t.group.unit.themeTitle:t.label,
+          key:target.key,urgent:direct&&target.urgent,direct,kind,strength,
+          repeated:Boolean(primary?target.repeat:t.repeated),pending:primary?target.count:t.items.length};
     }
     for(const label of row.concepts){
       const name=comparable(label),byTheme=concepts.get(name);

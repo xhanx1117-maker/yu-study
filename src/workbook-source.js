@@ -189,7 +189,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   for(const [i,row] of unique.entries()){
     const {question:q,doc}=row,t=themeFor(row), seq=i+1;
     if(!q.regions?.length)throw Error(doc.title+' '+q.number+'번의 영역을 지정하거나 미지정 문항 제외를 선택하세요.');
-    const labels=labelsFor(row,options,seq,t);
+    const labels=filters.blindMock?[{role:'source',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
     if(options.sections&&(t?.id||'none')!==lastTheme){
       labels.unshift({role:'section',text:t?[t.number,t.title].filter(Boolean).join(' '):'테마 미분류'});lastTheme=t?.id||'none';
     }

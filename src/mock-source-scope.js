@@ -10,7 +10,7 @@ const other=/^(?:(?:제\d{1,3}기)?(?:소방(?:간부|공무원|직|청)?|(?:국
 const special2017=/^(?:근로감독및산업안전분야국가공무원7급공개경쟁채용시험|생활안전분야9급공개경쟁채용시험)$/u;
 const labels=s=>[s.exam,s.sourceExam].map(compact);
 const notAllowed=s=>{
-  if(isPsatVerbal(s))return true;
+  if(isPsatVerbal(s)||[s.exam,s.sourceExam,s.title,s.filename].some(v=>/PSAT|피셋/iu.test(compact(v))))return true;
   // A legacy PDF name can expose a gosi even when the stored family is generic.
   const names=[s.filename,s.title].map(v=>compact(v).replace(/^(?:19|20)\d{2}(?:년|년도)?/u,''));
   return [s.exam,s.sourceExam,s.grade].map(compact).some(v=>excludedExam.test(v))||

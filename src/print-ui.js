@@ -18,11 +18,12 @@ function select(id,values,current){
   return '<select id="'+id+'">'+Object.entries(values).map(([key,name])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+name+'</option>').join('')+'</select>';
 }
 
-export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,wrongPeriods=false,resources,keepOnOutput=false}={}){
+export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,wrongPeriods=false,resources,keepOnOutput=false,blindMock=false}={}){
   const excluded=rows.filter(row=>materialKind(row.doc)!=='문제지').length;
   rows=rows.filter(row=>materialKind(row.doc)==='문제지');
   if(!rows.length)return notice(excluded?'현재 선택에는 순수 문제지 문항이 없습니다.':'출력할 문항이 없습니다.');
-  const fixed=Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
+  const fixed=blindMock||Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
+  const hiddenHints=blindMock?{theme:false,bookPage:false,memo:false,count:false,source:false,number:false}:{};
   if(fixed)Object.assign(opts,{mode:'two',orientation:'portrait',order:'current',divider:true,number:true,source:true,memo:false,serial:true,sections:false,answers:false});
   const tags=new Map((archive.bankTags||[]).map(t=>[t.id,t]));
   const crops=new Map(rows.map(row=>{
@@ -42,11 +43,12 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     '<div id="print-date-fields" hidden><div class="print-grid"><label>시작일<input type="date" id="print-start" value="'+esc(filters.start||today)+'"></label><label>종료일<input type="date" id="print-end" value="'+esc(filters.end||today)+'"></label></div></div>':'';
   const section=modal('<h2>시험지형 PDF 출력</h2><p><strong>'+esc(title)+'</strong> · A4</p>'+periodControls+
     '<p id="print-count" role="status"></p>'+
+    (blindMock?'<p class="sub">실전용으로 출력합니다. 교재 테마, 출처, 메모와 정답은 추가하지 않습니다. 출력된 연속 번호로 채점하세요.</p>':'')+
     (excluded?'<small>정답·해설 등 다른 자료의 기존 오답 '+excluded+'문항은 본문에서 제외했습니다.</small>':'')+
     '<div class="print-grid"><label>레이아웃'+select('print-mode',fixed?Object.fromEntries(Object.entries(layouts).filter(([key])=>key!=='original')):layouts,opts.mode)+'</label><label>용지 맞춤 기준 배율 (%)<input id="print-scale" type="number" min="50" max="150" value="'+opts.scale+'"></label></div>'+
     '<details class="print-more"><summary>출력 세부 설정</summary><div class="print-grid"><label>용지 방향'+select('print-orientation',{portrait:'세로',landscape:'가로'},opts.orientation)+'</label><label>페이지 여백 (mm)<input id="print-margin" type="number" min="5" max="24" value="'+opts.margin+'"></label>'+
     '<label>문항 간격'+select('print-gap',Object.fromEntries([...new Set([2,3,6,opts.gap])].sort((a,b)=>a-b).map(n=>[n,({2:'좁게',3:'기본',6:'넓게'}[n]||'사용자 지정')+' · '+n+' mm'])),String(opts.gap))+'</label><label>정렬'+select('print-order',fixed?{current:'확정한 문항 순서'}:{current:'현재 목록 순서',...orders},opts.order)+'</label></div>'+
-    '<div class="print-checks">'+Object.entries(toggles).filter(([k])=>!fixed||!['sections','answers','serial'].includes(k)).map(([k,v])=>'<label><input data-option="'+k+'" type="checkbox" '+(opts[k]?'checked':'')+'> '+v+'</label>').join('')+'</div></details>'+
+    '<div class="print-checks">'+Object.entries(toggles).filter(([k])=>!fixed||!(['sections','answers','serial'].includes(k)||Object.hasOwn(hiddenHints,k))).map(([k,v])=>'<label><input data-option="'+k+'" type="checkbox" '+(opts[k]?'checked':'')+'> '+v+'</label>').join('')+'</div></details>'+
     '<div id="print-missing" hidden>'+(fixed?'<p id="missing-label"></p>':'<label class="tick"><input id="skip-missing" type="checkbox"><span id="missing-label"></span></label>')+'<small id="missing-examples"></small></div>'+
     '<div class="row"><button id="make-proof" class="primary">미리보기 생성</button><button id="stop-print" hidden>생성 취소</button></div>'+
     '<p id="print-status" role="status"></p><progress id="print-meter" hidden></progress><div id="proof-result"></div>',{protectEdits:true});
@@ -135,10 +137,10 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     const selected={settingsVersion:2,mode:$('#print-mode').value,orientation:$('#print-orientation').value,order:$('#print-order').value};
     for(const key of fields)selected[key]=Number($('#print-'+key).value);
     section.querySelectorAll('[data-option]').forEach(el=>{selected[el.dataset.option]=el.checked});
-    if(fixed)Object.assign(selected,{order:'current',serial:true,sections:false,answers:false});
+    if(fixed)Object.assign(selected,{order:'current',serial:true,sections:false,answers:false},hiddenHints);
     const token=++revision;controller=new AbortController();const signal=controller.signal;busy(true);
     try{
-      const book=await prepareWorkbook(archive,targets,filters,selected,signal,progress,readFile);
+      const book=await prepareWorkbook(archive,targets,blindMock?{...filters,blindMock:true}:filters,selected,signal,progress,readFile);
       if(fixed&&(book.questionOrder.length!==rows.length||book.questionOrder.some((r,i)=>r.doc!==rows[i].doc.id||r.number!==rows[i].question.number)))throw Error('확정한 문항 순서와 조판 결과가 일치하지 않습니다.');
       let {file}=await writeWorkbook(book,title,signal,progress,readFile);signal.throwIfAborted();
       if(fixed)file=new File([file],title.replace(/[\\/:*?"<>|]/g,'_')+'.pdf',{type:'application/pdf'});

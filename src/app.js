@@ -19,12 +19,12 @@ import {backup,restore} from './backup.js';
 import {mountNotebook,notebookSnapshot,restoreNotebook} from './notebook.js';
 import {changeDocumentSubject,notebookIndex} from './notebook-model.js';
 import {reader} from './reader.js';
-import {recentOutputs} from './output-log.js';
-import {periodRange} from './study-events.js';
+import {homeSources} from './home-recent.js';
+import {studyDay} from './study-events.js';
 import {queryStudy} from './study-query.js';
 import {resourcesFor} from './resource-store.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
-import {homeOverview,recentHomeWrong,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
+import {homeOverview,homeMetrics,recentHomeWrong,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
 const menus=['홈','자료실','오답노트','학습 기록','설정'],app=$('#app');
 let section='홈',revision=0,cleanup,practiceSnapshot,readerAbort,readerRoute=null,restoreDetail=null;
 window.addEventListener('yu-storage-progress',e=>{const loading=document.querySelector('#app > [data-loading]');if(loading)loading.textContent=e.detail});
@@ -140,7 +140,10 @@ async function show(name=section,id,number,position={},direction='forward',landi
 // small synchronous mount and the destination scroll belong in the paint swap.
 async function prepareView(name,id,snapshot,active){
  if(id)return;
- if(name==='홈')return Promise.all([recentViews(),queryStudy(...periodRange('오늘')),get('meta','home:outputs-cleared-through')]);
+ if(name==='홈'){
+   const today=studyDay(new Date());
+   return Promise.all([recentViews(),queryStudy(today,today),get('meta','home:outputs-cleared-through'),today]);
+ }
  if(name==='설정')return Promise.all([import('./storage-ui.js'),import('./sync-ui.js').then(async m=>[m,await m.readSyncStatus()]),import('./project-ui.js')]);
  if(name==='학습 기록'||name==='자료실'){
    const catalog=snapshot.then(s=>active()?resourcesFor(s):undefined);
@@ -177,13 +180,12 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    return;
  }
  if(name==='홈'){
- const [views,log,clearedThrough]=prepared;
- const docs=s.documents.filter(d=>!d.deleted);
+ const [allViews,log,clearedThrough,loadedDay]=prepared;
+ const {docs,views,outputs:output}=homeSources(s,allViews,clearedThrough);
  if(turn!==revision)return;
  const recent=recentGroups(docs,views).slice(0,5);
  const recentWrong=recentHomeWrong(s,docs);
- const output=recentOutputs(s.outputLog,clearedThrough);
- const outputList=output.length?'<ul class="recent-outputs">'+output.map(e=>'<li><strong>'+esc(e.title||[...(e.subjects||[]),e.type].filter(Boolean).join(' · '))+'</strong><small>'+esc(e.method==='print-request'?'인쇄 요청':'PDF 생성·내보내기')+' · '+esc(e.at.slice(0,10))+'</small></li>').join('')+'</ul>':empty('최근 인쇄·생성 기록이 없습니다.');
+ const outputList=output.length?'<ul class="recent-outputs">'+output.map(e=>'<li><strong>'+esc(e.title||[...(e.subjects||[]),e.type].filter(Boolean).join(' · '))+'</strong><small>'+esc(e.method==='print-request'?'인쇄 요청':'PDF 생성·내보내기')+' · '+esc(studyDay(e.at))+'</small></li>').join('')+'</ul>':empty('최근 인쇄·생성 기록이 없습니다.');
  const recentOutput='<div class="recent-heading"><h2>최근 인쇄·생성</h2>'+(output.length?action('clear-output-recent','인쇄·생성 기록 지우기'):'')+'</div>'+outputList;
  const latest='<h2>최근 오답</h2>'+(recentWrong.length?'<div class="recent-wrong">'+recentWrong.map((r,i)=>'<button data-home-wrong="'+i+'"><span>'+esc(r.doc.subject)+' · '+esc(r.doc.title)+'</span><strong>'+r.question.number+'번</strong></button>').join('')+'</div>':empty('종이로 풀고 틀린 번호를 기록하면 여기에 표시됩니다.'));
  app.innerHTML=header('학습 서재',pdfPicker())+homeOverview(log)+'<h2>과목별 서재</h2><div class="subject-shelf">'+
@@ -191,7 +193,23 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    '</div><div class="recent-heading"><h2>최근 열람한 PDF</h2>'+(recent.length?action('clear-recent','열람 기록 지우기'):'')+'</div>'+recentList(docs,recent)+recentOutput+latest+action('home-daily-log','오늘 오답 복사·내보내기');
  for(const [id,target] of [['home-bank','공식 문제은행'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-mock','실전 모의고사']])on(id,()=>root(target));
  on('home-daily-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(()=>show('홈'),s,{compact:true})});
- cleanup=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}));
+ const metrics=$('.today-metrics',app);
+ let displayedDay=loadedDay;
+ const refreshDay=guard(async day=>{
+   if(day===displayedDay||turn!==revision)return;
+   displayedDay=day;
+   for(const value of metrics.querySelectorAll('dd'))value.textContent='…';
+   try{
+     const rows=await queryStudy(day,day);
+     if(turn===revision&&displayedDay===day)metrics.innerHTML=homeMetrics(rows,day);
+   }catch(error){
+     if(turn!==revision||displayedDay!==day)return;
+     displayedDay='';
+     for(const value of metrics.querySelectorAll('dd'))value.textContent='—';
+     throw error;
+   }
+ });
+ cleanup=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}),refreshDay);
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
  function enterLibrary(subject,query=''){
    const previous=router.snapshot();

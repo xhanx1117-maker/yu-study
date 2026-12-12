@@ -11,7 +11,7 @@ export function targetBanner(target,now=new Date()){
   if(!main)return '<span class="exam-banner-name">목표시험</span><strong class="exam-banner-empty">날짜 설정</strong><span class="sr-only">목표시험 날짜 설정</span>';
   return '<span class="exam-banner-name">'+esc(main.name)+'</span><span class="exam-banner-count"><strong>'+main.label+'</strong><time datetime="'+main.day+'">'+main.day.replaceAll('-','.')+'</time></span>';
 }
-export function observeTarget(button,target,onEdit){
+export function observeTarget(button,target,onEdit,onDay){
   const clock=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'});
   const exams=[target,target?.secondary].filter(exam=>targetCountdown(exam));
   const slide=document.createElement('span'),date=button.parentElement.querySelector('[data-home-date]');
@@ -44,7 +44,8 @@ export function observeTarget(button,target,onEdit){
     pause();
     if(!active())return;
     render();scheduleRotation();
-    const now=new Date(),nextDay=Date.parse(studyDay(now)+'T00:00:00+09:00')+86400000;
+    const now=new Date(),day=studyDay(now),nextDay=Date.parse(day+'T00:00:00+09:00')+86400000;
+    onDay?.(day);
     midnight=setTimeout(refresh,Math.max(100,nextDay-now.getTime()+30));
   }
   button.addEventListener('pointerdown',e=>{

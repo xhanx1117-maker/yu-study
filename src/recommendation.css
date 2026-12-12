@@ -1,0 +1,15 @@
+@media screen {
+  .practice-panel .review-themes{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .7rem;margin-top:.65rem}
+  .review-themes>div{display:flex;align-items:baseline;gap:.12rem .85rem;flex-wrap:wrap;min-width:0;flex:1 1 17rem}
+  .review-themes small,.practice-panel .law-reminder,.unmet-priority{font-size:var(--type-control);color:var(--muted);line-height:1.55}
+  .practice-panel .review-themes strong,.practice-panel .urgent-topic{color:light-dark(#984400,#ff9f43);font-weight:var(--weight-heading);word-break:keep-all;overflow-wrap:anywhere}
+  .practice-panel p.law-reminder{font-size:var(--type-control);margin:.55rem 0;padding-inline-start:.7rem;border-left:2px solid var(--edge)}
+  .paper-compare [data-jump] small{margin-top:.1rem;line-height:1.5;font-size:var(--type-meta)}
+  .paper-compare [data-jump]:is(:hover,:focus-visible){background:var(--soft)}
+  .practice-panel .paper-facts span{white-space:nowrap}
+  .practice-panel .paper-facts b{font-variant-numeric:tabular-nums}
+  @media (max-width:530px){
+    .practice-panel .review-themes>div{flex-basis:100%}
+    .practice-panel .paper-facts{column-gap:.75rem}
+  }
+}

@@ -1,0 +1,49 @@
+/* Full grades and notebook counts have separate scales and explicit units. */
+#diag-stats .study-brief{
+  margin:.3rem 0 .7rem;padding:.2rem .8rem;border-left:3px solid var(--accent);
+  color:var(--ink);font-size:var(--type-control);line-height:1.7;word-break:keep-all;overflow-wrap:anywhere;
+}
+#diag-plan .practice-heading h2 small{display:block;margin-top:.2rem;color:var(--muted);font-size:var(--type-control)}
+#diag-ranking .rank-line{white-space:normal;padding:.65rem 0}
+#diag-ranking .rank-line+.rank-line{border-top:1px solid var(--rule);border-radius:0}
+#diag-ranking .rank-line b{font-size:var(--type-body);line-height:1.45;overflow-wrap:anywhere}
+#diag-ranking .rank-sub,#coverage-list .coverage-row summary small{line-height:1.6;font-size:var(--type-control)}
+.learning-trend,.period-report{
+  --positive:light-dark(#036553,#63e8c6);
+  font-size:var(--type-control);font-variant-numeric:tabular-nums;
+}
+.learning-trend .rate-key{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center;margin:.8rem 0 1.1rem;color:var(--muted)}
+.learning-trend .rate-key strong,.learning-trend .trend-chart strong{color:var(--accent)}
+.learning-trend .rate-key b,.learning-trend .trend-chart b,.period-report .gain{color:var(--positive)}
+.period-report .drop{color:light-dark(#a3353e,#ff8a93)}
+.learning-trend .rate-plot{
+  height:78px;position:relative;color:var(--positive);
+  background:linear-gradient(to bottom,var(--rule) 1px,transparent 1px) 0 0/100% 50%;
+  box-shadow:0 1px var(--rule);
+}
+.learning-trend .rate-plot svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
+.learning-trend .rate-plot path{fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+.learning-trend .rate-plot i{position:absolute;border-radius:50%;width:8px;height:8px;transform:translate(-50%,-50%);background:currentColor}
+.learning-trend .trend-chart{gap:0;margin:12px 0 0}
+.learning-trend .trend-chart>div{font-size:var(--type-control);line-height:1.45;text-align:center;overflow-wrap:anywhere}
+.learning-trend .trend-chart small{font-size:var(--type-meta,12px);margin-top:.1rem}
+.learning-trend .trend-chart span{height:25px;margin:.6rem 0 .25rem}
+.learning-trend .rate-legend{margin:.3rem 0 0}
+.learning-trend .rate-legend summary{min-height:44px;display:flex;align-items:center;color:var(--muted)}
+.learning-trend .rate-legend div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.2rem .6rem;padding:.5rem 0;border-top:1px solid var(--rule)}
+.period-report{border-top:1px solid var(--rule);margin-top:.2rem;padding-top:.7rem}
+.period-report table{width:100%;table-layout:fixed;border-collapse:collapse;color:var(--ink);font-size:inherit}
+.period-report caption{text-align:start;font-weight:var(--weight-heading);margin-bottom:.35rem}
+.period-report :is(td,th){padding:.45rem .1rem;text-align:center;vertical-align:middle;white-space:normal}
+.period-report tbody tr{border-top:1px solid var(--rule)}
+.period-report th:first-child{width:20%;text-align:start}
+.period-report thead th{font-weight:400;color:var(--muted)}
+.period-report td small{display:block;color:var(--muted);font-size:var(--type-meta,12px);overflow-wrap:anywhere}
+.analysis-section .period-report p,.analysis-section .rate-legend p{font-size:var(--type-control);color:var(--muted);line-height:1.6;margin-bottom:0}
+@media(max-width:520px){
+  .learning-trend .trend-chart>div{font-size:12px}
+  .learning-trend .trend-chart small{font-size:11px}
+  .learning-trend .rate-plot{height:66px}
+  .period-report th,.period-report td small{font-size:12px}
+  #diag-ranking .rank-line>span:first-child{align-items:baseline;flex-wrap:wrap;gap:.18rem .6rem}
+}

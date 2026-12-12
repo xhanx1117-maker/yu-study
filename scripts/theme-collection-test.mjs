@@ -20,8 +20,11 @@ try{
   await page.goto(origin+'/yu-study/proof.html');
   await page.evaluate(async({s,assets})=>{
     s.documents[0].opened=new Date().toISOString();s.documents[0].favorite=true;
+    s.outputLog=[{id:'seoul-after-midnight',type:'문제지',subjects:['행정법'],count:1,at:'2027-04-02T15:30:00Z'}];
     const {change}=await import('/proof-src/db.js');await change(()=>s,assets.map(a=>[a.key,new Blob([Uint8Array.from(a.data)],{type:a.type})]),true);
-    await (await import('/proof-src/reader-memory.js')).viewed(s.documents[0]);
+    const {viewed}=await import('/proof-src/reader-memory.js');
+    await viewed(s.documents[0]);
+    await viewed(s.documents.find(d=>d.id==='out-of-scope-gosi'));
   },{s,assets});
   await page.goto(origin+'/yu-study/');
   const button=selector=>page.locator(selector),close=()=>button('#modal form button').click();
@@ -30,6 +33,9 @@ try{
   const current=()=>page.evaluate(async()=>(await import('/proof-src/db.js')).state());
   const capture=async(label)=>{if(!process.env.YU_CAPTURE_DIR)return;await mkdir(process.env.YU_CAPTURE_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.YU_CAPTURE_DIR,label+'.png'),animations:'disabled'})};
   const saved=await current();delete saved.documents[0].opened;
+  await button('#home-target').waitFor();
+  assert.equal(await button('.recent-pdf[data-doc="out-of-scope-gosi"]').count(),0);
+  assert.match(await button('.recent-outputs').innerText(),/2027-04-03/);
   for(const width of [390,820]){
     await page.setViewportSize({width,height:width===390?844:1180});
     const clear=button('#clear-recent');await clear.scrollIntoViewIfNeeded();
@@ -50,13 +56,28 @@ try{
   await page.locator('#modal details summary').click();await button('#target-second-name').fill('가상 지방직');await button('#target-second-day').fill('2027-06-19');
   await button('#target-save').click();await button('#home-target').getByText('가상 국가직 9급',{exact:true}).waitFor();
   assert.doesNotMatch(await button('#home-target').innerText(),/지방직/);
+  // This isolated browser archive has one wrong answer before midnight and a
+  // completed test the day after. Exercise both live rollover and app resume.
+  await page.evaluate(async()=>{
+    const {transaction}=await import('/proof-src/db.js');
+    await transaction(['studyLog'],'readwrite',({studyLog})=>{
+      studyLog.put({id:'midnight-wrong',kind:'wrong',day:'2027-04-02',time:'2027-04-02T13:00:00Z'});
+      studyLog.put({id:'resume-solved',kind:'solved',day:'2027-04-03',time:'2027-04-02T15:00:00Z'});
+    });
+  });
   const waking=await context.newPage();await waking.clock.install({time:new Date('2027-04-02T14:58:00Z')});
   await waking.clock.pauseAt(new Date('2027-04-02T14:59:59Z'));
   await waking.goto(origin+'/yu-study/');await waking.locator('#home-target').getByText('D−1',{exact:true}).waitFor();
+  const counts=waking.locator('.today-metrics dd');
+  assert.deepEqual(await counts.allTextContents(),['1','0']);
   await waking.clock.runFor(1100);await waking.locator('#home-target').getByText('D-day',{exact:true}).waitFor();
+  await counts.nth(1).filter({hasText:/^1$/}).waitFor({state:'attached'});
+  assert.deepEqual(await counts.allTextContents(),['0','1']);
   await waking.clock.setSystemTime(new Date('2027-04-03T16:00:00Z'));await waking.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
   const card=waking.locator('#home-target'),cardName=card.locator('.exam-banner-name');
   await card.getByText('D+1',{exact:true}).waitFor();
+  await counts.nth(1).filter({hasText:/^0$/}).waitFor({state:'attached'});
+  assert.deepEqual(await counts.allTextContents(),['0','0']);
   await waking.clock.runFor(3000);assert.equal(await cardName.innerText(),'가상 지방직');
   const {x,y,width,height}=await card.boundingBox(),middle=x+width/2,cy=y+height/2;
   async function drag(from,to){
