@@ -2,7 +2,7 @@ import {materialKind} from './materials.js';
 import {change} from './db.js';
 import {logOutput} from './output-log.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
-import {$,esc,on,modal,notice,markModalSaved} from './ui.js';
+import {$,esc,on,modal,notice,markModalSaved,mayLeaveModal} from './ui.js';
 import {orders,sortRows} from './notebook-model.js';
 import {printSettings,layouts} from './workbook-layout.js';
 import {prepareWorkbook,renderArea} from './workbook-source.js';
@@ -18,7 +18,7 @@ function select(id,values,current){
   return '<select id="'+id+'">'+Object.entries(values).map(([key,name])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+name+'</option>').join('')+'</select>';
 }
 
-export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,wrongPeriods=false,resources,keepOnOutput=false,blindMock=false}={}){
+export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,wrongPeriods=false,resources,keepOnOutput=false,blindMock=false,daily}={}){
   const excluded=rows.filter(row=>materialKind(row.doc)!=='문제지').length;
   rows=rows.filter(row=>materialKind(row.doc)==='문제지');
   if(!rows.length)return notice(excluded?'현재 선택에는 순수 문제지 문항이 없습니다.':'출력할 문항이 없습니다.');
@@ -43,7 +43,8 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     '<div id="print-date-fields" hidden><div class="print-grid"><label>시작일<input type="date" id="print-start" value="'+esc(filters.start||today)+'"></label><label>종료일<input type="date" id="print-end" value="'+esc(filters.end||today)+'"></label></div></div>':'';
   const section=modal('<h2>시험지형 PDF 출력</h2><p><strong>'+esc(title)+'</strong> · A4</p>'+periodControls+
     '<p id="print-count" role="status"></p>'+
-    (blindMock?'<p class="sub">실전용으로 출력합니다. 교재 테마, 출처, 메모와 정답은 추가하지 않습니다. 출력된 연속 번호로 채점하세요.</p>':'')+
+    (daily?'<p class="sub">PDF를 저장하거나 공유하면 맞춤 문제지에 보관됩니다. 출력된 순서대로 채점하세요.</p>':
+    blindMock?'<p class="sub">실전용으로 출력합니다. 교재 테마, 출처, 메모와 정답은 추가하지 않습니다. 출력된 연속 번호로 채점하세요.</p>':'')+
     (excluded?'<small>정답·해설 등 다른 자료의 기존 오답 '+excluded+'문항은 본문에서 제외했습니다.</small>':'')+
     '<div class="print-grid"><label>레이아웃'+select('print-mode',fixed?Object.fromEntries(Object.entries(layouts).filter(([key])=>key!=='original')):layouts,opts.mode)+'</label><label>용지 맞춤 기준 배율 (%)<input id="print-scale" type="number" min="50" max="150" value="'+opts.scale+'"></label></div>'+
     '<details class="print-more"><summary>출력 세부 설정</summary><div class="print-grid"><label>용지 방향'+select('print-orientation',{portrait:'세로',landscape:'가로'},opts.orientation)+'</label><label>페이지 여백 (mm)<input id="print-margin" type="number" min="5" max="24" value="'+opts.margin+'"></label>'+
@@ -156,12 +157,19 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         '<div id="proof-canvas" class="proof"></div><p id="pdf-print-status" role="status"></p><div class="row"><button id="pdfsave" class="primary">PDF 파일 저장</button><button id="pdfshare">공유</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>';
       let keeping;
       async function keepForGrading(){
-        if(!keeping){
-          const {storeWorksheet}=await import('./worksheet-ui.js');
-          keeping??=storeWorksheet(title,file,book.questionOrder).catch(error=>{keeping=null;throw error});
+        keeping??=import('./worksheet-ui.js')
+          .then(({storeWorksheet})=>storeWorksheet(title,file,book.questionOrder,undefined,Boolean(daily)))
+          .then(id=>{if(daily&&!daily.signal.aborted)daily.onStored?.(id);return id})
+          .catch(error=>{keeping=null;throw error});
+        const stored=await keeping;
+        const button=$('#proof-keep',section);
+        if(button&&readyFile===file){
+          if(daily){
+            button.disabled=false;button.textContent='출력 번호로 채점하기';button.dataset.gradeSheet=stored;
+          }else{
+            button.disabled=true;button.textContent=keepOnOutput?'보관됨 · 출력 번호로 채점':'보관됨 · 맞춤 문제지에서 채점';
+          }
         }
-        await keeping;
-        const button=$('#proof-keep',section);if(button&&readyFile===file){button.disabled=true;button.textContent=keepOnOutput?'보관됨 · 출력 번호로 채점':'보관됨 · 맞춤 문제지에서 채점'}
       }
       const log=async()=>{
         if(keepOnOutput)await keepForGrading();
@@ -181,7 +189,15 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         on('proof-key',()=>extra('정답표'));on('proof-notes',()=>extra('문항별 해설'));
         if(origin){$('#proof-keep',section).disabled=true;$('#proof-keep',section).textContent='보관됨 · 출력 번호로 채점'}
         on('proof-keep',async()=>{
-          const button=$('#proof-keep',section);button.disabled=true;
+          const button=$('#proof-keep',section);
+          if(daily&&button.dataset.gradeSheet){
+            if(!mayLeaveModal())return;
+            const active=()=>!daily.signal.aborted&&dialog.open&&section.isConnected&&readyFile===file;
+            const {openSheet}=await import('./worksheet-ui.js');
+            if(active()){await openSheet(button.dataset.gradeSheet,daily.refresh,undefined,active);if(!section.isConnected)abort()}
+            return;
+          }
+          button.disabled=true;
           try{
             await keepForGrading();
           }catch(error){button.disabled=false;throw error}

@@ -9,7 +9,7 @@ import {attemptKey,reconcilePurged} from './notebook-model.js';
 import {openZip,makeZip} from './archive-zip.js';
 import {archiveHashes,checkQuestions,mergeCatalog} from './official-model.js';
 import {mergeCollections} from './collection-archive.js';
-import {mergeWorksheets} from './worksheet-model.js';
+import {mergeWorksheets,worksheetDoubts} from './worksheet-model.js';
 import {mergeOutputs} from './output-log.js';
 import {mergeTags} from './topic-model.js';
 import {projectId,currentProfile} from './project-context.js';
@@ -166,10 +166,11 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   const sheetReviews=new Map();
   for(const w of existing.worksheets||[])for(const a of w.attempts){
     const groups=new Map();
+    const unresolved=worksheetDoubts(w,a);
     for(const [i,r] of w.refs.entries()){
       if(!groups.has(r.doc))groups.set(r.doc,{session:a.id+'/source-'+i,wrong:new Set()});
       const wrong=a.wrong.includes(i+1);if(wrong)groups.get(r.doc).wrong.add(r.number);
-      sheetReviews.set(a.id+'/q'+(i+1),wrong?'오답':a.confirmed?'정답':'');
+      sheetReviews.set(a.id+'/q'+(i+1),wrong?'오답':a.confirmed&&!unresolved.has(r.doc+'#'+r.number)?'정답':'');
     }
     for(const g of groups.values())activeGrades.set(g.session,g.wrong);
   }

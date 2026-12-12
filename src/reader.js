@@ -1,7 +1,7 @@
 import {canDiscoverCount,expandedScanCount} from './scan-count.js';
 import {paperDisplayTitle} from './library-labels.js';
-import {gradeSummary,saveGrade,sessionWrongNumbers} from './paper-grading.js';
-import {editMark} from './grade-ui.js';
+import {gradeSummary,saveGrade,sessionWrongNumbers,uncertainNumbers} from './paper-grading.js';
+import {editMark,gradeModeButtons,updateGradeMode,bindGradeHold} from './grade-ui.js';
 import {printOriginal} from './original-print.js';
 import {state,get,change} from './db.js';
 import {materialKind,materialIndex,answerLabel} from './materials.js';
@@ -15,6 +15,15 @@ import {regionRecord,protectedRegion} from './region-records.js';
 import {openPdf,paint,detect,textContent} from './pdf.js';
 import {$,esc,notice,guard,on,action,options} from './ui.js';
 import {download} from './backup.js';
+function gradingControls(count){
+ return '<details class="box paper-grading" open><summary>종이 시험지 채점</summary>'+
+   '<div class="grade-round"><select id="sessions" aria-label="풀이 회차"></select>'+action('newSession','새 회차')+'</div>'+
+   gradeModeButtons()+'<div class="numbers" role="group" aria-label="채점할 문항"></div>'+
+   '<div class="grade-editor"><label for="mark-number">문항</label><input id="mark-number" type="number" inputmode="numeric" min="1" max="'+count+'" value="1">'+
+   action('edit-mark','선지·오답 원인')+'</div>'+
+   action('finish-grade','전체 채점 완료','primary')+'<p id="paper-score" class="sub" role="status"></p>'+
+   '<div id="wrong-explanations"></div><div id="next-after-grade"></div></details>';
+}
 // Older archives can keep validated rectangles only on the question.
 function savedRegions(doc,archive){
  const map={...doc.detected};
@@ -41,7 +50,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  const baseDoc=x=>automatic?{...x,detected:{...automatic,...x.detected}}:x;
  const focus=isPaper&&!context.resume&&(s.questions.find(q=>q.doc===id && q.number===questionNumber&&q.regions.length) || baseDoc(d).detected?.[questionNumber]);
  let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),regionN=questionNumber||1,edit=false,busy=false,session=d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
- const app=$('#app');app.innerHTML='<header class="reader-header">'+action('view-back','‹ 뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div><details class="box" open><summary>종이 시험지 채점</summary><label>풀이 회차 <select id="sessions"></select></label>'+action('newSession','새 회차')+'<div class="numbers"></div>'+action('finish-grade','전체 채점 완료','primary')+'<p id="paper-score" class="sub" role="status"></p><div class="row" id="wrong-explanations"></div><div id="next-after-grade"></div><div class="row"><label>문항 번호<input id="mark-number" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('edit-mark','선지·채점 기록')+'</div>'+'</details><details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
+ const app=$('#app');app.innerHTML='<header class="reader-header">'+action('view-back','‹ 뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div>'+gradingControls(d.count)+'<details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
  const paperStats=isPaper?studyStats(s).get(d.id):null;
  const sheet=app.querySelector('.sheet');let saveTimer,baseline=new Set(),restoreScroll=true,positionDirty=false;
  function persist(){
@@ -88,24 +97,65 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }
  const lifetime=new AbortController();
  async function saveDoc(fn){await change(v=>{fn(v.documents.find(x=>x.id===id),v)})}
- let shownAttempt,recommendationKey;
- async function panel(v){v??=await state();if(!alive())return;const list=v.sessions.filter(a=>a.doc===id&&a.kind!=='worksheet');$('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10))+'</option>').join('');shownAttempt=list.find(a=>a.id===session);const summary=gradeSummary(shownAttempt);
+ let shownAttempt,recommendationKey,summary,mode='wrong',flagBaseline=new Set(),uncertain=new Set();
+ function refreshGrades(){
+   updateGradeMode(column,mode,selected.size,uncertain.size);
+   const dirty=!!readDraft(id,session),tag=uncertain.size?' · △ 정답 '+uncertain.size:'';
+   $('#paper-score').textContent=dirty?'전체 채점 완료를 누르면 변경 사항이 저장됩니다.':
+     summary?summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+' · '+summary.score+'점'+tag:
+     (selected.size||Object.keys(shownAttempt?.grading?.details||{}).length?'부분 풀이'+tag+' · ':'')+'전체 채점을 완료하면 점수가 표시됩니다.';
+   $('#wrong-explanations').hidden=dirty;$('#next-after-grade').hidden=dirty;
+ }
+ function paintNumber(b){
+   const n=Number(b.dataset.n),wrong=selected.has(n),flag=uncertain.has(n);
+   const history=b.dataset.history,mark=wrong?'오답':flag?'헷갈린 정답':'표시 없음';
+   b.classList.toggle('selected',wrong);
+   b.classList.toggle('uncertain',flag);
+   b.setAttribute('aria-pressed',wrong||flag);
+   b.setAttribute('aria-label',n+'번 · '+mark+(history?' · '+history:''));
+   $('small',b).textContent=[wrong?'×':flag?'△':'',history].filter(Boolean).join(' ');
+ }
+ async function panel(v){
+   v??=await state();if(!alive())return;
+   const list=v.sessions.filter(a=>a.doc===id&&a.kind!=='worksheet');
+   $('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10))+'</option>').join('');
+   if(shownAttempt?.id!==session)mode='wrong';
+   shownAttempt=list.find(a=>a.id===session);summary=gradeSummary(shownAttempt);
+   baseline=sessionWrongNumbers(shownAttempt,v.events);flagBaseline=uncertainNumbers(shownAttempt);
+   const draft=readDraft(id,session);
+   selected=mergeDraft(baseline,draft);uncertain=mergeDraft(flagBaseline,draft?.flags);
+   for(const n of selected)uncertain.delete(n);
    const stamp=session+'|'+(shownAttempt?.grading?.revision||'');
    if(recommendationKey!==stamp){
      recommendationKey=stamp;
      const links=$('#wrong-explanations');
      links.replaceChildren();
-     if(summary?.wrong){
-       const label=document.createElement('span');label.className='sub';label.textContent='오답 해설';links.append(label);
-       for(const n of shownAttempt.grading.wrong){
-         const button=document.createElement('button');button.dataset.wrongExplanation=n;button.textContent=n+'번';
-         button.setAttribute('aria-label',n+'번 오답 해설 열기');links.append(button);
+     function explain(title,numbers,attribute){
+       if(!numbers.length)return;
+       const row=document.createElement('div');row.className='row';
+       const label=document.createElement('span');label.className='sub';label.textContent=title;row.append(label);
+       for(const n of numbers){
+         const button=document.createElement('button');button.dataset[attribute]=n;button.textContent=n+'번';
+         button.setAttribute('aria-label',n+'번 '+title+' 열기');row.append(button);
        }
+       links.append(row);
+     }
+     if(summary){
+       explain('오답 해설',shownAttempt.grading.wrong,'wrongExplanation');
+       explain('△ 정답 해설',[...flagBaseline],'uncertainExplanation');
      }
      const host=$('#next-after-grade');host.replaceChildren();
      if(summary){const slot=document.createElement('div');host.append(slot);import('./next-paper-ui.js').then(({mountNext})=>mountNext(slot,v,d,id=>context.openNext?context.openNext(id):openDoc(id))).catch(e=>{if(slot.isConnected)slot.textContent=e.message})}
    }
-   $('#paper-score').textContent=summary?summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+' · '+summary.score+'점':(shownAttempt?.grading?.wrong?.length||Object.keys(shownAttempt?.grading?.details||{}).length||v.events.some(e=>e.session===session)?'부분 풀이 · ':'오답 미입력 · ')+'전체 채점을 완료하면 점수가 표시됩니다.';baseline=sessionWrongNumbers(shownAttempt,v.events);selected=mergeDraft(baseline,readDraft(id,session));const counts=stats(v),byNumber=new Map(v.questions.filter(q=>q.doc===id).map(q=>[q.number,q]));$('.numbers').innerHTML=Array.from({length:d.count},(_,i)=>{const n=i+1,q=byNumber.get(n),count=counts.get(id+'#'+n)||0;return '<button data-n="'+n+'" aria-pressed="'+selected.has(n)+'" class="'+(selected.has(n)?'selected':'')+'">'+String(n).padStart(2,'0')+'<small>'+(selected.has(n)?'✓ ':'')+(count?count+'회':'')+(q?.status==='숙지 완료'?' ✔':'')+'</small></button>'}).join('')}
+   const counts=stats(v),byNumber=new Map(v.questions.filter(q=>q.doc===id).map(q=>[q.number,q]));
+   $('.numbers').innerHTML=Array.from({length:d.count},(_,i)=>{
+     const n=i+1,count=counts.get(id+'#'+n)||0;
+     const history=[count?count+'회':'',byNumber.get(n)?.status==='숙지 완료'?'✔':''].filter(Boolean).join(' ');
+     return '<button data-n="'+n+'" data-history="'+history+'" title="길게 눌러 채점 기록 편집">'+String(n).padStart(2,'0')+'<small></small></button>';
+   }).join('');
+   for(const b of column.querySelectorAll('[data-n]'))paintNumber(b);
+   refreshGrades();
+ }
  function overlay(){if(!alive()||!isPaper)return;const p=$('.paper'),rs=detected[regionN]?.regions||[];p.querySelectorAll('.rect').forEach(x=>x.remove());for(const r of rs.filter(r=>r.page===page)){const el=document.createElement('i');el.className='rect';Object.assign(el.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});p.append(el)}$('#reginfo').textContent=regionN+'번 · 영역 '+rs.length+'개 · '+(detected[regionN]?.reviewed?'수동 지정':'검수 필요')}
  let rendering;
  async function draw(){
@@ -163,7 +213,32 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      overlay();notice(recognized+'개 문항을 인식했습니다. 영역을 확인하세요.');
    }finally{busy=false}
  }
- if(isPaper)$('.numbers').onclick=e=>{const b=e.target.closest('[data-n]');if(!b)return;const n=+b.dataset.n;selected.has(n)?selected.delete(n):selected.add(n);b.classList.toggle('selected',selected.has(n));b.setAttribute('aria-pressed',selected.has(n));rememberDraft(id,session,selected,baseline);$('#mark-number').value=n;regionN=n;$('#rn').value=n;overlay()};
+ function focusMark(n){
+   $('#mark-number').value=n;regionN=n;$('#rn').value=n;overlay();
+ }
+ function editNumber(n){
+   if(!Number.isInteger(n)||n<1||n>d.count)throw Error('문항 번호를 확인하세요.');
+   const current=shownAttempt?.grading?.details?.[n];
+   const state=selected.has(n)?'오답':uncertain.has(n)||baseline.has(n)||shownAttempt?.grading?.confirmed?'정답':current?.state||'미채점';
+   editMark(n,{reason:'',choice:0,note:'',...current,state,uncertain:uncertain.has(n)},value=>gradeAction(()=>saveMarks(false,{[n]:value})));
+ }
+ if(isPaper){
+   const grid=$('.numbers');
+   for(const b of column.querySelectorAll('[data-grade-mode]'))b.onclick=()=>{
+     mode=b.dataset.gradeMode;
+     updateGradeMode(column,mode,selected.size,uncertain.size);
+   };
+   grid.onclick=e=>{
+     const b=e.target.closest('[data-n]');if(!b)return;
+     const n=Number(b.dataset.n),flag=mode==='uncertain';
+     const marks=flag?uncertain:selected;
+     (flag?selected:uncertain).delete(n);
+     if(marks.has(n))marks.delete(n);else marks.add(n);
+     rememberDraft(id,session,selected,baseline,uncertain,flagBaseline);
+     paintNumber(b);refreshGrades();focusMark(n);
+   };
+   bindGradeHold(grid,guard(n=>{focusMark(n);editNumber(n)}),lifetime.signal);
+ }
  const gradingPanel=$('#finish-grade')?.closest('details');
  async function gradeAction(run){
    if(gradingPanel.inert)return;
@@ -173,25 +248,22 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  async function saveMarks(finish=false,edits={}){
    const target=session, draft=readDraft(id,target), revision=shownAttempt?.grading?.revision||'';
    await saveDoc((x,v)=>{
-     const current=sessionWrongNumbers(v.sessions.find(a=>a.id===target),v.events);
-     saveGrade(v,x,target,mergeDraft(current,draft),{finish,edits,expected:revision});
+     const attempt=v.sessions.find(a=>a.id===target),current=sessionWrongNumbers(attempt,v.events);
+     const flags=mergeDraft(uncertainNumbers(attempt),draft?.flags);
+     saveGrade(v,x,target,mergeDraft(current,draft),{finish,edits,expected:revision,uncertain:flags});
      for(const q of v.questions.filter(q=>q.doc===id)){const crop=regionRecord(baseDoc(x),q);if(crop!==q)Object.assign(q,crop)}
    });
    rememberDraft(id,target,new Set(),new Set());if(alive())await panel();
  }
  on('wrong-explanations',e=>{
-   const button=e.target.closest('[data-wrong-explanation]');
-   if(button)return showResource(owner,'notes',switchTo,Number(button.dataset.wrongExplanation));
+   const button=e.target.closest('[data-wrong-explanation],[data-uncertain-explanation]');
+   if(button)return showResource(owner,'notes',switchTo,Number(button.dataset.wrongExplanation||button.dataset.uncertainExplanation));
  });
  on('finish-grade',()=>gradeAction(async()=>{
-   if(!confirm('전체 '+d.count+'문항을 모두 풀고 채점했나요? 선택한 오답 '+selected.size+'개를 제외한 문항을 정답으로 확정합니다.'))return;
+   if(!confirm('전체 '+d.count+'문항을 모두 풀고 채점했나요?\n정답 '+(d.count-selected.size)+'개'+(uncertain.size?' (△ '+uncertain.size+'개 포함)':'')+' · 오답 '+selected.size+'개'))return;
    await saveMarks(true);if(!alive())return;notice('이번 회차 채점을 완료했습니다.');
  }));
- on('edit-mark',()=>{
-   const n=Number($('#mark-number').value);if(!Number.isInteger(n)||n<1||n>d.count)throw Error('문항 번호를 확인하세요.');
-   const current=shownAttempt?.grading?.details?.[n]||{state:selected.has(n)?'오답':shownAttempt?.grading?.confirmed?'정답':'미채점',reason:'',choice:0,note:''};
-   editMark(n,current,value=>gradeAction(()=>saveMarks(false,{[n]:value})));
- });
+ on('edit-mark',()=>editNumber(Number($('#mark-number').value)));
  on('sessions',e=>gradeAction(async()=>{
    const next=e.target.value;await saveDoc(x=>{x.session=next});session=next;await panel();
  }),'change');
@@ -250,7 +322,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      hits.onclick=guard(e=>{const b=e.target.closest('[data-hit]');if(b)return go(+b.dataset.hit)});
    }finally{button.disabled=false}
  });
- if(isPaper){$('#rn').value=regionN;await panel(s)}await draw();
+ if(isPaper){$('#rn').value=regionN;$('#mark-number').value=regionN;await panel(s)}await draw();
  if(!alive()){await teardown();return}
  sheet.addEventListener('scroll',moved,{passive:true,signal:lifetime.signal});window.addEventListener('scroll',moved,{passive:true,signal:lifetime.signal});
  window.addEventListener('pagehide',persist,{signal:lifetime.signal});await viewed(d,group?.paper?.id||context.anchor);

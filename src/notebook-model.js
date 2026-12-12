@@ -41,7 +41,11 @@ export function notebookIndex(archive, {searchable=false}={}) {
     if (!events?.length || !doc || doc.deleted) continue;
     const linked = [...new Set([question.theme, ...(question.secondary||[])])].map(id => themeMap.get(id))
       .filter(t => t && t.subject === doc.subject);
-    const latest = events.reduce((date, event) => wrongEventTime(event.date) > wrongEventTime(date) ? event.date : date, '');
+    let latest='',latestTime=0;
+    for(const event of events){
+      const time=wrongEventTime(event.date);
+      if(time>latestTime){latest=event.date;latestTime=time}
+    }
     const row = {id:question.id, question, doc, events, latest, count:events.length, linked};
     if (searchable) row.searchText = rowText(row);
     rows.push(row);
@@ -51,16 +55,23 @@ export function notebookIndex(archive, {searchable=false}={}) {
 
 const collator = new Intl.Collator('ko', {numeric:true});
 function themeNumber(row) { return String(row.linked[0]?.number ?? row.linked[0]?.title ?? '\uffff'); }
+function tieBreak(a,b) {
+  return collator.compare(a.doc.title,b.doc.title) || a.question.number-b.question.number || a.id.localeCompare(b.id);
+}
 export function sortRows(rows, order) {
+  // A period filter can replace latest. Derive the key from the visible
+  // row once per sort, without caching a timestamp on the original record.
+  if(order==='recent'||order==='oldest'){
+    const direction=order==='recent'?-1:1;
+    return rows.map(row=>({row,time:wrongEventTime(row.latest)}))
+      .sort((a,b)=>direction*(a.time-b.time)||tieBreak(a.row,b.row)).map(item=>item.row);
+  }
   const compare = {
-    recent:(a,b) => wrongEventTime(b.latest)-wrongEventTime(a.latest),
-    oldest:(a,b) => wrongEventTime(a.latest)-wrongEventTime(b.latest),
     year:(a,b) => collator.compare(String(b.doc.year || ''), String(a.doc.year || '')),
     theme:(a,b) => collator.compare(themeNumber(a), themeNumber(b)),
     repeated:(a,b) => b.count - a.count,
   }[order] || (() => 0);
-  return [...rows].sort((a,b) => compare(a,b) || collator.compare(a.doc.title,b.doc.title) ||
-    a.question.number-b.question.number || a.id.localeCompare(b.id));
+  return [...rows].sort((a,b) => compare(a,b) || tieBreak(a,b));
 }
 
 export function filterCandidates(rows, f) {

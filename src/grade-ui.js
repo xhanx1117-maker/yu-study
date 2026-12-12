@@ -1,16 +1,59 @@
 import {$,esc,options,modal,guard} from './ui.js';
 import {answerStates,errorReasons} from './paper-grading.js';
 
+export function gradeModeButtons(){
+  return '<div role="group" class="grade-modes" aria-label="번호를 눌러 표시할 항목">'+
+    '<button type="button" data-grade-mode="wrong" aria-pressed="true">오답 <b>0</b></button>'+
+    '<button type="button" data-grade-mode="uncertain" aria-pressed="false" title="맞혔지만 헷갈린 문항">△ 헷갈림 <b>0</b></button></div>';
+}
+export function updateGradeMode(container,mode,wrongCount,uncertainCount){
+  for(const b of container.querySelectorAll('[data-grade-mode]')){
+    const key=b.dataset.gradeMode;
+    b.setAttribute('aria-pressed',key===mode);
+    $('b',b).textContent=key==='wrong'?wrongCount:uncertainCount;
+  }
+}
+
+// Observe the gesture without blocking native vertical scroll or tab swipes.
+export function bindGradeHold(grid,open,signal){
+  let hold,suppressUntil=0;
+  function cancel(){if(hold)clearTimeout(hold.timer);hold=null}
+  const listen=(host,event,fn)=>host.addEventListener(event,fn,{passive:true,capture:true,signal});
+  listen(window,'pointerdown',e=>{
+    cancel();suppressUntil=0;
+    const target=e.target.closest?.('[data-n]');
+    if(!e.isPrimary||e.button!==0||!target||!grid.contains(target))return;
+    hold={x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
+      cancel();if(!target.isConnected||target.closest('[inert]'))return;
+      suppressUntil=performance.now()+1200;open(Number(target.dataset.n));
+    },500)};
+  });
+  listen(window,'pointermove',e=>{if(hold&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>9)cancel()});
+  for(const type of ['scroll','pointerup','pointercancel','blur','pagehide','yu-dialog-open'])listen(window,type,cancel);
+  signal.addEventListener('abort',cancel,{once:true});
+  grid.addEventListener('contextmenu',e=>{if(e.target.closest('[data-n]'))e.preventDefault()},{signal});
+  window.addEventListener('click',e=>{
+    if(e.detail&&performance.now()<suppressUntil){suppressUntil=0;e.preventDefault();e.stopImmediatePropagation()}
+  },{capture:true,signal});
+}
+
+const unsureLabel='△ 헷갈린 정답';
 export function editMark(n,current,save){
   const initial=current||{state:'미채점',reason:'',choice:0,note:''};
-  const panel=modal('<h2>'+n+'번 채점 기록</h2><div class="filter-grid"><label>채점 상태<select id="mark-state">'+options(answerStates,initial.state)+
+  const panel=modal('<h2>'+n+'번 채점 기록</h2><div class="filter-grid"><label>채점 상태<select id="mark-state">'+options([...answerStates,unsureLabel],initial.uncertain&&initial.state==='정답'?unsureLabel:initial.state)+
     '</select></label><label>내가 고른 선지<select id="mark-choice"><option value="0">기록 안 함</option>'+
     Array.from({length:5},(_,i)=>'<option value="'+(i+1)+'" '+(initial.choice===i+1?'selected':'')+'>'+(i+1)+'번</option>').join('')+
     '</select></label></div><label>오답 원인<select id="mark-reason"><option value="">기록 안 함</option>'+
     options(errorReasons,initial.reason)+'</select></label><label>메모<textarea maxlength="2000" id="mark-note">'+esc(initial.note)+
-    '</textarea></label><button class="primary" id="mark-apply">이 문항 저장</button>',{protectEdits:true});
-  $('#mark-apply',panel).onclick=guard(async()=>{
-    const value={state:$('#mark-state').value,choice:Number($('#mark-choice').value),reason:$('#mark-reason').value,note:$('#mark-note').value.trim()};
-    await save(value);$('#modal').close();
+    '</textarea></label><button class="primary" id="mark-apply">이 문항 저장</button>',{protectEdits:true,swipeClose:true});
+  const apply=$('#mark-apply',panel);
+  apply.onclick=guard(async()=>{
+    if(apply.disabled)return;
+    const selected=$('#mark-state',panel).value;
+    const value={state:selected,choice:Number($('#mark-choice',panel).value),reason:$('#mark-reason',panel).value,note:$('#mark-note',panel).value.trim()};
+    if(selected===unsureLabel)Object.assign(value,{state:'정답',uncertain:true});
+    apply.disabled=true;panel.setAttribute('aria-busy','true');
+    try{await save(value);if(panel.isConnected)$('#modal').close()}
+    finally{apply.disabled=false;panel.removeAttribute('aria-busy')}
   });
 }

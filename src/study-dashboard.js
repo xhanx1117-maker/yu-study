@@ -7,7 +7,7 @@ import {reviewQueue} from './review-plan.js';
 import {openPrint} from './print-ui.js';
 import {change} from './db.js';
 import {subjects,record} from './model.js';
-import {openStudyLog} from './study-ui.js';
+
 
 const metric=(value,label)=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>';
 export function recentHomeWrong(s,documents){
@@ -36,9 +36,9 @@ export function homeMetrics(log,today=studyDay(new Date())){
 }
 export function homeOverview(log){
   const day=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'}).format(new Date());
-  return '<section class="home-overview"><div class="overview-caption"><span><i></i><span data-home-date>'+esc(day)+'</span></span><button id="home-target" class="exam-banner" aria-label="목표시험 날짜 설정"></button></div><div class="overview-content"><div><h2>오늘의 학습</h2>'+
+  return '<section class="home-overview"><div class="overview-caption"><span><i></i><span data-home-date>'+esc(day)+'</span></span><button id="home-target" class="exam-banner" aria-label="목표시험 날짜 설정"></button></div><div class="overview-content"><div><button id="home-history">오늘의 학습'+icon('arrow',14)+'</button>'+
     '</div><dl class="metrics today-metrics">'+
-    homeMetrics(log)+'</dl></div></section>'+
+    homeMetrics(log)+'</dl></div><div id="home-daily"></div></section>'+
     '<form id="home-search" class="home-search">'+icon('search')+'<input type="search" id="home-query" aria-label="기출문제 검색" placeholder="시험명, 연도, 과목으로 기출 찾기"><button type="submit">검색</button></form>'+
     '<div class="home-actions">'+[['bank','library','문제은행'],['weak','weak','AI 약점 진단'],['next','layers','다음 시험지 추천'],['mock','mock','실전 동형 모의고사']].map(([id,symbol,label])=>'<button id="home-'+id+'">'+icon(symbol)+'<span>'+label+'</span></button>').join('')+'</div>';
 }
@@ -51,11 +51,14 @@ export async function mountHistory(app,s,hooks){
     import('./diagnosis-model.js'),import('./diagnosis-ui.js'),import('./resource-store.js')]);
   const resources=await resourcesFor(s);if(!hooks.active())return;
   const docs=new Map(s.documents.map(d=>[d.id,d])),attempts=[];
-  const selectCounts=historyCounts(s,docs,resources),today=studyDay(new Date());
+  const focus=[];
+  const selectCounts=historyCounts(s,docs,resources,row=>focus.push(row)),today=studyDay(new Date());
+  const {mountFocus}=await import('./history-focus.js');
+  if(!hooks.active())return;
   for(const a of s.sessions)if(a.grading||a.solvedAt){
     const d=docs.get(a.doc);if(!d||d.deleted)continue;
     const grade=gradeSummary(a);
-    attempts.push({date:a.grading?.updated||a.solvedAt,subjects:[d.subject],title:d.title,score:grade?grade.correct+' / '+grade.total+' · '+grade.score+'점':a.grading?'부분 채점 · 오답 '+a.grading.wrong.length+'개':'풀이 완료 · 점수 미기록'});
+    attempts.push({date:a.solvedAt||a.grading?.updated,subjects:[d.subject],title:d.title,score:grade?grade.correct+' / '+grade.total+' · '+grade.score+'점':a.grading?'부분 채점 · 오답 '+a.grading.wrong.length+'개':'풀이 완료 · 점수 미기록'});
   }
   for(const w of s.worksheets||[])if(w.attempts.length)for(const row of worksheetHistory(w,docs))attempts.push(row);
   for(const a of attempts)a.day=studyDay(a.date);
@@ -64,14 +67,15 @@ export async function mountHistory(app,s,hooks){
   let {subject,period,limit}=historyView;
   let range=rangeFor(period,today,historyView.custom);
   app.innerHTML='<div class="toolbar"><h1>학습 기록</h1><div class="row"><button id="history-coach">AI 학습 코치</button><button id="history-export">기간별 기록 추출</button></div></div>'+
-    rangeControls('history',period)+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+v+'" aria-pressed="'+(v===subject)+'">'+(v||'전체')+'</button>').join('')+'</div><div id="history-stats"></div>'+
-    '<div class="home-paths"><button id="history-weak">'+icon('weak')+'AI 약점 진단</button><button id="history-mock">'+icon('mock')+'실전 동형 모의고사</button></div><div class="row"><button id="history-review">오늘의 복습</button><button id="history-workbook">보관한 맞춤 문제지</button></div>'+
+    rangeControls('history',period)+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+v+'" aria-pressed="'+(v===subject)+'">'+(v||'전체')+'</button>').join('')+'</div><div id="history-stats"></div><div id="history-focus"></div>'+
+    '<div class="home-paths"><button id="history-weak">'+icon('weak')+'AI 약점 진단</button><button id="history-mock">'+icon('mock')+'실전 동형 모의고사</button></div><div class="row"><button id="history-review">오답 복습</button><button id="history-workbook">보관한 맞춤 문제지</button></div>'+
     '<section class="analysis-section"><h2>기간별 오답 변화</h2><div id="history-chart"></div></section><h2>풀이 회차</h2><div id="history-attempts" class="study-rows"></div><button id="history-more">회차 더 보기</button>';
   function draw(){
     Object.assign(historyView,{subject,period,limit,custom:period==='직접 지정'?range:[]});
     const result=selectCounts(subject,...range),m=result.total,inside=v=>v.day>=range[0]&&v.day<=range[1]&&(!subject||v.subjects.includes(subject));
     const list=attempts.filter(inside),outputs=logs.filter(inside);
-    $('#history-stats').innerHTML='<dl class="diag-metrics">'+metric(list.length,'풀이 회차')+metric(m.wrong+'회','기록한 오답')+metric(outputs.length+'회','PDF 내보내기')+'</dl><p class="denominator">전체 채점 '+m.tested+'건 · 정답 '+m.correct+'건 · 정답률 '+(result.accuracy===null?'—':result.accuracy+'%')+' · PDF 저장·공유 횟수는 v0.9부터 기록</p>';
+    $('#history-stats').innerHTML='<dl class="diag-metrics">'+metric(list.length,'풀이 회차')+metric(m.wrong+'회','기록한 오답')+metric(outputs.length+'회','PDF 내보내기')+'</dl><p class="denominator">전체 채점 '+m.tested+'건 · 정답 '+m.correct+'건 · 정답률 '+(result.accuracy===null?'—':result.accuracy+'%')+'</p>';
+    mountFocus($('#history-focus'),focus,docs,subject,range,m,hooks.openReader);
     $('#history-chart').innerHTML=trendChart(result.days,...range);
     $('#history-attempts').innerHTML=list.slice(0,limit).map(a=>{
       const part=subject&&a.scores?.get(subject);
@@ -84,7 +88,7 @@ export async function mountHistory(app,s,hooks){
   $('#history-weak').onclick=()=>hooks.go('취약 영역');$('#history-mock').onclick=()=>hooks.go('실전 모의고사');
   $('#history-review').onclick=()=>hooks.go('오늘의 복습');$('#history-workbook').onclick=()=>hooks.go('맞춤 문제지');
   $('#history-coach').onclick=guard(async()=>{const {openStudyCoach}=await import('./study-coach-ui.js');return openStudyCoach({subject,range},hooks)});
-  $('#history-export').onclick=guard(()=>openStudyLog(hooks.refresh,s,{subject,period,range}));$('#history-more').onclick=()=>{limit+=30;draw()};draw();
+  $('#history-export').onclick=guard(async()=>{const m=await import('./study-ui.js');if(hooks.active())return m.openStudyLog(hooks.refresh,s,{subject,period,range})});$('#history-more').onclick=()=>{limit+=30;draw()};draw();
 }
 
 export function mountReview(app,s,index,hooks,mode){
@@ -92,7 +96,7 @@ export function mountReview(app,s,index,hooks,mode){
   const today=studyDay(new Date()),queue=reviewQueue(index.rows,s.reviews,today);
   const print=rows=>openPrint(s,rows,{themeIds:[]});
   const due=queue.filter(e=>e.late>=0),week=queue.filter(e=>e.late>=-6),repeated=queue.filter(e=>e.row.count>1);
-  app.innerHTML='<h1>'+esc(mode)+'</h1><div class="bank-filters"><label>대상<select id="review-kind"><option value="due">오늘·밀린 복습</option><option value="week">앞으로 7일 · 밀린 복습 포함</option><option value="repeated">반복 오답</option><option value="all">미숙지 전체</option></select></label>'+
+  app.innerHTML='<h1>'+esc(mode==='오늘의 복습'?'오답 복습':mode)+'</h1><div class="bank-filters"><label>대상<select id="review-kind"><option value="due">오늘·밀린 복습</option><option value="week">앞으로 7일 · 밀린 복습 포함</option><option value="repeated">반복 오답</option><option value="all">미숙지 전체</option></select></label>'+
     '<label>문항 수<input type="number" id="review-limit" min="1" max="300" value="20"></label><button id="review-print" class="primary">A4 문제지 만들기</button></div>'+
     '<p id="review-count" class="sub"></p><div id="review-items" class="study-rows"></div>';
   if(mode==='맞춤 문제지')$('#review-kind').value=repeated.length?'repeated':'all';

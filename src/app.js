@@ -16,9 +16,13 @@ import {state,change,readViewState,get,putMeta} from './db.js';
 import {pdfPicker,savePdf,importError} from './import-pdf.js';
 import {bookThemeAttr,$,esc,options,action,on,pick,notice,guard,modal,canDismissForBack,markModalSaved} from './ui.js';
 import {backup,restore} from './backup.js';
-import {mountNotebook,notebookSnapshot,restoreNotebook} from './notebook.js';
+let notebookModule;
+const notebookSnapshot=()=>notebookModule?.notebookSnapshot();
+function restoreNotebook(view){
+  if(view)notebookModule?.restoreNotebook(view);else notebookModule?.resetNotebook({},true);
+}
 import {changeDocumentSubject,notebookIndex} from './notebook-model.js';
-import {reader} from './reader.js';
+import {mountDaily} from './daily-ui.js';
 import {homeSources} from './home-recent.js';
 import {studyDay} from './study-events.js';
 import {queryStudy} from './study-query.js';
@@ -139,7 +143,8 @@ async function show(name=section,id,number,position={},direction='forward',landi
 // Finish asynchronous reads against the old, still-visible screen. Only the
 // small synchronous mount and the destination scroll belong in the paint swap.
 async function prepareView(name,id,snapshot,active){
- if(id)return;
+ if(id)return import('./reader.js');
+ if(name==='오답노트')return import('./notebook.js');
  if(name==='홈'){
    const today=studyDay(new Date());
    return Promise.all([recentViews(),queryStudy(today,today),get('meta','home:outputs-cleared-through'),today]);
@@ -165,7 +170,7 @@ function selectNav(name){
 async function mountView(name,id,number,position,turn,s,prepared,landing){
  if(id){
    try{
-     readerAbort=new AbortController();const end=await reader(id,()=>turn===revision,number,s,(next,anchor)=>show('자료실',next,number,{anchor,resume:true}),{...position,signal:readerAbort.signal,openNext:openReader,back:()=>router.back()||root('자료실')});
+     readerAbort=new AbortController();const end=await prepared.reader(id,()=>turn===revision,number,s,(next,anchor)=>show('자료실',next,number,{anchor,resume:true}),{...position,signal:readerAbort.signal,openNext:openReader,back:()=>router.back()||root('자료실')});
      if(turn===revision)cleanup=end;else end?.();
    }catch(error){
      if(turn===revision){
@@ -187,17 +192,23 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const recentWrong=recentHomeWrong(s,docs);
  const outputList=output.length?'<ul class="recent-outputs">'+output.map(e=>'<li><strong>'+esc(e.title||[...(e.subjects||[]),e.type].filter(Boolean).join(' · '))+'</strong><small>'+esc(e.method==='print-request'?'인쇄 요청':'PDF 생성·내보내기')+' · '+esc(studyDay(e.at))+'</small></li>').join('')+'</ul>':empty('최근 인쇄·생성 기록이 없습니다.');
  const recentOutput='<div class="recent-heading"><h2>최근 인쇄·생성</h2>'+(output.length?action('clear-output-recent','인쇄·생성 기록 지우기'):'')+'</div>'+outputList;
- const latest='<h2>최근 오답</h2>'+(recentWrong.length?'<div class="recent-wrong">'+recentWrong.map((r,i)=>'<button data-home-wrong="'+i+'"><span>'+esc(r.doc.subject)+' · '+esc(r.doc.title)+'</span><strong>'+r.question.number+'번</strong></button>').join('')+'</div>':empty('종이로 풀고 틀린 번호를 기록하면 여기에 표시됩니다.'));
- app.innerHTML=header('학습 서재',pdfPicker())+homeOverview(log)+'<h2>과목별 서재</h2><div class="subject-shelf">'+
+ const latest='<h2>최근 오답</h2>'+(recentWrong.length?'<div class="recent-wrong">'+recentWrong.map((r,i)=>'<button data-home-wrong="'+i+'"><span>'+esc(paperDisplayTitle(r.doc))+'</span><strong>'+r.question.number+'번</strong></button>').join('')+'</div>':empty('종이로 풀고 틀린 번호를 기록하면 여기에 표시됩니다.'));
+ app.innerHTML=header('학습 서재',pdfPicker())+homeOverview(log)+'<div class="home-shelf"><h2>과목별 서재</h2><div class="subject-shelf">'+
    subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+
-   '</div><div class="recent-heading"><h2>최근 열람한 PDF</h2>'+(recent.length?action('clear-recent','열람 기록 지우기'):'')+'</div>'+recentList(docs,recent)+recentOutput+latest+action('home-daily-log','오늘 오답 복사·내보내기');
+   '</div></div><div class="home-lower"><div><div class="recent-heading"><h2>최근 열람한 PDF</h2>'+(recent.length?action('clear-recent','열람 기록 지우기'):'')+'</div>'+recentList(docs,recent)+'</div><div>'+latest+'</div></div>'+recentOutput+action('home-daily-log','오늘 오답 복사·내보내기');
+ const latestView=recent[0];
+ const daily=mountDaily($('#home-daily'),s,docs,loadedDay,{
+   open:openReader,go:root,refresh:()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈'),
+   recent:latestView&&{...latestView,doc:docs.find(d=>d.id===latestView.anchor)||docs.find(d=>d.id===latestView.id)}
+ });
+ on('home-history',()=>root('학습 기록'));
  for(const [id,target] of [['home-bank','공식 문제은행'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-mock','실전 모의고사']])on(id,()=>root(target));
  on('home-daily-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(()=>show('홈'),s,{compact:true})});
  const metrics=$('.today-metrics',app);
  let displayedDay=loadedDay;
  const refreshDay=guard(async day=>{
    if(day===displayedDay||turn!==revision)return;
-   displayedDay=day;
+   displayedDay=day;daily.update(day);
    for(const value of metrics.querySelectorAll('dd'))value.textContent='…';
    try{
      const rows=await queryStudy(day,day);
@@ -209,7 +220,8 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
      throw error;
    }
  });
- cleanup=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}),refreshDay);
+ const stopClock=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}),refreshDay);
+ cleanup=()=>{stopClock();daily.stop()};
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
  function enterLibrary(subject,query=''){
    const previous=router.snapshot();
@@ -258,7 +270,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  }else{
    app.ondrop=app.ondragover=null;
    const detail=restoreDetail;restoreDetail=null;
-   cleanup=mountNotebook(app,s,{detail,checkpoint:router.step,back:()=>{if(!router.back())return root('오답노트')},refresh:()=>show('오답노트'),openOriginal:(doc,n,anchor,page)=>openReader(doc,anchor,n,page)});
+   notebookModule=prepared;cleanup=notebookModule.mountNotebook(app,s,{detail,checkpoint:router.step,back:()=>{if(!router.back())return root('오답노트')},refresh:()=>show('오답노트'),openOriginal:(doc,n,anchor,page)=>openReader(doc,anchor,n,page)});
    return;
  }
  if(turn!==revision)return;

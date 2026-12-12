@@ -12,9 +12,13 @@ export function writePosition(d,value){
   return putMeta('reader:'+d.id,p).finally(()=>{if(positions.get(d.id)===p)positions.delete(d.id)});
 }
 export const readDraft=(id,session)=>drafts.get(JSON.stringify([id,session]));
-export function rememberDraft(id,session,selected,baseline){
-  const key=JSON.stringify([id,session]),add=[...selected].filter(n=>!baseline.has(n)),remove=[...baseline].filter(n=>!selected.has(n));
-  if(add.length||remove.length)retain(drafts,key,{add,remove},16);else drafts.delete(key);
+function delta(selected,baseline){
+  return {add:[...selected].filter(n=>!baseline.has(n)),remove:[...baseline].filter(n=>!selected.has(n))};
+}
+export function rememberDraft(id,session,selected,baseline,uncertain=new Set(),original=new Set()){
+  const key=JSON.stringify([id,session]),wrong=delta(selected,baseline),flags=delta(uncertain,original);
+  if(wrong.add.length||wrong.remove.length||flags.add.length||flags.remove.length)retain(drafts,key,{...wrong,flags},16);
+  else drafts.delete(key);
 }
 export function mergeDraft(current,draft){
   const values=new Set(current);

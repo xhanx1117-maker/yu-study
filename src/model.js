@@ -28,8 +28,8 @@ export function themes(seed){
  for(const part of sequence(book.parts,p=>Math.min(...(p.chapters||[]).map(firstTheme)))){id(part);for(const ch of sequence(part.chapters,firstTheme)){id(ch);add(ch.themes,[part.title,ch.title],true,{partId:part.id,partTitle:part.title,chapterId:ch.id,chapterTitle:ch.title})}}
  }return rows
 }
-export function record(s,doc,session,numbers){
- const selected=new Set(numbers),date=new Date().toISOString();
+export function record(s,doc,session,numbers,date=new Date().toISOString()){
+ const selected=new Set(numbers);
  const existing=new Set(),questions=new Map(s.questions.filter(q=>q.doc===doc.id).map(q=>[q.id,q]));
  if([...selected].some(n=>!Number.isInteger(n)||n<1||n>doc.count))throw Error('문항 범위를 확인하세요.');
  s.events=s.events.filter(e=>{
