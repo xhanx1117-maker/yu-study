@@ -168,6 +168,21 @@ export function diagnosisIndex(s,notebook,resources){
   const orderedUnits=[...units.values()].sort((a,b)=>subjectOrder.get(a.subject)-subjectOrder.get(b.subject)||
     (bookOrder.get(a.theme)??1e9)-(bookOrder.get(b.theme)??1e9)||Number(Boolean(a.concept))-Number(Boolean(b.concept)));
   const cache=new Map();
+  // Use exactly the same number of Korean calendar days immediately before
+  // this window. Read full grades only, without building another topic index.
+  function previousGrades(subject,from,to,start){
+    if(!from)return null;
+    const begin=new Date(at(from)-(at(to)-at(from)+dayMs));
+    if(!Number.isFinite(+begin)||begin.getUTCFullYear()<1)return null;
+    const since=iso(begin),subjects=new Map();
+    for(let i=lower(events,since);i<start;i++){
+      const e=events[i];if(e.kind!=='grade'||subject&&e.subject!==subject)continue;
+      if(!subjects.has(e.subject))subjects.set(e.subject,{tested:0,correct:0,marked:new Set()});
+      const m=subjects.get(e.subject);
+      m.tested++;if(e.correct)m.correct++;m.marked.add(e.key);
+    }
+    return {from:since,to:iso(new Date(at(from)-dayMs)),subjects};
+  }
   function select(subject='',from='',to=studyDay(new Date()),recentFrom=''){
     const cacheKey=JSON.stringify([subject,from,to,recentFrom]);if(cache.has(cacheKey))return cache.get(cacheKey);
     const stats=new Map(),subjects=new Map(),days=new Map(),total=metrics(),evidence=new Map();
@@ -200,7 +215,8 @@ export function diagnosisIndex(s,notebook,resources){
       g.mastery=g.marked.size<3?'검증 부족':g.wrong?'복습 권장':g.accuracy>=90?'정답 근거 충분':'추가 점검';
     }
     const result={subject,from,to,total,subjects,days,groups:[...stats.values()],evidence:[...evidence.values()],accuracy:ratio(total.correct,total.tested)};
-    let plan,audit;
+    let plan,audit,prior;
+    Object.defineProperty(result,'prior',{get:()=>prior===undefined?(prior=previousGrades(subject,from,to,start)):prior});
     Object.defineProperty(result,'audit',{get:()=>audit??=auditAttempts(events,start,stop,subject)});
     Object.defineProperty(result,'plan',{get:()=>plan??=learningPlan(result,events,start,stop,recentFrom)});
     cache.set(cacheKey,result);if(cache.size>12)cache.delete(cache.keys().next().value);

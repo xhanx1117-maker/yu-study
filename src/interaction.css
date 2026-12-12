@@ -1,3 +1,7 @@
+@import './diagnosis-insights.css';
+@import './recommendation.css';
+@import './mock-polish.css';
+
 /* Screen controls and motion. Print geometry and source PDF canvases have their own rules. */
 @media screen {
   /* A moving workspace must not extend the horizontal scroll range on iOS. */

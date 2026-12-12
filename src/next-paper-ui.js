@@ -55,22 +55,35 @@ function reason(item,mode,plan){
     if(item.challengeTier===1)return '전에 틀린 주제를 새 문제로 연습할 수 있어요. 문항 난도는 확인되지 않았어요.';
     return item.challengeReason+' · '+(item.challengeTier===3?'직접 평가를 우선했어요.':'문항 구조로 추정했어요.');
   }
-  if(item.matches){
-    const concepts=item.concepts.slice(0,2).join(' · ');
-    return concepts+(item.concepts.length>2?' 등':'')+' · 관련 미풀이 '+item.matches+'문항'+(item.repeated?' 중 반복 오답 관련 '+item.repeated+'문항':'');
+  if(item.priorityHits.length){
+    const n=item.links.filter(link=>link.urgent).length;
+    return '집중 보완 주제 '+item.priorityHits.length+'개를 새 문제 '+n+'개로 다시 확인할 수 있어요.';
   }
+  if(item.directCount)return '복습할 주제 '+item.directCount+'개를 새 문제로 연습할 수 있어요.';
+  if(item.matches)return '보조 테마나 발문에서 연결된 문제예요. 관련 문항의 근거를 확인해 보세요.';
   const why=plan.active.size?'이 시험지는 확인된 약점과 직접 연결되지 않아요. ':'';
   if(item.balance)return why+'최근 한쪽에 집중된 국가직·지방직 기출을 번갈아 연습할 수 있어요.';
   return why+(item.targetMatch?'목표 시험과 같은 종류의 기출을 골랐어요.':'현재 범위에서 다음에 풀 수 있는 기출을 골랐어요.');
 }
 
+function reviewGuide(item,challenge){
+  if(challenge)return '';
+  const labels=item.priorityHits.length?item.priorityHits.map(t=>t.label):
+    [...new Set(item.links.filter(t=>t.direct).map(t=>t.label))];
+  if(!labels.length)return '';
+  const caption=item.priorityHits.length?'집중 보완':'복습 주제';
+  return '<div class="review-themes"><small>'+caption+'</small><div>'+
+    labels.slice(0,2).map(t=>'<strong>'+esc(t)+'</strong>').join('')+
+    (labels.length>2?'<small>외 '+(labels.length-2)+'개</small>':'')+'</div></div>';
+}
 function paperFacts(item,challenge){
   const total=item.d.count;
   const n=challenge?item.challengeCount:item.matches,kind=challenge?'도전 문항':'약점 관련';
   const fit=item.fit;
   const stats=n?'<span>'+kind+' <b>'+n+' / '+total+'문항 · '+Math.round(n*100/total)+'%</b></span>':'';
   const overlap=fit?'<span>목표 기출 테마 일치 <b>'+fit.percent+'%</b></span>':'';
-  return (stats||overlap?'<div class="paper-facts">'+stats+overlap+'</div>':'')+
+  const urgency=!challenge&&item.priorityTotal?'<span>집중 보완 <b>'+item.priorityHits.length+' / '+item.priorityTotal+'주제</b></span>':'';
+  return (stats||overlap||urgency?'<div class="paper-facts">'+stats+urgency+overlap+'</div>':'')+
     (fit?'<details class="fit-notes"><summary>테마 일치율 기준</summary><p>'+esc(fit.name)+' 기출 '+fit.years.length+'회('+fit.years.join(' · ')+')와 이 시험지의 분류된 '+fit.tagged+'문항을 비교했습니다. 같은 주 테마가 차지하는 비율 중 겹치는 부분의 합입니다. 시험별 분류율 70% 이상, 5문항 이상일 때만 계산합니다.</p></details>':'');
 }
 function challengeEvidence(item){
@@ -84,7 +97,10 @@ function comparison(items,index,challenge){
   return '<section class="paper-compare" aria-label="추천 시험지 비교"><div>'+row('시험지',challenge?'도전':'약점 관련','테마 일치','해설')+'</div>'+
     items.map((item,i)=>{
       const d=item.d,n=challenge?item.challengeCount:item.matches;
-      return '<button data-jump="'+i+'">'+row('<b>'+(i+1)+'.</b> '+esc(paperDisplayTitle(d,index.paperFor(d))),n+'/'+d.count,
+      const focus=challenge?challengeNames[item.challengeTier]:
+        (item.priorityTotal?'집중 보완 '+item.priorityHits.length+'/'+item.priorityTotal+'주제 · ':'')+'직접 관련 '+item.directCount+'주제';
+      const detail=challenge||item.matches||item.priorityTotal?'<small>'+focus+'</small>':'';
+      return '<button data-jump="'+i+'">'+row('<b>'+(i+1)+'.</b> '+esc(paperDisplayTitle(d,index.paperFor(d)))+detail,n+'/'+d.count,
         item.fit?item.fit.percent+'%':'—',item.notes+'개')+'</button>';
     }).join('')+'<small>전체 문항 중 '+(challenge?'도전할':'약점과 관련된')+' 미풀이 문항을 셌어요. 해설은 텍스트가 연결된 문항 수예요. 테마 자료가 부족하면 ‘—’로 표시해요.</small></section>';
 }
@@ -164,7 +180,8 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       const label=fallback?'일반 기출 대안':challenge?challengeNames[item.challengeTier]:(i?'대안 '+i:'주추천');
       return '<article class="reading-note practice-panel" data-pick="'+i+'" tabindex="-1"><div class="practice-kicker"><b>'+label+' · '+esc(status)+'</b>'+
         (item.goal?'<span>목표 · '+esc(item.goal)+'</span>':'')+'</div><h3>'+esc(paperDisplayTitle(d,p))+'</h3>'+
-        paperFacts(item,challenge)+'<p>'+esc(reason(item,challenge?'challenge':'weak',plan))+'</p><p class="practice-meta">'+esc(details.join(' · '))+'</p>'+
+        paperFacts(item,challenge)+reviewGuide(item,challenge)+'<p>'+esc(reason(item,challenge?'challenge':'weak',plan))+'</p><p class="practice-meta">'+esc(details.join(' · '))+'</p>'+
+        (item.checkLaw?'<p class="law-reminder">'+item.heldYear+'년 기출입니다. 복습할 때 해설에서 출제 당시와 현재의 법령·판례 차이를 확인하세요.</p>':'')+
         '<div class="row practice-actions"><button data-open="'+i+'">시험지 열기</button><button class="primary" data-pdf="'+i+'">인쇄용 원본 PDF 저장</button></div>'+
         (item.coachTitle?'<p class="practice-meta">저장한 학습 계획 · '+esc(item.coachTitle)+'</p>':'')+
         (challenge?challengeEvidence(item):paperEvidence(item))+
@@ -175,6 +192,9 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     const emptyHint=excluded.length?'아래에서 제외한 시험을 확인할 수 있어요.':expanded?'자료실에 미풀이 문제지 원본을 추가해 주세요.':'‘그 외 시험도 포함’을 선택해 추천 범위를 넓혀 보세요.';
     const modeControl='<label><span class="sr-only">추천 기준</span><select data-next-mode><option value="weak">약점 보완</option><option value="challenge" '+(mode==='challenge'?'selected':'')+'>고난도 도전</option></select></label>';
     const period=range?(range[0]||'처음')+' ~ '+range[1]:'최근 30일 오답 · 90일 내 반복 오답';
+    const unavailableUrgent=mode==='weak'&&ranked.length&&ranked[0].priorityTotal&&!rows.some(item=>item.priorityHits.length);
+    const hint=unavailableUrgent?'<p class="unmet-priority">현재 범위에 집중 보완 주제를 직접 다루는 미풀이 문항이 없어요. '+
+      (expanded?'아래에서 다른 연습 기회를 확인하세요.':'‘그 외 시험도 포함’을 선택하면 범위를 넓혀 찾을 수 있어요.')+'</p>':'';
     const guidance=mode==='weak'?'<div class="practice-scope"><div><span>'+esc(period)+'</span>'+
       (topic?'<b>진단에서 선택한 약점 · '+esc(topic.label)+'</b>':plan.active.size?'<b>재확인 '+plan.active.size+'문항</b>':'<b>시험 유형 우선</b>')+
       '</div>'+(topic?'<button data-unfocus>조건 해제</button>':'')+'</div>':
@@ -182,7 +202,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       (fallback?'확인된 도전 문항이 없어요.'+(rows.length?' 풀 수 있는 일반 기출을 보여드려요.':''):ranked[0].challengeTier===1?'남은 오답과 같은 주제 · 난도 미확인':'평가 기록 · 구조 추정 · 개인 도전 순으로 선정')+
       '</span></div><button data-weak>약점 보완</button></div>';
     box.innerHTML='<div class="practice-options"><div><h3>'+esc(source.subject)+' · 다음 시험지 <small>2015~2026</small></h3><small class="sub">'+(expanded?'확장 범위 · 타 급수와 국회직·군무원·소방 포함':'기본 범위 · 국가직·지방직·서울시 9급')+'</small></div>'+modeControl+'<label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 그 외 시험도 포함</label></div>'+
-      guidance+(more&&ranked.length>1?comparison(ranked.slice(0,3),index,challenge):'')+(cards||'<p class="sub" role="status">'+(
+      guidance+hint+(more&&ranked.length>1?comparison(ranked.slice(0,3),index,challenge):'')+(cards||'<p class="sub" role="status">'+(
         topic&&mode==='weak'?'이 약점과 연결된 새 문항을 찾지 못했어요. 조건을 해제하면 같은 과목의 다른 시험지를 볼 수 있어요.':
         '현재 범위에서 추천할 '+esc(source.subject)+' 미풀이 원본이 없습니다. '+emptyHint)+'</p>')+
       (unavailable?'<p class="sub">문항 원문을 분석할 수 없는 시험지 '+unavailable+'개</p>':'')+

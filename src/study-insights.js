@@ -68,13 +68,72 @@ export function coverageSummary(result){
 
 export function priorityReason(t,baseline){
   const g=t.group,parts=[];
-  if(t.repeated)parts.push('같은 문항을 다시 틀린 기록 '+t.repeated+'문항');
-  if(g.tested>=3&&baseline?.tested>g.tested){
-    const rate=n=>Math.round(100*n.correct/n.tested),difference=rate(baseline)-rate(g);
-    if(difference>0)parts.push('전체 채점 정답률이 '+t.subject+' 평균보다 '+difference+'%p 낮아요.');
+  if(t.repeated)parts.push('반복 오답 '+t.repeated+'문항');
+  const n=g.marked.size;
+  if(!n)parts.push('전체 채점 전이라 오답 기록만 반영했어요.');
+  else if(n<3)parts.push('채점 근거가 '+n+'문항이라 유사 문제로 더 확인해 보세요.');
+  else{
+    if(n<10)parts.push('서로 다른 '+n+'문항 기준 · 참고용');
+    if(baseline?.tested>g.tested&&baseline.marked.size>=20){
+      const difference=Math.round(100*(baseline.correct/baseline.tested-g.correct/g.tested));
+      if(difference>0)parts.push('이 주제 정답률이 '+t.subject+' 평균보다 '+difference+'%p 낮아요.');
+    }
   }
-  if(!parts.length)parts.push('최근 오답 '+t.last+' · 다시 풀 문항 '+t.items.length+'개');
+  if(!parts.length)parts.push('최근 오답 '+t.last+' · 남은 오답부터 복습하세요.');
   return parts.join(' · ');
+}
+
+// Volume, repeated answers and notebook entries use different denominators.
+// A change is descriptive only, and needs enough different questions in BOTH windows.
+export function subjectChanges(result){
+  const changes=[],prior=result.prior;
+  for(const [subject,g] of result.subjects){
+    const before=prior?.subjects.get(subject);
+    const delta=g.marked.size>=20&&before?.marked.size>=20?
+      Math.round(100*(g.correct/g.tested-before.correct/before.tested)):null;
+    changes.push({subject,before,current:g,delta:delta===0?0:delta});
+  }
+  return changes;
+}
+
+export function studyBrief(result,changes){
+  const {subject,total,plan}=result,parts=[];
+  if(!total.answered.size)return '';
+  const misses=total.tested-total.correct;
+  if(!subject&&misses&&changes.length>1){
+    const groups=changes.filter(r=>r.current.tested>r.current.correct).sort((a,b)=>
+      b.current.tested-b.current.correct-(a.current.tested-a.current.correct));
+    const main=groups.slice(0,Math.min(2,changes.length-1));
+    const count=main.reduce((sum,r)=>sum+r.current.tested-r.current.correct,0);
+    if(count>=misses*.6)parts.push('전체 채점 오답 '+misses+'건 중 '+count+'건이 '+main.map(r=>r.subject).join('·')+'에서 나왔어요.');
+  }
+  const moved=changes.filter(r=>r.delta).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))[0];
+  if(moved)parts.push(moved.subject+' 정답률은 직전 '+(Math.round((Date.parse(result.to)-Date.parse(result.from))/86400000)+1)+'일보다 '+Math.abs(moved.delta)+'%p '+(moved.delta>0?'올랐어요.':'낮아졌어요.'));
+  if(parts.length<2){
+    const reasons=new Map();
+    for(const item of plan.active.values())if(item.reason)reasons.set(item.reason,(reasons.get(item.reason)||0)+1);
+    const cause=[...reasons].sort((a,b)=>b[1]-a[1])[0];
+    if(cause?.[1]>=2)parts.push('다시 풀 문항 중 '+cause[1]+'개에서 ‘'+cause[0]+'’ 때문에 틀렸다고 기록했어요.');
+    else if(plan.focus?.rows.length>1)parts.push(plan.focus.subject+' 오답 '+plan.focus.rows.length+'문항을 먼저 출력해 다시 풀어 보세요.');
+    else if(!parts.length&&total.tested&&total.marked.size<20)parts.push('현재 전체 채점한 서로 다른 문항은 '+total.marked.size+'개예요. 다음 회차도 전체 채점해 변화 추이를 확인해 보세요.');
+  }
+  return parts.join(' ');
+}
+
+export function trendBuckets(days,from,to){
+  if(!days.size)return [];
+  const first=from||days.keys().next().value,dayMs=86400000;
+  const start=Date.parse(first+'T12:00:00Z'),n=Math.round((Date.parse(to+'T12:00:00Z')-start)/dayMs)+1;
+  if(!(n>0))return [];
+  const count=Math.min(7,n),dateAt=i=>new Date(start+i*dayMs).toISOString().slice(0,10);
+  const bins=Array.from({length:count},(_,i)=>({from:dateAt(Math.ceil(i*n/count)),to:dateAt(Math.ceil((i+1)*n/count)-1),wrong:0,tested:0,correct:0}));
+  for(const [day,g] of days){
+    const offset=Math.round((Date.parse(day+'T12:00:00Z')-start)/dayMs);
+    if(offset<0||offset>=n)continue;
+    const b=bins[Math.floor(offset*count/n)];
+    b.wrong+=g.wrong;b.tested+=g.tested;b.correct+=g.correct;
+  }
+  return bins;
 }
 
 export function focusDrill(topic){

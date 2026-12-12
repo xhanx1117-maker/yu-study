@@ -1,5 +1,5 @@
 import {dueCoachTasks} from './study-coach.js';
-import {coverageSummary,levels} from './study-insights.js';
+import {coverageSummary,levels,subjectChanges,studyBrief,trendBuckets} from './study-insights.js';
 import {reviewPanel} from './practice-panel.js';
 import {icon} from './interface.js';
 import {esc,guard} from './ui.js';
@@ -39,14 +39,37 @@ export function bindRange(root,prefix,initial,onChange,customRange){
   custom.querySelector('button').onclick=guard(()=>pick('직접 지정'));
 }
 export function trendChart(days,from,to){
-  const first=from||days.keys().next().value;if(!first)return '<p class="quiet">기간 내 학습 기록이 없습니다.</p>';
-  const start=Date.parse(first+'T12:00:00Z'),n=Math.round((Date.parse(to+'T12:00:00Z')-start)/86400000)+1;
-  const count=Math.min(7,n),bins=Array.from({length:count},()=>({wrong:0,tested:0,correct:0}));
-  for(const [day,g] of days){const offset=Math.round((Date.parse(day+'T12:00:00Z')-start)/86400000);if(offset<0||offset>=n)continue;const b=bins[Math.min(count-1,Math.floor(offset*count/n))];b.wrong+=g.wrong;b.tested+=g.tested;b.correct+=g.correct}
-  const max=Math.max(1,...bins.map(b=>b.wrong));
-  const dayAt=i=>new Date(start+i*86400000).toISOString().slice(5,10).replace('-','/');
-  return '<div class="trend-chart">'+bins.map((b,i)=>{const a=dayAt(Math.ceil(i*n/count)),z=dayAt(Math.ceil((i+1)*n/count)-1),label=a===z?a:a+'–'+z;
-    return '<div title="'+label+' · 오답 '+b.wrong+'회 · 정답률 '+fmt(b.correct,b.tested)+'"><b>'+b.wrong+'</b><span><i style="height:'+Math.round(b.wrong/max*100)+'%"></i></span><small>'+a+'</small><small>'+fmt(b.correct,b.tested)+'</small></div>'}).join('')+'</div>';
+  const bins=trendBuckets(days,from,to);
+  if(!bins.length)return '<p class="quiet">기간 내 학습 기록이 없습니다.</p>';
+  const max=Math.max(1,...bins.map(b=>b.wrong)),graded=bins.some(b=>b.tested);
+  const point=(b,i)=>[(i+.5)*100/bins.length,100-100*b.correct/b.tested];
+  // Each gap is deliberate. No full grade means no observation, not a 0% score.
+  const line=bins.map((b,i)=>b.tested?(bins[i-1]?.tested?'L':'M')+point(b,i).join(','):'').join('');
+  const chart=graded?'<div class="rate-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="'+line+'"/></svg>'+
+    bins.map((b,i)=>{if(!b.tested)return '';const [x,y]=point(b,i);return '<i style="left:'+x+'%;top:'+y+'%"></i>'}).join('')+'</div>':'';
+  const date=d=>d.slice(5).replace('-','/');
+  return '<div class="learning-trend"><div class="rate-key">'+(graded?'<b>전체 채점 정답률</b><span>채점 건수</span>':'')+'<strong>오답 기록</strong></div>'+
+    '<div aria-hidden="true">'+chart+'<div class="trend-chart">'+bins.map(b=>'<div>'+
+    (graded?'<b>'+fmt(b.correct,b.tested)+'</b><small>'+(b.tested?b.tested+'건':'—')+'</small>':'')+
+    '<span><i style="height:'+Math.round(b.wrong/max*100)+'%"></i></span><strong>'+b.wrong+'회</strong><small>'+date(b.from)+'</small></div>').join('')+'</div></div>'+
+    '<details class="rate-legend"><summary>구간별 기록'+(bins[0].from!==bins[0].to?' · 날짜는 구간 시작일':'')+'</summary>'+
+    '<p>정답률은 전체 채점 결과로만 계산해요. 오답 기록에는 부분 채점과 개별 기록도 포함돼요.</p>'+
+    bins.map(b=>'<div><span>'+b.from+(b.from!==b.to?' ~ '+b.to:'')+'</span><span>'+(b.tested?'정답 '+b.correct+'/'+b.tested+' · '+fmt(b.correct,b.tested):'전체 채점 없음')+' · 오답 기록 '+b.wrong+'회</span></div>').join('')+'</details></div>';
+}
+
+function subjectReport(result,changes){
+  if(!changes.length)return '';
+  const prior=result.prior,rows=new Map(changes.map(v=>[v.subject,v]));
+  const subjectsShown=result.subject?[result.subject]:subjects;
+  const score=g=>g?.tested?fmt(g.correct,g.tested)+'<small>'+g.correct+' / '+g.tested+'</small>':'—';
+  return '<div class="period-report"><table><caption>'+(prior?'직전 기간 '+prior.from+' ~ '+prior.to:'과목별 전체 채점')+'</caption>'+
+    '<thead><tr><th scope="col">과목</th>'+(prior?'<th scope="col">직전 기간</th>':'')+'<th scope="col">선택 기간</th><th scope="col">'+(prior?'변화':'오답 기록')+'</th></tr></thead><tbody>'+
+    subjectsShown.map(sub=>{
+      const r=rows.get(sub),d=r?.delta,prev=prior?.subjects.get(sub);
+      const delta=d==null?'—':d===0?'유지':'<b class="'+(d>0?'gain':'drop')+'">'+(d>0?'+':'')+d+'%p</b>';
+      return '<tr><th scope="row">'+esc(sub)+'</th>'+(prior?'<td>'+score(prev)+'</td>':'')+'<td>'+score(r?.current)+'</td><td>'+(prior?delta:(r?.current.wrong||0)+'회')+'</td></tr>';
+    }).join('')+'</tbody></table>'+
+    '<p>숫자는 정답 건수 / 전체 채점 건수예요.'+(prior?' 두 기간 모두 서로 다른 20문항 이상을 채점한 과목만 변화를 표시해요.':'')+'</p></div>';
 }
 const metric=(value,label)=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>';
 function rowValue(g,mode){
@@ -69,7 +92,7 @@ export async function mountDiagnosis(app,s,index,hooks){
     rangeControls('diag',period)+'<div class="diag-subjects" aria-label="분석 과목">'+['',...subjects].map(v=>'<button data-subject="'+v+'" aria-pressed="'+(v===subject)+'">'+(v||'전체')+'</button>').join('')+'</div>'+
     '<div id="diag-stats"></div><section class="practice-panel" id="diag-plan" aria-label="맞춤 복습"></section><section class="rank-card"><div class="panel-heading"><div><small id="diag-caption"></small><h2 id="rank-title"></h2></div><label><span class="sr-only">진단 지표</span><select id="diag-metric">'+views.map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label></div><p id="diag-definition" class="quiet"></p><div id="diag-ranking"></div></section>'+
     '<details class="deep-panel" id="deep"><summary>'+icon('weak',18)+'<span><b>취약 개념 심층 진단</b><small>문항 근거 · 오답 원인 · 맞춤 재출력</small></span></summary><div id="diag-detail"></div></details>'+
-    '<details class="analysis-section" id="diag-saved"><summary><h2>ChatGPT 분석 보관함</h2></summary><div id="diag-saved-list"></div></details><section class="analysis-section"><h2>학습 추세</h2><p class="quiet">기간별 오답 횟수와 전체 채점 정답률</p><div id="diag-trend"></div></section>'+
+    '<details class="analysis-section" id="diag-saved"><summary><h2>ChatGPT 분석 보관함</h2></summary><div id="diag-saved-list"></div></details><section class="analysis-section"><h2>학습 추세</h2><div id="diag-trend"></div></section>'+
     '<details class="analysis-section" id="recovery"><summary><h2>다시 풀어 확인한 문항</h2></summary><p id="diag-recovery"></p></details>'+
     '<section class="analysis-section theme-coverage"><div class="panel-heading"><h2>개념별 학습 범위</h2><label><span class="sr-only">표시할 범위</span><select id="coverage-filter">'+
     '<option value="priority">복습 우선</option><option value="all">교재 순서</option>'+levels.map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+
@@ -112,7 +135,8 @@ export async function mountDiagnosis(app,s,index,hooks){
   function evidence(g){
     const rows=[...g.rows.values()].sort((a,b)=>b.latest.localeCompare(a.latest)),reasons=[...g.reasons].sort((a,b)=>b[1]-a[1]);
     return '<article><small>'+esc([g.unit.subject,g.unit.path,g.unit.concept&&g.unit.themeTitle].filter(Boolean).join(' › '))+'</small><h3>'+esc(g.unit.title)+'</h3>'+
-      '<p>'+g.wrong+'회 오답 · 반복 '+g.repeated.size+'문항 · 정답률 '+fmt(g.correct,g.tested)+' ('+g.correct+'/'+g.tested+')</p>'+
+      '<p>오답 기록 '+g.wrong+'회 · 반복 '+g.repeated.size+'문항 · '+(g.tested?'전체 채점 정답률 '+fmt(g.correct,g.tested)+' ('+g.correct+'/'+g.tested+')':'전체 채점 없음')+'</p>'+
+      (g.marked.size?'<p>서로 다른 '+g.marked.size+'문항을 전체 채점했어요.'+(g.marked.size<3?' 새 문제를 더 풀어 이 주제를 확인하세요.':g.marked.size<10?' 정답률은 참고용이에요.':'')+'</p>':'')+
       '<p>기록한 오답 원인 · '+(reasons.length?reasons.map(([r,n])=>esc(r)+' '+n+'회').join(', '):'선택·이유 기록 없음')+'</p>'+
       '<div class="evidence-rows">'+rows.slice(0,12).map((r,i)=>{const mark=attempts.get(r.events.at(-1)?.session)?.grading?.details?.[r.question.number];return '<button data-evidence="'+i+'"><span>'+esc(r.doc.title)+' · '+r.question.number+'번'+(mark?.choice?'<small> · 선택 '+esc(mark.choice)+'번</small>':'')+'</span><small>'+studyDay(r.latest)+' · '+r.count+'회</small></button>'}).join('')+'</div>'+
       (rows.length>12?'<small>최근 12문항 표시 · 전체 '+rows.length+'문항</small>':'')+
@@ -174,7 +198,7 @@ export async function mountDiagnosis(app,s,index,hooks){
     const shown=list.slice(0,limit);
     el('coverage-list').innerHTML=shown.map(({g,level,count},i)=>{
       const info=[!subject&&g.unit.subject,g.unit.concept&&g.unit.themeTitle,count&&'다시 풀기 '+count+'문항',
-        g.tested&&'정답 '+g.correct+'/'+g.tested+' · '+fmt(g.correct,g.tested),g.wrong&&'오답 기록 '+g.wrong+'회'].filter(Boolean).join(' · ');
+        g.tested&&'정답 '+g.correct+'/'+g.tested+' · '+(g.marked.size<3?'추가 확인':fmt(g.correct,g.tested)),g.wrong&&'오답 기록 '+g.wrong+'회'].filter(Boolean).join(' · ');
       return '<details class="coverage-row"><summary><span><b>'+esc(g.unit.title)+'</b>'+(info?'<small>'+esc(info)+'</small>':'')+'</span>'+
         '<em data-level="'+level+'">'+names[level]+'</em></summary>'+
         '<p>'+esc([g.unit.subject,g.unit.path].filter(Boolean).join(' › '))+' · 연결 '+g.unit.linked.size+'문항 · 풀이 근거 '+g.answered.size+'문항 · 반복 오답 '+g.repeated.size+'문항</p><p>최근 학습 '+(g.lastKnown||'기록 없음')+' · 기출 '+g.unit.editions.size+'개 시험 · 숙지 표시 '+[...g.rows.values()].filter(r=>r.question.status==='숙지 완료').length+'문항</p><button data-unit="'+i+'">문항 근거와 연습</button></details>';
@@ -219,21 +243,22 @@ export async function mountDiagnosis(app,s,index,hooks){
     el('diag-caption').textContent=(subject||'전체 과목')+' · '+(period==='직접 지정'?range.join(' – '):period);
     const label=views.find(([v])=>v===mode)[1];el('rank-title').textContent=mode==='priority'?'먼저 복습할 주제':label;
     el('diag-definition').textContent=explanations[mode];
-    el('diag-stats').innerHTML=totalsPanel(m);
+    const changes=subjectChanges(result),brief=studyBrief(result,changes);
+    el('diag-stats').innerHTML=totalsPanel(m)+(brief?'<p class="study-brief">'+esc(brief)+'</p>':'');
     drawPlan();
     ranks=rankedGroups(result,mode).slice(0,mode==='priority'||mode==='top'?4:8);
     el('diag-ranking').innerHTML=ranks.map((g,i)=>{
       const [value,unit]=rowValue(g,mode),t=mode==='priority'&&result.plan.ranked.find(t=>t.group===g);
       const end=t?'다시 풀기 '+t.items.length+'문항':esc(value)+' '+unit;
-      const detail=[!subject&&g.unit.subject,g.tested?'정답 '+g.correct+'/'+g.tested+' · '+fmt(g.correct,g.tested):'전체 채점 없음',
+      const detail=[!subject&&g.unit.subject,g.tested?'정답 '+g.correct+'/'+g.tested+' · '+(g.marked.size<3?'추가 확인':fmt(g.correct,g.tested)):'전체 채점 없음',
         g.wrong&&'오답 '+g.wrong+'회',g.unit.editions.size&&'연결 기출 '+g.unit.editions.size+'회',g.lastWrong&&'최근 오답 '+g.lastWrong].filter(Boolean).join(' · ');
       return '<button class="rank-line" data-rank="'+i+'"><span><b>'+ (i+1)+'. '+esc(g.unit.title)+'</b><small>'+end+'</small></span>'+
         '<span class="rank-sub">'+esc(detail)+'</span>'+
         (['top','fresh','repeat','long','under'].includes(mode)?'<i><em style="width:'+Math.round(Number(value)/Math.max(1,Number(rowValue(ranks[0],mode)[0]))*100)+'%"></em></i>':'')+'</button>';
     }).join('')||'<p class="quiet">'+(result.plan.active.size&&mode==='priority'?'오답에 테마나 세부 개념을 연결하면 주제별로 표시됩니다.':'이 조건에 해당하는 개념이 없습니다.')+'</p>';
     el('diag-ranking').querySelectorAll('[data-rank]').forEach(b=>b.onclick=()=>focusGroup(ranks[+b.dataset.rank]));
-    showDetail(ranks[0]||result.groups.find(g=>g.wrong));el('diag-trend').innerHTML=trendChart(result.days,...range);
-    if(!subject)el('diag-trend').insertAdjacentHTML('beforeend','<div class="subject-rates">'+subjects.map(sub=>{const g=result.subjects.get(sub);return '<div><span>'+sub+'</span><b>'+fmt(g?.correct,g?.tested)+'</b><small>'+(g?.correct||0)+' / '+(g?.tested||0)+'</small></div>'}).join('')+'</div>');
+    showDetail(ranks[0]||result.groups.find(g=>g.wrong));
+    el('diag-trend').innerHTML=trendChart(result.days,...range)+subjectReport(result,changes);
     coverage();guard(recovery)();guard(saved)();
   }
   draw();

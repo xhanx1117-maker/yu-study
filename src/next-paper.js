@@ -5,7 +5,7 @@ import {materialKind} from './materials.js';
 import {recommendationYears} from './recommendation-years.js';
 import {studyDay} from './study-events.js';
 import {coachPaperRef,dueCoachTasks} from './study-coach.js';
-import {comparable,matchTopics,recommendationData,examPriority} from './recommendation-focus.js';
+import {comparable,matchTopics,recommendationData,examPriority,reviewTargets} from './recommendation-focus.js';
 
 function dimensions(d){
   const {forms,...scope}=identity(d);
@@ -59,7 +59,9 @@ export function recommendationQuestion(subject,q){
 
 export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date(),profiles=new Map(),mode='weak',booklets=new Map(),focusKey='',
   plan=s.documents&&s.books?recommendationData(s,index)(source.subject,now):null}={}){
-  const match=matchTopics(plan,source.subject,focusKey),priorityFor=examPriority(s.targetExam,now);
+  const targets=reviewTargets(plan,source.subject,focusKey);
+  const urgent=[...targets.values()].filter(t=>t.urgent).sort((a,b)=>b.score-a.score);
+  const match=matchTopics(plan,source.subject,focusKey,targets),priorityFor=examPriority(s.targetExam,now);
   const day=dayNumber(now),byDoc=new Map(papers.filter(d=>!isPsatVerbal(d)&&!isPsatVerbal(index.paperFor(d))).map(d=>[d.id,d]));
   const knownSittings=new Map(),knownFiles=new Map(),fileScope=new Map();
   function remember(map,key,exam){
@@ -232,6 +234,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(entry.id===scopeKey||completed.has(entry.id)||entry.keys.some(key=>excluded.has(key)))blockedEditions.add(editions.id);
   }
   const years=recommendationYears(originals,d=>index.paperFor(d));
+  const studyYear=Number(studyDay(now).slice(0,4));
   const identityOf=d=>booklets.get(d.id)?.id||sitting(d).id;
   const similarity=themeSimilarity(originals,mapping,identityOf,years,
     d=>priorityFor(d,index.paperFor(d),dimensions(d),true)?.target);
@@ -254,7 +257,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const priority=priorityFor(d,index.paperFor(d),scope,expanded);
     if(!priority)continue;
     let matches=0,strength=0,repeated=0,previouslySeen=0;
-    const labels=new Set(),candidateKeys=new Set(),links=[],challenges=[];
+    const labels=new Set(),candidateKeys=new Set(),links=[],challenges=[],direct=new Set();
     for(let n=1;n<=d.count;n++){
       const row=mapping(d).get(n),keys=questionKeys(d,n,row);
       if(keys.some(id=>seen.has(id)||candidateKeys.has(id))){previouslySeen++;continue}
@@ -265,7 +268,9 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
       if(linked||relevant.length){
         const hit=linked||{kind:'발문 단서',label:relevant[0],strength:.5*Math.min(2,Math.max(...relevant.map(t=>weak.get(comparable(t))))),
           repeated:relevant.some(t=>(wrongCounts.get(comparable(t))||0)>1)};
-        matches++;strength+=hit.strength;
+        // A second question on the same theme adds practice but no new coverage.
+        matches++;strength+=hit.strength*(hit.direct&&direct.has(hit.key) ? .32 : 1);
+        if(hit.direct)direct.add(hit.key);
         if(hit.repeated)repeated++;
         labels.add(hit.label);
         links.push({number:n,...hit});
@@ -283,15 +288,25 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const evidence=challenge?challenges.reduce((n,q)=>n+[0,.45,1,1.6][q.tier],0):strength;
     const balance=Boolean(concentrated&&scope.exam!==concentrated&&priority.basic&&['국가직','지방직'].includes(scope.exam));
     const task=coachPapers.get(coachPaperRef(d,index.paperFor(d)));
-    const score=(evidence?100:0)+60*evidence/(evidence+Math.max(1,d.count*.2))+
+    const priorityHits=urgent.filter(t=>direct.has(t.key));
+    const age=Math.max(0,studyYear-years.get(d.id));
+    const recentBonus=Math.max(0,6-.6*age);
+    const reviewBonus=challenge?0:Math.min(8,direct.size)+
+      priorityHits.reduce((sum,t)=>sum+Math.min(6,t.score*2),0);
+    const score=recentBonus+reviewBonus+(evidence?100:0)+60*evidence/(evidence+Math.max(1,d.count*.2))+
       (partial.has(k)?0:6)+priority.bonus+(challenge?0:Math.min(6,2*repeated))-10*previouslySeen/d.count+
       (balance?2:0)+(task?5:0)+(fit?fit.percent*.04:0);
     const status=partial.has(k)?'부분 풀이':'완료 기록 없음';
     const item={d,heldYear:years.get(d.id),id:k,keys,status,matches,repeated,concepts:[...labels].sort(),challengeCount,challengeReason,
+      directCount:direct.size,priorityHits,priorityTotal:urgent.length,checkLaw:source.subject==='행정법'&&age>=5,
       fit,challengeTier,challenges,targetMatch,goal:priority.goal,balance,coachTitle:task?.title||'',score,links,previouslySeen,notes:index.notesFor(d).size};
     const old=best.get(k);if(!old||compare(item,old)<0)best.set(k,item);
   }
-  function compare(a,b){return (mode==='challenge'?b.challengeTier-a.challengeTier:0)||b.score-a.score||b.notes-a.notes||b.heldYear-a.heldYear||a.d.id.localeCompare(b.d.id)}
+  function compare(a,b){
+    const priority=mode==='challenge'?b.challengeTier-a.challengeTier:
+      b.priorityHits.length-a.priorityHits.length||Number(b.directCount>0)-Number(a.directCount>0);
+    return priority||b.score-a.score||b.notes-a.notes||b.heldYear-a.heldYear||a.d.id.localeCompare(b.d.id);
+  }
   const filesShown=new Set();
   return [...best.values()].sort(compare).filter(item=>{
     const hash=item.d.hash;

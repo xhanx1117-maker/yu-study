@@ -1,6 +1,7 @@
 import {icon} from './interface.js';
 import {bookThemeText,$,esc,guard,notice} from './ui.js';
 import {studyDay} from './study-events.js';
+import {worksheetHistory} from './home-recent.js';
 import {gradeSummary} from './paper-grading.js';
 import {reviewQueue} from './review-plan.js';
 import {openPrint} from './print-ui.js';
@@ -25,12 +26,19 @@ export function recentHomeWrong(s,documents){
   }
   return recentWrong;
 }
+export function homeMetrics(log,today=studyDay(new Date())){
+  let wrong=0,solved=0;
+  for(const row of log)if(row.day===today){
+    if(row.kind==='wrong')wrong++;
+    if(row.kind==='solved')solved++;
+  }
+  return metric(wrong,'기록한 오답')+metric(solved,'풀이 완료');
+}
 export function homeOverview(log){
-  const today=studyDay(new Date()),current=log.filter(r=>r.day===today);
   const day=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'}).format(new Date());
   return '<section class="home-overview"><div class="overview-caption"><span><i></i><span data-home-date>'+esc(day)+'</span></span><button id="home-target" class="exam-banner" aria-label="목표시험 날짜 설정"></button></div><div class="overview-content"><div><h2>오늘의 학습</h2>'+
     '</div><dl class="metrics today-metrics">'+
-    metric(current.filter(r=>r.kind==='wrong').length,'기록한 오답')+metric(current.filter(r=>r.kind==='solved').length,'풀이 완료')+'</dl></div></section>'+
+    homeMetrics(log)+'</dl></div></section>'+
     '<form id="home-search" class="home-search">'+icon('search')+'<input type="search" id="home-query" aria-label="기출문제 검색" placeholder="시험명, 연도, 과목으로 기출 찾기"><button type="submit">검색</button></form>'+
     '<div class="home-actions">'+[['bank','library','문제은행'],['weak','weak','AI 약점 진단'],['next','layers','다음 시험지 추천'],['mock','mock','실전 동형 모의고사']].map(([id,symbol,label])=>'<button id="home-'+id+'">'+icon(symbol)+'<span>'+label+'</span></button>').join('')+'</div>';
 }
@@ -49,7 +57,7 @@ export async function mountHistory(app,s,hooks){
     const grade=gradeSummary(a);
     attempts.push({date:a.grading?.updated||a.solvedAt,subjects:[d.subject],title:d.title,score:grade?grade.correct+' / '+grade.total+' · '+grade.score+'점':a.grading?'부분 채점 · 오답 '+a.grading.wrong.length+'개':'풀이 완료 · 점수 미기록'});
   }
-  for(const w of s.worksheets||[])for(const a of w.attempts)attempts.push({date:a.updated,subjects:[...new Set(w.refs.map(r=>docs.get(r.doc)?.subject))],title:w.title,score:a.confirmed?(w.refs.length-a.wrong.length)+' / '+w.refs.length:'부분 채점 · 오답 '+a.wrong.length+'개'});
+  for(const w of s.worksheets||[])if(w.attempts.length)for(const row of worksheetHistory(w,docs))attempts.push(row);
   for(const a of attempts)a.day=studyDay(a.date);
   attempts.sort((a,b)=>b.date.localeCompare(a.date));
   const logs=(s.outputLog||[]).map(e=>({...e,day:studyDay(e.at)}));
@@ -65,7 +73,10 @@ export async function mountHistory(app,s,hooks){
     const list=attempts.filter(inside),outputs=logs.filter(inside);
     $('#history-stats').innerHTML='<dl class="diag-metrics">'+metric(list.length,'풀이 회차')+metric(m.wrong+'회','기록한 오답')+metric(outputs.length+'회','PDF 내보내기')+'</dl><p class="denominator">전체 채점 '+m.tested+'건 · 정답 '+m.correct+'건 · 정답률 '+(result.accuracy===null?'—':result.accuracy+'%')+' · PDF 저장·공유 횟수는 v0.9부터 기록</p>';
     $('#history-chart').innerHTML=trendChart(result.days,...range);
-    $('#history-attempts').innerHTML=list.slice(0,limit).map(a=>'<div><strong>'+esc(a.title)+'</strong><span>'+esc(a.day+' · '+a.score)+'</span></div>').join('')||'<p class="empty">이 기간에 저장한 풀이 회차가 없습니다.</p>';
+    $('#history-attempts').innerHTML=list.slice(0,limit).map(a=>{
+      const part=subject&&a.scores?.get(subject);
+      return '<div><strong>'+esc(a.title)+'</strong><span>'+esc(a.day+' · '+(part?subject+' '+part:a.score))+'</span></div>';
+    }).join('')||'<p class="empty">이 기간에 저장한 풀이 회차가 없습니다.</p>';
     $('#history-more').hidden=limit>=list.length;
   }
   bindRange(app,'history',period,(p,r)=>{period=p;range=r;limit=30;draw()},historyView.custom);

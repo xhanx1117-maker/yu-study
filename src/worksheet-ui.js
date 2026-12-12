@@ -1,6 +1,6 @@
 import {state,change,get,hash} from './db.js';
 import {download} from './backup.js';
-import {$,esc,modal,guard,notice,markModalSaved} from './ui.js';
+import {$,esc,modal,guard,notice,markModalSaved,mayLeaveModal} from './ui.js';
 import {bankQuestions} from './official-bank.js';
 import {keepWorksheet,markWorksheet} from './worksheet-model.js';
 import {materialIndex,answerLabel} from './materials.js';
@@ -83,21 +83,52 @@ export async function companion(s,sheet,docs,type){
   const {handout}=await import('./handout.js');const file=await handout(title,entries);download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title});
 }
 
+// Keep the continuous print numbers, even if a subject appears in several blocks.
+function sheetMarks(sheet,docs,wrong){
+  const sections=[];
+  for(const [i,r] of sheet.refs.entries()){
+    const d=docs.get(r.doc),subject=d?.subject||'미분류';
+    if(sections.at(-1)?.subject!==subject)sections.push({subject,buttons:[]});
+    const label=[d?.title,bookletLabel(d?.form)].filter(Boolean).join(' · ')+' · 원문 '+r.number+'번';
+    sections.at(-1).buttons.push({label,n:i+1});
+  }
+  const compact=sections.length>1&&sections.length<=6&&sheet.refs.length>=20;
+  const button=({label,n})=>'<button data-serial="'+n+'" aria-pressed="'+wrong.has(n)+'" title="'+esc(label)+'"><b>'+n+'번</b>'+
+    (compact?'':'<small>'+esc(label)+'</small>')+'</button>';
+  if(!compact)return '<div class="sheet-marks">'+sections.flatMap(s=>s.buttons.map(button)).join('')+'</div>';
+  return '<div class="sheet-sections">'+sections.map(s=>'<div data-mark-group><div class="sheet-group-title"><b>'+esc(s.subject)+
+    '</b><small></small></div><div class="sheet-marks">'+s.buttons.map(button).join('')+'</div></div>').join('')+'</div>';
+}
+
 export async function openSheet(id,refresh=()=>{},selectedId){
   const s=await state(),sheet=s.worksheets.find(w=>w.id===id),docs=new Map(s.documents.map(d=>[d.id,d]));
   const previous=selectedId==='new'?null:sheet.attempts.find(a=>a.id===selectedId)||sheet.attempts.at(-1);
   const attempt=previous?.id||crypto.randomUUID(),wrong=new Set(previous?.wrong||[]);
   const score=previous?.confirmed?(sheet.refs.length-wrong.size)+' / '+sheet.refs.length+' · '+Math.round(1000*(1-wrong.size/sheet.refs.length))/10+'점':'전체 채점 전';
+  const baseline=new Set(wrong);
+  const dirty=()=>wrong.size!==baseline.size||[...wrong].some(n=>!baseline.has(n));
   const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row"><button id="sheet-pdf">보관한 문제지 PDF</button><button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">문항·선지 해설 PDF</button></div>'+
     '<label>풀이 회차<select id="sheet-attempt">'+sheet.attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     '<option value="new" '+(!previous?'selected':'')+'>새 회차</option></select></label><p id="sheet-score" class="sub">'+score+'</p>'+
-    '<p>종이에서 틀린 번호를 선택하세요.</p><div class="sheet-marks">'+sheet.refs.map((r,i)=>
-      '<button data-serial="'+(i+1)+'" aria-pressed="'+wrong.has(i+1)+'"><b>'+(i+1)+'번</b><small>'+esc([docs.get(r.doc)?.title,bookletLabel(docs.get(r.doc)?.form)].filter(Boolean).join(' · '))+' · 원문 '+r.number+'번</small></button>').join('')+'</div>'+
-    '<div class="row"><button id="sheet-partial">오답만 저장</button><button id="sheet-confirm" class="primary">전체 채점 확정</button></div>',{protectEdits:true});
-  $('#sheet-attempt',panel).onchange=guard(async e=>{const next=e.target.value;await openSheet(id,refresh,next)});
+    '<p>출력된 연속 번호에서 틀린 문항을 선택하세요.</p>'+sheetMarks(sheet,docs,wrong)+
+    '<div class="row"><strong id="sheet-checked" role="status"></strong><button id="sheet-partial">오답만 저장</button><button id="sheet-confirm" class="primary">전체 채점 확정</button></div>',{isDirty:dirty});
+  const update=()=>{
+    for(const group of panel.querySelectorAll('[data-mark-group]')){
+      const n=group.querySelectorAll('[aria-pressed="true"]').length;
+      group.querySelector('small').textContent='오답 '+n+'개';
+    }
+    $('#sheet-checked',panel).textContent='오답 '+wrong.size+'개 선택'+(dirty()?' · 저장 전':'');
+    $('#sheet-score',panel).textContent=dirty()?'수정 중 · 저장 후 결과가 반영됩니다.':score;
+  };
+  update();
+  $('#sheet-attempt',panel).onchange=guard(async e=>{
+    if(!mayLeaveModal()){e.target.value=previous?.id||'new';return}
+    await openSheet(id,refresh,e.target.value);
+  });
   panel.querySelectorAll('[data-serial]').forEach(b=>b.onclick=()=>{
     const n=Number(b.dataset.serial);if(wrong.has(n))wrong.delete(n);else wrong.add(n);
     b.setAttribute('aria-pressed',String(wrong.has(n)));
+    update();
   });
   $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title})});
   $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
@@ -105,6 +136,7 @@ export async function openSheet(id,refresh=()=>{},selectedId){
   if(previous?.wrong.length){
     const again=document.createElement('button');again.textContent='이 회차 오답만 다시 출력 ('+previous.wrong.length+'문항)';panel.append(again);
     again.onclick=guard(async()=>{
+      if(dirty()){notice('변경한 오답 번호를 먼저 저장하세요.');return}
       const selected=previous.wrong.map(n=>sheet.refs[n-1]).map(ref=>({...ref,docId:ref.doc,p:docs.get(ref.doc)}));
       if(selected.some(r=>!r.p||r.p.deleted))throw Error('휴지통에 있는 원본을 복구해 주세요.');
       const {printable}=await import('./mock-ui.js');
@@ -113,8 +145,13 @@ export async function openSheet(id,refresh=()=>{},selectedId){
   }
   const save=async finish=>{
     if(finish&&!confirm('표시한 '+wrong.size+'문항은 오답, 나머지 '+(sheet.refs.length-wrong.size)+'문항은 정답으로 확정할까요?'))return;
-    await change(current=>{markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish)});
-    markModalSaved();await refresh();await openSheet(id,refresh,attempt);notice('원본 문항에 채점 결과를 저장했습니다.');
+    if(panel.inert)return;
+    panel.inert=true;panel.setAttribute('aria-busy','true');
+    try{
+      await change(current=>{markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish)});
+      baseline.clear();for(const n of wrong)baseline.add(n);
+      markModalSaved();await refresh();await openSheet(id,refresh,attempt);notice('원본 문항에 채점 결과를 저장했습니다.');
+    }finally{panel.inert=false;panel.setAttribute('aria-busy','false')}
   };
   $('#sheet-partial',panel).onclick=guard(()=>save(false));$('#sheet-confirm',panel).onclick=guard(()=>save(true));
 }

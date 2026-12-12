@@ -1,0 +1,34 @@
+@media screen {
+  .sheet-group-title {display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+  .sheet-group-title small {color:var(--muted);font-size:var(--type-control)}
+  .sheet-sections {container-type:inline-size}
+  .sheet-sections .sheet-marks {grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+  @container (min-width:510px) {.sheet-sections .sheet-marks {grid-template-columns:repeat(10,minmax(0,1fr))}}
+  .sheet-sections .sheet-marks button {display:flex;justify-content:center;align-items:center;min-height:44px;padding:3px 1px;font-size:var(--type-control);font-variant-numeric:tabular-nums}
+  .sheet-sections .sheet-marks button[aria-pressed=true] {text-decoration:underline;text-underline-offset:4px}
+  #sheet-checked {font-size:var(--type-control);color:var(--accent);margin-right:auto}
+  .collection-modes.round-modes {display:flex;flex-wrap:wrap;gap:.2rem}
+  .collection-modes.round-modes button {flex:1 1 auto;min-height:44px;white-space:normal;word-break:keep-all}
+  .exam-planner {margin-top:.85rem;padding:var(--space-panel);border:1px solid var(--edge);border-radius:var(--radius-panel);background:var(--surface)}
+  .exam-planner .sub,.exam-report .sub {font-size:var(--type-control);color:var(--muted);line-height:1.65;word-break:keep-all;overflow-wrap:anywhere}
+  .exam-heading {display:flex;align-items:baseline;justify-content:space-between;gap:.35rem .75rem;flex-wrap:wrap}
+  .exam-heading :is(h2,h3) {margin:0}
+  .exam-heading strong,.exam-results b {color:light-dark(#006358,#70ebca);font-variant-numeric:tabular-nums}
+  .exam-planner .exam-fields {display:grid;grid-template-columns:1fr 1fr minmax(0,1.6fr);gap:.65rem}
+  .exam-fields label {display:grid;min-width:0;gap:.3rem;font-size:var(--type-control);color:var(--muted)}
+  .exam-fields select {min-width:0;width:100%;color:var(--ink);min-height:44px}
+  .exam-planner summary {min-height:44px;display:flex;align-items:center}
+  .exam-planner details {border-top:1px solid var(--rule);margin:.6rem 0}
+  .exam-planner [role=status]:empty {margin:0}
+  .exam-results {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45rem;margin:.7rem 0}
+  .exam-results>div {display:grid;background:var(--soft);gap:.22rem;padding:.75rem;border-radius:.65rem;font-size:var(--type-control)}
+  .exam-results b.need {color:light-dark(#ab4600,#ff9f43)}
+  .exam-results small {color:var(--muted);font-size:var(--type-meta)}
+  .exam-report {border-block:1px solid var(--rule);margin-top:1rem;padding-block:1rem}
+  .exam-report [data-miss] {min-width:44px;color:var(--accent);min-height:44px}
+  @media (max-width:650px){
+    .exam-planner .exam-fields,.exam-results {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .exam-planner .exam-fields label:last-child {grid-column:1/-1}
+    .collection-modes.round-modes button {flex:1 1 30%;padding:.2rem}
+  }
+}

@@ -11,7 +11,9 @@ import {selectGenerated} from './generated-model.js';
 import {registerBankPapers,bankQuestions} from './official-bank.js';
 import {openPrint} from './print-ui.js';
 import {openPdf,detect} from './pdf.js';
-import {regionRecord} from './region-records.js';
+import {mountSession} from './mock-session-ui.js';
+import {sessionSubjects} from './mock-session.js';
+import {regionRecord,cropProblem} from './region-records.js';
 import {bookletLabel} from './exam-identity.js';
 import {notebookIndex} from './notebook-model.js';
 import {roundShelf,showDraftBatches} from './mock-rounds-ui.js';
@@ -63,12 +65,14 @@ export async function printable(questions,active,status,customTitle,options={}){
   const rows=questions.map(item=>{
     const doc=index.docs.get(docId(item)),id=doc.id+'#'+item.number;
     const q=printQuestion(doc.id,item.number);
+    if(options.blindMock&&cropProblem(doc,item.number,regionRecord(doc,q)))
+      throw Error(doc.title+' · '+item.number+'번의 인쇄 영역을 확인해 주세요.');
     const row=index.byId.get(id)||{id,doc,question:q,linked:[],events:[],count:0,latest:''};
     return {...row,question:q,linked:item.themeIds?item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean):row.linked,
       ...(item.occurrence?{printOccurrence:item.occurrence,wrongDay:item.wrongDay,wrongSession:item.wrongSession}:{})};
   });
   const type=generated.length===questions.length?'검토한 신규·변형':generated.length?'기출·신규 혼합':'기출 재구성';
-  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources},{origin,onStored,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
+  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources},{origin,onStored,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
 }
 
 export async function storedRegions(doc){
@@ -81,8 +85,9 @@ export async function storedRegions(doc){
   const pdf=await openPdf(file);try{const areas=await detect(pdf,doc.count);await putMeta(cache,areas);return areas}finally{await pdf.destroy()}
 }
 export function mountMock(app,s,seed,openReader){
+  const enabled=sessionSubjects.every(sub=>subjects.includes(sub));
   app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick">신규·변형 원고 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
-    '<div class="collection-modes round-modes" aria-label="모의고사"><button data-workspace="shelf">회차 목록</button><button data-workspace="all">테마별 전 문항 모음</button><button data-workspace="mock">문항 수 지정 모의고사</button><button data-workspace="legacy">실전 유형·전과목</button></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
+    '<div class="collection-modes round-modes" aria-label="모의고사">'+(enabled?'<button data-workspace="session">네 과목 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="all">테마별 전 문항 모음</button><button data-workspace="mock">문항 수 지정 모의고사</button><button data-workspace="legacy">실전 유형·전과목</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
   const reviewSlot=app.querySelector('#mock-drafts'),batchBox=app.querySelector('#mock-batches');
   function drawDrafts(notes){
     guard(()=>showDraftBatches(batchBox,notes,printable))();
@@ -125,13 +130,21 @@ export function mountMock(app,s,seed,openReader){
   });
   const primary=app.querySelector('#collection-workspace'),legacy=app.querySelector('#legacy-workspace'),panel=app.querySelector('#round-workspace');
   const modes=[...app.querySelectorAll('[data-workspace]')],shelf=roundShelf(panel,openReader);
-  let collection,cancelPreparation;
+  const quick=app.querySelector('#session-workspace');
+  let collection,cancelPreparation,cancelSession;
   function activate(mode){
     primary.hidden=mode!=='all'&&mode!=='mock';legacy.hidden=mode!=='legacy';panel.hidden=mode!=='shelf';
     if(panel.hidden)shelf.hide();
+    quick.hidden=mode!=='session';
+    if(quick.hidden)cancelSession?.();
     modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.workspace===mode)));
   }
   async function select(mode){
+    if(mode==='session'&&enabled){
+      cancelPreparation?.();activate(mode);
+      cancelSession??=mountSession(quick,printable,()=>{shelf.reset();return select('shelf')});
+      return;
+    }
     if(mode==='shelf'){cancelPreparation?.();activate(mode);return shelf.refresh()}
     if(mode==='legacy'){if(!legacy.firstChild)cancelPreparation=mountLegacy(legacy,s);activate(mode);return}
     cancelPreparation?.();
@@ -141,7 +154,7 @@ export function mountMock(app,s,seed,openReader){
   modes.forEach(b=>b.onclick=guard(()=>select(b.dataset.workspace)));
   const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem);
   guard(()=>select(!seed&&hasRounds?'shelf':null))();
-  return ()=>{shelf.hide();cancelPreparation?.();collection?.dispose()};
+  return ()=>{shelf.hide();cancelSession?.();cancelPreparation?.();collection?.dispose()};
 }
 
 function mountLegacy(app,s){
@@ -170,7 +183,7 @@ function mountLegacy(app,s){
   app.querySelectorAll('[data-mock-style]').forEach(b=>b.onclick=()=>{
     style=+b.dataset.mockStyle;app.querySelectorAll('[data-mock-style]').forEach(x=>x.setAttribute('aria-pressed',String(b===x)));
     const family=['','국가직','지방직'][style];
-    if(family)$('#mock-exam').value=exams.find(x=>x===family+' 9급')||'';
+    $('#mock-exam').value=family?exams.find(x=>x===family+' 9급')||'':'';
     $('#mock-level').value=style===4?'고난도':'';$('#mock-unseen').checked=style===6;$('#mock-weight').checked=style===5;
     form.dispatchEvent(new Event('input'));
   });
@@ -184,9 +197,10 @@ function mountLegacy(app,s){
       unseen:$('#mock-unseen').checked,excludePrinted:$('#mock-recent').checked,query:$('#mock-query').value,theme:$('#mock-theme').value,difficulty:$('#mock-level').value,weightTopics:$('#mock-weight').checked};
     if((style===1||style===2)&&!filters.exam)filters.examFamily=style===1?'국가직':'지방직';
     if(style===3){
-      const {diagnosisIndex,rankedGroups,rangeFor}=await import('./diagnosis-model.js');
-      const model=diagnosisIndex(s,notebookIndex(s),resources);
-      filters.weakTopics=new Set(requested.flatMap(sub=>rankedGroups(model.select(sub,...rangeFor('3개월')),'top').slice(0,4).map(g=>g.unit.concept||g.unit.theme)));
+      const {recommendationData}=await import('./recommendation-focus.js');
+      const plan=recommendationData(s,resources);
+      filters.weakTopics=new Set(requested.flatMap(sub=>plan(sub,new Date()).ranked
+        .filter(t=>t.theme||t.concept).slice(0,4).flatMap(t=>[t.theme,t.concept]).filter(Boolean)));
     }
     const kind=$('#mock-kind').value,mix=kind==='mixed'?Number($('#mock-mix').value):kind==='generated'?per:0;
     if(!Number.isInteger(mix)||mix<0||kind==='mixed'&&(mix<1||mix>=per))throw Error('혼합 구성의 신규 문항 수는 전체보다 작아야 합니다.');

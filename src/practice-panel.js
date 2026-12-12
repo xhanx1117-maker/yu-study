@@ -12,6 +12,7 @@ export function reviewPanel(result,topic,task){
   const basis='<details class="practice-details"><summary>진단 기준과 ChatGPT 분석</summary>'+
     '<p>이 기기의 기록을 바탕으로 최근 오답과 반복 실수에 우선순위를 둡니다. 전체 채점이 적으면 과목 평균을 함께 반영합니다. 부분 채점은 정답률에서 뺍니다.</p>'+
     '<p>선택 기간에 틀린 뒤 다시 맞힌 문항은 복습 대상에서 뺍니다. 숙지 표시는 정답으로 집계하지 않습니다. 복습 순위에는 아직 남은 오답을, 오답 횟수 순에는 기간 내 전체 이력을 표시합니다.</p>'+
+    '<p>전체 채점한 서로 다른 문항이 3개 미만이면 판단을 유보합니다. 같은 문제를 여러 번 채점해도 근거 문항은 하나입니다. 전체 채점이 3~9문항이면 정답률은 참고용입니다.</p>'+
     '<button data-coach>ChatGPT 분석 자료·계획 열기</button></details>';
   if(!topic){
     const msg=plan.mastered?'숙지로 표시한 오답은 복습 목록에서 뺐어요. 새 문항에서 확인해 보세요.':plan.recovered?'기록한 오답을 모두 다시 맞혔어요. 새 시험지에서 확인해 보세요.':
@@ -21,13 +22,15 @@ export function reviewPanel(result,topic,task){
     return top+'<p>'+msg+'</p><button data-recommend>다음 시험지 추천</button>'+basis;
   }
   const group=topic.group,first=topic.rows[0],cause=topic.reason;
-  const stats=['이 주제 오답 '+count(topic.items.length),
+  const stats=['다시 풀기 '+count(topic.items.length),
     group.tested&&'전체 채점 '+group.tested+'건 중 정답 '+group.correct+'건',
     cause&&'기록한 원인 · '+esc(cause[0])+' '+cause[1]+'건'].filter(Boolean);
   const topicLabel=esc(label(topic));
   const firstRow=first?'<button class="practice-source" data-practice-open><span>'+esc((first.doc.title||first.doc.filename||'원본').replace(/\.pdf$/i,'').replace(/_+/g,' '))+'</span><b>'+first.question.number+'번 ›</b></button>':'';
-  const isTheme=topic.theme&&!topic.concept&&['행정법','행정학'].includes(topic.subject);
-  return top+'<div class="practice-heading"><h2><span>'+esc(topic.subject)+'</span> <b'+(isTheme?' data-book-theme':'')+'>'+topicLabel+'</b></h2>'+
+  const isTheme=topic.theme&&['행정법','행정학'].includes(topic.subject);
+  const heading=isTheme&&topic.concept?'<b data-book-theme>'+esc(group.unit.themeTitle)+'</b><small>'+topicLabel+'</small>':
+    '<b'+(isTheme?' data-book-theme':'')+'>'+topicLabel+'</b>';
+  return top+'<div class="practice-heading"><h2><span>'+esc(topic.subject)+'</span> '+heading+'</h2>'+
     '<button data-practice-detail>근거 보기 ›</button></div>'+
     '<p class="practice-meta">'+stats.join(' · ')+'</p>'+
     '<p class="insight-why">'+esc(priorityReason(topic,result.subjects.get(topic.subject)))+'</p>'+
@@ -41,8 +44,9 @@ export function reviewPanel(result,topic,task){
 export function paperEvidence(item){
   if(!item.links.length)return '';
   return '<details class="practice-details"><summary>관련 문항 번호와 추천 근거</summary>'+
-    '<ul>'+item.links.map(link=>'<li><b>'+link.number+'번</b> '+esc(link.label)+
-      '<small>'+esc(link.kind)+(link.pending?' · 복습 대상 '+count(link.pending):'')+'</small></li>').join('')+'</ul>'+
+    '<ul>'+item.links.map(link=>'<li><b>'+link.number+'번</b><span'+(link.urgent?' class="urgent-topic"':'')+'>'+esc(link.label)+'</span>'+
+      '<small>'+(link.urgent?'집중 보완 · ':'')+esc(link.kind)+(link.pending?' · 복습 대상 '+count(link.pending):'')+'</small></li>').join('')+'</ul>'+
+    (item.priorityTotal?'<p>집중 보완은 반복해서 틀렸거나 다시 풀 문제가 두 개 이상인 주제입니다. 주 테마나 세부 개념이 직접 일치할 때만 주제별로 한 번씩 셉니다. 같은 조건이면 최근 기출에 가점을 줍니다.</p>':'')+
     (item.links.some(t=>t.kind==='발문 단서')?'<p>발문 단서는 문제에 나온 공통 표현을 바탕으로 찾은 후보입니다.</p>':'')+
     (item.previouslySeen?'<p>이미 풀었거나 중복된 '+count(item.previouslySeen)+'은 관련 문항 수에서 제외했습니다. 원본 PDF는 그대로 출력됩니다.</p>':'')+
     '</details>';
