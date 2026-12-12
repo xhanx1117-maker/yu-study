@@ -7,7 +7,7 @@ import {gradeOf,bookletLabel} from './exam-identity.js';
 import {searchLibraryQuestions} from './library-question-search.js';
 import {searchView} from './library-search-view.js';
 import {paperCard,cardDetails,paperCardStatus,linkedCardGroup} from './library-card.js';
-import {paperDisplayTitle,libraryExamCategory,libraryPsatLabel,isCourtExam} from './library-labels.js';
+import {paperDisplayTitle,examSuggestions,libraryExamCategory,libraryPsatLabel,isCourtExam} from './library-labels.js';
 import {updateCards} from './library-cards.js';
 import {courtPaperIds} from './material-trash.js';
 import {completedPaperRounds} from './paper-grading.js';
@@ -481,7 +481,7 @@ export function confirmTrash(docs,s){
 }
 function bulkEdit(docs,s,refresh){
   const section=modal('<h2>자료 '+docs.length+'개 일괄 수정</h2><label>과목<select id="bulk-sub">'+options(['변경 안 함',...subjects,'미분류'])+'</select></label><label>연도<input id="bulk-year" inputmode="numeric" placeholder="변경 안 함"></label>'+
-    '<label>시험 종류<input id="bulk-exam" list="bulk-exams" placeholder="변경 안 함"><datalist id="bulk-exams">'+options([...new Set([...commonExams,...s.examTypes])])+'</datalist></label>'+
+    '<label>시험 종류<input id="bulk-exam" list="bulk-exams" placeholder="변경 안 함"><datalist id="bulk-exams">'+options(examSuggestions(s,commonExams))+'</datalist></label>'+
     '<label>자료 유형<select id="bulk-kind">'+options(['변경 안 함',...kinds])+'</select></label><label>파일명 형식<input id="bulk-name" placeholder="{연도}_{시험}_{과목}_{책형}"></label><small>{제목}, {번호}도 사용할 수 있습니다. 비워 두면 현재 이름을 유지합니다.</small>'+
     '<label><input id="bulk-reviewed" type="checkbox"> 선택 자료의 분류 검토 완료</label>'+action('apply-batch','적용','primary'),{protectEdits:true});
   section.querySelector('#apply-batch').onclick=guard(async()=>{

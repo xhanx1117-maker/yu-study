@@ -12,7 +12,7 @@ import {cropProblem,regionRecord,usableRegion} from './region-records.js';
 import {wrongPeriods as periodChoices,wrongDateRange,datedNotebookRows,workbookRowKey} from './workbook-selection.js';
 import {studyDay} from './study-events.js';
 
-const toggles={divider:'중앙 구분선',source:'원본 시험 출처',number:'원래 문항 번호',serial:'연속 번호',theme:'교재 테마',bookPage:'교재 페이지',
+const toggles={divider:'중앙 구분선',balance:'마지막 쪽 두 단 높이 맞추기',source:'원본 시험 출처',number:'원래 문항 번호',serial:'연속 번호',theme:'교재 테마',bookPage:'교재 페이지',
   sections:'테마별로 묶고 제목 표시',count:'누적 오답 횟수',memo:'개인 메모',answers:'연결된 정답·해설을 부록에 포함'};
 function select(id,values,current){
   return '<select id="'+id+'">'+Object.entries(values).map(([key,name])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+name+'</option>').join('')+'</select>';
@@ -53,6 +53,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   const dialog=$('#modal');
   let controller,proof,url,renderController,revision=0,index=1,readyFile;
   function updateSelection(){
+    $('[data-option="balance"]',section).closest('label').hidden=$('#print-mode',section).value!=='two';
     let selection=rows,range=null,period='',occurrences=0,unique=0;
     if(wrongPeriods){
       period=$('#print-period',section).value;

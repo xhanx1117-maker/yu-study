@@ -63,11 +63,15 @@ try{
         await page.emulateMedia({colorScheme:mode,reducedMotion:'reduce'});
         await page.evaluate(async mode=>(await import('/proof-src/interface.js')).useAppearance(mode),mode);
         const active=page.locator('[data-reading-number="2"]');
-        await active.locator('.reading-answer').evaluate(el=>el.scrollIntoView({block:'start'}));
+        await page.locator('#res-number').selectOption('2');
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
         assert.equal(await active.locator('.correct-number').textContent(),'1');
         assert.deepEqual(await page.locator('.option-verdict b').allTextContents(),['O','X','X','X']);
         const note=page.locator('.reading-note');
-        assert.deepEqual(await note.evaluate(el=>[getComputedStyle(el.querySelector('h3')).fontSize,getComputedStyle(el.querySelector('p')).fontSize,getComputedStyle(el.querySelector('.source-line')).fontSize]),['17px','16px','13px']);
+        const font=await note.evaluate(el=>['h3','p'].map(tag=>parseFloat(getComputedStyle(el.querySelector(tag)).fontSize)));
+        assert.ok(Math.abs(font[0]-16)<.02&&Math.abs(font[1]-44/3)<.02);
+        assert.equal(await note.locator('.source-line').count(),0);
+        assert.ok(await active.evaluate(el=>el.querySelector('h3').getBoundingClientRect().top>=document.querySelector('.resource-navigation').getBoundingClientRect().bottom-1));
         assert.equal(await note.locator('.option-source').count(),0);
         const starts=await note.locator('.option-content').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().x));
         assert.ok(Math.max(...starts)-Math.min(...starts)<1);
@@ -77,7 +81,7 @@ try{
             line:style('.reading-options li+li').borderTopColor,body:style('.option-content p').fontSize};
         });
         assert.equal(new Set([appearance.yes,appearance.no,appearance.line]).size,3);
-        assert.equal(appearance.body,'16px');
+        assert.ok(Math.abs(parseFloat(appearance.body)-40/3)<.02);
         assert.ok(await page.locator('.modal-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
         await page.screenshot({path:path.join(directory,'explanation-'+device+'-'+mode+'.png'),animations:'disabled'});
       }

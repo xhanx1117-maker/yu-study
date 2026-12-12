@@ -236,12 +236,18 @@
 .option-verdict [data-verdict="O"]{color:var(--verdict-yes)}
 .option-verdict [data-verdict="X"]{color:var(--verdict-no)}
 .cleanup-group{display:grid;grid-template-columns:2.5rem minmax(0,1fr);align-items:start;border-bottom:1px solid var(--rule)}
-.cleanup-group>input{margin:.83rem auto;inline-size:1.15rem;block-size:1.15rem}
 .cleanup-group details{min-width:0;border:0;margin:0;padding:0;background:transparent}
 .cleanup-group summary,.cleanup-group label{min-height:var(--hit);display:flex;align-items:center;gap:.55rem}
 .cleanup-group label{flex-direction:row;font-size:.9rem;overflow-wrap:anywhere;border-top:1px solid var(--rule)}
 .cleanup-group label input{flex:none;inline-size:1.05rem;block-size:1.05rem}
-.cleanup-actions{position:sticky;bottom:0;background:var(--surface,var(--bg));padding-block:.55rem;z-index:1}
+.cleanup-actions{position:sticky;bottom:0;background:var(--surface);padding-block:.55rem;z-index:1;border-top:1px solid var(--rule);box-shadow:0 1.35rem 0 .3rem var(--surface)}
+.cleanup-group:last-child{border-bottom:0}
+.cleanup-group input{scroll-margin-block:4.5rem}
+.cleanup-group>label{display:grid;place-items:center;min-height:var(--hit);margin:0;border:0}
+.cleanup-group>label>input{margin:0}
+.cleanup-group details label{justify-content:space-between}
+.cleanup-group details label span{flex:1}
+.cleanup-group details small{font-weight:400;color:var(--muted);margin-left:auto;white-space:nowrap;font-size:.76rem}
 .cleanup-actions strong{margin-inline-end:auto;font-variant-numeric:tabular-nums}
 .option-content{min-width:0;overflow-wrap:anywhere}
 .explanation-note .option-content p{font-size:inherit;line-height:inherit}
@@ -259,9 +265,17 @@
   padding:.1rem 3rem .1rem 0;border-bottom:1px solid var(--rule)}
 .resource-navigation label{display:flex;align-items:center;gap:.5rem;margin:0}
 .resource-navigation select{width:auto;max-width:100%;min-height:44px}
-.resource-question{min-width:0;padding-block:.7rem 1rem}
+.resource-question{display:block;min-width:0;padding-block:.7rem 1rem}
 .resource-question+.resource-question{border-top:1px solid var(--rule)}
-.resource-question>h3{margin:0 0 .45rem;color:var(--accent);font-size:1.05rem}
+.resource-question>h3{display:inline;margin:0;color:var(--accent);font-size:1.05rem}
+.resource-question>.section-meta{display:inline;margin:0 0 0 .7rem;color:var(--muted);font-weight:500;overflow-wrap:anywhere}
+.resource-question>.reading-original{margin:.3rem 0;padding:0}
+.resource-question>.reading-answer{margin:.4rem 0 .8rem}
+.resource-question>.reading-note{margin-block-start:.55rem}
+.library-pick:has(>input:checked) .material-card{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
+#library-batch .sub{display:block;margin-top:.35rem;line-height:1.55}
+#library-batch #trash-docs:enabled{color:var(--danger)}
+.cleanup-group summary .sub{margin-inline-start:.25rem;font-weight:500;font-variant-numeric:tabular-nums}
 .resource-question:last-child{min-height:var(--reading-last-height,50vh);box-sizing:border-box}
 @media screen {
   /* Long-form reading uses its own scale, independently of the compact control labels. */

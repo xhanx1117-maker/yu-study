@@ -249,6 +249,12 @@ try{
   assert.equal(selected.length,1);assert.equal(selected[0].strips.length,2);assert.ok(selected[0].strips.every(r=>r.x<60));
   assert.equal(await page.locator('#print-status').textContent(),'2문항 · 1쪽');await close();
   await click('print');assert.equal(await page.locator('#print-mode').inputValue(),'one');await close();
+  await make('two','print',['balance']);
+  const balanced=await saveAndInspect('balanced');
+  assert.equal(balanced.length,1);
+  assert.deepEqual(balanced[0].strips.map(r=>r.x>280).sort(),[false,true]);
+  assert.deepEqual(balanced[0].strips.map(r=>Math.round(r.w)).sort(),selected[0].strips.map(r=>Math.round(r.w)).sort());
+  await close();
   await click('bulk-remove');assert.match(await page.locator('#modal section p').textContent(),/문항 2개의 오답 이력 2회/);
   await click('confirm-remove');await hasCount(5);await click('mistake-trash');await click('restore-everything');await hasCount(7);
   await detail('law#1');await page.getByText('오답 이력 2회',{exact:true}).click();

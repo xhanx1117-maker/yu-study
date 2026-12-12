@@ -5,7 +5,7 @@ export const sheetSize=orientation=>orientation==='landscape'?{width:A4.height,h
 export const labelLineHeight=size=>size+4;
 const captionBodyGap=5;
 export const layouts = {auto:'원본 기반 자동',two:'시험지형 2단',one:'시험지형 1단',original:'원본 페이지',individual:'문항별 개별 페이지'};
-export const defaults = {mode:'two',orientation:'portrait',scale:100,margin:5,gap:3,divider:true,source:true,number:true,serial:false,
+export const defaults = {mode:'two',orientation:'portrait',scale:100,margin:5,gap:3,divider:true,balance:false,source:true,number:true,serial:false,
   theme:false,bookPage:false,count:false,memo:false,answers:false,sections:false,order:'current'};
 export function printSettings(input={}) {
   const result={...defaults};
@@ -22,7 +22,7 @@ export function printSettings(input={}) {
   // v0.3 stored the untouched defaults after every preview. Only that exact
   // combination changes to the new default; retain every customized preference.
   if(input?.mode==='auto' && input.settingsVersion===undefined && input.scale===100 && input.margin===8 && input.gap===4 &&
-      Object.keys(defaults).filter(k=>!['mode','scale','margin','gap','orientation'].includes(k)).every(k=>input[k]===defaults[k])){
+      Object.keys(defaults).filter(k=>!['mode','scale','margin','gap','orientation','balance'].includes(k)).every(k=>input[k]===defaults[k])){
     result.mode=defaults.mode;result.margin=defaults.margin;result.gap=defaults.gap;
   }
   return result;
@@ -39,6 +39,37 @@ export function wrapLines(text,width,measure,size) {
     if(line.trim())lines.push(line.trim());
   }
   return lines;
+}
+
+// Find one break between complete questions. Keep every crop's original size,
+// caption offsets and reading order. Full-width appendices remain untouched.
+function balanceLastColumns(pages,top,bottom,left,right,spacing){
+  const i=pages.findLastIndex(page=>page.placements.some(p=>!p.wide));
+  if(i<0)return;
+  const lines=pages[i].placements;
+  if(lines.some(p=>p.wide||!p.item)||pages[i-1]?.placements.at(-1)?.item===lines[0].item)return;
+  const blocks=[];
+  for(const p of lines){
+    if(blocks.at(-1)?.id!==p.item)blocks.push({id:p.item,x:p.x,y:p.y,parts:[],height:0});
+    const b=blocks.at(-1);
+    if(b.x!==p.x)return;
+    b.parts.push(p);b.height=p.y+p.h-b.y;
+  }
+  const total=blocks.reduce((sum,b)=>sum+b.height+spacing,0);
+  let prefix=0,split=0,best=Infinity;
+  for(let k=1;k<blocks.length;k++){
+    prefix+=blocks[k-1].height+spacing;
+    const taller=Math.max(prefix,total-prefix)-spacing;
+    if(taller>bottom-top+.001||taller>best+.001)continue;
+    best=taller;split=k;
+  }
+  if(!split)return;
+  let y=top;
+  for(const [k,b] of blocks.entries()){
+    if(k===split)y=top;
+    for(const p of b.parts){p.x=k<split?left:right;p.y=y+(p.y-b.y)}
+    y+=b.height+spacing;
+  }
 }
 
 export function planWorkbook(items, input, measure=(text,size)=>[...text].length*size*.78){
@@ -151,6 +182,7 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
     }
     advance(wide,gap);
   }
+  if(options.balance&&options.mode==='two')balanceLastColumns(pages,top,bottom,margin,margin+colWidth+gutter,gap+2);
   for(const sheet of pages){
     const rule=sheet.dividers.at(-1),last=sheet.placements.at(-1);
     if(rule && last && rule.end>=last.y-.01 && !last.wide)rule.end=bottom;
