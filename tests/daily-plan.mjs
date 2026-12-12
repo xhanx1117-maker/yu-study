@@ -111,6 +111,20 @@ test('a 58-item review produces independent 20/20/18 rounds, one mixed file or j
   assert.equal(reviewSelection(rows,{subjects:[],limit:0}).items.length,0);
   assert.equal(reviewSelection(rows,{subjects:[a.subject],limit:0}).items.length,29);
 });
+test('equally due questions use their original numeric order before splitting into rounds',()=>{
+  const s=initial(),date='2026-01-01T04:00:00.000Z';
+  s.documents=[{id:'a',count:12,subject:'행정법'}];
+  for(const number of [2,12,10,1,8,11,4,5,7,9,6,3]){
+    const id='a#'+number;
+    s.questions.push({id,doc:'a',number});
+    s.events.push({q:id,date});
+  }
+  const select=()=>reviewSelection(dailyPlan(s,s.documents,'2026-02-03').due,
+    {subjects:['행정법'],batch:true,limit:5}).rounds.map(part=>part.map(r=>r.number));
+  assert.deepEqual(select(),[[1,2,3,4,5],[6,7,8,9,10],[11,12]]);
+  s.events.push({q:'a#12',date});
+  assert.deepEqual(select()[0],[1,2,3,4,12]);
+});
 test('ungraded daily sources can be released without deleting a saved worksheet',()=>{
   const s=data(),w={id:'w',daily:true,refs:[{doc:'a',number:1}],attempts:[],created:'2026-05-01'};
   s.worksheets=[w];const plan=()=>dailyPlan(s,s.documents,'2026-05-08');

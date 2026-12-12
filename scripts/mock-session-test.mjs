@@ -7,6 +7,23 @@ import {testServer} from './test-server.mjs';
 import {initial,validate} from '../src/model.js';
 import {checkCatalog,checkQuestions} from '../src/official-model.js';
 
+// Rendering large papers can outlast a single locator timeout on a busy runner.
+// Allow the work to continue while its status changes, but never wait indefinitely.
+async function waitForPreview(page){
+  const selector='#modal section[aria-busy="false"] #pdfsave';
+  const start=Date.now(),limit=120000,save=page.locator(selector);
+  while(!await save.isVisible()){
+    const status=await page.evaluate(()=>document.querySelector('#print-status')?.textContent||'');
+    const left=limit-(Date.now()-start);
+    if(left<=0)throw Error('Preview deadline reached: '+status);
+    await page.waitForFunction(([selector,status])=>
+      Boolean(document.querySelector(selector)?.getClientRects().length)||
+      (document.querySelector('#print-status')?.textContent||'')!==status,
+      [selector,status],{polling:150,timeout:Math.min(left,30000)});
+  }
+  console.log('Ready PDF preview in '+(Date.now()-start)+' ms');
+}
+
 const subjects=['국어','영어','행정법','행정학'],assets=[],s=initial(),date=new Date().toISOString();
 const hints={theme:true,bookPage:true,memo:true,count:true,answers:true,source:true,number:true,order:'theme'};
 s.printSettings=hints;s.officialPapers=[];
@@ -116,12 +133,12 @@ try{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   await session.locator('[data-print-session]').click();
-  await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+  await waitForPreview(page);
   assert.equal((await current()).worksheets?.length||0,0);
   await page.locator('#proof-settings').click();await page.locator('#make-proof').waitFor();
   for(const key of ['theme','bookPage','memo','count','answers','source','number'])
     assert.equal(await page.locator('#modal [data-option="'+key+'"]').count(),0);
-  await page.locator('#make-proof').click();await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+  await page.locator('#make-proof').click();await waitForPreview(page);
   const downloading=page.waitForEvent('download');await page.locator('#pdfsave').click();
   assert.match((await downloading).suggestedFilename(),/\.pdf$/i);
   await page.locator('#proof-keep[data-grade-sheet]').waitFor();
@@ -169,7 +186,7 @@ try{
   await session.locator('form summary').click();
   await session.locator('button[type=submit]').click();
   await session.locator('[data-print-session]').click();
-  await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+  await waitForPreview(page);
   async function pdfFrom(button){
     const ready=page.waitForEvent('download');await page.locator(button).click();
     const pdf=await PDFDocument.load(await readFile(await (await ready).path()));
@@ -326,7 +343,7 @@ try{
     assert.ok((await session.locator('.exam-evidence').textContent()).includes('2025 국가직 25문항'));
     assert.equal(await session.locator('[data-session-shelf]').isVisible(),false);
     await session.locator('[data-print-session]').click();
-    await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+    await waitForPreview(page);
     if(indices.length===2){
       for(const [width,height] of [[834,1194],[1194,834],[768,1024],[1024,768],[1133,744],[744,1133],[650,960],[390,844],[834,1194]]){
         await page.setViewportSize({width,height});
@@ -427,7 +444,7 @@ try{
     await all.click();if(selectedSubjects.length===3)await pick('국어');
     assert.deepEqual(await selected(),selectedSubjects);
     await session.locator('button[type=submit]').click();
-    await session.locator('[data-print-session]').click();await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+    await session.locator('[data-print-session]').click();await waitForPreview(page);
     const mixed=await pdfFrom('#pdfsave'),sourceLabels=selectedSubjects.flatMap(name=>Array.from({length:25},(_,n)=>name+' '+(n+1)+'번'));
     assert.deepEqual(mixed.getSubject().split('\n').map(v=>v.split(' = ')[0]),sourceLabels);
     await page.locator('#proof-keep[data-grade-sheet]').waitFor();

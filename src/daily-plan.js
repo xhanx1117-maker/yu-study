@@ -102,7 +102,9 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
     all.push({doc:row.doc,question:row.question,number:row.question.number,id:row.id,
       kind:'wrong',due,count:row.count,streak});
   }
-  all.sort((a,b)=>(a.due>b.due)-(a.due<b.due)||b.count-a.count||a.id.localeCompare(b.id));
+  // Choose the round before grouping for print. A text key would put #10 before #2.
+  all.sort((a,b)=>(a.due>b.due)-(a.due<b.due)||b.count-a.count||
+    (a.doc.id===b.doc.id?a.number-b.number:a.id.localeCompare(b.id)));
   const due=all.filter(x=>x.due<=today);
   return {all,due,pending,held,flags:all.filter(x=>x.kind==='uncertain'),
     final:all.filter(x=>x.kind==='uncertain'||x.count>1&&!x.streak).sort((a,b)=>b.count-a.count)};

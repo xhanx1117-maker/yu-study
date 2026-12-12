@@ -66,6 +66,10 @@ try{
   const before=await current(),sheets=before.worksheets;
   assert.deepEqual(sheets.map(w=>w.refs.length),[20,20,18]);assert.equal(before.sessions.length,2);
   assert.equal(new Set(sheets.flatMap(w=>w.refs.map(r=>r.doc+'#'+r.number))).size,58);
+  for(const d of s.documents){
+    const numbers=sheets.flatMap(w=>w.refs.filter(r=>r.doc===d.id).map(r=>r.number));
+    assert.deepEqual(numbers,Array.from({length:29},(_,i)=>i+1));
+  }
   assert.equal(pdf.getSubject().split('\n').length,58);
   const refs=pdf.getSubject().split('\n');
   assert.ok(refs[0].startsWith('제1회 1 ='));assert.ok(refs[20].startsWith('제2회 1 ='));assert.ok(refs[57].startsWith('제3회 18 ='));
