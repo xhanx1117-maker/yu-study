@@ -116,7 +116,8 @@ try{
       if(height>width)await capture('target-'+mode+'-'+width);
     }
   }
-  await page.setViewportSize({width:390,height:844});await button('#home-mock').click();await total(78,0);
+  await page.setViewportSize({width:390,height:844});await button('#home-mock').click();
+  await button('[data-workspace="all"]').click();await total(78,0);
   await button('#collect-available').click();await total(78,77);await button('#collect-clear').click();await total(78,0);
   const options=page.locator('details').filter({has:button('#collect-collapse')}),presets=page.locator('details').filter({has:button('#preset-save')});
   await button('#collect-book').selectOption('law-book');await input('#collect-from','2023');await input('#collect-to','2026');

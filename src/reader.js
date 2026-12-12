@@ -1,3 +1,5 @@
+import {markFeedback} from './motion.js';
+import {icon} from './interface.js';
 import {canDiscoverCount,expandedScanCount} from './scan-count.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {gradeSummary,saveGrade,sessionWrongNumbers,uncertainNumbers} from './paper-grading.js';
@@ -5,24 +7,27 @@ import {editMark,gradeModeButtons,updateGradeMode,bindGradeHold} from './grade-u
 import {printOriginal} from './original-print.js';
 import {state,get,change} from './db.js';
 import {materialKind,materialIndex,answerLabel} from './materials.js';
-import {resourcesFor,summaries,fillSummaries} from './resource-store.js';
+import {resourcesFor,fillSummaries} from './resource-store.js';
 import {resourceButtons,showResource} from './resource-ui.js';
 import {companionButtons,chooseVariant} from './material-ui.js';
-import {readPosition,writePosition,readDraft,rememberDraft,mergeDraft,viewed} from './reader-memory.js';
+import {readPosition,writePosition,viewed} from './reader-memory.js';
+import {paperDrafts,mergeDraft} from './grade-drafts.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
 import {stats} from './model.js';
-import {regionRecord,protectedRegion} from './region-records.js';
-import {openPdf,paint,detect,textContent} from './pdf.js';
+import {regionRecord,protectedRegion,usableRegion} from './region-records.js';
+import {paint,detect,textContent} from './pdf.js';
+import {readerSession} from './reader-pdf.js';
+export {readerSession};
 import {$,esc,notice,guard,on,action,options} from './ui.js';
-import {download} from './backup.js';
+import {download} from './download.js';
 function gradingControls(count){
- return '<details class="box paper-grading" open><summary>종이 시험지 채점</summary>'+
+ return '<details id="grading" class="box paper-grading" open><summary>종이 시험지 채점</summary>'+
    '<div class="grade-round"><select id="sessions" aria-label="풀이 회차"></select>'+action('newSession','새 회차')+'</div>'+
    gradeModeButtons()+'<div class="numbers" role="group" aria-label="채점할 문항"></div>'+
    '<div class="grade-editor"><label for="mark-number">문항</label><input id="mark-number" type="number" inputmode="numeric" min="1" max="'+count+'" value="1">'+
    action('edit-mark','선지·오답 원인')+'</div>'+
-   action('finish-grade','전체 채점 완료','primary')+'<p id="paper-score" class="sub" role="status"></p>'+
-   '<div id="wrong-explanations"></div><div id="next-after-grade"></div></details>';
+   '<div class="grade-save">'+action('partial-grade','표시만 저장')+action('finish-grade','전체 채점 완료','primary')+'</div><div class="grade-status"><p id="paper-score" class="sub" role="status"></p><button id="cancel-marks" hidden>변경 취소</button></div>'+
+   '<button id="jump-paper">'+icon('file',16)+'<span>시험지로 돌아가기</span></button><div id="wrong-explanations"></div><div id="next-after-grade"></div></details>';
 }
 // Older archives can keep validated rectangles only on the question.
 function savedRegions(doc,archive){
@@ -37,25 +42,51 @@ function savedRegions(doc,archive){
 export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  s??=await state();const d=s.documents.find(x=>x.id===id);if(!d||!alive())return;
  const isPaper=materialKind(d)==='문제지',index=materialIndex(s.documents),group=index.groupFor(d.id,context.anchor);
- const [resources,counts,blob,position]=await Promise.all([resourcesFor(s),summaries(),get('files',d.hash),readPosition(d)]);
+ const [resources,blob,position,automatic]=await Promise.all([resourcesFor(s),get('files',d.hash),readPosition(d),
+   isPaper&&d.externalRegions?get('meta','auto-regions:'+d.id+':'+d.hash):null]);
+ if(!alive())return;
+ // Only this paper's answer coverage is displayed in the reader.
+ const counts=new Map();
  const owner=group?.paper||d,official=resources.paperFor(owner);
  if(official){await fillSummaries([official],counts,alive);if(!owner.officialPaperId&&alive())await change(v=>{
    const doc=v.documents.find(a=>a.id===owner.id);
    if(doc&&!doc.deleted&&doc.hash===owner.hash&&doc.year===owner.year&&doc.exam===owner.exam&&doc.subject===owner.subject&&doc.form===owner.form&&!doc.officialPaperId)doc.officialPaperId=official.id;
  });}
  if(!alive())return;if(!blob)throw Error('이 기기에서 원본 PDF를 찾을 수 없습니다.');
- const pdf=await openPdf(blob,undefined,context.signal);if(!alive()){await pdf.destroy();return}
- const automatic=isPaper&&d.externalRegions?await get('meta','auto-regions:'+d.id+':'+d.hash):null;
- if(!alive()){await pdf.destroy();return}
+ const requested=context.round?.doc===id?context.round.attempt:undefined;
+ if(requested&&!s.sessions.some(a=>a.doc===id&&a.id===requested&&a.kind!=='worksheet'))throw Error('선택한 풀이 회차를 찾을 수 없습니다.');
+ const files=context.files||readerSession();
+ const linked=Boolean(context.files&&(group?.answers?.length||group?.solutions?.length));
+ const {pdf,close}=await files.open(blob,context.signal,linked);if(!alive()){await close();return}
  const baseDoc=x=>automatic?{...x,detected:{...automatic,...x.detected}}:x;
  const focus=isPaper&&!context.resume&&(s.questions.find(q=>q.doc===id && q.number===questionNumber&&q.regions.length) || baseDoc(d).detected?.[questionNumber]);
- let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),regionN=questionNumber||1,edit=false,busy=false,session=d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
- const app=$('#app');app.innerHTML='<header class="reader-header">'+action('view-back','‹ 뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div>'+gradingControls(d.count)+'<details class="box"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
+ let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),regionN=questionNumber||1,edit=false,busy=false,session=requested||d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
+ // Paint off-screen first. Swap the heading and its PDF in the same frame.
+ const tablet=matchMedia('(min-width:760px)');
+ if(!context.resume&&(requested||focus||questionNumber))files.wide=false;
+ const renderWidth=()=>files.wide&&tablet.matches?Math.min(1660,Math.max(1100,Math.ceil((innerWidth-32)*devicePixelRatio))):1100;
+ const displayPage=(n,canvas,signal)=>paint(pdf,n,canvas,renderWidth(),null,signal,'display',4000000);
+ const firstPage=document.createElement('canvas');
+ try{await displayPage(page,firstPage,context.signal)}
+ catch(error){firstPage.width=firstPage.height=1;await close();throw error}
+ if(!alive()){firstPage.width=firstPage.height=1;await close();return}
+ const app=$('#app');app.innerHTML='<header class="reader-header"><div class="reader-title">'+action('view-back',icon('back',18)+'뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1><div class="reader-tools">'+action('reader-wide','')+(isPaper?action('print-original',icon('print',18)+'인쇄')+'<button id="jump-grade" aria-controls="grading">'+icon('review',18)+'채점</button>':'')+'</div></div><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div>'+gradingControls(d.count)+'<details class="box region-tools"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
+ app.querySelector('.paper canvas').replaceWith(firstPage);files.clearFrame();
  const paperStats=isPaper?studyStats(s).get(d.id):null;
  const sheet=app.querySelector('.sheet');let saveTimer,baseline=new Set(),restoreScroll=true,positionDirty=false;
+ // readPosition also returns a fallback for first visits. That fallback is
+ // not stored yet, even if page, scroll and zoom match exactly.
+ let savedPosition=position.id===d.id&&position.hash===d.hash?position:null;
  function persist(){
    clearTimeout(saveTimer);if(!positionDirty)return;positionDirty=false;
-   return writePosition(d,{page,zoom:1,x:sheet.scrollLeft,y:sheet.scrollTop,windowY:window.scrollY});
+   const value={page:painted||page,zoom:1,x:sheet.scrollLeft,y:sheet.scrollTop,windowY:window.scrollY,
+     ...(sheet.scrollTop?{pageWidth:sheet.clientWidth}:{})};
+   if(savedPosition&&Object.keys(value).every(k=>value[k]===(savedPosition[k]??(k==='zoom'?1:0))))return;
+   const prior=savedPosition;savedPosition=value;
+   return writePosition(d,value).catch(error=>{
+     if(savedPosition===value){savedPosition=prior;positionDirty=true}
+     throw error;
+   });
  }
  function moved(){positionDirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(()=>guard(persist)(),350)}
  async function switchTo(next,anchor,n,targetPage){
@@ -66,7 +97,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    }
    if(next!==id)return n&&context.openNext?context.openNext(next,ownerId,n):openDoc(next,ownerId);
    if(!isPaper||!Number.isInteger(n)||n<1||n>d.count)return;
-   regionN=n;$('#rn').value=n;$('#mark-number').value=n;
+   showMark=true;regionN=n;$('#rn').value=n;$('#mark-number').value=n;
    const found=detected[n]?.regions?.[0];
    if(found)await go(found.page);
    if(!alive())return;
@@ -81,11 +112,60 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  });
  on('view-back',context.back||(()=>{}));
  if(isPaper){
-   const reading=app.querySelector('.workspace-tabs [data-resource="notes"]');
-   reading.insertAdjacentHTML('afterend',action('print-original','인쇄'));
+   function jump(target,control){
+     control.focus({preventScroll:true});
+     const instant=matchMedia('(prefers-reduced-motion: reduce)').matches;
+     target.scrollIntoView({block:'start',behavior:instant?'instant':'smooth'});
+   }
+   on('jump-grade',()=>{
+     const grading=app.querySelector('#grading');
+     grading.open=true;
+     jump(grading,grading.querySelector('summary'));
+   });
+   on('jump-paper',async()=>{
+     const target=markedPage();
+     if(target&&target!==painted)await go(target);
+     if(!alive())return;
+     const region=target&&paper.querySelector('.rect');
+     if(region)region.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+     else jump(app.querySelector('.reader-header'),$('#jump-grade'));
+   });
    on('print-original',()=>printOriginal(d,blob,lifetime.signal));
  }
- const column=app.querySelector('.workspace > div:last-child');
+ const lifetime=new AbortController();
+ const workspace=app.querySelector('.workspace'),wideButton=$('#reader-wide',app);
+ const column=workspace.lastElementChild;
+ column.id='reader-panel';
+ wideButton.setAttribute('aria-controls',column.id);
+ function layout(){
+   const wide=Boolean(files.wide&&tablet.matches);
+   workspace.classList.toggle('paper-only',wide);
+   wideButton.setAttribute('aria-expanded',String(!wide));
+   wideButton.innerHTML=wide?icon('panel',17)+(isPaper?'채점 보기':'자료 정보'):icon('expand',17)+'넓게 보기';
+ }
+ layout();
+ // A page's text scales with its displayed width. Preserve the top reading
+ // line on tablet rotation and split-view resizes, including when WebKit
+ // clamps scrollTop before dispatching the resize notification.
+ let pageWidth=0,offset=0;
+ function readOffset(){
+   if(pageWidth&&pageWidth===sheet.clientWidth)offset=Math.max(0,sheet.scrollTop)/pageWidth;
+ }
+ function fitWidth(){
+   const width=sheet.clientWidth;
+   if(!width||width===pageWidth||!alive())return;
+   pageWidth=width;
+   sheet.scrollTop=offset*width;
+   readOffset();moved();
+ }
+ tablet.addEventListener('change',layout,{signal:lifetime.signal});
+ on('reader-wide',async()=>{
+   if(!tablet.matches)return;
+   if(edit)drawing(false);
+   readOffset();files.wide=!files.wide;layout();fitWidth();
+   if(files.wide&&renderWidth()>paper.querySelector('canvas').width+60)await draw(true);
+ });
+
  if(!isPaper)column.innerHTML='<p class="box">'+esc(materialKind(d)==='정답지'?answerLabel(d):d.type)+'</p>'+(questionNumber?'<p>'+questionNumber+'번 · 페이지를 직접 선택하거나 문항 번호를 찾으세요.</p><button id="find-number">'+questionNumber+'번 위치 찾기</button><div id="number-hits" role="status"></div>':'');
  else{
    const tools=document.createElement('details');tools.className='box';tools.innerHTML='<summary>시험지 풀이·복습 상태</summary><label>상태<select id="reader-study">'+options(studyStates,studyState(d,paperStats))+'</select></label><p class="sub" id="reader-stat"></p>';
@@ -95,15 +175,28 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    on('reader-study',async e=>{const status=e.target.value;await saveDoc((doc,v)=>setStudy(v,doc,status));const v=await state();if(alive())describe(v.documents.find(doc=>doc.id===id),studyStats(v).get(id))},'change');
    if(group?.status?.answers?.needsReview){const hint=document.createElement('small');hint.textContent='정답지 연결 검토 · 자료 관리에서 정답지를 지정할 수 있습니다.';tools.append(hint)}
  }
- const lifetime=new AbortController();
  async function saveDoc(fn){await change(v=>{fn(v.documents.find(x=>x.id===id),v)})}
  let shownAttempt,recommendationKey,summary,mode='wrong',flagBaseline=new Set(),uncertain=new Set();
  function refreshGrades(){
    updateGradeMode(column,mode,selected.size,uncertain.size);
-   const dirty=!!readDraft(id,session),tag=uncertain.size?' · △ 정답 '+uncertain.size:'';
-   $('#paper-score').textContent=dirty?'전체 채점 완료를 누르면 변경 사항이 저장됩니다.':
-     summary?summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+' · '+summary.score+'점'+tag:
-     (selected.size||Object.keys(shownAttempt?.grading?.details||{}).length?'부분 풀이'+tag+' · ':'')+'전체 채점을 완료하면 점수가 표시됩니다.';
+   const dirty=!!paperDrafts.read(d,shownAttempt),tag=uncertain.size?' · △ 정답 '+uncertain.size:'';
+   const partial=$('#partial-grade'),finish=$('#finish-grade'),score=$('#paper-score');
+   const completed=summary?.total===d.count&&!dirty;
+   finish.parentElement.hidden=completed;
+   finish.disabled=completed;
+   $('#cancel-marks').hidden=!dirty;
+   finish.textContent=summary?'수정한 채점 저장':'전체 채점 완료';
+   partial.hidden=Boolean(shownAttempt?.grading?.confirmed);
+   partial.disabled=!dirty;
+   score.classList.toggle('completed',completed);
+   if(completed){
+     score.innerHTML='<span>'+icon('check',16)+'채점 완료</span><strong>'+summary.score+'점</strong>'+
+       '<small>'+summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+tag+'</small>';
+   }else{
+     score.textContent=dirty?(partial.hidden?'저장 전 · 이번 회차만 수정해요.':'저장 전 · 전체 채점은 점수까지 기록해요.'):
+       summary?'문항 수가 달라졌어요. 채점을 다시 확인하세요.':
+       (selected.size||uncertain.size||Object.keys(shownAttempt?.grading?.details||{}).length?'부분 풀이'+tag+' · ':'')+'전체 채점을 완료하면 점수가 표시됩니다.';
+   }
    $('#wrong-explanations').hidden=dirty;$('#next-after-grade').hidden=dirty;
  }
  function paintNumber(b){
@@ -118,11 +211,12 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  async function panel(v){
    v??=await state();if(!alive())return;
    const list=v.sessions.filter(a=>a.doc===id&&a.kind!=='worksheet');
-   $('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10))+'</option>').join('');
+   $('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10).replaceAll('-','.'))+'</option>').join('');
    if(shownAttempt?.id!==session)mode='wrong';
+   $('#sessions').title=$('#sessions').selectedOptions[0]?.textContent||'';
    shownAttempt=list.find(a=>a.id===session);summary=gradeSummary(shownAttempt);
    baseline=sessionWrongNumbers(shownAttempt,v.events);flagBaseline=uncertainNumbers(shownAttempt);
-   const draft=readDraft(id,session);
+   const draft=paperDrafts.read(d,shownAttempt);
    selected=mergeDraft(baseline,draft);uncertain=mergeDraft(flagBaseline,draft?.flags);
    for(const n of selected)uncertain.delete(n);
    const stamp=session+'|'+(shownAttempt?.grading?.revision||'');
@@ -141,11 +235,24 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
        links.append(row);
      }
      if(summary){
-       explain('오답 해설',shownAttempt.grading.wrong,'wrongExplanation');
-       explain('△ 정답 해설',[...flagBaseline],'uncertainExplanation');
+       explain('오답 확인',shownAttempt.grading.wrong,'wrongExplanation');
+       explain('△ 다시 보기',[...flagBaseline],'uncertainExplanation');
      }
      const host=$('#next-after-grade');host.replaceChildren();
-     if(summary){const slot=document.createElement('div');host.append(slot);import('./next-paper-ui.js').then(({mountNext})=>mountNext(slot,v,d,id=>context.openNext?context.openNext(id):openDoc(id))).catch(e=>{if(slot.isConnected)slot.textContent=e.message})}
+     if(summary){
+       host.innerHTML='<details><summary>다음 시험지 추천</summary><div></div></details>';
+       const disclosure=host.firstElementChild,slot=disclosure.lastElementChild;
+       const suggest=async()=>{
+         if(!disclosure.open||slot.hasChildNodes()||!slot.isConnected)return;
+         slot.innerHTML='<p class="sub" role="status">추천할 시험지를 찾는 중…</p>';
+         try{
+           const {mountNext}=await import('./next-paper-ui.js');
+           if(slot.isConnected&&alive())await mountNext(slot,v,d,id=>context.openNext?context.openNext(id):openDoc(id));
+         }catch(error){if(slot.isConnected)slot.textContent=error.message}
+       };
+       disclosure.addEventListener('yu-unfold',suggest);
+       disclosure.addEventListener('toggle',suggest);
+     }
    }
    const counts=stats(v),byNumber=new Map(v.questions.filter(q=>q.doc===id).map(q=>[q.number,q]));
    $('.numbers').innerHTML=Array.from({length:d.count},(_,i)=>{
@@ -156,27 +263,72 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    for(const b of column.querySelectorAll('[data-n]'))paintNumber(b);
    refreshGrades();
  }
- function overlay(){if(!alive()||!isPaper)return;const p=$('.paper'),rs=detected[regionN]?.regions||[];p.querySelectorAll('.rect').forEach(x=>x.remove());for(const r of rs.filter(r=>r.page===page)){const el=document.createElement('i');el.className='rect';Object.assign(el.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});p.append(el)}$('#reginfo').textContent=regionN+'번 · 영역 '+rs.length+'개 · '+(detected[regionN]?.reviewed?'수동 지정':'검수 필요')}
- let rendering;
- async function draw(){
-   const token=++rev,drawPage=page,cv=document.createElement('canvas');
-   rendering?.abort();const controller=rendering=new AbortController();
-   try{await paint(pdf,drawPage,cv,1100,null,controller.signal)}
-   catch(error){cv.width=cv.height=1;if(controller.signal.aborted||!alive())return;throw error}
-   if(!alive()||token!==rev){cv.width=cv.height=1;return}
-   const old=paper.querySelector('canvas');old.replaceWith(cv);old.width=old.height=1;
+ let showMark=Boolean(questionNumber);
+ const regionTools=column.querySelector('.region-tools');
+ regionTools?.addEventListener('toggle',overlay);
+ function markedPage(){
+   const row=detected[regionN];
+   if(!showMark||!row?.reviewed)return;
+   return row.regions?.find(r=>usableRegion(r)&&!r.shared&&r.page<=pdf.numPages)?.page;
+ }
+ function overlay(){
+   if(!alive()||!isPaper)return;
+   const target=markedPage(),jump=$('#jump-paper');
+   jump.toggleAttribute('data-other-page',Boolean(target&&target!==painted));
+   $('span',jump).textContent=target?regionN+'번 원문 보기 · '+target+'쪽':'시험지로 돌아가기';
+   const rs=detected[regionN]?.regions||[];
+   paper.querySelectorAll('.rect').forEach(x=>x.remove());
+   if(showMark||regionTools.open)for(const r of rs){
+     if(r.page!==painted)continue;
+     const el=document.createElement('i');el.className='rect';
+     Object.assign(el.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});
+     paper.append(el);
+   }
+   $('#reginfo').textContent=regionN+'번 · 영역 '+rs.length+'개 · '+(detected[regionN]?.reviewed?'수동 지정':'검수 필요');
+ }
+ // Retain one adjacent screen canvas at most, never a crop, print canvas or PDF.
+ // Discard it before rendering a third page and when the tab goes into the background.
+ let rendering,painted=page,previousPage;
+ function dropPrevious(){
+   if(!previousPage)return;
+   previousPage.canvas.width=previousPage.canvas.height=1;previousPage=null;
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)dropPrevious()},{signal:lifetime.signal});
+ async function draw(refine=false){
+   const token=++rev,drawPage=page;
+   rendering?.abort();
+   if(drawPage!==painted||refine){
+     let cv;
+     if(previousPage?.number===drawPage&&previousPage.canvas.width+60>=renderWidth()){
+       cv=previousPage.canvas;previousPage=null;
+     }else{
+       dropPrevious();
+       cv=document.createElement('canvas');
+       const controller=rendering=new AbortController();
+       try{await displayPage(drawPage,cv,controller.signal)}
+       catch(error){cv.width=cv.height=1;if(controller.signal.aborted||!alive())return;page=painted||1;$('#pg').value=page;throw error}
+       if(!alive()||token!==rev){cv.width=cv.height=1;return}
+     }
+     const old=paper.querySelector('canvas');old.replaceWith(cv);
+     if(painted&&Math.abs(drawPage-painted)===1&&old.width*old.height<=2000000&&!document.hidden)
+       previousPage={canvas:old,number:painted};
+     else old.width=old.height=1;
+     painted=drawPage;
+   }
    $('#pg').value=drawPage;
    $('#prev').disabled=drawPage<=1;$('#next').disabled=drawPage>=pdf.numPages;overlay();
    if(restoreScroll){
      restoreScroll=false;
-     const same=!context.page&&!focus;
+     const same=!context.page&&!focus&&(!requested||context.resume);
      const previousScale=[1.5,2].includes(position.zoom)?position.zoom:1;
-     sheet.scrollTo(0,same?(position.y||0)/previousScale:0);
+     const ratio=position.pageWidth>0?sheet.clientWidth/position.pageWidth:1/previousScale;
+     sheet.scrollTo(0,same?(position.y||0)*ratio:0);
      window.scrollTo(0,same?position.windowY||0:0);
+     if(requested&&!context.resume&&gradingPanel&&matchMedia('(max-width:759px)').matches)gradingPanel.scrollIntoView({block:'start'});
    }
    moved();
  }
- async function go(n){sheet.scrollTo(0,0);page=Math.min(pdf.numPages,Math.max(1,Math.trunc(Number(n))||1));await draw()}
+ async function go(n){offset=0;sheet.scrollTo(0,0);page=Math.min(pdf.numPages,Math.max(1,Math.trunc(Number(n))||1));await draw()}
  async function updateRegions(fn){await saveDoc((x,v)=>{const map=savedRegions(x,v),row=map[regionN]||automatic?.[regionN]&&structuredClone(automatic[regionN])||{regions:[]};fn(row.regions);map[regionN]={...row,reviewed:true,text:'',regions:row.regions};x.detected=map;const q=v.questions.find(q=>q.doc===id&&q.number===regionN);if(q)Object.assign(q,map[regionN]);detected={...automatic,...map}});overlay()}
  async function scan(){
    if(busy)return;
@@ -214,13 +366,23 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    }finally{busy=false}
  }
  function focusMark(n){
-   $('#mark-number').value=n;regionN=n;$('#rn').value=n;overlay();
+   showMark=true;$('#mark-number').value=n;regionN=n;$('#rn').value=n;overlay();
  }
  function editNumber(n){
    if(!Number.isInteger(n)||n<1||n>d.count)throw Error('문항 번호를 확인하세요.');
    const current=shownAttempt?.grading?.details?.[n];
    const state=selected.has(n)?'오답':uncertain.has(n)||baseline.has(n)||shownAttempt?.grading?.confirmed?'정답':current?.state||'미채점';
-   editMark(n,{reason:'',choice:0,note:'',...current,state,uncertain:uncertain.has(n)},value=>gradeAction(()=>saveMarks(false,{[n]:value})));
+   editMark(n,{reason:'',choice:0,note:'',...current,state,uncertain:uncertain.has(n)},value=>gradeAction(async()=>{
+     const complete=summary?.total===d.count,graded=value.state==='정답'||value.state==='오답';
+     if(complete&&!graded){
+       if(!confirm(n+'번을 '+value.state+' 상태로 바꾸면 다시 채점을 완료할 때까지 이번 회차의 점수가 표시되지 않아요. 저장할까요?'))return false;
+     }else if(complete&&baseline.has(n)!==(value.state==='오답')){
+       const correct=summary.correct+(value.state==='정답'?1:-1);
+       if(!confirm(n+'번을 '+value.state+'으로 바꾸면 이번 회차가 '+summary.score+'점에서 '+Math.round(correct*1000/d.count)/10+'점으로 바뀌어요. 저장할까요?'))return false;
+     }
+     await saveMarks(complete&&graded,n,value);
+     if(alive()&&paperDrafts.read(d,shownAttempt))notice(n+'번을 저장했어요. 다른 표시는 아직 저장 전이에요.');
+   }));
  }
  if(isPaper){
    const grid=$('.numbers');
@@ -234,8 +396,8 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      const marks=flag?uncertain:selected;
      (flag?selected:uncertain).delete(n);
      if(marks.has(n))marks.delete(n);else marks.add(n);
-     rememberDraft(id,session,selected,baseline,uncertain,flagBaseline);
-     paintNumber(b);refreshGrades();focusMark(n);
+     paperDrafts.remember(d,shownAttempt,selected,baseline,uncertain,flagBaseline);
+     paintNumber(b);markFeedback(b);refreshGrades();focusMark(n);
    };
    bindGradeHold(grid,guard(n=>{focusMark(n);editNumber(n)}),lifetime.signal);
  }
@@ -245,32 +407,46 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    gradingPanel.inert=true;
    try{return await run()}finally{gradingPanel.inert=false}
  }
- async function saveMarks(finish=false,edits={}){
-   const target=session, draft=readDraft(id,target), revision=shownAttempt?.grading?.revision||'';
+ async function saveMarks(finish=false,number,value){
+   const target=session,source=shownAttempt,draft=number==null?paperDrafts.read(d,source):null,revision=source?.grading?.revision||'';
+   let saved;
+   const edits=number==null?{}:{[number]:value};
    await saveDoc((x,v)=>{
      const attempt=v.sessions.find(a=>a.id===target),current=sessionWrongNumbers(attempt,v.events);
      const flags=mergeDraft(uncertainNumbers(attempt),draft?.flags);
-     saveGrade(v,x,target,mergeDraft(current,draft),{finish,edits,expected:revision,uncertain:flags});
+     saved=saveGrade(v,x,target,mergeDraft(current,draft),{finish,edits,expected:revision,uncertain:flags});
      for(const q of v.questions.filter(q=>q.doc===id)){const crop=regionRecord(baseDoc(x),q);if(crop!==q)Object.assign(q,crop)}
    });
-   rememberDraft(id,target,new Set(),new Set());if(alive())await panel();
+   paperDrafts.forget(d,source,number,saved?.revision);if(alive())await panel();
  }
  on('wrong-explanations',e=>{
    const button=e.target.closest('[data-wrong-explanation],[data-uncertain-explanation]');
    if(button)return showResource(owner,'notes',switchTo,Number(button.dataset.wrongExplanation||button.dataset.uncertainExplanation));
  });
+ on('cancel-marks',()=>gradeAction(async()=>{
+   if(!paperDrafts.read(d,shownAttempt)||!confirm('이번 회차에서 저장하지 않은 표시만 취소할까요?'))return;
+   paperDrafts.forget(d,shownAttempt);await panel();
+   if(alive())notice('저장 전 변경을 취소했어요.');
+ }));
+ on('partial-grade',()=>gradeAction(async()=>{
+   if(shownAttempt?.grading?.confirmed||!paperDrafts.read(d,shownAttempt))return;
+   await saveMarks();
+   if(alive())notice('표시를 저장했어요. 남은 문항은 나중에 채점할 수 있어요.');
+ }));
  on('finish-grade',()=>gradeAction(async()=>{
-   if(!confirm('전체 '+d.count+'문항을 모두 풀고 채점했나요?\n정답 '+(d.count-selected.size)+'개'+(uncertain.size?' (△ '+uncertain.size+'개 포함)':'')+' · 오답 '+selected.size+'개'))return;
+   if(summary?.total===d.count&&!paperDrafts.read(d,shownAttempt))return;
+   const prompt=summary?'이번 회차의 채점 기록을 수정할까요?':'전체 '+d.count+'문항을 모두 풀고 채점했나요?';
+   if(!confirm(prompt+'\n정답 '+(d.count-selected.size)+'개'+(uncertain.size?' (△ '+uncertain.size+'개 포함)':'')+' · 오답 '+selected.size+'개'))return;
    await saveMarks(true);if(!alive())return;notice('이번 회차 채점을 완료했습니다.');
  }));
  on('edit-mark',()=>editNumber(Number($('#mark-number').value)));
  on('sessions',e=>gradeAction(async()=>{
-   const next=e.target.value;await saveDoc(x=>{x.session=next});session=next;await panel();
+   const next=e.target.value;await saveDoc(x=>{x.session=next});session=next;context.onSelectRound?.();await panel();
  }),'change');
  on('newSession',()=>gradeAction(async()=>{
    const next=crypto.randomUUID();
    await saveDoc((x,v)=>{v.sessions.push({id:next,doc:id,date:new Date().toISOString()});x.session=next});
-   session=next;await panel();
+   session=next;context.onSelectRound?.();await panel();
  }));
  on('prev',()=>go(page-1));on('next',()=>go(page+1));on('pg',e=>go(e.target.value),'change');on('original',()=>download(blob,d.filename||d.title+'.pdf'));
  on('rn',e=>{regionN=Math.max(1,Math.min(d.count,+e.target.value||1));overlay()},'change');on('auto',scan);
@@ -298,10 +474,11 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  const paper=$('.paper');let destroyed;
  function teardown(){
    if(destroyed)return destroyed;
-   if(positionDirty)guard(persist)();clearTimeout(saveTimer);lifetime.abort();rendering?.abort();
-   const canvas=paper.querySelector('canvas');if(canvas)canvas.width=canvas.height=1;
+   if(positionDirty)guard(persist)();clearTimeout(saveTimer);lifetime.abort();rendering?.abort();dropPrevious();
+   if(!context.files)files.retire();
+   const canvas=paper.querySelector('canvas');if(canvas)files.leaveFrame(canvas);
    context.signal?.removeEventListener('abort',teardown);
-   destroyed=pdf.destroy().catch(()=>{});return destroyed;
+   destroyed=close();return destroyed;
  }
  context.signal?.addEventListener('abort',teardown,{once:true});
  let start;function point(e){const r=paper.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]}
@@ -324,8 +501,16 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  });
  if(isPaper){$('#rn').value=regionN;$('#mark-number').value=regionN;await panel(s)}await draw();
  if(!alive()){await teardown();return}
- sheet.addEventListener('scroll',moved,{passive:true,signal:lifetime.signal});window.addEventListener('scroll',moved,{passive:true,signal:lifetime.signal});
- window.addEventListener('pagehide',persist,{signal:lifetime.signal});await viewed(d,group?.paper?.id||context.anchor);
+ pageWidth=sheet.clientWidth;readOffset();
+ if(typeof ResizeObserver!=='undefined'){
+   const observer=new ResizeObserver(fitWidth);observer.observe(sheet);
+   lifetime.signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+ }
+ sheet.addEventListener('scroll',()=>{readOffset();moved()},{passive:true,signal:lifetime.signal});
+ window.addEventListener('scroll',moved,{passive:true,signal:lifetime.signal});
+ window.addEventListener('pagehide',guard(persist),{signal:lifetime.signal});
+ // Queue the recent-list write in visit order without blocking the first tap.
+ void guard(viewed)(d,group?.paper?.id||context.anchor);
  if(isPaper&&!d.scanned&&!d.analysisState&&alive())guard(scan)();
  return teardown
 }

@@ -39,7 +39,18 @@ try{
   const click=id=>page.locator('#'+id).click(),heading=name=>page.getByRole('heading',{name,exact:true}).waitFor();
   const loaded=()=>page.waitForFunction(()=>document.querySelector('.paper canvas')?.width>350);
   const snapshot=()=>page.evaluate(async()=>(await import('/proof-src/db.js')).state());
-  async function switchDoc(id,title){await page.locator('.workspace-tabs [data-open-material="'+id+'"]').click();await heading(title);await loaded()}
+  async function switchDoc(id,title){
+    await page.evaluate(()=>{
+      const check=()=>{
+        if(!(document.querySelector('.paper canvas')?.width>350))window.blankFrames++;
+        window.readerFrame=requestAnimationFrame(check);
+      };
+      window.blankFrames=0;check();
+    });
+    await page.locator('.workspace-tabs [data-open-material="'+id+'"]').click();
+    await heading(title);await loaded();
+    assert.equal(await page.evaluate(()=>{cancelAnimationFrame(window.readerFrame);return window.blankFrames}),0,'linked PDF had a blank frame');
+  }
   const swipe=async(dx,dy)=>page.evaluate(({dx,dy})=>{
     const target=document.querySelector('main');
     function fire(name,x,y,end){const e=new Event(name,{bubbles:true,cancelable:true}),touch={identifier:9,clientX:x,clientY:y};
@@ -105,6 +116,34 @@ try{
   await page.waitForFunction(()=>document.querySelector('#prev').disabled);
   await click('next');await page.waitForFunction(()=>document.querySelector('#pg').value==='2');
   await page.locator('[data-n="4"]').click();
+  const paperWidth=()=>page.locator('.sheet').evaluate(el=>el.clientWidth);
+  const narrow=await paperWidth();
+  await click('reader-wide');
+  assert.ok(await paperWidth()>narrow+200);
+  assert.equal(await page.locator('#reader-panel').isVisible(),false);
+  assert.equal(await page.locator('#reader-wide').getAttribute('aria-expanded'),'false');
+  assert.equal(await page.locator('#pg').inputValue(),'2');
+  const sheet=page.locator('.sheet');
+  const position=()=>sheet.evaluate(async el=>{
+    await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
+    return {width:el.clientWidth,y:el.scrollTop};
+  });
+  await sheet.evaluate(el=>el.scrollTop=55);
+  const portrait=await position();assert.ok(portrait.y>0);
+  await page.setViewportSize({width:1194,height:834});
+  const landscape=await position();assert.ok(landscape.width>portrait.width+120);
+  assert.ok(Math.abs(landscape.y-portrait.y*landscape.width/portrait.width)<=2,JSON.stringify({portrait,landscape}));
+  await page.setViewportSize({width:834,height:1194});
+  const returned=await position();
+  assert.ok(Math.abs(returned.y-portrait.y)<=2,JSON.stringify({portrait,returned}));
+  await page.setViewportSize({width:640,height:950});
+  await page.locator('#reader-panel').waitFor();
+  await page.locator('#reader-wide').waitFor({state:'hidden'});
+  await page.setViewportSize({width:834,height:1194});
+  await page.locator('#reader-wide').waitFor();
+  await click('reader-wide');
+  assert.equal(await paperWidth(),narrow);
+  assert.equal(await page.locator('[data-n="4"]').getAttribute('aria-pressed'),'true');
   const scroll=await page.locator('.sheet').evaluate(el=>{el.scrollTo(0,65);return [el.scrollLeft,el.scrollTop]});
   await switchDoc('key',key.title);assert.equal(await page.locator('.numbers').count(),0);
   await switchDoc('sol',sol.title);await switchDoc('paper',displayPaper);

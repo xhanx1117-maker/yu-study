@@ -1,3 +1,5 @@
+import {regionKey as regionId,sessionPassageLabels} from './session-passages.js';
+import {checkSessionOrder,sessionPosition} from './session-format.js';
 import {materialKind} from './materials.js';
 import {bookletLabel} from './exam-identity.js';
 import {get} from './db.js';
@@ -148,6 +150,9 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     const label=r=>{const t=themeFor(r);return t?t.path+' '+(t.number||'')+' '+t.title:'\uffff'};
     return label(a).localeCompare(label(b),'ko',{numeric:true});
   });
+  const {numbering}=filters;
+  if(numbering)checkSessionOrder(numbering,unique.map(row=>row.doc.subject));
+  const position=serial=>sessionPosition(numbering,unique.length,serial);
   const items=[],appendix=[],shared=new Set();
   function register(doc,r,flags={}){
     const part={doc:doc.id,hash:doc.hash,region:checkedRegion(r),...flags};
@@ -156,7 +161,6 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     if(!pages.has(r.page))pages.set(r.page,[]);
     pages.get(r.page).push(part);return part;
   }
-  const regionId=(hash,r)=>[hash,r.page,...[r.x,r.y,r.w,r.h].map(v=>v.toFixed(6))].join('/');
   const passagesByDoc=new Map(),knownShared=new Set(),owners=new Map();
   function mark(doc,r){
     const key=regionId(doc.hash,r);
@@ -185,11 +189,14 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     const ids=owners.get(regionId(doc.hash,r));
     if(ids.size>1&&[...ids].every(id=>individualBodies.has(id)))mark(doc,r);
   }
+  const passages=numbering?sessionPassageLabels(unique,position,knownShared):null;
   let lastTheme;
   for(const [i,row] of unique.entries()){
     const {question:q,doc}=row,t=themeFor(row), seq=i+1;
     if(!q.regions?.length)throw Error(doc.title+' '+q.number+'번의 영역을 지정하거나 미지정 문항 제외를 선택하세요.');
-    const labels=filters.blindMock?[{role:'source',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
+    const exam=position(seq);
+    const labels=exam?[{role:'exam',text:exam.label}]:filters.blindMock?[{role:'source',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
+    if(passages?.has(i))labels.push({role:'exam',text:passages.get(i)});
     if(options.sections&&(t?.id||'none')!==lastTheme){
       labels.unshift({role:'section',text:t?[t.number,t.title].filter(Boolean).join(' '):'테마 미분류'});lastTheme=t?.id||'none';
     }
@@ -212,7 +219,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
         const trim=q.reviewed===false;
         for(const area of trim&&!isPassage(r)?withoutPassages(r,passagesByDoc.get(doc.id)||[]):[r])parts.push(register(doc,area,{trim,measured:trim&&q.regionVersion===regionVersion}));
       }
-      items.push({id:row.printOccurrence||q.id,labels,parts});
+      items.push({id:row.printOccurrence||q.id,labels,parts,...(exam?.number===1?{newPage:true}:{})});
     }
     if(options.answers&&q.solution&&(q.solution.text||q.solution.doc)){
       const label=[doc.title,'원문 '+q.number+'번',options.serial?'문항 '+seq:''].filter(Boolean).join(' · ');
@@ -263,7 +270,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   signal.throwIfAborted();
   const ctx=document.createElement('canvas').getContext('2d');
   const measure=(text,size)=>{ctx.font=size+'px '+printFont;return ctx.measureText(text).width};
-  const references=options.serial?unique.map((r,i)=>(i+1)+' = '+[r.doc.year,r.doc.exam,r.doc.title,bookletLabel(r.doc.form),'원문 '+r.question.number+'번'].filter(Boolean).join(' · ')).join('\n'):'';
+  const references=options.serial?unique.map((r,i)=>(position(i+1)?.label||i+1)+' = '+[r.doc.year,r.doc.exam,r.doc.title,bookletLabel(r.doc.form),'원문 '+r.question.number+'번'].filter(Boolean).join(' · ')).join('\n'):'';
   const questionOrder=unique.map(r=>({doc:r.doc.id,number:r.question.number,...(r.printOccurrence?{occurrence:r.printOccurrence,wrongDay:r.wrongDay||'',wrongSession:r.wrongSession||''}:{})}));
   return {options,plan:planWorkbook(items,options,measure),questionCount:unique.length,questionOrder,references};
 }

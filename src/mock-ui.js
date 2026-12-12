@@ -12,12 +12,12 @@ import {registerBankPapers,bankQuestions} from './official-bank.js';
 import {openPrint} from './print-ui.js';
 import {openPdf,detect} from './pdf.js';
 import {mountSession} from './mock-session-ui.js';
-import {sessionSubjects} from './mock-session.js';
+import {formatsFor} from './session-format.js';
 import {regionRecord,cropProblem} from './region-records.js';
 import {bookletLabel} from './exam-identity.js';
 import {notebookIndex} from './notebook-model.js';
 import {roundShelf,showDraftBatches} from './mock-rounds-ui.js';
-import {inMockExamRange,mockSourceCaption} from './mock-source-scope.js';
+import {inMockExamRange,isLanguage,mockSourceCaption} from './mock-source-scope.js';
 
 export async function printable(questions,active,status,customTitle,options={}){
   const {signal,preserveSources,origin,onStored}=options;
@@ -68,11 +68,11 @@ export async function printable(questions,active,status,customTitle,options={}){
     if(options.blindMock&&cropProblem(doc,item.number,regionRecord(doc,q)))
       throw Error(doc.title+' · '+item.number+'번의 인쇄 영역을 확인해 주세요.');
     const row=index.byId.get(id)||{id,doc,question:q,linked:[],events:[],count:0,latest:''};
-    return {...row,question:q,linked:item.themeIds?item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean):row.linked,
+    return {...row,question:q,passageLength:item.passageLength,linked:item.themeIds?item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean):row.linked,
       ...(item.occurrence?{printOccurrence:item.occurrence,wrongDay:item.wrongDay,wrongSession:item.wrongSession}:{})};
   });
   const type=generated.length===questions.length?'검토한 신규·변형':generated.length?'기출·신규 혼합':'기출 재구성';
-  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources},{origin,onStored,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
+  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources,numbering:options.numbering},{origin,onStored,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
 }
 
 export async function storedRegions(doc){
@@ -84,10 +84,10 @@ export async function storedRegions(doc){
   const file=await get('files',doc.hash);if(!file)return {};
   const pdf=await openPdf(file);try{const areas=await detect(pdf,doc.count);await putMeta(cache,areas);return areas}finally{await pdf.destroy()}
 }
-export function mountMock(app,s,seed,openReader){
-  const enabled=sessionSubjects.every(sub=>subjects.includes(sub));
-  app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick">신규·변형 원고 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
-    '<div class="collection-modes round-modes" aria-label="모의고사">'+(enabled?'<button data-workspace="session">네 과목 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="all">테마별 전 문항 모음</button><button data-workspace="mock">문항 수 지정 모의고사</button><button data-workspace="legacy">실전 유형·전과목</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
+export function mountMock(app,s,seed,openReader,workspace){
+  const formats=formatsFor(subjects),enabled=formats.length>0;
+  app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick" aria-label="신규·변형 원고 가져오기">원고 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
+    '<div class="collection-modes round-modes" role="group" aria-label="모의고사">'+(enabled?'<button data-workspace="session">과목별 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="all" aria-label="테마별 전 문항 모음">테마별 모음</button><button data-workspace="mock" aria-label="문항 수 지정 모의고사">문항 수 지정</button><button data-workspace="legacy" aria-label="실전 유형·전과목">실전 유형</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
   const reviewSlot=app.querySelector('#mock-drafts'),batchBox=app.querySelector('#mock-batches');
   function drawDrafts(notes){
     guard(()=>showDraftBatches(batchBox,notes,printable))();
@@ -142,7 +142,7 @@ export function mountMock(app,s,seed,openReader){
   async function select(mode){
     if(mode==='session'&&enabled){
       cancelPreparation?.();activate(mode);
-      cancelSession??=mountSession(quick,printable,()=>{shelf.reset();return select('shelf')});
+      cancelSession??=mountSession(quick,formats,printable,()=>{shelf.reset();return select('shelf')});
       return;
     }
     if(mode==='shelf'){cancelPreparation?.();activate(mode);return shelf.refresh()}
@@ -153,7 +153,9 @@ export function mountMock(app,s,seed,openReader){
   }
   modes.forEach(b=>b.onclick=guard(()=>select(b.dataset.workspace)));
   const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem);
-  guard(()=>select(!seed&&hasRounds?'shelf':null))();
+  const previous=modes.some(b=>b.dataset.workspace===workspace)?workspace:null;
+  const landing=hasRounds?'shelf':enabled?'session':null;
+  guard(()=>select(seed?null:previous||landing))();
   return ()=>{shelf.hide();cancelSession?.();cancelPreparation?.();collection?.dispose()};
 }
 
@@ -171,7 +173,7 @@ function mountLegacy(app,s){
     themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.subject+' · '+t.number+' '+t.title)+'</option>').join('')+
     '</select></label><label>내가 평가한 난이도<select id="mock-level"><option value="">전체</option>'+topicLevels.map(v=>'<option>'+v+'</option>').join('')+'</select></label></div>'+
     '<label class="tick"><input type="checkbox" id="mock-weight" checked>선택 기간의 테마별 기출 비중 반영</label><label class="tick"><input type="checkbox" id="mock-unseen" checked>풀이 기록이 없는 문항</label><label class="tick"><input type="checkbox" id="mock-recent" checked>최근 30일 보관한 문제지 제외</label></details>'+
-    '<button class="primary mock-submit">문항 선별 '+icon('arrow',15)+'</button></form><p id="mock-status" role="status">'+(years.length?'':'문제은행의 기출과 검토한 신규 문항으로 구성할 수 있습니다.')+'</p><div id="mock-list"></div>';
+    '<p id="custom-scope" class="sub" hidden></p><button class="primary mock-submit">문항 선별 '+icon('arrow',15)+'</button></form><p id="mock-status" role="status">'+(years.length?'':'문제은행의 기출과 검토한 신규 문항으로 구성할 수 있습니다.')+'</p><div id="mock-list"></div>';
   const form=$('#mock-form'),status=$('#mock-status'),list=$('#mock-list');
   const active=()=>form.isConnected&&!app.hidden;
   let preparation;
@@ -188,7 +190,17 @@ function mountLegacy(app,s){
     form.dispatchEvent(new Event('input'));
   });
   $('#mock-kind').onchange=()=>{$('#mock-mix-label').hidden=$('#mock-kind').value!=='mixed'};
-  form.oninput=()=>{cancelPreparation();epoch++;list.innerHTML='';status.textContent=''};
+  function scopeHint(){
+    const hint=$('#custom-scope'),which=$('#mock-sub').value;
+    const language=which==='all'?subjects.some(isLanguage):isLanguage(which);
+    hint.hidden=!language||$('#mock-kind').value==='generated';
+    if(hint.hidden)return;
+    const from=$('#mock-from').value,to=$('#mock-to').value;
+    hint.textContent='국어·영어도 여기서 고른 시험과 연도'+(from&&to?'('+from+'~'+to+'년)':'')+'를 따릅니다.'+
+      (formatsFor(subjects).some(f=>f.subjects.length===4)?' 2025년 이후 국가직·지방직 9급 기출만 쓰려면 과목별 실전에서 네 과목을 선택하세요.':'');
+  }
+  scopeHint();
+  form.oninput=()=>{cancelPreparation();epoch++;list.innerHTML='';status.textContent='';scopeHint()};
   form.onsubmit=guard(async e=>{
     e.preventDefault();cancelPreparation();const token=++epoch,which=$('#mock-sub').value,requested=which==='all'?subjects:[which],per=Number($('#mock-n').value);
     list.innerHTML='';

@@ -26,6 +26,7 @@ try{
  await page.goto(root);await page.locator('[data-menu="1"]').tap();
  const cards=()=>page.locator('#library-results [data-card]').evaluateAll(xs=>xs.map(x=>x.dataset.card));
  const filters=page.locator('.library-primary-filters select');
+ await filters.first().waitFor();
  assert.deepEqual(await filters.evaluateAll(xs=>xs.map(x=>x.id)),['lib-category','lib-grade','exam']);
  const category=page.locator('#lib-category'),grade=page.locator('#lib-grade');
  const [cx,gx]=await Promise.all([category.boundingBox(),grade.boundingBox()]);assert.ok(cx.x<gx.x);

@@ -1,5 +1,5 @@
 import {get,putMeta,transaction} from './db.js';
-const positions=new Map(),drafts=new Map();
+const positions=new Map();
 function retain(map,key,value,limit=32){
   map.delete(key);map.set(key,value);if(map.size>limit)map.delete(map.keys().next().value);
 }
@@ -10,20 +10,6 @@ export async function readPosition(d){
 export function writePosition(d,value){
   const p={...value,id:d.id,hash:d.hash};retain(positions,d.id,p);
   return putMeta('reader:'+d.id,p).finally(()=>{if(positions.get(d.id)===p)positions.delete(d.id)});
-}
-export const readDraft=(id,session)=>drafts.get(JSON.stringify([id,session]));
-function delta(selected,baseline){
-  return {add:[...selected].filter(n=>!baseline.has(n)),remove:[...baseline].filter(n=>!selected.has(n))};
-}
-export function rememberDraft(id,session,selected,baseline,uncertain=new Set(),original=new Set()){
-  const key=JSON.stringify([id,session]),wrong=delta(selected,baseline),flags=delta(uncertain,original);
-  if(wrong.add.length||wrong.remove.length||flags.add.length||flags.remove.length)retain(drafts,key,{...wrong,flags},16);
-  else drafts.delete(key);
-}
-export function mergeDraft(current,draft){
-  const values=new Set(current);
-  for(const n of draft?.add||[])values.add(n);for(const n of draft?.remove||[])values.delete(n);
-  return values;
 }
 export const recentViews=()=>get('meta','library:recent');
 export function viewed(d,anchor){

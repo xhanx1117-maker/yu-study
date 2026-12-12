@@ -63,6 +63,12 @@ export function enterView(main,direction='forward'){
   viewAnimation?.cancel();
   main.style.removeProperty('transform');
   if(media.matches||!main.animate)return;
+  if(direction==='material'){
+    // Linked documents share the same controls. Keep them stationary and tappable.
+    const page=main.querySelector('.paper canvas');
+    if(page)viewAnimation=page.animate([{opacity:.90},{opacity:1}],timingFor(main,'--time-choice'));
+    return;
+  }
   const tab=typeof direction==='number';
   const delta=tab?'translateX('+(-8*direction)+'px)':direction==='back'?'translateY(-5px)':'translateY(7px)';
   viewAnimation=main.animate([{opacity:tab ? .94 : .82,transform:delta},{opacity:1,transform:'none'}],
@@ -157,7 +163,9 @@ export async function switchTab(main,direction,commit,active){
     await commit();
     if(!active()||tabFlight!==flight)return;
     viewAnimation=main.animate([{opacity:.94,transform:'translateX('+(-9*direction)+'px)'},{opacity:1,transform:'none'}],timing);
-    flight.exit=host.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateX('+(9*direction)+'px)'}],timing);
+    // Let the new tab settle after the outgoing text has cleared.
+    flight.exit=host.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateX('+(9*direction)+'px)'}],
+      {...timing,duration:timing.duration*.68});
     const finish=()=>{if(tabFlight===flight)stopTab()};
     flight.exit.finished.then(finish,finish);
   }catch(error){
@@ -270,7 +278,8 @@ export function moveDialog(dialog,open){
   const prior=dialogFlights.get(dialog);
   const panelStyle=prior?getComputedStyle(panel):null;
   const pulled=panel.style.transform;
-  const folded=pulled?'translateY('+(dialog.clientHeight-panel.offsetTop+2)+'px)':'translateY(10px) scale(.985)';
+  const sheet=dialog.dataset.presentation==='sheet'&&matchMedia('(max-width:620px)').matches;
+  const folded=pulled?'translateY('+(dialog.clientHeight-panel.offsetTop+2)+'px)':sheet?'translateY(24px)':'translateY(8px) scale(.988)';
   const start=pulled?{opacity:1,transform:pulled}:prior?{opacity:panelStyle.opacity,transform:panelStyle.transform}:
     open?{opacity:0,transform:folded}:{opacity:1,transform:'none'};
   const shadeStart=pulled?shade.style.opacity:prior?getComputedStyle(shade).opacity:start.opacity;
@@ -338,7 +347,16 @@ export function setDisclosure(node,open){
 export function retireMotion(root){
   for(const [node] of folds)if(!node.isConnected||root.contains(node))finishFold(node);
 }
-const segments='.subject-tabs,.diag-subjects,.collection-modes,.resource-tabs,.workspace-tabs,.period-strip';
+// Animate an explicit mark only. Reopening a saved round must never replay it.
+const marks=new WeakMap();
+export function markFeedback(button){
+  if(media.matches||!button.animate)return;
+  marks.get(button)?.cancel();
+  const animation=button.animate([{scale:'.94'},{scale:'1'}],{duration:155,easing:'cubic-bezier(.18,.78,.3,1)'});
+  marks.set(button,animation);
+}
+
+const segments='.daily-tabs,.subject-tabs,.diag-subjects,.collection-modes,.resource-tabs,.workspace-tabs,.period-strip';
 function trackSelection(event){
   if(media.matches)return;
   const button=event.target.closest?.('button'),group=button?.parentElement;

@@ -7,17 +7,20 @@ test('offline installation retries one failed chunk and preserves the previous s
   const files=[index,...Array.from({length:26},(_,n)=>'https://example.test/font-'+n)];
   const previous=new Map([[index,'previous release']]),stores=new Map([['old',previous]]);
   const attempts=new Map();
-  let failAlways=false;
+  let failAlways=false,loseEntry=false;
   t.mock.method(globalThis,'fetch',async()=>new Response('new-release'));
   Object.defineProperty(globalThis,'caches',{configurable:true,value:{
     async open(name){
-      const entries=new Map();stores.set(name,entries);
+      const entries=stores.get(name)||new Map();stores.set(name,entries);
       return {async addAll(requests){
         assert.ok(requests.length<=12);
         const first=requests[0].url,count=(attempts.get(first)||0)+1;attempts.set(first,count);
         if(first.endsWith('font-12')&&(failAlways||count===1))throw Error('HTTP 503');
         for(const request of requests)entries.set(request.url,true);
-      },async put(url,response){entries.set(url,await response.text())}};
+      },async put(url,response){
+        entries.set(url,await response.text());
+        if(loseEntry)entries.delete(files[1]);
+      },async keys(){return [...entries.keys()].map(url=>({url}))}};
     },
     async delete(name){return stores.delete(name)}
   }});
@@ -31,4 +34,9 @@ test('offline installation retries one failed chunk and preserves the previous s
   assert.equal(stores.get('old').get(index),'previous release');
   assert.equal(stores.get('new').size,files.length);
   assert.deepEqual([...attempts.values()],[1,3]);
+  failAlways=false;loseEntry=true;
+  await assert.rejects(installShell('evicted',files,index,'new-release'),/Incomplete offline/);
+  assert.equal(stores.has('evicted'),false);
+  assert.equal(stores.get('new').size,files.length);
+  assert.equal(stores.get('old').get(index),'previous release');
 });

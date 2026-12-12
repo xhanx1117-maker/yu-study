@@ -35,10 +35,14 @@ test('restoring a copy brings its references back but leaves cleared logs and ot
 
 test('subject history for a mixed worksheet scores by printed position in each attempt',()=>{
   const docs=new Map([['a',{subject:'행정학'}],['l',{subject:'행정법'}]]);
-  const sheet={title:'복습',refs:[{doc:'a',number:1},{doc:'l',number:1},{doc:'a',number:1},{doc:'l',number:8}],
-    attempts:[{confirmed:true,wrong:[2,4],updated:'2026-12-11'},{confirmed:false,wrong:[3],updated:'2026-12-12'}]};
+  const sheet={id:'sheet-id',title:'복습',refs:[{doc:'a',number:1},{doc:'l',number:1},{doc:'a',number:1},{doc:'l',number:8}],
+    attempts:[{id:'first',confirmed:true,wrong:[2,4],uncertain:[3],updated:'2026-12-11'},{confirmed:false,wrong:[3],updated:'2026-12-12'}]};
   const before=structuredClone(sheet);
   const [full,partial]=worksheetHistory(sheet,docs);
+  assert.deepEqual([full.sheet,full.attempt,full.number,partial.number],['sheet-id','first',1,2]);
+  assert.equal(full.flags,1);
+  assert.equal(full.subjectFlags.get('행정학'),1);
+  assert.equal(full.subjectFlags.has('행정법'),false);
   assert.equal(full.score,'2 / 4');
   assert.equal(full.scores.get('행정학'),'2 / 2');
   assert.equal(full.scores.get('행정법'),'0 / 2');

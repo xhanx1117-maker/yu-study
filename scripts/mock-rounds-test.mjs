@@ -43,6 +43,7 @@ try{
   await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false}));
   await page.locator('[data-print]').click();
   const downloading=page.waitForEvent('download');
+  assert.equal(await page.locator('[data-save-pdf]').isVisible(),false);
   await page.getByRole('button',{name:'PDF 저장 후 인쇄',exact:true}).click();
   assert.match((await downloading).suggestedFilename(),/\.pdf$/i);
   await page.waitForFunction(async()=>(await (await import('/proof-src/db.js')).state()).outputLog?.at(-1)?.method==='pdf-export');

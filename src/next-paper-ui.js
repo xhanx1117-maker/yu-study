@@ -105,9 +105,18 @@ function comparison(items,index,challenge){
     }).join('')+'<small>전체 문항 중 '+(challenge?'도전할':'약점과 관련된')+' 미풀이 문항을 셌어요. 해설은 텍스트가 연결된 문항 수예요. 테마 자료가 부족하면 ‘—’로 표시해요.</small></section>';
 }
 
-export async function mountNextPage(app,s,restoredSubject,open,back,restore={},remember,active=()=>true){
+export async function mountNextPage(app,s,restoredSubject,open,back,restore={},remember,active=()=>true,bring){
   const index=await resourcesFor(s);
   if(!active())return;
+  if(bring&&!index.virtual.length&&!s.documents.some(d=>!d.deleted&&materialKind(d)==='문제지')){
+    app.innerHTML='<div class="toolbar"><h1>다음 시험지 추천</h1><button id="next-back">‹ 뒤로</button></div>'+
+      '<div id="next-results"><section class="study-empty"><h2>먼저 시험지를 가져오세요</h2>'+
+      '<p>아직 풀지 않은 시험지를 과목별로 골라 드려요. 오답을 기록하면 약점과 관련된 시험지를 먼저 볼 수 있어요.</p>'+
+      '<button id="next-bring" class="primary">시험지 가져오기</button></section></div>';
+    app.querySelector('#next-back').onclick=back;
+    app.querySelector('#next-bring').onclick=guard(bring);
+    return;
+  }
   const analysis=recommendationData(s,index);
   const docs=new Map(s.documents.filter(d=>!d.deleted&&!d.libraryHidden&&!isPsatVerbal(d)&&materialKind(d)==='문제지').map(d=>[d.id,d]));
   const latest=new Map();

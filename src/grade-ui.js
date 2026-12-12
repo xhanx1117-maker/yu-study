@@ -9,8 +9,9 @@ export function gradeModeButtons(){
 export function updateGradeMode(container,mode,wrongCount,uncertainCount){
   for(const b of container.querySelectorAll('[data-grade-mode]')){
     const key=b.dataset.gradeMode;
-    b.setAttribute('aria-pressed',key===mode);
-    $('b',b).textContent=key==='wrong'?wrongCount:uncertainCount;
+    const value=String(key===mode),counter=$('b',b),count=String(key==='wrong'?wrongCount:uncertainCount);
+    if(b.getAttribute('aria-pressed')!==value)b.setAttribute('aria-pressed',value);
+    if(counter.textContent!==count)counter.textContent=count;
   }
 }
 
@@ -56,7 +57,7 @@ export function editMark(n,current,save){
     const value={state:selected,choice:Number($('#mark-choice',panel).value),reason:$('#mark-reason',panel).value,note:$('#mark-note',panel).value.trim()};
     if(selected===unsureLabel)Object.assign(value,{state:'정답',uncertain:true});
     apply.disabled=true;panel.setAttribute('aria-busy','true');
-    try{await save(value);if(panel.isConnected)$('#modal').close()}
+    try{if(await save(value)===false)return;if(panel.isConnected)$('#modal').close()}
     finally{apply.disabled=false;panel.removeAttribute('aria-busy')}
   });
 }

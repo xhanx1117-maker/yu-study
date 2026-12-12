@@ -150,9 +150,9 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
   const group=materialIndex(archive.documents).groupFor(doc.id),specific=archive.documents.find(d=>!d.deleted&&d.id===q.solution?.doc);
   const target=(kind,collection)=>specific&&materialKind(specific)===kind?specific:group?.[collection]?.[0];
   const answer=target('정답지','answers'),solution=target('해설지','solutions');
-  const section=modal('<h2>'+esc(doc.title)+' · '+q.number+'번</h2><div id="detail-crops" class="crops"></div><div id="detail-reading" aria-live="polite"></div><div class="row"><button id="prior-detail">이전 문항</button><button id="next-detail">다음 문항</button></div>'+
-    '<div class="row"><button id="goto-original">원본 시험지 열기</button><button id="goto-answer" '+(answer?'':'disabled')+'>정답 보기</button><button id="goto-solution" '+(solution?'':'disabled')+'>해설 보기</button><button id="reanalyze">영역 재분석</button><button id="master">숙지 완료</button></div>'+
-    '<details class="detail-tools"><summary>문항 관리 · 테마와 이력</summary><button id="detail-exchange">문항 해설 관리</button><label>주 테마<select id="qt"'+bookThemeAttr(doc.subject)+'>'+selectOptions(themeOpts,q.theme,'미분류')+'</select></label>'+
+  const section=modal('<h2>'+esc(doc.title)+' · '+q.number+'번</h2><div id="detail-crops" class="crops"></div><div id="detail-reading" aria-live="polite"></div><div class="row detail-navigation"><button id="prior-detail">이전 문항</button><button id="next-detail">다음 문항</button></div>'+
+    '<div class="row detail-actions"><button id="goto-original">원본 시험지 열기</button><button id="goto-answer" '+(answer?'':'disabled')+'>정답 보기</button><button id="goto-solution" '+(solution?'':'disabled')+'>해설 보기</button><button id="master" '+(q.status==='숙지 완료'?'disabled':'')+'>'+(q.status==='숙지 완료'?'숙지 완료됨':'숙지 완료')+'</button></div>'+
+    '<details class="detail-tools"><summary>문항 관리 · 테마와 이력</summary><button id="reanalyze">영역 재분석</button><button id="detail-exchange">문항 해설 관리</button><label>주 테마<select id="qt"'+bookThemeAttr(doc.subject)+'>'+selectOptions(themeOpts,q.theme,'미분류')+'</select></label>'+
     '<details><summary>보조 테마</summary><div class="check-list">'+catalog.map(t=>'<label'+bookThemeAttr(t.subject)+'><input type="checkbox" data-secondary="'+esc(t.id)+'" '+(q.secondary.includes(t.id)?'checked':'')+'> '+esc(themeName(t))+'</label>').join('')+'</div></details>'+
     '<label>숙지 상태<select id="st">'+statuses.map(s=>'<option '+(s===q.status?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
     (doc.subject==='행정법'?'<label>현행법 검토<select id="q-law"><option value="">표시 없음</option>'+lawFlags.map(flag=>'<option '+(q.lawReview===flag?'selected':'')+'>'+flag+'</option>').join('')+'</select></label>':'')+
@@ -194,7 +194,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
   function visit(d,page){if(!d||!mayLeaveModal())return;close();return openOriginal(d.id,q.number,doc.id,page)}
   on('goto-original',()=>visit(doc));on('goto-answer',()=>visit(answer,answer?.id===specific?.id?q.solution?.page:null));on('goto-solution',()=>visit(solution,solution?.id===specific?.id?q.solution?.page:null));
   async function update(fn){await change(fn);close();await refresh()}
-  on('master',()=>update(s=>{setStatus(s,[q.id],'숙지 완료')}));
+  on('master',()=>{if(mayLeaveModal())return update(s=>{setStatus(s,[q.id],'숙지 완료')})});
   on('unlink',()=>update(s=>{assignTheme(s,[q.id],null)}));
   on('qsave',async()=>{
     const theme=$('#qt').value, secondary=[...section.querySelectorAll('[data-secondary]:checked')].map(b=>b.dataset.secondary).filter(id=>id!==theme);

@@ -13,13 +13,15 @@ import {mergeWorksheets,worksheetDoubts} from './worksheet-model.js';
 import {mergeOutputs} from './output-log.js';
 import {mergeTags} from './topic-model.js';
 import {projectId,currentProfile} from './project-context.js';
+import {paperDrafts} from './grade-drafts.js';
 import {mergeEdits,mergeBooks,versioned} from './replica.js';
 import {mergeRetirements} from './personal-sync.js';
 import {mergeNextPreferences} from './next-paper-preferences.js';
 import {mergeBookletPreferences} from './booklet-preferences.js';
 import {mergeBookletPairs} from './booklet-catalog.js';
 
-export function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+import {download} from './download.js';
+export {download};
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
 async function portableMeta(s,studyLog){
   // Serialize one paper at a time. Old clients can open this version-1 backup:
@@ -279,7 +281,8 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
           const hashForId=new Map(next.documents.map(d=>[d.id,d.hash]));
           for(const p of Array.isArray(viewer.positions)?viewer.positions:[]){
             const id=remap.get(p?.id);if(!id||hashForId.get(id)!==p.hash||!Number.isInteger(p.page)||p.page<1||![1,1.5,2].includes(p.zoom))continue;
-            const value={id,hash:p.hash,page:p.page,zoom:p.zoom,x:Math.max(0,+p.x||0),y:Math.max(0,+p.y||0),windowY:Math.max(0,+p.windowY||0)};
+            const value={id,hash:p.hash,page:p.page,zoom:p.zoom,x:Math.max(0,+p.x||0),y:Math.max(0,+p.y||0),windowY:Math.max(0,+p.windowY||0),
+              ...(Number.isSafeInteger(p.pageWidth)&&p.pageWidth>0?{pageWidth:p.pageWidth}:{})};
             if(merge)read(meta.getKey('reader:'+id),key=>{if(!key)meta.put(value,'reader:'+id)});else meta.put(value,'reader:'+id);
           }
           if(Array.isArray(viewer.recent))read(meta.get('library:recent'),previous=>{
@@ -290,6 +293,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         for(const k of keys)meta.delete(stage+k);
         restoreStudy(studyLog,read,next,incoming,studyRows,merge,remap,()=>{meta.put(crypto.randomUUID(),revisionKey);meta.put(next,'archive')});
       }));
+      if(!merge)paperDrafts.clear();
       return true;
     }finally{await cleanRestoreStage()}
   });

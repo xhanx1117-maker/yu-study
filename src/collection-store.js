@@ -6,11 +6,11 @@ import {bankQuestions} from './official-bank.js';
 import {collectionIndex} from './collection-model.js';
 
 export const fileKeys=()=>transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done));
-export async function loadCollection(s,subject,signal,progress,catalog){
+export async function loadCollection(s,subject,signal,progress,catalog,session=false){
   const [resources,keys]=await Promise.all([resourcesFor(s),fileKeys()]);
   const readRegions=d=>d.externalRegions||Object.keys(d.detected||{}).length<d.count?get('meta','auto-regions:'+d.id+':'+d.hash):null;
   return collectionIndex(s,subject,{resources,files:new Set(keys),readBank:bankQuestions,readRegions,
-    links:materialIndex(s.documents.filter(d=>!d.deleted)),catalog,signal,progress});
+    links:materialIndex(s.documents.filter(d=>!d.deleted)),catalog,signal,progress,session});
 }
 export async function printVolume(plan,volume,range,signal,status,onStored,themeMap){
   const s=await state(),docs=new Map(s.documents.map(d=>[d.id,d])),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));

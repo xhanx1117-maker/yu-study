@@ -1,5 +1,6 @@
 export const searchKey = value => String(value ?? '').normalize('NFC').toLowerCase();
-const delay = 250;
+// Some input methods don't signal the start until the next key arrives.
+const typingDelay = 215, compositionDelay = 250;
 
 // The browser owns the draft, selection and IME marked range. Only publish a
 // committed value. WebKit may send its final input on either side of compositionend.
@@ -9,7 +10,7 @@ export function bindSearch(input, apply) {
   const listeners = new AbortController();
   const listen = (type, fn) => input.addEventListener(type, fn, {signal:listeners.signal});
 
-  function schedule(wait=delay) {
+  function schedule(wait=compositionDelay) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       ending = false;
@@ -29,8 +30,9 @@ export function bindSearch(input, apply) {
       return;
     }
     const confirmed=!ending&&(event.type==='search'||event.inputType==='insertFromPaste'||event.inputType==='insertFromDrop');
+    const wait=ending?compositionDelay:confirmed||!input.value?0:typingDelay;
     ending = false;
-    schedule(confirmed?0:delay);
+    schedule(wait);
   }
   listen('keydown',event=>{
     if(event.key==='Enter'&&!composing&&!ending&&!event.isComposing&&event.keyCode!==229)schedule(0);

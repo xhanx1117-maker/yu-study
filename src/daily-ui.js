@@ -1,32 +1,50 @@
 import {$,esc,guard,modal} from './ui.js';
 import {icon} from './interface.js';
 import {dailyPlan,shortSet} from './daily-plan.js';
+import {paperDrafts} from './grade-drafts.js';
+import {materialKind} from './materials.js';
+import {pdfPicker} from './import-pdf.js';
 import {paperDisplayTitle} from './library-labels.js';
 
 export function mountDaily(host,s,docs,today,{open,refresh,go,recent}){
   const life=new AbortController(),signal=life.signal;
+  // Only the last visible paper is eligible. Older or hidden rounds stay in history.
+  const paper=recent?.doc;
+  const eligible=paper?.hash&&materialKind(paper)==='문제지';
+  const draft=eligible&&paperDrafts.latest(paper,s.sessions);
+  const current=draft||eligible&&paper.session&&
+    s.sessions.find(a=>a.id===paper.session&&a.doc===paper.id&&a.kind!=='worksheet');
+  const partial=current?.grading;
+  const resume=current&&(draft||
+    partial&&!partial.confirmed&&(partial.wrong.length||Object.keys(partial.details||{}).length));
   let plan,pending;
   function render(){
     const count=Math.min(10,plan.due.length);
     const size=pending?.refs.length;
-    const title=pending?'복습지 채점하기':count?'오늘의 복습 '+count+'문항':
+    const title=pending?'복습지 채점하기':resume?'채점 이어서 하기':count?'오늘의 복습 '+count+'문항':
       recent?'이어서 보기':docs.length?'다음 시험지 고르기':'시험지 가져오기';
-    const hint=pending?size+'문항 · '+pending.title:
+    const hint=pending?size+'문항 · '+pending.title:resume?(draft?'저장 전 · ':'')+paperDisplayTitle(paper):
       count?describe(shortSet(plan.due)):recent?paperDisplayTitle(recent.doc):
-      docs.length?'내 기록에 맞춰 추천받기':'종이로 풀 시험지를 PDF나 ZIP으로 추가하세요';
-    const extra=(pending||!count)&&plan.all.length;
-    host.innerHTML='<button id="'+(count&&!pending?'daily-open':'daily-primary')+'" class="daily-main">'+
-      '<span class="daily-icon">'+icon(pending?'review':count?'print':recent?'book':'layers',21)+'</span>'+
-      '<span><strong>'+esc(title)+'</strong><small>'+esc(hint)+'</small></span>'+icon('arrow',18)+'</button>'+
+      docs.length?'내 기록에 맞춰 추천받기':'PDF 또는 ZIP 파일 선택';
+    const extra=(pending||resume||!count)&&plan.all.length;
+    const content='<span class="daily-icon">'+icon(pending||resume?'review':count?'print':recent?'book':'layers',24)+'</span>'+
+      '<span><strong>'+esc(title)+'</strong><small>'+esc(hint)+'</small></span>'+icon('arrow',19);
+    if(!docs.length&&!pending){
+      // Keep the native picker mounted across midnight so its change handler survives.
+      if(!host.querySelector('#import'))host.innerHTML=pdfPicker(content);
+      return;
+    }
+    host.innerHTML='<button id="'+(count&&!pending&&!resume?'daily-open':'daily-primary')+'" class="daily-main">'+
+      content+'</button>'+
       (extra?'<button class="daily-extra" id="daily-open">'+(count?'오늘의 복습 '+count+'문항':plan.flags.length?'△ '+plan.flags.length+'문항 다시 보기':'복습지 만들기')+'</button>':'');
     const button=$('#daily-primary',host);
     if(button)button.onclick=guard(async()=>{
       if(pending){
         const {openSheet}=await import('./worksheet-ui.js');
         if(!signal.aborted)return openSheet(pending.id,refresh,undefined,()=>!signal.aborted);
-      }else if(recent)return open(recent.id,recent.anchor);
-      else if(docs.length)return go('다음 시험지 추천');
-      else $('#pdf-files')?.click();
+      }else if(resume)return open(paper.id,paper.id,undefined,undefined,current.id);
+      else if(recent)return open(recent.id,recent.anchor);
+      else return go('다음 시험지 추천');
     });
     const pick=$('#daily-open',host);
     if(pick)pick.onclick=e=>choose(plan,{open,refresh,signal,restore:!e.isTrusted,onStored:(id)=>{
