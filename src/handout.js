@@ -24,6 +24,49 @@ export async function handout(title,entries){
   };
   let page=await header(),y=64,originalPdf,sourceKey;
   const bottom=A4.height-margin-14;
+  // Keep the reasoning and all four alternatives together when a private
+  // question fits a page. Longer or annotated sources use the general flow.
+  let previousSubject;
+  async function practiceNote({question:q,heading,subject}){
+    const compact=(text,size,indent)=>text.split(/\r?\n/).flatMap(p=>{
+      const capacity=width-indent,lines=[];let line='';
+      for(const token of p.trim().split(/\s+/)){
+        if(line&&measure(line+' '+token,size)>capacity){lines.push(line);line=''}
+        if(measure(token,size)>capacity){
+          const parts=wrapLines(token,capacity,measure,size);
+          line=parts.pop()||'';lines.push(...parts);
+        }else line+=(line?' ':'')+token;
+      }
+      if(line)lines.push(line);
+      return lines;
+    });
+    const explanation=compact(q.solution,10.5,0);
+    const reasons=q.optionReasons.map(text=>compact(text,10,18));
+    const height=22+explanation.length*15.5+4+reasons.reduce((h,r)=>h+r.length*14.5+1.5,0);
+    if(height>bottom-64)return false;
+    if(y>64&&(y+height>bottom||subject!==previousSubject)){page=await header();y=64}
+    previousSubject=subject;
+    const ink=library.rgb(.13,.18,.24),muted=library.rgb(.47,.51,.56),white=library.rgb(1,1,1);
+    const right=A4.width-margin;
+    const label=(text,dx,size,bold=false,max=width-dx)=>labelImage(pdf,page,text,margin+dx,y,size,max,A4.height,bold,labelCanvas);
+    if(y>64)page.drawLine({start:{x:margin,y:A4.height-y+7},end:{x:right,y:A4.height-y+7},thickness:.35,color:muted});
+    await label(heading+'   ·   '+q.kind,0,12,true,width-55);
+    await label('정답',width-41,10,true,22);
+    page.drawCircle({x:right-8,y:A4.height-y-7.5,size:8,color:ink});
+    page.drawText(q.answer,{x:right-8-font.widthOfTextAtSize(q.answer,10)/2,y:A4.height-y-11,size:10,font,color:white});
+    y+=22;
+    for(const text of explanation){await label(text,0,10.5);y+=15.5}
+    y+=4;
+    for(const [i,lines] of reasons.entries()){
+      const n=String(i+1),correct=n===q.answer;
+      page.drawCircle({x:margin+6,y:A4.height-y-7,size:5.6,borderWidth:.6,borderColor:correct?ink:muted,color:correct?ink:white});
+      page.drawText(n,{x:margin+6-font.widthOfTextAtSize(n,8)/2,y:A4.height-y-9.75,size:8,font,color:correct?white:ink});
+      for(const text of lines){await label(text,18,10);y+=14.5}
+      y+=1.5;
+    }
+    y+=16;
+    return true;
+  }
   async function writeBlock(block,keepAfter=0){
     const style=styles[block.kind]||styles.body;
     const {size,bold=false,indent=0,space=0}=style;
@@ -91,6 +134,8 @@ export async function handout(title,entries){
     for(const entry of entries){
       // Give WebKit a rendering turn between questions during multi-page exports.
       await new Promise(resolve=>setTimeout(resolve,0));
+      if(entry.practice&&await practiceNote(entry.practice))continue;
+      if(previousSubject){if(y>64){page=await header();y=64}previousSubject=undefined}
       if(y>A4.height-margin-68){page=await header();y=64}
       await drawHeadingAndOriginal(entry.heading,entry.original);
       for(const line of entry.lines)if(line)await writeBlock(typeof line==='string'?{kind:'body',text:line}:line);

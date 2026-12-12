@@ -72,7 +72,7 @@ export async function printable(questions,active,status,customTitle,options={}){
       ...(item.occurrence?{printOccurrence:item.occurrence,wrongDay:item.wrongDay,wrongSession:item.wrongSession}:{})};
   });
   const type=generated.length===questions.length?'검토한 신규·변형':generated.length?'기출·신규 혼합':'기출 재구성';
-  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources,numbering:options.numbering},{origin,onStored,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
+  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources,numbering:options.numbering},{origin,onStored,onGraded:options.onGraded,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
 }
 
 export async function storedRegions(doc){
@@ -86,7 +86,7 @@ export async function storedRegions(doc){
 }
 export function mountMock(app,s,seed,openReader,workspace){
   const formats=formatsFor(subjects),enabled=formats.length>0;
-  app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick" aria-label="신규·변형 원고 가져오기">원고 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
+  app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick" aria-label="개인 모의고사·신규 원고 가져오기">모의고사 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
     '<div class="collection-modes round-modes" role="group" aria-label="모의고사">'+(enabled?'<button data-workspace="session">과목별 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="all" aria-label="테마별 전 문항 모음">테마별 모음</button><button data-workspace="mock" aria-label="문항 수 지정 모의고사">문항 수 지정</button><button data-workspace="legacy" aria-label="실전 유형·전과목">실전 유형</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
   const reviewSlot=app.querySelector('#mock-drafts'),batchBox=app.querySelector('#mock-batches');
   function drawDrafts(notes){
@@ -119,6 +119,20 @@ export function mountMock(app,s,seed,openReader,workspace){
   app.querySelector('#mock-draft-pick').onclick=()=>file.click();
   file.onchange=guard(async()=>{
     const selected=file.files?.[0];file.value='';if(!selected)return;
+    const pick=app.querySelector('#mock-draft-pick');
+    pick.disabled=true;pick.textContent='파일 확인 중…';
+    let imported;
+    try{
+      const {readPractice}=await import('./practice-import.js');
+      imported=await readPractice(selected,subjects);
+    }finally{pick.disabled=false;pick.textContent='모의고사 가져오기'}
+    if(!pick.isConnected)return;
+    if(imported){
+      const current=await state();if(!pick.isConnected)return;
+      await loadEdition(current,imported);
+      notice(imported.added?imported.title+' · '+imported.subjects.join('·')+' 보관 완료':'이미 보관한 회차예요. 기록은 그대로 유지했어요.');
+      return;
+    }
     const {importMockDrafts}=await import('./mock-rounds-ui.js');
     const group=await importMockDrafts(selected);
     const dialog=document.querySelector('#modal');
@@ -129,9 +143,14 @@ export function mountMock(app,s,seed,openReader,workspace){
     }),{once:true});
   });
   const primary=app.querySelector('#collection-workspace'),legacy=app.querySelector('#legacy-workspace'),panel=app.querySelector('#round-workspace');
-  const modes=[...app.querySelectorAll('[data-workspace]')],shelf=roundShelf(panel,openReader);
+  const modes=[...app.querySelectorAll('[data-workspace]')],shelf=roundShelf(panel,openReader,enabled?loadEdition:null);
   const quick=app.querySelector('#session-workspace');
   let collection,cancelPreparation,cancelSession;
+  async function loadEdition(archive,edition){
+    s=archive;
+    cancelSession?.();cancelSession=null;quick.replaceChildren();
+    shelf.reset();await select('session',edition);
+  }
   function activate(mode){
     primary.hidden=mode!=='all'&&mode!=='mock';legacy.hidden=mode!=='legacy';panel.hidden=mode!=='shelf';
     if(panel.hidden)shelf.hide();
@@ -139,10 +158,11 @@ export function mountMock(app,s,seed,openReader,workspace){
     if(quick.hidden)cancelSession?.();
     modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.workspace===mode)));
   }
-  async function select(mode){
+  async function select(mode,imported){
     if(mode==='session'&&enabled){
       cancelPreparation?.();activate(mode);
-      cancelSession??=mountSession(quick,formats,printable,()=>{shelf.reset();return select('shelf')});
+      if(cancelSession)await cancelSession.refresh();
+      else cancelSession=mountSession(quick,formats,printable,()=>{shelf.reset();return select('shelf')},s,imported);
       return;
     }
     if(mode==='shelf'){cancelPreparation?.();activate(mode);return shelf.refresh()}
@@ -152,7 +172,7 @@ export function mountMock(app,s,seed,openReader,workspace){
     if(mode)collection.mode(mode);
   }
   modes.forEach(b=>b.onclick=guard(()=>select(b.dataset.workspace)));
-  const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem);
+  const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem&&!d.practicePaper);
   const previous=modes.some(b=>b.dataset.workspace===workspace)?workspace:null;
   const landing=hasRounds?'shelf':enabled?'session':null;
   guard(()=>select(seed?null:previous||landing))();
@@ -197,7 +217,7 @@ function mountLegacy(app,s){
     if(hint.hidden)return;
     const from=$('#mock-from').value,to=$('#mock-to').value;
     hint.textContent='국어·영어도 여기서 고른 시험과 연도'+(from&&to?'('+from+'~'+to+'년)':'')+'를 따릅니다.'+
-      (formatsFor(subjects).some(f=>f.subjects.length===4)?' 2025년 이후 국가직·지방직 9급 기출만 쓰려면 과목별 실전에서 네 과목을 선택하세요.':'');
+      ' 2025년 이후 국가직·지방직 9급 기출만 쓰려면 과목별 실전에서 국어나 영어를 선택하세요.';
   }
   scopeHint();
   form.oninput=()=>{cancelPreparation();epoch++;list.innerHTML='';status.textContent='';scopeHint()};

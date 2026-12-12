@@ -21,7 +21,8 @@ export function storedRounds(s,index){
     const subjects=unique([doc?.subject,...rows.map((r,i)=>sheetPosition(doc?null:item,i+1)?.subject||r.source?.subject)]);
     const kinds=rows.map(r=>r.source?.generatedItem?.variant||'');
     const anyGenerated=kinds.some(Boolean),allGenerated=kinds.length&&kinds.every(Boolean);
-    const kind=doc?'등록 모의고사':allGenerated?kinds.every(k=>k==='신규')?'AI 신규 문항':'신규·변형 문항':
+    const personal=rows.filter(r=>r.source?.practicePaper).length;
+    const kind=personal?personal===rows.length?'창작 모의고사':'창작·기출 혼합':doc?'등록 모의고사':allGenerated?kinds.every(k=>k==='신규')?'AI 신규 문항':'신규·변형 문항':
       anyGenerated?'기출·신규 혼합':item.numbering||plan?.mode==='mock'||item.title.includes('기출 재구성 모의고사')?'기출 재구성':
       plan?.mode==='all'?'테마별 기출':'맞춤 문제지';
     const rated=rows.filter(r=>r.level),levels=unique(rated.map(r=>r.level));
@@ -36,7 +37,7 @@ export function storedRounds(s,index){
       target:typeof item.targetExam==='string'?item.targetExam:'',explanations:rows.filter(r=>r.hasExplanation).length};
   }
   const sheets=(s.worksheets||[]).map(w=>summarize(w,w.refs,null,plans.get(w.planId)));
-  const originals=s.documents.filter(d=>!d.deleted&&!d.generatedItem&&d.type==='모의고사').map(doc=>{
+  const originals=s.documents.filter(d=>!d.deleted&&!d.generatedItem&&!d.practicePaper&&d.type==='모의고사').map(doc=>{
     const count=index.paperFor(doc)?.count||(doc.countKnown||doc.countLocked?doc.count:0);
     return summarize(doc,Array.from({length:count},(_,i)=>({doc:doc.id,number:i+1})),doc);
   });

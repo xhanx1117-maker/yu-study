@@ -237,6 +237,12 @@ try{
     await page.locator('#theme-picker>summary').click();await page.locator('#collect-tree').scrollIntoViewIfNeeded();await shot('collection-all');
     await page.locator('[data-workspace="mock"]').click();await page.locator('#collect-count').scrollIntoViewIfNeeded();await shot('collection-sample');
     await page.locator('[data-workspace="legacy"]').click();await page.locator('#mock-form').scrollIntoViewIfNeeded();await shot('mock-styles');await page.locator('#mock-sub').selectOption('행정학');await page.locator('[data-mock-style="3"]').click();await page.locator('#mock-sub').selectOption('all');assert.equal(await page.locator('#mock-sub').inputValue(),'all');
+    assert.match(await page.locator('#custom-scope').innerText(),/2025년 이후 국가직·지방직 9급/);
+    await page.locator('#mock-sub').selectOption('행정학');
+    assert.ok(await page.locator('#custom-scope').isHidden());
+    await page.locator('#mock-sub').selectOption('국어');
+    assert.ok(await page.locator('#custom-scope').isVisible());
+    await page.locator('#mock-sub').selectOption('all');
     await nav(0);assert.equal(await page.locator('#home-notes').count(),0);
     assert.ok(await page.evaluate(async()=>(await (await import('/proof-src/db.js')).state()).studyNotes.some(n=>n.id==='card'&&n.kind==='conceptCard')));
     await nav(4);await page.locator('#appearance').waitFor();await shot('settings');

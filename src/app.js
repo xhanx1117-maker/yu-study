@@ -1,3 +1,4 @@
+import {policySubject,saveSourceReview} from './source-review.js';
 import {icon,startAppearance,useAppearance,appearance} from './interface.js';
 import {bindPress,enterView,pendingView,retireMotion,departTab,dragView,releaseView,switchTab,stopTab} from './motion.js';
 import {bindTabSwipe} from './tab-swipe.js';
@@ -21,12 +22,13 @@ function restoreNotebook(view){
   if(view)notebookModule?.restoreNotebook(view);else notebookModule?.resetNotebook({},true);
 }
 import {changeDocumentSubject,notebookIndex} from './notebook-model.js';
+import {mountQueue} from './home-queue.js';
 import {mountDaily} from './daily-ui.js';
 import {homeSources} from './home-recent.js';
 import {studyDay} from './study-events.js';
 import {queryStudy} from './study-query.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
-import {homeOverview,homeActions,homeMetrics,recentHomeWrong,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
+import {homeOverview,homeActions,homeMetrics,recentHomeWrong,historySnapshot,restoreHistory} from './study-dashboard.js';
 const menus=['홈','자료실','오답노트','학습 기록','설정'],app=$('#app');
 let section='홈',revision=0,cleanup,practiceSnapshot,readerAbort,readerFiles,readerRoute=null,restoreDetail=null;
 window.addEventListener('yu-storage-progress',e=>{const loading=document.querySelector('#app > [data-loading]');if(loading)loading.textContent=e.detail});
@@ -152,6 +154,7 @@ async function show(name=section,id,number,position={},direction='forward',landi
 async function prepareView(name,id,snapshot,active){
  if(id)return import('./reader.js');
  if(name==='오답노트')return import('./notebook.js');
+ if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name))return import('./dashboard-detail.js');
  if(name==='홈'){
    const today=studyDay(new Date());
    return Promise.all([recentViews(),queryStudy(today,today),get('meta','home:outputs-cleared-through'),today]);
@@ -159,7 +162,8 @@ async function prepareView(name,id,snapshot,active){
  if(name==='설정')return Promise.all([import('./storage-ui.js'),import('./sync-ui.js').then(async m=>[m,await m.readSyncStatus()]),import('./project-ui.js')]);
  if(name==='학습 기록'||name==='자료실'){
    const catalog=Promise.all([snapshot,import('./resource-store.js')]).then(([s,store])=>active()?store.resourcesFor(s):undefined);
-   return Promise.all([name==='자료실'?import('./library-ui.js'):import('./diagnosis-ui.js'),catalog]);
+   if(name==='자료실')return Promise.all([import('./library-ui.js'),catalog]);
+   return Promise.all([import('./dashboard-detail.js'),catalog,import('./diagnosis-ui.js')]);
  }
 }
 function selectNav(name){
@@ -211,10 +215,12 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const history=lastRead||latest?'<div class="home-lower">'+[lastRead,latest].filter(Boolean).map(group=>'<div>'+group+'</div>').join('')+'</div>':'';
  app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+homeOverview(log)+'<div class="home-shelf"><h2>과목별 서재</h2><div class="subject-shelf">'+
    subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+
-   '</div></div>'+homeActions()+(docs.length?history:firstSteps())+recentOutput+action('home-daily-log','오늘 오답 복사·내보내기');
+   '</div></div>'+homeActions()+'<section id="home-queue" hidden></section>'+(docs.length?history:firstSteps())+recentOutput+action('home-daily-log','오늘 오답 복사·내보내기');
  const latestView=recent[0];
+ const refreshHome=()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈');
+ const queue=mountQueue($('#home-queue'),s,docs,{open:openReader,refresh:refreshHome,changed:next=>daily.reload(next)});
  const daily=mountDaily($('#home-daily'),s,docs,loadedDay,{
-   open:openReader,go:root,refresh:()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈'),
+   open:openReader,go:root,refresh:refreshHome,queue,
    recent:latestView&&{...latestView,doc:docs.find(d=>d.id===latestView.anchor)||docs.find(d=>d.id===latestView.id)}
  });
  on('home-history',()=>root('학습 기록'));
@@ -262,13 +268,13 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    const {mountBank}=await import('./bank-ui.js');if(turn!==revision)return;
    cleanup=mountBank(app,s,{openReader,refresh:()=>show(name),back:()=>router.back()||root('홈')});
  }else if(name==='학습 기록'){
-   await mountHistory(app,s,{go:root,enterLibrary,openReader,openRound:(doc,attempt)=>openReader(doc,null,undefined,undefined,attempt),
+   await prepared[0].mountHistory(app,s,{go:root,enterLibrary,openReader,openRound:(doc,attempt)=>openReader(doc,null,undefined,undefined,attempt),
      refresh:()=>section===name&&show(name,undefined,undefined,{},null,{y:window.scrollY}),active:()=>turn===revision},prepared[1]);
 
  }else if(name==='실전 모의고사'){
    const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader,landing?.workspace);collectionSeed=null}
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
-   await mountReview(app,s,notebookIndex(s),{enterLibrary,refresh:()=>show(name),active:()=>turn===revision,openReader,
+   await prepared.mountReview(app,s,notebookIndex(s),{enterLibrary,refresh:()=>show(name),active:()=>turn===revision,openReader,
      restore:position.practice,remember:snapshot=>{practiceSnapshot=snapshot},
      recommend:(nextSubject,focus)=>{
        router.step();
@@ -460,7 +466,7 @@ function editDoc(confirmTrash,s,d,recommendation){const stat=studyStats(s).get(d
     Object.assign(x,a);x.grade=$('#doc-grade').value.trim();x.round=$('#doc-round').value.trim();x.date=$('#doc-date').value;x.form=$('#doc-form').value.trim();x.agency=$('#doc-agency').value.trim();
     if($('#doc-reviewed').checked)x.reviewReasons=[];
     x.rank=$('#doc-rank').value.trim();x.recruitmentYear=$('#doc-recruit').value.trim();
-    if($('#doc-law'))x.lawReview=$('#doc-law').value;
+    if($('#doc-law'))saveSourceReview(x,$('#doc-law').value);
     if($('#answer-edition')){x.answerEdition=$('#answer-edition').value;x.authority=$('#answer-authority').value;x.combined=$('#doc-combined').checked;x.forms=$('#doc-forms').value.split(/[\s,·/]+/).filter(Boolean);x.answerSubjects=[...document.querySelectorAll('[data-cover]:checked')].map(b=>b.dataset.cover)}
     if(materialKind(x)!=='문제지'&&['queued','error'].includes(x.analysisState))x.analysisState='off';
     if(['subject','type','exam','year','round','form','agency','rank','date','grade','recruitmentYear'].some(k=>(x[k]||'')!==(d[k]||''))||$('#doc-reviewed').checked)x.classificationLocked=true;
@@ -480,7 +486,7 @@ function extraFields(d,s,stat){
  const val=(id,label,value)=>'<label>'+label+'<input id="'+id+'" value="'+esc(value)+'"></label>';
  const kind=materialKind(d);
  return '<details class="box"><summary>분류 검토 · 풀이 상태</summary><p>'+esc(d.reviewReasons?.join(' · ')||'분류 확인됨')+'</p><div class="row">'+val('doc-grade','급수',d.grade)+val('doc-rank','계급',d.rank)+val('doc-recruit','선발연도',d.recruitmentYear)+val('doc-round','시험 회차',d.round)+val('doc-form','책형',d.form)+val('doc-agency','시행 기관',d.agency)+'<label>시행일<input id="doc-date" type="date" value="'+esc(d.date)+'"></label></div><label><input id="doc-reviewed" type="checkbox"> 분류 검토 완료</label><label>풀이 상태<select id="doc-study">'+options(studyStates,studyState(d,stat))+'</select></label>'+
- (d.subject==='행정법'?'<label>현행법 검토<select id="doc-law"><option value="">표시 없음</option>'+options(lawFlags,d.lawReview)+'</select></label>':'')+
+ (policySubject(d.subject)?'<label>법령·제도 검토<select id="doc-law"><option value="">표시 없음</option>'+options(lawFlags,d.lawReview)+'</select></label>':'')+
  (kind==='정답지'?'<label>정답 판본<select id="answer-edition"><option value="">미확인</option>'+options(['최종','잠정'],d.answerEdition)+'</select></label><label>출처<select id="answer-authority"><option value="">미확인</option>'+options(['공식','비공식'],d.authority)+'</select></label><label><input id="doc-combined" type="checkbox" '+(d.combined?'checked':'')+'> 통합 정답지</label>'+val('doc-forms','적용 책형 (쉼표로 구분)',d.forms?.join(', '))+'<div class="row">'+subjects.map(sub=>'<label><input type="checkbox" data-cover="'+sub+'" '+(d.answerSubjects?.includes(sub)?'checked':'')+'> '+sub+'</label>').join('')+'</div>':'')+
  '</details>'+(kind==='문제지'?'<details class="box"><summary>정답지·해설지 연결</summary><div id="doc-links"></div></details>':'');
 }

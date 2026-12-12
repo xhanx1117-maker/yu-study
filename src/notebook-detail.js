@@ -1,3 +1,5 @@
+import {practiceQuestion} from './practice-paper.js';
+import {policySubject,saveSourceReview} from './source-review.js';
 import {localAnswers,readingAnswer} from './reading-answers.js';
 import {readingHtml,explanationState} from './question-reading.js';
 import {cropProblem,regionRecord,usableRegion} from './region-records.js';
@@ -155,7 +157,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
     '<details class="detail-tools"><summary>문항 관리 · 테마와 이력</summary><button id="reanalyze">영역 재분석</button><button id="detail-exchange">문항 해설 관리</button><label>주 테마<select id="qt"'+bookThemeAttr(doc.subject)+'>'+selectOptions(themeOpts,q.theme,'미분류')+'</select></label>'+
     '<details><summary>보조 테마</summary><div class="check-list">'+catalog.map(t=>'<label'+bookThemeAttr(t.subject)+'><input type="checkbox" data-secondary="'+esc(t.id)+'" '+(q.secondary.includes(t.id)?'checked':'')+'> '+esc(themeName(t))+'</label>').join('')+'</div></details>'+
     '<label>숙지 상태<select id="st">'+statuses.map(s=>'<option '+(s===q.status?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
-    (doc.subject==='행정법'?'<label>현행법 검토<select id="q-law"><option value="">표시 없음</option>'+lawFlags.map(flag=>'<option '+(q.lawReview===flag?'selected':'')+'>'+flag+'</option>').join('')+'</select></label>':'')+
+    (policySubject(doc.subject)?'<label>법령·제도 검토<select id="q-law"><option value="">표시 없음</option>'+lawFlags.map(flag=>'<option '+(q.lawReview===flag?'selected':'')+'>'+flag+'</option>').join('')+'</select></label>':'')+
     '<label>개인 메모<textarea id="memo">'+esc(q.memo)+'</textarea></label>'+
     '<details><summary>정답·해설 연결</summary><label>직접 확인한 정답<input id="manual-answer" maxlength="40" value="'+esc(q.solution?.answer||'')+'" placeholder="예: 3 또는 1, 3"></label><label>정답 또는 해설<textarea id="solution-text">'+esc(q.solution?.text)+'</textarea></label>'+
     '<label>연결할 자료<select id="solution-doc">'+selectOptions(material.map(d=>[d.id,d.title]),q.solution?.doc,'연결 없음')+'</select></label>'+
@@ -177,7 +179,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
     if(!section.isConnected)return;
     const cropArea=section.querySelector('#detail-crops');
     const reading=section.querySelector('#detail-reading'),notes=[...(lookup.notesFor(doc).get(q.number)?.values()||[])];
-    reading.innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,doc.generatedItem),notes,explanationState(lookup,doc,group,solution),{original:false,parts,text:q.text||''});
+    reading.innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,practiceQuestion(doc,q.number)),notes,explanationState(lookup,doc,group,solution),{original:false,parts,text:q.text||''});
     void detailProblem(cropArea,row,notes,parts,paper,official);
     const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,(id,anchor,n,page)=>openOriginal(id,page?undefined:n||q.number,anchor||doc.id,page),q.number)})};
     if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');
@@ -210,7 +212,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
       if(current.subject!==doc.subject)throw Error('원본 과목이 바뀌었습니다. 목록을 다시 여세요.');
       const allowed=new Set(catalog.map(t=>t.id));
       if(secondary.some(id=>!allowed.has(id)))throw Error('보조 테마 과목을 확인하세요.');
-      assignTheme(s,[q.id],theme);target.secondary=secondary;target.memo=memo;if($('#q-law'))target.lawReview=$('#q-law').value;
+      assignTheme(s,[q.id],theme);target.secondary=secondary;target.memo=memo;if($('#q-law'))saveSourceReview(target,$('#q-law').value);
       const answer=$('#manual-answer').value.trim();
       if(text||link||answer)target.solution={...target.solution,text,answer,doc:link||null,page:link?page:null};else delete target.solution;
       setStatus(s,[q.id],status);

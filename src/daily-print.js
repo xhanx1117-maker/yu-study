@@ -19,12 +19,12 @@ export function dailyPrintHits(items){
 }
 
 export async function openDailyPrint(items,{title='오늘의 복습',signal=new AbortController().signal,
-  progress=()=>{},open,refresh,onStored}={}){
+  progress=()=>{},open,refresh,onStored,batchSize,includeHeld}={}){
   if(signal.aborted)return;
   const hits=dailyPrintHits(items);
   try{
     const {printSearchQuestions}=await import('./library-search-print.js');
     if(signal.aborted)return;
-    return await printSearchQuestions(hits,'',signal,progress,open,{title,daily:{signal,refresh,onStored}});
+    return await printSearchQuestions(hits,'',signal,progress,open,{title,daily:{signal,refresh,onStored,batchSize,includeHeld}});
   }catch(error){if(!signal.aborted)throw error}
 }

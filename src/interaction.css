@@ -25,14 +25,14 @@
     min-width:0;gap:4px;color:var(--muted);font-size:var(--field-label);line-height:1.4;font-weight:580;
   }
   :is(.library-discover,.library-filters,.notebook-tools,.bank-filters,.study-fields,.custom-range,
-      .collect-filters,.collect-plans,.modal-panel,.print-grid,.panel-heading,.period-other,.appearance-setting)
+      .collect-filters,.collect-plans,.modal-panel,.print-grid,.panel-heading,.period-other,.appearance-setting,.exam-planner,.edition-return)
       :is(select,input:where(:not([type]),[type=text],[type=search],[type=number],[type=date])) {
     min-width:0;max-width:100%;min-height:var(--field-height);padding:5px 10px;margin:0;
     border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--surface);color:var(--ink);
     font-family:inherit;font-size:var(--field-value);line-height:1.35;font-weight:450;
   }
   :is(.library-discover,.library-filters,.notebook-tools,.bank-filters,.study-fields,.custom-range,
-      .collect-filters,.collect-plans,.modal-panel,.print-grid,.panel-heading,.period-other,.appearance-setting) select {
+      .collect-filters,.collect-plans,.modal-panel,.print-grid,.panel-heading,.period-other,.appearance-setting,.exam-planner,.edition-return) select {
     appearance:none;-webkit-appearance:none;padding-inline-end:1.9em;text-overflow:ellipsis;
     background-image:linear-gradient(45deg,transparent 48%,var(--muted) 51%),linear-gradient(135deg,var(--muted) 48%,transparent 51%);
     background-size:5px 5px;background-position:right 15px center,right 10px center;background-repeat:no-repeat;

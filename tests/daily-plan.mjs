@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dailyPlan,shortSet} from '../src/daily-plan.js';
+import {dailyPlan,shortSet,reviewSelection} from '../src/daily-plan.js';
 import {focusRows} from '../src/history-focus.js';
 import {historyCounts} from '../src/diagnosis-model.js';
 import {initial} from '../src/model.js';
@@ -94,4 +94,42 @@ test('sparse marks keep the same source number and Seoul day across a long paper
   const plan=dailyPlan(s,s.documents,'2026-05-11');
   assert.deepEqual(plan.flags.map(x=>[x.id,x.due]),[['a#300','2026-05-11']]);
   assert.ok(plan.due.some(x=>x.id==='a#300'));
+});
+test('a 58-item review produces independent 20/20/18 rounds, one mixed file or just the next 20',()=>{
+  const [a,b]=data().documents;
+  const rows=Array.from({length:58},(_,i)=>({doc:i%2?a:b,number:1+Math.floor(i/2),kind:i%3?'wrong':'uncertain'}));
+  const options={subjects:[a.subject,b.subject],limit:20};
+  const {rounds,items}=reviewSelection(rows,{...options,batch:true});
+  assert.deepEqual(rounds.map(r=>r.length),[20,20,18]);
+  assert.equal(new Set(items).size,58);
+  for(const round of rounds)assert.deepEqual([...new Set(round.map(r=>r.doc))],[a,b]);
+  const held=new Set(rounds[0].map(r=>r.doc.id+'#'+r.number));
+  const next=reviewSelection(rows,{...options,held});
+  assert.equal(next.matching,58);assert.equal(next.held,20);assert.equal(next.remaining,18);
+  assert.deepEqual(next.items,rounds[1]);
+  assert.deepEqual(reviewSelection(rows,{...options,limit:0}).rounds.map(r=>r.length),[58]);
+  assert.equal(reviewSelection(rows,{subjects:[],limit:0}).items.length,0);
+  assert.equal(reviewSelection(rows,{subjects:[a.subject],limit:0}).items.length,29);
+});
+test('equally due questions use their original numeric order before splitting into rounds',()=>{
+  const s=initial(),date='2026-01-01T04:00:00.000Z';
+  s.documents=[{id:'a',count:12,subject:'행정법'}];
+  for(const number of [2,12,10,1,8,11,4,5,7,9,6,3]){
+    const id='a#'+number;
+    s.questions.push({id,doc:'a',number});
+    s.events.push({q:id,date});
+  }
+  const select=()=>reviewSelection(dailyPlan(s,s.documents,'2026-02-03').due,
+    {subjects:['행정법'],batch:true,limit:5}).rounds.map(part=>part.map(r=>r.number));
+  assert.deepEqual(select(),[[1,2,3,4,5],[6,7,8,9,10],[11,12]]);
+  s.events.push({q:'a#12',date});
+  assert.deepEqual(select()[0],[1,2,3,4,12]);
+});
+test('ungraded daily sources can be released without deleting a saved worksheet',()=>{
+  const s=data(),w={id:'w',daily:true,refs:[{doc:'a',number:1}],attempts:[],created:'2026-05-01'};
+  s.worksheets=[w];const plan=()=>dailyPlan(s,s.documents,'2026-05-08');
+  assert.ok(plan().held.has('a#1'));assert.equal(plan().pending,w);
+  w.queue={hidden:true};assert.equal(plan().held.size,0);assert.equal(plan().pending,undefined);
+  w.queue.hidden=false;w.attempts.push({confirmed:true,wrong:[],updated:'2026-05-08'});
+  assert.equal(plan().held.size,0);
 });

@@ -47,6 +47,7 @@ export async function localAnswers(doc,group){
   const map=await mappedAnswers(key,doc.count);return new Map([...map].map(([n,answer])=>[n,{answer,status:answerLabel(key),source:key.title}]));
 }
 export function readingAnswer(official,local,manual,generated){
+  if(generated?.practice)return {answer:generated.answer,status:'창작 모의고사 정답'};
   if(official?.answer||official?.status==='검토 필요')return official;
   if(local)return local;
   if(manual)return {answer:manual,status:'사용자 입력'};

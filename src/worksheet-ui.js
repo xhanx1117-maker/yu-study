@@ -1,4 +1,5 @@
-import {sheetPosition,checkSessionOrder,keyRows} from './session-format.js';
+import {practiceQuestion} from './practice-paper.js';
+import {sheetPosition,checkSessionOrder,keyRows,gradeCheck,sessionFormats} from './session-format.js';
 import {state,change,get,hash} from './db.js';
 import {download} from './download.js';
 import {$,esc,modal,guard,notice,markModalSaved,mayLeaveModal} from './ui.js';
@@ -63,7 +64,8 @@ async function companionEntries(s,sheet,docs,type){
     const official=cache.get(p?.id)?.get(r.number),lines=[];
     let original,digit;
     if(official?.status==='공개 정답'&&!official.warnings?.length)digit=official.answer;
-    const created=d?.generatedItem,group=links.groupFor(d.id),question=qs.get(d.id+'#'+r.number);
+    const created=practiceQuestion(d,r.number),group=links.groupFor(d.id),question=qs.get(d.id+'#'+r.number);
+    if(created?.practice)digit=created.answer;
     const key=group?.answers[0];
     if(type==='정답표'&&sheet.numbering&&!official?.answer&&!created){
       if(!mappedByDoc.has(d.id))mappedByDoc.set(d.id,await localAnswers(d,group).catch(()=>new Map()));
@@ -84,15 +86,16 @@ async function companionEntries(s,sheet,docs,type){
     }
     if(type==='정답표'){
       if(!lines.length){
-        if(created)lines.push('ChatGPT '+created.variant+' · 사용자 검토 정답 '+created.answer+'번');
+        if(created?.practice)lines.push('창작 모의고사 정답 '+created.answer+'번');
+        else if(created)lines.push('ChatGPT '+created.variant+' · 사용자 검토 정답 '+created.answer+'번');
         else if(official?.answer&&official.status!=='미확보')lines.push([official.status,official.answer,official.source,...official.warnings].filter(Boolean).join(' · '));
         else lines.push('정답 미등록'+(key||p?.answerHash?' · 연결 정답 원본 확인 · '+(key?.title||p.title)+' · 원문 '+r.number+'번':''));
       }
     }
     else{
-      if(created)lines.push('ChatGPT '+created.variant+' · 사용자 검토 완료',created.solution,...created.optionReasons.map((r,i)=>(i+1)+'번 근거 · '+r),...created.sources,...(created.asOf?['기준일 '+created.asOf]:[]));
+      if(created&&!created.practice)lines.push('ChatGPT '+created.variant+' · 사용자 검토 완료',created.solution,...created.optionReasons.map((r,i)=>(i+1)+'번 근거 · '+r),...created.sources,...(created.asOf?['기준일 '+created.asOf]:[]));
       const notes=resources.notesFor(d).get(r.number);
-      if(notes?.size&&!official?.answer&&!mappedByDoc.has(d.id))mappedByDoc.set(d.id,await localAnswers(d,group).catch(()=>new Map()));
+      if(notes?.size&&!created&&!official?.answer&&!mappedByDoc.has(d.id))mappedByDoc.set(d.id,await localAnswers(d,group).catch(()=>new Map()));
       const resolved=readingAnswer(official,mappedByDoc.get(d.id)?.get(r.number),question?.solution?.answer,created);
       for(const n of notes?.values()||[]){
         if(n.originalRegions?.length)original=n;
@@ -103,8 +106,11 @@ async function companionEntries(s,sheet,docs,type){
       else if(!lines.length&&group?.solutions.length)lines.push('연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번');
       if(!lines.length)lines.push('저장한 문항 해설 없음');
     }
-    const label=sheetPosition(sheet,i+1)?.label||(i+1)+'번';
-    entries.push({heading:label+' · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines,digit});
+    const label=sheet.batchSize?'제'+(Math.floor(i/sheet.batchSize)+1)+'회 '+(i%sheet.batchSize+1)+'번':
+      sheetPosition(sheet,i+1)?.label||(i+1)+'번';
+    const practice=type!=='정답표'&&created?.practice&&resources.notesFor(d).get(r.number)?.size===1&&!question?.solution?.doc?
+      {question:created,heading:sheet.numbering?label:label+' · '+d.subject+' 원문 '+r.number+'번',subject:d.subject}:null;
+    entries.push({practice,heading:label+' · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines,digit});
   }
   return entries;
 }
@@ -140,7 +146,11 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   if(!isCurrent())return;
   const sheet=s.worksheets?.find(w=>w.id===id),docs=new Map(s.documents.map(d=>[d.id,d]));
   if(!sheet)throw Error('보관한 문제지를 찾을 수 없습니다. 목록을 다시 확인하세요.');
-  const edits=worksheetDraft(sheet,selectedId),{previous,wrong,uncertain,dirty}=edits;
+  const edits=worksheetDraft(sheet,selectedId),{previous,wrong,uncertain,minutes,dirty}=edits;
+  const subjects=sessionFormats.find(f=>f.numbering===sheet.numbering)?.subjects;
+  const timing=subjects?'<details class="sheet-timing"><summary>풀이 시간 <span></span></summary><div>'+
+    subjects.map(name=>'<label>'+name+'<input type="text" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="—" data-minutes="'+name+'" value="'+(minutes[name]||'')+'">분</label>').join('')+
+    '</div></details>':'';
   const attempt=previous?.id||crypto.randomUUID();
   const complete=Boolean(previous?.confirmed);
   const correct=sheet.refs.length-(previous?.wrong.length||0);
@@ -150,7 +160,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row sheet-files"><button id="sheet-pdf">문제지 PDF</button><button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">해설 PDF</button></div>'+
     '<label>풀이 회차<select id="sheet-attempt">'+sheet.attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     '<option value="new" '+(!previous?'selected':'')+'>새 회차</option></select></label><p id="sheet-score" class="sub">'+score+'</p>'+
-    '<div class="sheet-mode-bar">'+gradeModeButtons()+(sheet.numbering?'<button id="sheet-key-toggle" aria-pressed="false">정답 보기</button>':'')+'</div>'+sheetMarks(sheet,docs,wrong)+
+    '<div class="sheet-mode-bar">'+gradeModeButtons()+(sheet.numbering?'<button id="sheet-key-toggle" aria-pressed="false">정답 보기</button>':'')+'</div>'+sheetMarks(sheet,docs,wrong)+timing+
     '<div class="sheet-save"><strong id="sheet-checked" role="status"></strong><div class="row"><button id="sheet-partial">표시만 저장</button><button id="sheet-confirm" class="primary">전체 채점 완료</button></div></div>',{isDirty:dirty,onDiscard:edits.forget});
   panel.classList.add('sheet-grading');
   if(sheet.numbering)panel.classList.add('session-grading');
@@ -171,6 +181,11 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   }
   function update(){
     updateGradeMode(panel,mode,wrong.size,uncertain.size);
+    if(subjects){
+      const times=subjects.filter(name=>minutes[name]).map(name=>name+' '+minutes[name]+'분');
+      const sum=Object.values(minutes).reduce((a,b)=>a+b,0);
+      $('.sheet-timing span',panel).textContent=times.length?times.join(' · ')+(times.length===subjects.length&&times.length>1?' · 총 '+sum+'분':''):'선택';
+    }
     const edited=dirty();
     const done=complete&&!edited;
     for(const group of groups.values())groupSummary(group,done);
@@ -183,6 +198,12 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     $('#sheet-score',panel).textContent=showAnswers?'원 안의 숫자가 정답이에요.'+
       (answerRows.some(row=>row.answer==='*')?' * 표시는 정답표 PDF에서 확인하세요.':''):caption;
   }
+  for(const input of panel.querySelectorAll('[data-minutes]'))input.oninput=()=>{
+    const value=input.value.normalize('NFKC').replace(/[^0-9]/g,'').replace(/^0+/,'');
+    input.value=value;
+    if(value)minutes[input.dataset.minutes]=Number(value);else delete minutes[input.dataset.minutes];
+    edits.remember();update();
+  };
   if(dirty())notice('이 탭에서 저장 전 표시를 복구했어요. 확인한 뒤 저장하세요.');
   $('#sheet-attempt',panel).onchange=guard(async e=>{
     if(!mayLeaveModal()){e.target.value=previous?.id||'new';return}
@@ -256,10 +277,10 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     if(panel.inert)return;
     if(!finish&&(complete||!dirty()))return;
     if(complete&&!dirty())return;
-    if(finish&&!confirm((complete?'이번 회차의 채점 기록을 수정할까요?\n':'')+'오답 '+wrong.size+'문항, 정답 '+(sheet.refs.length-wrong.size)+'문항'+(uncertain.size?'(△ '+uncertain.size+'개 포함)':'')+'으로 확정할까요?'))return;
+    if(finish&&!confirm((complete?'이번 회차의 채점 기록을 수정할까요?\n':'')+gradeCheck(sheet,wrong,uncertain,minutes)+'오답 '+wrong.size+'문항, 정답 '+(sheet.refs.length-wrong.size)+'문항'+(uncertain.size?'(△ '+uncertain.size+'개 포함)':'')+'으로 확정할까요?'))return;
     panel.inert=true;panel.setAttribute('aria-busy','true');
     try{
-      await change(current=>{markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish,[...uncertain])});
+      await change(current=>{markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish,[...uncertain],subjects?minutes:undefined)});
       edits.saved();
       if(!active())return;
       markModalSaved();await refresh();

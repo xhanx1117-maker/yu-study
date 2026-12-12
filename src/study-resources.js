@@ -178,6 +178,17 @@ export function resourceIndex(s,proofs=new Set()){
     if(needed.has(q.id))questionMap.set(q.id,q);
     if(q.solution?.text?.trim())place(q.doc,q.number,{id:q.id,kind:'explanation',origin:'사용자',title:q.number+'번 해설',body:q.solution.text,questionIds:[q.id],options:[]});
   }
+  // Private rounds carry their own fixed keys and explanations. Index them
+  // locally without generating official records or synthetic mistake events.
+  for(const d of s.documents||[])if(d.practicePaper&&!d.deleted){
+    manualKeys.add(d.id);
+    for(const q of d.practicePaper.questions){
+      const id=d.id+'#'+q.number;
+      addNote(d.id,q.number,{id:'practice-note-'+id,kind:'explanation',origin:'창작 모의고사',title:q.kind,
+        body:q.solution,answer:q.answer,questionIds:[id],options:q.optionReasons.map((reason,i)=>({
+          number:i+1,ox:i+1===Number(q.answer)?'정답':'오답',reason}))});
+    }
+  }
   for(const note of notes){
     for(const id of new Set([...(note.officialIds||[]),...(note.questionIds||[])])){
       const match=/^(PRB-[\dA-F]{16})-Q(\d+)$/.exec(id);

@@ -200,8 +200,8 @@ try{
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
   step('offline practice by subject');
   await page.locator('[data-workspace="session"]').click();
-  for(const [id,count] of [['admin-law-v1',25],['public-admin-v1',25],['admin-pair-v1',50],['four-subject-v1',100]]){
-    await page.locator('[data-format="'+id+'"]').click();
+  for(const [name,count] of [['행정학',50],['행정법',25],['국어',50],['영어',75],['',100],['',0],['',100]]){
+    await page.locator('#session-workspace '+(name?'[data-pick="'+name+'"]':'[data-pick-all]')).click();
     assert.equal(await page.locator('#session-workspace [data-total]').innerText(),'총 '+count+'문항');
   }
   await page.locator('#session-workspace [type=submit]').click();

@@ -17,7 +17,7 @@ try{
   const fixture=await PDFDocument.create(),p=fixture.addPage([595,842]);
   p.drawText('1. Original question',{x:20,y:740});p.drawText('A. One   B. Two',{x:20,y:710});
   await page.evaluate(async bytes=>{
-    const {state,change,hash}=await import('/proof-src/db.js'),{mountHistory}=await import('/proof-src/study-dashboard.js');
+    const {state,change,hash}=await import('/proof-src/db.js'),{mountHistory}=await import('/proof-src/dashboard-detail.js');
     const {saveGrade}=await import('/proof-src/paper-grading.js');
     const file=new Blob([new Uint8Array(bytes)],{type:'application/pdf'}),id='study-coach',q=id+'#1',at=new Date().toISOString();
     const doc={id,title:'가상 코치 시험',type:'문제지',count:2,countKnown:true,form:'가',scanned:true,hash:await hash(file),subject:'행정학',year:'2026',heldYear:'2026',session:'full1'};

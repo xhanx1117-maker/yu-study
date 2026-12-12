@@ -39,9 +39,9 @@ export async function labelImage(output,page,text,x,top,size,maxWidth,height,bol
     ctx.scale(factor,factor);ctx.translate(.5+left*fit,baseline);ctx.scale(fit,fit);
     ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle=bold?'#171717':'#343434';
     ctx.fillText(text,0,0);
-    // Long handouts reuse this small label canvas and encode each line before drawing the next.
+    // Reuse the small, bounded canvas for successive labels without waiting for an extra frame per number.
     const pixels=labelCanvas?canvas.toDataURL('image/png'):await png(canvas);
-    if(labelCanvas&&!pixels.startsWith('data:image/png;base64,'))throw Error('해설의 글자를 PDF 이미지로 만들 수 없습니다.');
+    if(labelCanvas&&!pixels.startsWith('data:image/png;base64,'))throw Error('글자를 PDF 이미지로 만들 수 없습니다.');
     const image=await output.embedPng(pixels);await image.embed();
     page.drawImage(image,{x,y:height-top-canvas.height/factor,width:canvas.width/factor,height:canvas.height/factor});
   }finally{canvas.width=canvas.height=1}
@@ -97,6 +97,7 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
   output.setTitle(title);output.setCreator('Yu: study');output.setProducer('Yu: study');
   if(prepared.references)output.setSubject(prepared.references);
   await loadPrintFont('Yu: study  ·  '+title);
+  const labelCanvas=document.createElement('canvas');
   let key,source,blob,originalPdf,finished=0;
   const total=plan.pages.reduce((sum,p)=>sum+p.placements.filter(v=>v.kind==='crop').length,0);
   const formats={vector:0,raster:0,original:0};
@@ -104,7 +105,7 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
     for(const [i,sheet] of plan.pages.entries()){
       signal.throwIfAborted();
       const paper=output.addPage([plan.width,plan.height]);
-      await labelImage(output,paper,'Yu: study  ·  '+title,plan.margin,plan.margin-1,11,plan.width-2*plan.margin,plan.height,true);
+      await labelImage(output,paper,'Yu: study  ·  '+title,plan.margin,plan.margin-1,11,plan.width-2*plan.margin,plan.height,true,labelCanvas);
       const line=(x1,y1,x2,y2)=>paper.drawLine({start:{x:x1,y:plan.height-y1},end:{x:x2,y:plan.height-y2},thickness:.45,color:lib.rgb(.55,.55,.55)});
       line(plan.margin,plan.top-6,plan.width-plan.margin,plan.top-6);
       for(const r of sheet.dividers)line(plan.width/2,r.start,plan.width/2,r.end);
@@ -114,7 +115,7 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
       for(const item of sheet.placements){
         signal.throwIfAborted();
         if(item.kind==='label'){
-          await labelImage(output,paper,item.text,item.x,item.y,item.size,item.width,plan.height,item.role==='section'||item.role==='exam');continue;
+          await labelImage(output,paper,item.text,item.x,item.y,item.size,item.width,plan.height,item.role==='section'||item.role==='exam',labelCanvas);continue;
         }
         const p=item.part;
         progress('PDF 구성',++finished,total);

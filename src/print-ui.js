@@ -1,3 +1,4 @@
+import {originalPapers,practiceBook} from './practice-print.js';
 import {checkSessionOrder} from './session-format.js';
 import {materialKind} from './materials.js';
 import {change} from './db.js';
@@ -19,12 +20,14 @@ function select(id,values,current){
   return '<select id="'+id+'">'+Object.entries(values).map(([key,name])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+name+'</option>').join('')+'</select>';
 }
 
-export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,wrongPeriods=false,resources,keepOnOutput=false,blindMock=false,daily}={}){
+export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,onGraded,wrongPeriods=false,resources,keepOnOutput=false,blindMock=false,daily}={}){
   const excluded=rows.filter(row=>materialKind(row.doc)!=='문제지').length;
   rows=rows.filter(row=>materialKind(row.doc)==='문제지');
   if(!rows.length)return notice(excluded?'현재 선택에는 순수 문제지 문항이 없습니다.':'출력할 문항이 없습니다.');
   const {numbering}=filters;
+  const batchSize=daily?.batchSize>0&&daily.batchSize<rows.length?daily.batchSize:0;
   if(numbering)checkSessionOrder(numbering,rows.map(row=>row.doc.subject));
+  const originals=originalPapers(rows,numbering),allOriginal=originals.length>0&&originals.length*25===rows.length;
   const fixed=blindMock||Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
   const hiddenHints=blindMock?{theme:false,bookPage:false,memo:false,count:false,source:false,number:false}:{};
   if(fixed)Object.assign(opts,{mode:'two',orientation:'portrait',order:'current',divider:true,number:true,source:true,memo:false,serial:true,sections:false,answers:false});
@@ -46,14 +49,17 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     '<div id="print-date-fields" hidden><div class="print-grid"><label>시작일<input type="date" id="print-start" placeholder="YYYY-MM-DD" value="'+esc(filters.start||today)+'"></label><label>종료일<input type="date" id="print-end" placeholder="YYYY-MM-DD" value="'+esc(filters.end||today)+'"></label></div></div>':'';
   const section=modal('<h2>시험지형 PDF 출력</h2><p><strong>'+esc(title)+'</strong> · A4</p>'+periodControls+
     '<p id="print-count" role="status"></p>'+
-    (daily?'<p class="sub">저장하거나 공유하면 맞춤 문제지에 보관돼요. 출력한 번호대로 채점하세요.</p>':
+    (batchSize?'<p class="sub">'+batchSize+'문항씩 '+Math.ceil(rows.length/batchSize)+'회분을 한 파일로 만들어요. 각 회는 새 쪽의 1번부터 시작하고 따로 채점할 수 있어요.</p>':
+    daily?'<p class="sub">저장하거나 공유하면 맞춤 문제지에 보관돼요. 출력한 번호대로 채점하세요.</p>':
     numbering?'<p class="sub">'+(subjects.length===1?esc(subjects[0])+' ':'과목마다 ')+'1~'+rows.length/subjects.length+'번으로 표시해요. 문항 위의 굵은 과목명과 번호로 채점하세요.</p>':
     blindMock?'<p class="sub">실전용으로 출력합니다. 교재 테마, 출처, 메모와 정답은 추가하지 않습니다. 출력된 연속 번호로 채점하세요.</p>':'')+
     (excluded?'<small>정답·해설 등 다른 자료의 기존 오답 '+excluded+'문항은 본문에서 제외했습니다.</small>':'')+
-    '<div class="print-grid"><label>레이아웃'+select('print-mode',fixed?Object.fromEntries(Object.entries(layouts).filter(([key])=>key!=='original')):layouts,opts.mode)+'</label><label>용지 맞춤 기준 배율 (%)<input id="print-scale" type="number" min="50" max="150" value="'+opts.scale+'"></label></div>'+
+    (originals.length?'<label class="tick"><input id="print-authored" type="checkbox" checked>'+esc(originals.map(d=>d.subject).join('·'))+' 원본 배치 유지</label>'+
+      '<p id="authored-hint" class="sub">'+(allOriginal?'원본대로 인쇄해요. 배치를 바꾸려면 선택을 해제하세요.':'아래 설정은 기출로 구성한 과목에만 적용돼요.')+'</p>':'')+
+    '<div id="print-layout"><div class="print-grid"><label>레이아웃'+select('print-mode',fixed?Object.fromEntries(Object.entries(layouts).filter(([key])=>key!=='original')):layouts,opts.mode)+'</label><label>용지 맞춤 기준 배율 (%)<input id="print-scale" type="number" min="50" max="150" value="'+opts.scale+'"></label></div>'+
     '<details class="print-more"><summary>출력 세부 설정</summary><div class="print-grid"><label>용지 방향'+select('print-orientation',{portrait:'세로',landscape:'가로'},opts.orientation)+'</label><label>페이지 여백 (mm)<input id="print-margin" type="number" min="5" max="24" value="'+opts.margin+'"></label>'+
     '<label>문항 간격'+select('print-gap',Object.fromEntries([...new Set([2,3,6,opts.gap])].sort((a,b)=>a-b).map(n=>[n,({2:'좁게',3:'기본',6:'넓게'}[n]||'사용자 지정')+' · '+n+' mm'])),String(opts.gap))+'</label><label>정렬'+select('print-order',fixed?{current:'확정한 문항 순서'}:{current:'현재 목록 순서',...orders},opts.order)+'</label></div>'+
-    '<div class="print-checks">'+Object.entries(toggles).filter(([k])=>!fixed||!(['sections','answers','serial'].includes(k)||Object.hasOwn(hiddenHints,k))).map(([k,v])=>'<label><input data-option="'+k+'" type="checkbox" '+(opts[k]?'checked':'')+'> '+v+'</label>').join('')+'</div></details>'+
+    '<div class="print-checks">'+Object.entries(toggles).filter(([k])=>!fixed||!(['sections','answers','serial'].includes(k)||Object.hasOwn(hiddenHints,k))).map(([k,v])=>'<label><input data-option="'+k+'" type="checkbox" '+(opts[k]?'checked':'')+'> '+v+'</label>').join('')+'</div></details></div>'+
     '<div id="print-missing" hidden>'+(fixed?'<p id="missing-label"></p>':'<label class="tick"><input id="skip-missing" type="checkbox"><span id="missing-label"></span></label>')+'<small id="missing-examples"></small></div>'+
     '<div class="row"><button id="make-proof" class="primary">미리보기 생성</button><button id="stop-print" hidden>생성 취소</button></div>'+
     '<div class="proof-heading"><div><strong>'+esc(title)+'</strong><p id="print-status" role="status" tabindex="-1"></p></div><button id="proof-settings" hidden>출력 설정</button></div><progress id="print-meter" hidden></progress><div id="proof-result"></div>',{protectEdits:true});
@@ -70,7 +76,10 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     proofStep(false);
   });
   let controller,proof,url,renderController,revision=0,index=1,readyFile;
+  const authored=$('#print-authored',section);
   function updateSelection(){
+    $('#print-layout',section).hidden=allOriginal&&authored.checked;
+    if(authored)$('#authored-hint',section).hidden=!authored.checked;
     $('[data-option="balance"]',section).closest('label').hidden=$('#print-mode',section).value!=='two';
     let selection=rows,range=null,period='',occurrences=0,unique=0;
     if(wrongPeriods){
@@ -122,8 +131,9 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   function abort(){revision++;controller?.abort();discard();section.removeEventListener('change',optionChanged);section.removeEventListener('input',liveInput)}
   dialog.addEventListener('close',abort,{once:true});
   function optionChanged(e){
+    if(e.target.id==='proof-round')return;
     if(readyFile){discard();$('#print-status').textContent='설정이 변경되었습니다. 미리보기를 다시 생성하세요.'}
-    if(['print-period','print-start','print-end','print-repeats','skip-missing','print-mode'].includes(e.target.id))updateSelection();
+    if(['print-period','print-start','print-end','print-repeats','skip-missing','print-mode','print-authored'].includes(e.target.id))updateSelection();
   }
   function liveInput(e){
     // Engines without a native date picker expose type="date" as text.
@@ -159,7 +169,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     discard();
     updateSelection();if($('#make-proof',section).disabled)return;
     const fields=['scale','margin','gap'];
-    if(fields.some(k=>!$('#print-'+k).reportValidity()||!$('#print-'+k).value))return;
+    if(!$('#print-layout',section).hidden&&fields.some(k=>!$('#print-'+k).reportValidity()||!$('#print-'+k).value))return;
     if(missing.length&&(fixed||!$('#skip-missing').checked)){$('#print-status').textContent=fixed?'확정한 문항을 모두 출력하려면 원본 영역을 먼저 지정하세요.':'미지정 문항을 제외하거나 원본에서 영역을 지정하세요.';return}
     if(!targets.length){$('#print-status').textContent='출력 가능한 문항 영역이 없습니다.';return}
     const selected={settingsVersion:2,mode:$('#print-mode').value,orientation:$('#print-orientation').value,order:$('#print-order').value};
@@ -168,10 +178,14 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     if(fixed)Object.assign(selected,{order:'current',serial:true,sections:false,answers:false},hiddenHints);
     const token=++revision;controller=new AbortController();const signal=controller.signal;busy(true);
     try{
-      const book=await prepareWorkbook(archive,targets,blindMock?{...filters,blindMock:true}:filters,selected,signal,progress,readFile);
+      const config=blindMock?{...filters,blindMock:true}:filters;
+      const book=authored?.checked?await practiceBook({archive,targets,filters:config,options:selected,signal,progress,readFile,title}):
+        batchSize?await (await import('./review-print.js')).reviewBook({archive,targets,filters:config,
+        options:selected,signal,progress,readFile,title,size:batchSize}):
+        await prepareWorkbook(archive,targets,config,selected,signal,progress,readFile);
       if(fixed&&(book.questionOrder.length!==rows.length||book.questionOrder.some((r,i)=>r.doc!==rows[i].doc.id||r.number!==rows[i].question.number)))throw Error('확정한 문항 순서와 조판 결과가 일치하지 않습니다.');
-      let {file}=await writeWorkbook(book,title,signal,progress,readFile);signal.throwIfAborted();
-      if(fixed)file=new File([file],title.replace(/[\\/:*?"<>|]/g,'_')+'.pdf',{type:'application/pdf'});
+      let {file}=book.file?book:await writeWorkbook(book,title,signal,progress,readFile);signal.throwIfAborted();
+      if(fixed&&!batchSize)file=new File([file],title.replace(/[\\/:*?"<>|]/g,'_')+'.pdf',{type:'application/pdf'});
       if(origin){
         const {storeWorksheet}=await import('./worksheet-ui.js'),{get,state}=await import('./db.js');
         const kept=await storeWorksheet(title,file,book.questionOrder,origin);
@@ -187,15 +201,24 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         '<div id="proof-canvas" class="proof"></div>';
       let keeping;
       async function keepForGrading(){
-        keeping??=import('./worksheet-ui.js')
-          .then(({storeWorksheet})=>storeWorksheet(title,file,book.questionOrder,undefined,Boolean(daily),numbering))
-          .then(id=>{if(daily&&!daily.signal.aborted)daily.onStored?.(id);if(numbering)onStored?.(id);return id})
+        keeping??=(daily?import('./review-print.js').then(({storeReviews})=>
+          storeReviews(book.rounds||[{title,file,refs:book.questionOrder}],daily.includeHeld)):
+          import('./worksheet-ui.js').then(async({storeWorksheet})=>
+            [await storeWorksheet(title,file,book.questionOrder,undefined,false,numbering)]))
+          .then(ids=>{if(daily&&!daily.signal.aborted)daily.onStored?.(ids[0]);if(numbering)onStored?.(ids[0]);return ids})
           .catch(error=>{keeping=null;throw error});
         const stored=await keeping;
         const button=$('#proof-keep',section);
         if(button&&readyFile===file){
           if(daily||numbering){
-            button.disabled=false;button.textContent=numbering?'보관됨 · 지금 채점하기':'출력 번호로 채점하기';button.dataset.gradeSheet=stored;
+            button.disabled=false;button.textContent=batchSize?'선택한 회차 채점하기':numbering?'보관됨 · 지금 채점하기':'출력 번호로 채점하기';
+            button.dataset.gradeSheet=stored[0];
+            if(batchSize&&!section.querySelector('#proof-round')){
+              const select=document.createElement('select');select.id='proof-round';select.setAttribute('aria-label','채점할 회차');
+              for(const [i,id] of stored.entries())select.add(new Option('제'+(i+1)+'회 · '+book.rounds[i].refs.length+'문항',id));
+              select.onchange=()=>{button.dataset.gradeSheet=select.value;markModalSaved()};
+              button.before(select);markModalSaved();
+            }
           }else{
             button.disabled=true;button.textContent=keepOnOutput?'보관됨 · 출력 번호로 채점':'보관됨 · 맞춤 문제지에서 채점';
           }
@@ -218,7 +241,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       if(saveSettings){
         $('.proof-store',section).innerHTML='<button id="proof-keep">재출력·채점용으로 보관</button>';
         $('.proof-companions',section).innerHTML='<button id="proof-key">정답표 PDF</button><button id="proof-notes">문항·선지 해설 PDF</button>';
-        const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder,numbering},new Map(archive.documents.map(d=>[d.id,d])),type)};
+        const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder,numbering,batchSize},new Map(archive.documents.map(d=>[d.id,d])),type)};
         on('proof-key',()=>extra('정답표'));on('proof-notes',()=>extra('문항별 해설'));
         if(origin){$('#proof-keep',section).disabled=true;$('#proof-keep',section).textContent='보관됨 · 출력 번호로 채점'}
         on('proof-keep',async()=>{
@@ -227,7 +250,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
             if(!mayLeaveModal())return;
             const active=()=>!daily?.signal.aborted&&dialog.open&&section.isConnected&&readyFile===file;
             const {openSheet}=await import('./worksheet-ui.js');
-            if(active()){await openSheet(button.dataset.gradeSheet,daily?.refresh,undefined,active);if(!section.isConnected)abort()}
+            if(active()){await openSheet(button.dataset.gradeSheet,daily?.refresh||onGraded,undefined,active);if(!section.isConnected)abort()}
             return;
           }
           button.disabled=true;

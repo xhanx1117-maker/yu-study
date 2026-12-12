@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sessionNumbering as numbering,sessionSubjects,formatsFor,nextRound,validNumbering,checkSessionOrder,sheetPosition,keyRows} from '../src/session-format.js';
+import {sessionNumbering as numbering,sessionSubjects,formatsFor,selectedFormat,nextRound,validNumbering,checkSessionOrder,sheetPosition,keyRows} from '../src/session-format.js';
 import {markWorksheet,mergeWorksheets,checkWorksheets} from '../src/worksheet-model.js';
 import {initial,validate} from '../src/model.js';
 import {languageType} from '../src/session-language.js';
@@ -35,13 +35,23 @@ test('subject numbering is explicit, stable for every label, and never inferred 
   assert.equal(copy.refs[25].doc,'new-id');assert.equal(sheetPosition(copy,26).label,'영어 1번');
   assert.equal(sheet.refs[25].doc,'doc1');
 });
-test('administration-only formats use their own subjects and immutable order, even in a smaller project',()=>{
+test('all fifteen subject combinations keep immutable print order and respect smaller projects',()=>{
   const all=formatsFor(sessionSubjects);
-  assert.equal(all.length,4);
+  assert.equal(all.length,15);
+  assert.equal(new Set(all.map(v=>v.numbering)).size,15);
+  assert.deepEqual(all.slice(0,4).map(v=>v.numbering),['admin-law-v1','public-admin-v1','admin-pair-v1','four-subject-v1']);
+  assert.equal(selectedFormat([]),undefined);
+  assert.equal(selectedFormat(['기타','영어']),undefined);
+  for(let mask=1;mask<16;mask++){
+    const selected=sessionSubjects.filter((_,i)=>mask&(1<<i));
+    assert.deepEqual(selectedFormat([...selected].reverse()).subjects,selected);
+    assert.equal(formatsFor(selected).length,2**selected.length-1);
+  }
   assert.deepEqual(formatsFor(['행정법']),[all[0]]);
   assert.deepEqual(formatsFor(['행정학']),[all[1]]);
   assert.deepEqual(formatsFor(['행정학','행정법']),all.slice(0,3));
-  assert.deepEqual(formatsFor(['국어','영어']),[]);
+  assert.equal(formatsFor(['국어','영어']).length,3);
+  assert.deepEqual(formatsFor(['제2외국어']),[]);
   for(const [i,f] of all.entries())for(const per of [10,20,25]){
     const s=archive(),[sheet]=s.worksheets;
     sheet.numbering=f.numbering;
@@ -177,4 +187,16 @@ test('round names increment only for an equal subject set and paper size',()=>{
   assert.equal(nextRound(sample,law.numbering,20),2);
   assert.equal(nextRound(sample,admin.numbering,25),2);
   assert.equal(nextRound(sample,both.numbering,50),1);
+});
+test('a replacement moves one complete group without touching any other slots or reusing filtered papers',()=>{
+  const pool=[...block('first',2),...block('second',2),row('single'),row('old',1,'국가직 9급','2024'),row('used',1,undefined,undefined,{printed:true})];
+  const section=pick(pool,{per:3,editable:true}),before=structuredClone(section.items);
+  const i=section.editor.list().findIndex(g=>g.end!==g.start);
+  assert.ok(i>=0);assert.equal(section.editor.list()[1-i].canReplace,false);
+  assert.equal(section.editor.change(i),true);assert.equal(section.items.length,3);
+  assert.notDeepEqual(before,section.items);assert.equal(section.editor.change(i),false);
+  const group=section.items.filter(r=>r.docId!=='single');
+  assert.equal(group.length,2);assert.equal(group[0].docId,group[1].docId);
+  assert.deepEqual(group.map(r=>r.number),[1,2]);assert.equal(group[0].passageLength,2);
+  assert.equal(section.editor.change(i,true),true);assert.deepEqual(section.items,before);
 });

@@ -1,5 +1,5 @@
-const documentFields=['title','subject','exam','grade','year','type','count','form','tags','favorite','libraryHidden','deleted','lawReview','answerId','answerIds','solutionIds','authority','answerEdition','forms','answerSubjects','combined','classificationLocked','studyStatus'];
-const questionFields=['theme','secondary','status','memo','regions','solution','lawReview'];
+const documentFields=['title','subject','exam','grade','year','type','count','form','tags','favorite','libraryHidden','deleted','lawReview','lawReviewAt','answerId','answerIds','solutionIds','authority','answerEdition','forms','answerSubjects','combined','classificationLocked','studyStatus'];
+const questionFields=['theme','secondary','status','memo','regions','solution','lawReview','lawReviewAt'];
 const groups=[['documents',documentFields],['questions',questionFields]];
 const value=v=>JSON.stringify(v??null);
 const parents=(...revisions)=>[...new Set(revisions.filter(Boolean).flatMap(r=>[...(r.parents||[]),r.revision]))];
@@ -44,7 +44,7 @@ export function mergeEdits(local,remote,kind,label,choices){
     (local.editVersions??={})[k]=stamp;
   }
 }
-const fieldNames={title:'제목',subject:'과목',theme:'테마',secondary:'보조 테마',status:'숙지 상태',memo:'메모',regions:'문항 영역',solution:'해설',favorite:'즐겨찾기',libraryHidden:'자료실 표시',deleted:'휴지통 상태',targetExam:'목표 시험',count:'문항 수'};
+const fieldNames={lawReview:'검토 표시',lawReviewAt:'검토한 날짜',title:'제목',subject:'과목',theme:'테마',secondary:'보조 테마',status:'숙지 상태',memo:'메모',regions:'문항 영역',solution:'해설',favorite:'즐겨찾기',libraryHidden:'자료실 표시',deleted:'휴지통 상태',targetExam:'목표 시험',count:'문항 수'};
 export function mergeBooks(books,incoming){
   const byId=new Map(books.map(b=>[b.id,b]));
   for(const b of incoming){

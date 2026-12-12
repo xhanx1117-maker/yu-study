@@ -51,9 +51,13 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
     rounds.push({a,date,flags});
   }
   let pending;
+  const held=new Set();
   for(const w of s.worksheets||[]){
-    if(w.daily&&w.refs.length&&w.refs.every(r=>within(docs.get(r.doc),r.number))&&
-       (!w.attempts.length||!w.attempts.at(-1).confirmed)&&(!pending||w.created>pending.created))pending=w;
+    if(w.daily&&w.refs.length&&!w.queue?.hidden&&!w.attempts.at(-1)?.confirmed&&
+       w.refs.every(r=>within(docs.get(r.doc),r.number))){
+      for(const r of w.refs)held.add(key(r.doc,r.number));
+      if(!pending||w.created>pending.created)pending=w;
+    }
     for(const a of w.attempts)if(a.confirmed){
       const misses=new Set(a.wrong);
       for(const pos of a.uncertain||[]){
@@ -98,9 +102,11 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
     all.push({doc:row.doc,question:row.question,number:row.question.number,id:row.id,
       kind:'wrong',due,count:row.count,streak});
   }
-  all.sort((a,b)=>(a.due>b.due)-(a.due<b.due)||b.count-a.count||a.id.localeCompare(b.id));
+  // Choose the round before grouping for print. A text key would put #10 before #2.
+  all.sort((a,b)=>(a.due>b.due)-(a.due<b.due)||b.count-a.count||
+    (a.doc.id===b.doc.id?a.number-b.number:a.id.localeCompare(b.id)));
   const due=all.filter(x=>x.due<=today);
-  return {all,due,pending,flags:all.filter(x=>x.kind==='uncertain'),
+  return {all,due,pending,held,flags:all.filter(x=>x.kind==='uncertain'),
     final:all.filter(x=>x.kind==='uncertain'||x.count>1&&!x.streak).sort((a,b)=>b.count-a.count)};
 }
 
@@ -124,4 +130,27 @@ export function shortSet(rows,limit=10){
     if(!found)break;
   }
   return result;
+}
+
+// Sharing one PDF can produce several separately graded rounds. Choose in
+// rotation first, then collate by subject within each round for paper use.
+export function reviewSelection(rows,{subjects,held=new Set(),limit=10,batch=false}){
+  const order=new Map(subjects.map((name,i)=>[name,i]));
+  const rank=row=>order.get(row.doc.subject||'미분류');
+  const matching=rows.filter(r=>rank(r)!==undefined);
+  // Rotate before removing reservations. Building one round at a time must
+  // yield the same next items as printing the entire set in one pass.
+  const free=shortSet(matching,matching.length).filter(r=>!held.has(key(r.doc.id,r.number)));
+  const size=limit>0?limit:free.length;
+  const selected=batch?free:free.slice(0,size),rounds=[];
+  for(let i=0;i<selected.length;i+=size){
+    const round=selected.slice(i,i+size);
+    // Decide which questions are due first. Reorder only within this
+    // round so passages from the same source are easy to read together.
+    const sources=new Map();
+    for(const r of round)if(!sources.has(r.doc.id))sources.set(r.doc.id,sources.size);
+    round.sort((a,b)=>rank(a)-rank(b)||sources.get(a.doc.id)-sources.get(b.doc.id)||a.number-b.number);
+    rounds.push(round);
+  }
+  return {matching:matching.length,held:matching.length-free.length,remaining:free.length-selected.length,rounds,items:rounds.flat()};
 }

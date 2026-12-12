@@ -126,3 +126,16 @@ test('original paper doubts keep a topic open even with a perfect score, until a
   s.sessions.push({id:'retry',doc:'law',grading:{...g,details:{},updated:'2025-01-03T00:00:00Z'}});
   assert.equal(report(s).plan.recovered,1);assert.equal(topic().level,'stable');
 });
+test('subject time corrections never change the attempt date, mistake records or grading denominator',()=>{
+  const {s,sheet}=setup();
+  delete sheet.daily;sheet.numbering='admin-law-v1';
+  sheet.refs=Array.from({length:10},(_,i)=>({doc:'law',number:i+1}));
+  const attempt=markWorksheet(s,sheet.id,'new','',[4],true,[2],{행정법:12}),revision=attempt.revision;
+  const before=structuredClone({...s,worksheets:undefined}),at=attempt.confirmedAt;
+  markWorksheet(s,sheet.id,'new',revision,[4],true,[2],{행정법:15});
+  assert.notEqual(attempt.revision,revision);assert.equal(attempt.minutes.행정법,15);assert.equal(attempt.confirmedAt,at);
+  assert.deepEqual({...s,worksheets:undefined},before);validate(s);
+  for(const invalid of [{영어:15},{행정법:3.4},{행정법:-1},{행정법:0},{행정법:1000},null]){
+    assert.throws(()=>markWorksheet(s,sheet.id,'new',attempt.revision,[4],true,[2],invalid));
+  }
+});

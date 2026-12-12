@@ -24,11 +24,11 @@ export async function sessionKey(sheet,title,entries){
   line(72,1,.16);
   let end=0;
   for(const [i,subject] of subjects.entries()){
-    const top=large?96+i*333:84+i*172;
+    const top=large?96+i*333:subjects.length===3?92+i*222:84+i*172;
     await text(subject,left,top,large?14:12,true,80);
     await text('1~'+per+'번',left+64,top+2,large?11:9,false,80);
     if(large)await text('정답 ______ / '+per+'      점수 ______ / 100',left+width-174,top+2,10,false,174);
-    const rowHeight=large?(subjects.length===1?74:49):per===25?25:per===20?29:40;
+    const rowHeight=large?(subjects.length===1?74:49):subjects.length===3?(per===25?34:per===20?41:61):per===25?25:per===20?29:40;
     const first=top+(large?34:25);
     for(let n=0;n<per;n++){
       const row=rows[i*per+n],x=left+col*(n%5),y=first+Math.floor(n/5)*rowHeight;

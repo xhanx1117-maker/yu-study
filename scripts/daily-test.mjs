@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {chromium,webkit} from 'playwright';
 import {testServer} from './test-server.mjs';
 import {fixture} from './workbook-fixture.mjs';
@@ -65,10 +67,22 @@ try{
   assert.equal(await page.locator('#pdfsave').isVisible(),false);
   await page.locator('#make-proof').click();
   assert.equal(await page.locator('#pdfpreview').getAttribute('href'),fileUrl);
+  // Check the app's exact filename before Linux WebKit normalizes spaces.
+  await page.evaluate(()=>{
+    const click=HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click=function(){
+      HTMLAnchorElement.prototype.click=click;
+      window.requestedName=this.download;
+      return click.call(this);
+    };
+  });
   const downloading=page.waitForEvent('download');await page.locator('#pdfsave').click();
-  assert.equal((await downloading).suggestedFilename(),'헷갈린 정답.pdf');
+  const pdf=await downloading,name='헷갈린 정답.pdf',suggested=pdf.suggestedFilename();
+  assert.equal(await page.evaluate(()=>window.requestedName),name);
+  assert.ok(suggested===name||wk&&suggested===name.replaceAll(' ','_'),suggested);
   await page.locator('#proof-keep[data-grade-sheet]').waitFor();
   const before=await current(),sheet=before.worksheets[0];
+  assert.equal(createHash('sha256').update(await readFile(await pdf.path())).digest('hex'),sheet.hash);
   assert.deepEqual(sheet.refs.map(r=>r.doc+'#'+r.number),['law#8']);
   assert.equal(sheet.daily,true);assert.deepEqual(before.events,s.events);assert.deepEqual(before.sessions,s.sessions);
   const overlay=await page.evaluate(()=>history.state);
@@ -99,7 +113,11 @@ try{
   await page.locator('#modal form button').first().click();
   await page.locator('#home-history').click();
   await page.locator('#history-focus summary').first().click();
-  await page.locator('.history-sources button').filter({hasText:'8번'}).waitFor();
+  await page.locator('#history-focus .history-sources button').filter({hasText:'8번'}).waitFor();
+  await page.locator('#history-retests summary').first().click();
+  await page.locator('#history-retests details details summary').first().click();
+  assert.match(await page.locator('#history-retests summary').first().innerText(),/△에서 확실한 정답 1문항/);
+  await page.locator('[data-retest]').filter({hasText:'8번'}).waitFor();
   const saved=await current();assert.deepEqual(saved.events,s.events);
   assert.equal(saved.worksheets[0].attempts[0].confirmed,true);
   assert.deepEqual(saved.worksheets[0].attempts[0].uncertain,[]);

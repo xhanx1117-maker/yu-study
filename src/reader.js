@@ -130,7 +130,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      if(region)region.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
      else jump(app.querySelector('.reader-header'),$('#jump-grade'));
    });
-   on('print-original',()=>printOriginal(d,blob,lifetime.signal));
+   on('print-original',()=>printOriginal(d,blob,lifetime.signal,undefined,session));
  }
  const lifetime=new AbortController();
  const workspace=app.querySelector('.workspace'),wideButton=$('#reader-wide',app);

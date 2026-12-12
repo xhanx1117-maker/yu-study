@@ -73,3 +73,18 @@ test('confirmed round scores compare the same paper and partial saves never infe
   assert.equal(roundOutcome(round).score,75);
   assert.equal(roundOutcome(round).first,50);
 });
+test('swap prefers the same primary theme and can return to the exact original',()=>{
+  const a=pick([row('first',{themeIds:['A']}),row('second',{themeIds:['C']}),row('third',{themeIds:['A']})],{per:1,editable:true});
+  assert.equal(a.items[0].docId,'first');assert.ok(a.editor.change(0));assert.equal(a.items[0].docId,'third');
+  assert.ok(a.editor.change(0));assert.equal(a.items[0].docId,'second');
+  assert.ok(a.editor.change(0,true));assert.ok(a.editor.change(0,true));assert.equal(a.items[0].docId,'first');
+});
+test('manual currency checks also block alternate copies and leave original answer data intact',()=>{
+  const tagged=(id,lawReview,signature)=>({...row(id,{signature}),doc:{...row(id).doc,lawReview}});
+  const rows=[tagged('a','판례 변경 검토 필요','pair'),tagged('b','','pair'),tagged('c','검토 완료'),tagged('d','')];
+  const before=structuredClone(rows),a=pick(rows);
+  assert.equal(a.available,2);assert.equal(a.held,1);assert.equal(a.checked,1);
+  assert.equal(pick(rows,{policy:'all'}).available,3);
+  assert.deepEqual(pick(rows,{policy:'checked'}).items.map(r=>r.docId),['c']);
+  assert.deepEqual(rows,before);
+});

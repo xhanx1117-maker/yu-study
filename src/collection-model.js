@@ -1,3 +1,4 @@
+import {policySubject,reviewInfo} from './source-review.js';
 import {isPsatVerbal} from './psat-scope.js';
 import {identity,conflict,labeledExamYears} from './exam-identity.js';
 import {themes} from './model.js';
@@ -97,11 +98,16 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
     for(let number=1;number<=count;number++){
       const q=official.get(number),officialId=p&&p.id+'-Q'+number,tag=topics.get(officialId);
       const themeIds=new Set(),ids=officialId?[officialId]:[];
+      let sourceReview;
       let chosen,chosenQ,chosenRecord,problem,best=-1,text='',review=false;
       for(const d of members){
         if(number>d.count)continue;
         const id=d.id+'#'+number,local=questions.get(id),record=regionRecord(stored.get(d.id),local||{number});
         ids.push(id);
+        if(session&&policySubject(subject)){
+          const check=reviewInfo(local,d);
+          if(!sourceReview||check.blocked||check.checked&&!sourceReview.blocked)sourceReview=check;
+        }
         if(local?.classificationNeedsReview)review=true;
         else for(const t of [local?.theme,...(local?.secondary||[])])if(knownThemes.has(t))themeIds.add(t);else if(t)review=true;
         const body=local?.text||record.text||stored.get(d.id).detected[number]?.text||'';
@@ -119,7 +125,7 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
       const row={id:officialId||(first.id+'#'+number),paper:p,doc:chosen,number,subject,exam:meta.exam||'',title:meta.title,
         form:meta.form||first?.form||first?.forms?.join('·')||'',round:meta.round||first?.round||first?.schedule||'',years:sourceYears,
         bank:Boolean(p),library:Boolean(chosen),mockEligible:chosen?scopeByOriginal.get(chosen.id):bankScope,text:body,excerpt:q?.parts[1]||text,searchText:localText&&!plain.includes(localText)?plain+' '+localText:plain,
-        ...(session&&crop?{examRegions:chosenRecord.regions}:{}),
+        ...(sourceReview?{sourceReview}:{}),...(session&&crop?{examRegions:chosenRecord.regions}:{}),
         sourceIds:ids,themeIds:[...themeIds],concept:tag?.concept||'',detail:q,signature,
         ready:!localPdf&&!bankPdf?'missing':crop?'ready':'region',
         cropMessage:localPdf?(problem||(chosenRecord?.reviewed===false?'자동 인식 · 미리보기로 확인':'')):'',
