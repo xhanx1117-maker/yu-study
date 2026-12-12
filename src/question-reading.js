@@ -1,6 +1,5 @@
 import {esc} from './ui.js';
 import {displayedAnswer,explanationView,answerWarnings,studyText,answerHeading} from './explanation-presentation.js';
-import {sourceHtml} from './question-markup.js';
 import {splitLocalChoices} from './library-question-search.js';
 
 // Only treat an entire set of short, explicit combinations as combinations.
@@ -13,13 +12,12 @@ function hasCombinations(choices){
     combinations.some(value=>(value.match(term)||[]).length>1);
 }
 
-function renderNote(note,choices,combined){
+function renderNote(note,combined){
   const v=explanationView(note);
   const rows=v.options.map(o=>{
-    const source=choices[o.number-1]||note.originalChoices?.[o.number-1];
     const verdict=o.ox==='O'?'옳은 진술':o.ox==='X'?'틀린 진술':o.ox;
     return '<li><div class="option-verdict"><span>'+esc(o.number)+'.</span><b data-verdict="'+esc(o.ox)+'" aria-label="'+esc(verdict)+'">'+esc(o.ox)+'</b></div>'+
-      '<div class="option-content">'+(source?'<div class="option-source">'+sourceHtml(source)+'</div>':'')+(o.reason?'<p>'+esc(o.reason)+'</p>':'')+'</div></li>';
+      '<div class="option-content"><p>'+esc(o.reason||'해설 미등록')+'</p></div></li>';
   });
   const options=rows.length?'<details open class="reading-options"><summary>선지별 해설</summary>'+
     (combined?'<p class="reading-combination">O/X는 각 선택지 조합에 대한 판단입니다.</p>':'')+
@@ -49,7 +47,7 @@ export function readingHtml(question, notes, emptyState, {original=true,original
     (combinations.length?'<span class="reading-final-combination">'+combinations.map(esc).join(' / ')+'</span>':'')+'</div>'+
     (evidence?'<p class="sub" data-original-warning>원문 확인 · '+esc(studyText(evidence.warning))+'</p>':'')+
     answerWarnings(question,notes,{screen:true}).map(text=>'<p class="sub reading-warning">'+esc(text)+'</p>').join('')+
-    (notes.length?notes.map(n=>renderNote(n,choices,combined)).join(''):'<p class="sub">'+esc(emptyState)+'</p>');
+    (notes.length?notes.map(n=>renderNote(n,combined)).join(''):'<p class="sub">'+esc(emptyState)+'</p>');
 }
 
 export async function paintReadingOriginal(root,notes){

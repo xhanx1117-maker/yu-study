@@ -68,7 +68,7 @@ try{
         assert.deepEqual(await page.locator('.option-verdict b').allTextContents(),['O','X','X','X']);
         const note=page.locator('.reading-note');
         assert.deepEqual(await note.evaluate(el=>[getComputedStyle(el.querySelector('h3')).fontSize,getComputedStyle(el.querySelector('p')).fontSize,getComputedStyle(el.querySelector('.source-line')).fontSize]),['17px','16px','13px']);
-        assert.deepEqual(await note.locator('.option-source').allTextContents(),questions[1].parts.slice(3).filter(Boolean));
+        assert.equal(await note.locator('.option-source').count(),0);
         const starts=await note.locator('.option-content').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().x));
         assert.ok(Math.max(...starts)-Math.min(...starts)<1);
         const appearance=await note.evaluate(el=>{
@@ -149,12 +149,12 @@ try{
     await original.locator('summary').click();await original.locator('.question-read').waitFor();
     await original.locator('summary').click();await original.locator('.question-read').waitFor({state:'hidden'});
     assert.equal(await active.locator('.reading-answer').isVisible(),true);
-    const optionType=await active.locator('.option-content').first().evaluate(el=>{
-      const choice=getComputedStyle(el.querySelector('.option-source')),reason=getComputedStyle(el.querySelector('p'));
-      return [choice.fontSize,reason.fontSize,choice.fontWeight,reason.fontWeight,choice.color!==reason.color];
+    assert.equal(await active.locator('.option-source').count(),0);
+    const optionType=await active.locator('.option-content p').first().evaluate(el=>{
+      const reason=getComputedStyle(el);return [reason.fontSize,reason.fontWeight];
     });
-    assert.ok(optionType.slice(0,2).every(size=>Math.abs(parseFloat(size)-40/3)<.02));
-    assert.deepEqual(optionType.slice(2),['400','500',true]);
+    assert.ok(Math.abs(parseFloat(optionType[0])-40/3)<.02);
+    assert.equal(optionType[1],'500');
     await shot('explanations');
     if(width===820&&scheme==='dark'){
       await page.evaluate(()=>{

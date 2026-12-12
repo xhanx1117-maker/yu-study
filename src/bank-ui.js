@@ -1,6 +1,7 @@
 import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
 import {sourceHtml} from './question-markup.js';
 import {publishedReading} from './published-reading.js';
+import {resourceIndex} from './study-resources.js';
 import {resourcesFor} from './resource-store.js';
 import {materialIndex} from './materials.js';
 import {$,esc,guard,modal,notice} from './ui.js';
@@ -91,7 +92,8 @@ export async function showPaper(p,openReader,initialNumber) {
 
 export function mountBank(app,archive,{openReader,refresh,back}) {
   let run=0,limit=32;
-  const papers=[...(archive.officialPapers||[])].sort((a,b)=>b.year.localeCompare(a.year)||a.title.localeCompare(b.title,'ko')||a.form.localeCompare(b.form));
+  const index=resourceIndex(archive);
+  const papers=(archive.officialPapers||[]).filter(p=>!index.trashedPapers.has(p.id)||index.members.has(p.id)).sort((a,b)=>b.year.localeCompare(a.year)||a.title.localeCompare(b.title,'ko')||a.form.localeCompare(b.form));
   app.innerHTML='<div class="toolbar"><h1>공식 문제은행</h1><button id="bank-back">‹ 뒤로</button></div>'+
     '<div class="row bank-tools"><label class="btn primary file-picker"><span>문제은행 ZIP 가져오기</span><input type="file" id="bank-file" accept=".zip" aria-label="문제은행 ZIP 가져오기"></label>'+
     '<span role="status" id="bank-progress"></span></div>'+

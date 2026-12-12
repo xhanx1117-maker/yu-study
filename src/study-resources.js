@@ -1,4 +1,5 @@
 import {identity,conflict,compact,subjectName,exactLocalPaperKey,booklet,publishedExtraSitting} from './exam-identity.js';
+import {cardMap} from './library-cards.js';
 import {materialKind} from './materials.js';
 import {printedEdition,agreesWithPrintedEdition} from './verified-editions.js';
 import {isNoticeEntry,matchesNoticeOriginal} from './official-notice.js';
@@ -67,7 +68,7 @@ export function resourceIndex(s,proofs=new Set()){
   const bank=s.officialPapers||[],byPaper=new Map(bank.map(p=>[p.id,p]));
   const byHash=new Map(),byScope=new Map(),dims=new Map(),local=new Map(),members=new Map(),holds=new Map();
   const trashedPapers=new Set(),paperDocs=s.documents.filter(d=>materialKind(d)==='문제지');
-  const equivalentCopies=[];
+  const equivalentCopies=[],deletedLinks=new Map();
   const activePapers=new Map(paperDocs.filter(d=>!d.deleted).map(d=>[d.id,d]));
   // Unattempted PDF questions have the same stable ID as a graded question
   // but do not have a question record until the user records a result.
@@ -129,7 +130,7 @@ export function resourceIndex(s,proofs=new Set()){
     const best=matches.filter(x=>x.weight===highest);
     if(best.length===1){
       const {p,reason}=best[0];
-      if(d.deleted){trashedPapers.add(p.id);continue}
+      if(d.deleted){trashedPapers.add(p.id);deletedLinks.set(d.id,p.id);continue}
       local.set(d.id,{p,reason});append(members,p.id,d);
     }else if(!d.deleted&&(best.length||review.length||sameHash.length)){
       holds.set(d.id,{reason:best.length>1?'여러 공식 책형이 같은 조건에 해당':review.length?'책형 또는 문항·선지 순서 확인 필요':'같은 PDF의 시험·책형 정보 불일치',candidates:best.length?best.map(x=>x.p):review.length?review:sameHash});
@@ -197,13 +198,21 @@ export function resourceIndex(s,proofs=new Set()){
   for(const [id,table] of rawNotes)for(const slot of table.values()){
     if([...slot.values()].some(note=>String(note.answer||'').trim())){noteKeys.add(id);break}
   }
-  const virtual=bank.filter(p=>!isNoticeEntry(p)&&!members.has(p.id)&&!trashedPapers.has(p.id)).map(p=>({...p,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true}));
+  const cards=cardMap(s),virtual=[],virtualTrash=[];
+  for(const p of bank){
+    if(isNoticeEntry(p)||members.has(p.id)||trashedPapers.has(p.id))continue;
+    const card=cards.get(p.id);
+    if(card?.deleted||card?.excluded)trashedPapers.add(p.id);
+    if(card?.excluded)continue;
+    const d={...p,...card,id:p.id,hash:p.pdfHash,type:'기출문제지',bankOnly:true,officialPaperId:p.id,countKnown:true};
+    (card?.deleted?virtualTrash:virtual).push(d);
+  }
   const aliases=new Map();
   for(const [id,list] of members){
     const preferred=list.find(d=>d.officialPaperId===id)||list[0];
     for(const d of list)if(d!==preferred)aliases.set(d.id,preferred.id);
   }
-  return {byPaper,local,members,holds,virtual,aliases,trashedPapers,exactCopies,localSlotFor,
+  return {byPaper,local,members,holds,virtual,virtualTrash,deletedLinks,aliases,trashedPapers,exactCopies,localSlotFor,
     originalsFor:d=>members.get(local.get(d.id)?.p.id||d.id)||exactGroups.get(localOwner(d.id))||[d],
     papersForFile:hash=>byHash.get(hash)||[],
     paperFor:d=>d&&(local.get(d.id)?.p||(d.bankOnly?byPaper.get(d.id):undefined)),

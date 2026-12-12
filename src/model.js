@@ -1,4 +1,5 @@
 import {recordAdded,recordWithdrawn} from './study-events.js';
+import {checkLibraryCards} from './library-cards.js';
 import {checkCatalog} from './official-model.js';
 import {validateCollections} from './collection-archive.js';
 import {checkWorksheets} from './worksheet-model.js';
@@ -54,6 +55,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
   if(s.verifiedBookletPairs!==undefined)checkBookletPairs(s.verifiedBookletPairs);
  if(s.personalRetirements!==undefined)checkRetirements(s.personalRetirements);
  if(s.officialPapers!==undefined)checkCatalog(s.officialPapers);
+ if(s.libraryCards!==undefined)checkLibraryCards(s.libraryCards);
  if(s.studyNotes!==undefined)checkNotes(s.studyNotes);
  if(s.bankTags!==undefined)validateTags(s);
  if(s.outputLog!==undefined)validateOutputs(s.outputLog);

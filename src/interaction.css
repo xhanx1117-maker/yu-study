@@ -235,9 +235,16 @@
 .option-verdict b{text-align:center;font-weight:650;color:var(--muted)}
 .option-verdict [data-verdict="O"]{color:var(--verdict-yes)}
 .option-verdict [data-verdict="X"]{color:var(--verdict-no)}
+.cleanup-group{display:grid;grid-template-columns:2.5rem minmax(0,1fr);align-items:start;border-bottom:1px solid var(--rule)}
+.cleanup-group>input{margin:.83rem auto;inline-size:1.15rem;block-size:1.15rem}
+.cleanup-group details{min-width:0;border:0;margin:0;padding:0;background:transparent}
+.cleanup-group summary,.cleanup-group label{min-height:var(--hit);display:flex;align-items:center;gap:.55rem}
+.cleanup-group label{flex-direction:row;font-size:.9rem;overflow-wrap:anywhere;border-top:1px solid var(--rule)}
+.cleanup-group label input{flex:none;inline-size:1.05rem;block-size:1.05rem}
+.cleanup-actions{position:sticky;bottom:0;background:var(--surface,var(--bg));padding-block:.55rem;z-index:1}
+.cleanup-actions strong{margin-inline-end:auto;font-variant-numeric:tabular-nums}
 .option-content{min-width:0;overflow-wrap:anywhere}
 .explanation-note .option-content p{font-size:inherit;line-height:inherit}
-.option-source{font-weight:550;margin-bottom:.12rem}
 .explanation-note .source-line,.reading-law p{margin-bottom:.4rem;white-space:pre-wrap}
 .reading-block>.source-line{margin-block:.3rem 0}
 .reading-answer[data-key-grade=other] .correct-number{background:transparent;color:var(--muted);border:1px solid var(--rule)}
@@ -262,14 +269,10 @@
   .explanation-note{--choice-rule:var(--rule);--section-rule:var(--edge)}
   .reading-options li{padding:.5rem 0;font-size:var(--reading-body);line-height:1.65}
   .resource-question .explanation-note{
-    --reading-body:11pt;--reading-title:12pt;--reading-choice:10pt;--reading-option-reason:10pt;
+    --reading-body:11pt;--reading-title:12pt;--reading-option-reason:10pt;
     inline-size:min(100%,42rem);margin-inline:auto;line-height:1.58
   }
   .resource-question .explanation-note .reading-options li{padding:.45rem 0;line-height:1.58}
-  .resource-question .explanation-note .option-source{
-    font-size:var(--reading-choice);font-weight:400;line-height:1.55;margin-block-end:.25rem;
-    color:var(--muted);color:color-mix(in srgb,var(--ink) 62%,var(--muted))
-  }
   .resource-question .explanation-note .option-content>p{font-size:var(--reading-option-reason);font-weight:500}
   .settings-header{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem 1rem}
   .settings-header h1,.settings-header p{margin:0}
