@@ -232,7 +232,9 @@ try{
   for(const [width,height] of [[390,844],[834,1194]]){
     await page.setViewportSize({width,height});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    for(const selector of ['[data-lib-year="2026"]','#exam'])assert.ok((await page.locator(selector).boundingBox()).height>=44);
+    assert.ok((await page.locator('#exam').boundingBox()).height>=44);
+    const yearButton=await page.locator('[data-lib-year="2026"]').boundingBox();
+    assert.ok(yearButton.width>=44&&yearButton.height>=40&&yearButton.height<44);
     const year=await page.locator('.library-years').boundingBox(),list=await filtered.boundingBox();
     assert.ok(year.x+year.width<=list.x,'year choices must sit left of the cards');
     if(process.env.YU_UX_CAPTURE)await page.screenshot({path:process.env.YU_UX_CAPTURE+'-'+width+'.png',fullPage:true});
@@ -259,6 +261,10 @@ try{
   await page.getByRole('button',{name:'홈',exact:true}).click();
   await page.getByRole('heading',{name:'학습 서재',exact:true}).waitFor();
   assert.equal(await page.locator('[data-owner="'+file.id+'"] strong').textContent(),'2026 지방직 9급 행정학');
+  const recent=page.locator('[data-owner="'+file.id+'"]');
+  const stamp=await recent.locator('time').textContent();
+  assert.match(stamp,/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+  assert.equal(await recent.textContent(),'2026 지방직 9급 행정학'+stamp);
   console.log(engine+': visible filters, result count/reset, byte-identical PDF download and compact recent title verified');
   assert.deepEqual(external,[]);
   assert.deepEqual(errors,[]);

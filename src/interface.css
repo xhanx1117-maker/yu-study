@@ -66,7 +66,17 @@
   .home-actions button,.home-actions button:first-child{padding:8px 2px;min-width:0;gap:5px;min-height:55px;flex-direction:column;font-size:13px;color:var(--ink);border:0;background:transparent}
   .home-actions svg{color:var(--accent)}
   .subject-shelf{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(7.5rem,100%),1fr));gap:6px}
-  .subject-shelf button{justify-content:flex-start;min-height:44px;padding:8px 14px;font-weight:600}
+  .subject-shelf button{justify-content:center;align-items:center;text-align:center;min-height:44px;padding:8px 14px;font-weight:600}
+  .recent-pdf{
+    display:flex;width:100%;align-items:baseline;justify-content:space-between;gap:12px;
+    padding:10px 0;border:0;border-bottom:1px solid var(--edge);border-radius:0;
+    background:transparent;text-align:left;line-height:1.5;
+  }
+  .recent-pdf strong{font-size:.875rem;font-weight:550;overflow-wrap:anywhere;color:light-dark(var(--ink),#fff)}
+  .recent-pdf time{flex:none;font-size:var(--type-meta);font-weight:400;color:var(--muted);color:light-dark(var(--muted),#bdbbc2)}
+  @media(max-width:450px){
+    .recent-pdf{flex-direction:column;align-items:flex-start;gap:2px;padding:7px 0}
+  }
   .grid{gap:7px}.card{min-height:62px;justify-content:center;gap:1px;background:var(--surface);border:1px solid var(--edge)}
   .card strong{font-size:var(--type-body);font-weight:var(--weight-heading)}.card small{font-size:12px}.empty{color:var(--muted);padding:17px 12px;border:1px dashed var(--edge);border-radius:10px}
   #library-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-items:start;gap:10px;margin-top:14px}

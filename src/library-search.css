@@ -93,7 +93,7 @@
     margin:0; isolation:isolate;
   }
   .library-years::before {
-    content:""; position:absolute; inset:0 6px; z-index:-1; pointer-events:none;
+    content:""; position:absolute; inset:0 7px; z-index:-1; pointer-events:none;
     border:1px solid var(--edge); border-radius:999px; background:var(--surface);
   }
   .library-year-scroll {
@@ -102,8 +102,8 @@
   }
   .library-year-scroll::-webkit-scrollbar { display:none }
   .library-years button {
-    position:relative; flex:none; align-self:stretch; justify-content:center; width:44px; min-width:44px; min-height:44px;
-    border:0; padding:0; margin:0; border-radius:0; background:transparent; color:var(--muted);
+    position:relative; flex:none; align-self:stretch; justify-content:center; width:44px; min-width:44px; min-height:40px;
+    border:0; padding:0; margin:0; border-radius:0; background:transparent; color:var(--ink);
     font-family:inherit; font-size:.72rem; font-weight:540; line-height:1.22; font-variant-numeric:tabular-nums;
   }
   .library-years button span { display:grid; place-items:center; width:25px; min-height:21px; padding:2px 0; border-radius:999px }
@@ -123,7 +123,7 @@
   }
   .year-dragging .year-drag-label { display:block; left:100%; margin-left:3px; padding:4px 8px; white-space:nowrap;
     border-radius:8px; background:var(--surface); border:1px solid var(--edge); color:var(--text); font-size:.8rem }
-  .library-years.year-dragging button[aria-pressed=true] span { color:var(--muted); background:transparent }
+  .library-years.year-dragging button[aria-pressed=true] span { color:var(--ink); background:transparent }
   .library-years.year-dragging button.year-preview span { color:var(--on); font-weight:700 }
   @media (prefers-reduced-motion:reduce) {
     .library-years.year-dragging::after,.library-years.year-dragging .year-drag-label { transition:none }

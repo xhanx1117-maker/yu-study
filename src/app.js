@@ -245,9 +245,20 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  if(name==='홈')app.querySelectorAll('[data-doc]').forEach(b=>b.onclick=guard(()=>openReader(b.dataset.doc,b.dataset.owner)));
  if(name!=='자료실'){app.ondragover=null;app.ondrop=null}
 }
+const recentClock=new Intl.DateTimeFormat('sv-SE',{
+  timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+});
 function recentList(docs,entries){
   if(!entries.length)return empty('최근 열람한 자료가 없습니다.');
-  const byId=new Map(docs.map(d=>[d.id,d]));return entries.map(r=>{const d=byId.get(r.id),p=byId.get(r.anchor)||d,title=paperDisplayTitle(p);return '<button class="item material-title" data-doc="'+esc(d.id)+'" data-owner="'+esc(p.id)+'"><strong>'+esc(title)+'</strong><small>'+esc([...(title===p.title?[p.subject,p.year,p.exam]:[]),p.form&&p.form+'형',materialKind(d),r.time.slice(0,10)].filter(Boolean).join(' · '))+'</small></button>'}).join('');
+  const byId=new Map(docs.map(d=>[d.id,d]));
+  return entries.map(({id,anchor,time})=>{
+    const paper=byId.get(anchor)||byId.get(id);
+    const viewedAt=new Date(time);
+    // Older entries may only have a calendar date.
+    const stamp=time.length>10&&Number.isFinite(+viewedAt)?recentClock.format(viewedAt):time.slice(0,10);
+    return '<button class="recent-pdf" data-doc="'+esc(id)+'" data-owner="'+esc(paper.id)+'">'+
+      '<strong>'+esc(paperDisplayTitle(paper))+'</strong><time>'+esc(stamp)+'</time></button>';
+  }).join('');
 }
 async function runRestore(merge=false){
   const [file]=await pick('.zip');if(!file)return;
