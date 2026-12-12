@@ -51,3 +51,25 @@ export function mountFocus(host,rows,docs,subject,range,counts,open){
     const r=sources[+b.dataset.sourceRow];return open(r.id,null,r.number);
   });
 }
+
+export function mountRetests(host,changes,times,docs,open){
+  const names={correct:'다시 맞힘',again:'반복 오답',clear:'△에서 확실한 정답'};
+  const items=Object.keys(names).filter(k=>changes[k].length);
+  const sources=[];
+  const title=items.map(k=>names[k]+' '+changes[k].length+'문항').join(' · ');
+  const progress=title?'<details class="focus-summary"><summary>'+esc(title)+'</summary>'+
+    '<p>이전 기록과 비교해 이 기간의 마지막 변화를 원문별로 한 번씩 세요. 채점을 마친 회차와 직접 기록한 복습 결과를 반영해요.</p>'+
+    items.map(k=>'<details><summary>'+names[k]+' · '+changes[k].length+'문항</summary><div class="history-sources">'+
+      changes[k].slice(0,10).map(r=>{
+        const i=sources.push(r)-1;
+        return '<button data-retest="'+i+'"><span>'+esc(paperDisplayTitle(docs.get(r.id)))+' <b>'+r.number+'번</b></span><small>'+esc(r.day.slice(5))+'</small></button>';
+      }).join('')+(changes[k].length>10?'<p>최근 10문항을 표시해요.</p>':'')+'</div></details>').join('')+'</details>':'';
+  host.innerHTML=progress+(times.length?'<details class="focus-summary"><summary>실전 풀이 시간 · 과목당 25문항</summary>'+
+    times.map(t=>'<p><strong>'+esc(t.name)+'</strong> · '+(t.previous?'직전 '+t.previous+'분 → ':'')+'최근 '+t.latest+'분'+
+      (t.count>1?' · '+t.count+'회 평균 '+t.mean+'분':'')+'</p>').join('')+
+    '<p>직접 시간을 기록하고 채점을 마친 회차만 비교해요.</p></details>':'');
+  host.onclick=guard(e=>{
+    const button=e.target.closest('[data-retest]');if(!button)return;
+    const r=sources[+button.dataset.retest];return open(r.id,null,r.number);
+  });
+}

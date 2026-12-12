@@ -13,10 +13,18 @@ export const sessionFormats=Object.freeze([
   format('admin-law-v1',['행정법']),
   format('public-admin-v1',['행정학']),
   format('admin-pair-v1',['행정법','행정학']),
-  format(sessionNumbering,sessionSubjects,'네 과목')
+  format(sessionNumbering,sessionSubjects,'네 과목'),
+  // Bits have a permanent meaning: Korean, English, law, administration.
+  // Keep all four published v0.23 identifiers above, including the pair.
+  ...[1,2,3,5,6,7,9,10,11,13,14].map(mask=>
+    format('subjects-'+mask+'-v1',sessionSubjects.filter((_,i)=>mask&(1<<i))))
 ]);
 export function formatsFor(subjects){
   return sessionFormats.filter(f=>f.subjects.every(subject=>subjects.includes(subject)));
+}
+export function selectedFormat(subjects){
+  const wanted=new Set(subjects);
+  return sessionFormats.find(f=>f.subjects.length===wanted.size&&f.subjects.every(s=>wanted.has(s)));
 }
 function byNumbering(numbering){
   return sessionFormats.find(format=>format.numbering===numbering);
@@ -70,4 +78,22 @@ export function keyRows(sheet,entries){
     const digit=String(entry.digit||'').trim().normalize('NFKC');
     return {...position,answer:/^[1-5]$/u.test(digit)?digit:'*',entry};
   });
+}
+
+export function validMinutes(numbering,minutes){
+  if(minutes===undefined)return true;
+  const format=byNumbering(numbering);
+  return Boolean(format&&minutes&&typeof minutes==='object'&&!Array.isArray(minutes)&&
+    Object.entries(minutes).every(([name,n])=>format.subjects.includes(name)&&Number.isInteger(n)&&n>0&&n<=999));
+}
+
+export function gradeCheck(sheet,wrong,flags,minutes){
+  const format=byNumbering(sheet.numbering);
+  if(!format)return '';
+  const counts=new Map(format.subjects.map(s=>[s,{missed:0,doubts:0}]));
+  for(const n of wrong)counts.get(sheetPosition(sheet,n).subject).missed++;
+  for(const n of flags)counts.get(sheetPosition(sheet,n).subject).doubts++;
+  const per=sheet.refs.length/counts.size;
+  return [...counts].map(([name,c])=>name+' · '+(!c.missed&&!c.doubts?'표시 없음 → '+per+'문항 모두 정답 처리':
+    '오답 '+c.missed+'개 · △ '+c.doubts+'개')+(minutes[name]?' · '+minutes[name]+'분':'')).join('\n')+'\n\n';
 }

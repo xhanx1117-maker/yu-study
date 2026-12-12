@@ -96,3 +96,12 @@ test('worksheet drafts follow serials across reload, cancellation and explicit s
   assert.deepEqual(sheet,original);
   assert.throws(()=>worksheetDraft(sheet,'missing',next));
 });
+test('time-only edits survive reload, a cleared time stays empty, and other revisions stay clean',()=>{
+  const sheet={id:'abc',hash:'key',numbering:'admin-law-v1',refs:Array(25),attempts:[{id:'a',revision:'x',minutes:{행정법:21}}]};
+  const store=memory(),cache=gradeDrafts(store,'p');
+  const edit=worksheetDraft(sheet,'a',cache);
+  delete edit.minutes.행정법;assert.ok(edit.dirty());edit.remember();cache.flushPending();
+  const restored=worksheetDraft(sheet,undefined,gradeDrafts(store,'p'));assert.deepEqual(restored.minutes,{});
+  assert.ok(restored.dirty());restored.saved();assert.equal(restored.dirty(),false);
+  assert.deepEqual(sheet.attempts[0].minutes,{행정법:21});
+});

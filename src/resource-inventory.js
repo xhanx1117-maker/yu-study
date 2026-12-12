@@ -1,3 +1,4 @@
+import {practiceQuestion} from './practice-paper.js';
 import {bankQuestions} from './official-bank.js';
 import {linkedCardGroup} from './library-card.js';
 import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
@@ -37,7 +38,7 @@ export async function deviceInventory(s,docs,index,materials,{active,progress}){
     for(let n=1;n<=total;n++){
       const choices=byNumber.get(n),bankRow=rows.get(n);
       const slot=[...(notes.get(n)?.values()||[])];
-      const a=questionAnswer(bankRow,linked.get(n),choices,d.generatedItem,slot);
+      const a=questionAnswer(bankRow,linked.get(n),choices,practiceQuestion(d,n),slot);
       if(a?.answer)answer.push(n);
       if(/검토|가답안|사이트 수록|사용자|제시 답/.test(a.status||''))review.push(n);
       if(slot.some(note=>note.body?.trim()))readable.push(n);

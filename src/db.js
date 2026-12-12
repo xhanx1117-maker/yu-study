@@ -54,6 +54,8 @@ export function change(fn,files=[],replace=false){
     read(meta.get('archive'),raw=>{
       const s=raw||initial(),before=captureEdits(s),v=fn(s)||s;
       if(!replace)markEdits(v,before);
+      for(const d of v.documents)if(d.practicePaper&&(d.subject!==d.practicePaper.subject||d.count!==25||d.type!=='모의고사'||d.officialPaperId))
+        throw Error('창작 모의고사의 과목·문항 수·자료 유형은 바꿀 수 없습니다.');
       if(replace){validate(v);blobs.clear()}
       for(const [key,file] of files)blobs.put(file,key);
       if(flushStudy(studyLog,s,read))meta.put(crypto.randomUUID(),revisionKey);

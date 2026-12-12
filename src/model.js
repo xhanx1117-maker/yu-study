@@ -1,3 +1,4 @@
+import {validatePractice,paperKey} from './practice-paper.js';
 import {recordAdded,recordWithdrawn} from './study-events.js';
 import {checkLibraryCards} from './library-cards.js';
 import {checkCatalog} from './official-model.js';
@@ -69,6 +70,13 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
  const doc=id=>docs.get(id),q=id=>qs.get(id);
  if(s.worksheets!==undefined)checkWorksheets(s.worksheets,docs);
  validateCollections(s);
+ const personal=new Set();
+ for(const d of s.documents)if(d.practicePaper!==undefined){
+   const p=validatePractice(d.practicePaper),key=paperKey(p);
+   if(d.id!=='practice-'+d.hash||d.subject!==p.subject||d.type!=='모의고사'||d.count!==25||d.officialPaperId||
+      !/^[a-f0-9]{64}$/.test(d.practiceHash)||personal.has(key))throw Error('창작 모의고사 원본과 회차 연결을 확인하세요.');
+   personal.add(key);
+ }
  for(const d of s.documents)if(!/^[a-f0-9]{64}$/.test(d.hash)||!Number.isInteger(d.count)||d.count<1||d.count>300)throw Error('자료 정보 오류');
  for(const a of s.sessions)if(!doc(a.doc))throw Error('풀이 회차 오류');
  for(const x of s.questions){if(!doc(x.doc)||!Array.isArray(x.regions)||!Array.isArray(x.secondary)||[x.theme,...x.secondary].filter(Boolean).some(id=>!ts.has(id)))throw Error('문항 연결 오류');

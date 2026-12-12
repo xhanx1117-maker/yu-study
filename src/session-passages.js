@@ -60,6 +60,25 @@ export function passageBlocks(rows){
   return blocks;
 }
 
+// Review sheets may intentionally contain just one member of a set. A
+// separate run prints its own copy, even if an earlier run used that text.
+export function reviewPassages(rows,knownShared){
+  const starts=new Map(),groups=new Map(),labels=new Map();
+  for(const [i,row] of rows.entries()){
+    const keys=new Set(row.question.regions.map(r=>regionKey(row.doc.hash,r)).filter(k=>knownShared.has(k)));
+    if(!keys.size)continue;
+    const tag=JSON.stringify([row.doc.id,...[...keys].sort()]);
+    const previous=groups.get(tag);
+    const first=previous?.last===i-1?previous.first:i;
+    groups.set(tag,{first,last:i});starts.set(i,first);
+    if(first!==i){
+      labels.set(first,'문항 '+(first+1)+'~'+(i+1)+' 공통 지문');
+      labels.set(i,'문항 '+(first+1)+'의 지문 참조');
+    }
+  }
+  return {starts,labels};
+}
+
 // Validate again after PDF detection and any crop repairs. Never print a
 // passage once and leave one of its questions several pages away.
 export function sessionPassageLabels(rows,position,knownShared){

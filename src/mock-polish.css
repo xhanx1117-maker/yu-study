@@ -10,15 +10,46 @@
   @container (max-width:310px){.sheet-sections .sheet-marks button{font-size:min(var(--type-control),5cqi)}}
   #sheet-checked {font-size:var(--type-control);color:var(--accent);margin-right:auto}
   .collection-modes.round-modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:4px}
-  .exam-choice{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:16px 0 10px}
-  .exam-choice button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:66px;
-    padding:6px 2px;font-size:var(--type-control);border-radius:12px;background:var(--soft);white-space:normal;word-break:keep-all}
-  .exam-choice b{font-weight:600}
-  .exam-choice small{font-size:var(--type-meta);color:var(--muted);font-variant-numeric:tabular-nums}
-  .exam-choice button[aria-pressed=true]{background:var(--wash);border-color:var(--accent);color:var(--accent)}
-  .exam-choice button[aria-pressed=true] small{color:inherit}
-  .exam-choice button[aria-pressed=true] b{font-weight:700}
-  .exam-choice button[aria-pressed=true] b::before{content:"✓";margin-right:.38em;font-weight:700}
+  .subject-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(7em,100%),1fr));gap:7px;min-width:0}
+  .subject-picker[data-size="4"]{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .subject-picker button{
+    position:relative;display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;
+    padding:6px 4px;border-radius:12px;background:var(--soft);color:var(--ink);border:1px solid var(--rule);
+    font-size:var(--type-control);line-height:1.36;word-break:keep-all;white-space:normal;overflow-wrap:anywhere
+  }
+  .subject-picker button b{font-weight:590;letter-spacing:-.02em}
+  .subject-picker button i{
+    display:grid;place-items:center;width:16px;height:16px;box-sizing:border-box;border-radius:5px;flex:none;
+    border:1.4px solid color-mix(in srgb,var(--muted) 62%,transparent);background:var(--surface)
+  }
+  .subject-picker i::before{content:"";box-sizing:content-box;height:7px;width:4px;border:solid var(--on);border-width:0 1.9px 1.9px 0;
+    transform:translateY(-1px) rotate(45deg) scale(.72);opacity:0}
+  .subject-picker button[aria-pressed=true]{background:var(--wash);border-color:var(--accent);color:var(--accent)}
+  .subject-picker button[aria-pressed=true] i{background:var(--accent);border-color:var(--accent)}
+  .subject-picker button[aria-pressed=true] i::before{opacity:1;transform:translateY(-1px) rotate(45deg)}
+  .subject-picker button[data-pick-all]{background:transparent;color:var(--accent);border-color:color-mix(in srgb,var(--accent) 31%,var(--edge))}
+  .subject-picker button[data-pick-all][aria-pressed=true]{background:var(--accent);color:var(--on)}
+  .subject-picker button[data-pick-all][aria-pressed=true] i{background:var(--on);border-color:var(--on)}
+  .subject-picker button[data-pick-all][aria-pressed=true] i::before{border-color:var(--accent)}
+  .subject-picker button:disabled{opacity:.45}
+  @media(min-width:744px){
+    .exam-planner .subject-picker button,.exam-planner summary,.exam-planner .row button{font-size:.9rem}
+    .exam-planner .subject-picker button{min-height:52px}
+    .exam-planner .exam-fields label,.exam-planner p.sub,.exam-planner .practice-source label,.exam-planner .practice-source [data-practice-state]{font-size:.86rem}
+  }
+  .exam-planner [data-picker]{margin-top:16px}
+  .exam-planner .exam-fields:has([data-scope-field][hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .exam-planner [data-scope-field][hidden]{display:none}
+  @media(prefers-reduced-motion:no-preference){
+    .subject-picker button,.subject-picker button i{transition:background-color var(--time-choice),border-color var(--time-choice),color var(--time-choice),transform var(--time-press)}
+    .subject-picker i::before{transition:opacity 120ms,transform var(--time-choice) var(--ease-settle)}
+    .subject-picker button:active:not(:disabled){transform:scale(.975)}
+  }
+  :is(.exam-planner,.daily-panel,.set-options){container-type:inline-size}
+  @container (max-width:29rem){
+    .subject-picker[data-size="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .subject-picker[data-size="4"] [data-pick-all]{grid-column:1/-1}
+  }
   .exam-planner [data-session-intro]{margin:8px 0 18px}
   #mock-draft-pick{background:transparent;border-color:transparent;color:var(--accent);padding-inline:5px;font-size:var(--type-control)}
   .exam-planner .exam-heading h2{font-size:var(--type-section);margin:0}
@@ -48,6 +79,9 @@
   .exam-results>div:only-child{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .8rem}
   .exam-results>div:only-child small{margin-left:auto}
   .exam-results:has(>div:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .exam-results:has(>div:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+  @media(max-width:480px){.exam-results:has(>div:nth-child(3):last-child){grid-template-columns:1fr}
+    .exam-results:has(>div:nth-child(3):last-child)>div{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}}
   .exam-results b.need {color:light-dark(#ab4600,#ff9f43)}
   .exam-results small {color:var(--muted);font-size:var(--type-meta)}
   .exam-report {border-block:1px solid var(--rule);margin-top:1rem;padding-block:1rem}
@@ -55,13 +89,52 @@
   .exam-links strong{font-size:var(--type-control);margin-right:.4rem}
   .exam-report :is([data-miss],[data-doubt]) {min-width:44px;color:var(--accent);min-height:44px}
   @media (max-width:650px){
-    .exam-choice,.exam-planner .exam-fields,.exam-results {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .exam-planner .exam-fields,.exam-results {grid-template-columns:repeat(2,minmax(0,1fr))}
     .exam-planner .exam-fields label:last-child {grid-column:1/-1}
     .collection-modes.round-modes{grid-template-columns:repeat(6,minmax(0,1fr))}
     .collection-modes.round-modes button{grid-column:span 2;padding:.2rem}
     .collection-modes.round-modes button:nth-child(-n+2){grid-column:span 3}
     .round-modes:not(:has([data-workspace=session])) button{grid-column:span 3}
   }
+}
+@media screen{
+  .exam-planner :is(.exam-fields,details,button,.practice-source,[data-practice-state])[hidden],#round-workspace .round-filters[hidden]{display:none}
+  .edition-return{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding:16px 18px;margin:14px 0;border:1px solid var(--edge);border-radius:16px;background:var(--surface)}
+  .edition-return>div{flex:1 1 17rem;min-width:0;display:grid;gap:5px}
+  .edition-return label{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:var(--type-control);font-weight:var(--weight-heading)}
+  .edition-return select{flex:1 1 13rem;max-width:100%;min-height:44px;min-width:0}
+  .edition-return button{flex:1 0 auto;min-height:46px;background:var(--wash);color:var(--accent);border-color:transparent}
+  .edition-return small{color:var(--muted);font-size:var(--type-meta)}
+  .practice-source{display:flex;gap:10px 20px;align-items:center;justify-content:space-between;margin:16px 0 0;flex-wrap:wrap}
+  .practice-source label{display:flex;align-items:center;gap:12px;flex:1;min-width:0;color:var(--muted);font-size:var(--type-control);word-break:keep-all}
+  .exam-planner .practice-source select{flex:1;background-color:var(--soft);min-height:46px;min-width:0;font-size:1rem}
+  .practice-source [data-practice-state]{font-size:var(--type-meta);color:var(--muted);font-variant-numeric:tabular-nums}
+  .round-detail .round-stem u{text-underline-offset:.18em;text-decoration-thickness:1px;text-decoration-skip-ink:none}
+  .round-detail .round-stem{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.72}
+  @container (max-width:34rem){.practice-source{display:grid;grid-template-columns:minmax(0,1fr)}
+    .practice-source label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}}
+}
+@media screen{
+  .sheet-grading details.sheet-timing{margin:.45rem 0;border-top:1px solid var(--edge)}
+  .sheet-timing summary{cursor:pointer;padding:11px 0;min-height:44px;font-size:var(--type-control)}
+  .sheet-timing summary span{color:var(--muted);font-size:var(--type-meta);padding-left:4px}
+  .sheet-grading .sheet-timing>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:8px}
+  .sheet-grading .sheet-timing label{display:flex;align-items:center;gap:6px;justify-content:center;font-size:var(--type-control)}
+  .sheet-grading .sheet-timing input{width:4em;min-height:44px;text-align:center;font-size:1rem;padding:5px;font-variant-numeric:tabular-nums}
+}
+@media screen{
+  .exam-planner [data-policy]:not([hidden]),.source-check label{display:grid;gap:5px;font-size:var(--type-control);margin-block:10px}
+  .exam-planner [data-policy] select,.source-check select{max-width:100%;width:100%;min-width:0;min-height:44px}
+  .exam-planner [data-policy] small,.source-check small,.exam-reserve small{color:var(--muted);font-size:var(--type-meta)}
+  .source-check{margin-top:12px}
+  .exam-adjust{margin-bottom:12px}
+  .exam-adjust [data-edit-sub][aria-pressed=true]{border-color:var(--accent);background:var(--wash);color:var(--accent)}
+  .exam-reserve>div{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:11px 2px;border-top:1px solid var(--edge)}
+  .exam-reserve span{display:grid;gap:3px;font-size:var(--type-control);line-height:1.52;overflow-wrap:anywhere}
+  .exam-reserve>div>div{display:flex;flex:none;gap:6px}
+  .exam-reserve button{min-height:44px;font-size:var(--type-control)}
+  .exam-reserve button[data-undo]{background:transparent;color:var(--accent);border:0}
+  @container (max-width:27rem){.exam-reserve>div>div{flex-direction:column-reverse}}
 }
 /* Match the five-wide rows on the paper key. Keep each subject together. */
 @media screen {
@@ -90,6 +163,10 @@
     .session-grading .sheet-save .row{flex:initial;margin-left:auto}
     .session-grading .sheet-save button{padding-inline:22px}
     .session-grading .sheet-save{padding-top:12px;margin-top:3px}
+  }
+  @media(min-width:880px){
+    #modal .modal-panel:has(.session-grading [data-mark-group]:nth-child(3):last-child){width:min(1040px,100% - 40px)}
+    .session-grading .sheet-sections:has(>[data-mark-group]:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
   }
   @media(min-width:1100px){
     #modal .modal-panel:has(.session-grading [data-mark-group]:nth-child(4)){width:min(1210px,100% - 40px)}

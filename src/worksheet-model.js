@@ -1,4 +1,5 @@
-import {validNumbering} from './session-format.js';
+import {validQueue} from './grading-queue.js';
+import {validNumbering,validMinutes} from './session-format.js';
 import {record} from './model.js';
 import {versioned} from './replica.js';
 import {validDay} from './study-events.js';
@@ -24,6 +25,7 @@ export function checkWorksheets(sheets,docs) {
     if(!sheet||!digest.test(sheet.hash)||!digest.test(sheet.id)||ids.has(sheet.id)||
       typeof sheet.title!=='string'||!sheet.title||!Array.isArray(sheet.refs)||!sheet.refs.length||
       !validNumbering(sheet.numbering,sheet.refs.length)||!Array.isArray(sheet.attempts)||!Number.isFinite(Date.parse(sheet.created)))invalid();
+    if(!validQueue(sheet.queue))invalid();
     ids.add(sheet.id);
     const keys=new Map(),attempts=new Set();
     for(const r of sheet.refs){
@@ -39,7 +41,7 @@ export function checkWorksheets(sheets,docs) {
     for(const a of sheet.attempts){
       if(!a||typeof a.id!=='string'||attempts.has(a.id)||!a.revision||typeof a.confirmed!=='boolean'||
         a.confirmedAt!==undefined&&(typeof a.confirmedAt!=='string'||!Number.isFinite(Date.parse(a.confirmedAt)))||
-        !validMarks(a.wrong,a.uncertain===undefined?[]:a.uncertain,sheet.refs.length))invalid();
+        !validMinutes(sheet.numbering,a.minutes)||!validMarks(a.wrong,a.uncertain===undefined?[]:a.uncertain,sheet.refs.length))invalid();
       attempts.add(a.id);
     }
   }
@@ -51,6 +53,7 @@ export function mergeWorksheets(existing,incoming,docs,choices){
     const refs=source.refs.map(r=>({...r,doc:docs.get(r.doc)||r.doc})),sheet=byId.get(source.id);
     if(!sheet){byId.set(source.id,{...source,refs});continue}
     if(sheet.hash!==source.hash||sheet.numbering!==source.numbering||refsKey(sheet.refs)!==refsKey(refs))invalid();
+    if(source.queue)sheet.queue=versioned(sheet.queue,source.queue,'채점 대기 '+sheet.title,choices);
     const tries=new Map(sheet.attempts.map(a=>[a.id,a]));
     for(const attempt of source.attempts){
       const prior=tries.get(attempt.id);
@@ -69,12 +72,13 @@ export function keepWorksheet(s,item){
   sheets.push(item);return item;
 }
 
-export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain){
+export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,minutes){
   const sheet=s.worksheets?.find(w=>w.id===id);if(!sheet)invalid();
   const old=sheet.attempts.find(a=>a.id===attemptId);
   if((old?.revision||'')!==expected)throw Error('다른 창에서 이 문제지의 채점 기록이 바뀌었습니다. 다시 여세요.');
   uncertain??=(old?.uncertain||[]).filter(n=>!wrong.includes(n));
-  if(!validMarks(wrong,uncertain,sheet.refs.length))invalid();
+  if(minutes===undefined)minutes=old?.minutes;
+  if(!validMinutes(sheet.numbering,minutes)||!validMarks(wrong,uncertain,sheet.refs.length))invalid();
   const chosen=new Set(wrong),doubt=new Set(uncertain);
   const time=new Date().toISOString(),docs=new Map(s.documents.map(d=>[d.id,d])),groups=new Map();
   sheet.refs.forEach((r,i)=>{
@@ -85,7 +89,15 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain){
   const previous=old?.wrong||[],priorDoubt=old?.uncertain||[];
   const sameWrong=previous.length===chosen.size&&previous.every(n=>chosen.has(n));
   const confirmed=Boolean(finish||old?.confirmed&&sameWrong);
-  if(old&&sameWrong&&old.confirmed===confirmed&&priorDoubt.length===doubt.size&&priorDoubt.every(n=>doubt.has(n)))return old;
+  if(old&&sameWrong&&old.confirmed===confirmed&&priorDoubt.length===doubt.size&&priorDoubt.every(n=>doubt.has(n))){
+    const before=old.minutes||{},after=minutes||{};
+    if(Object.keys(before).length!==Object.keys(after).length||Object.keys(after).some(k=>after[k]!==before[k])){
+      // A timing correction must not recreate deleted errors or shift the study day.
+      old.minutes={...after};old.parents=[...new Set([...(old.parents||[]),old.revision])];
+      old.revision=crypto.randomUUID();
+    }
+    return old;
+  }
   // Editing a result is not another study session. Keep the first confirmation
   // as its position in the timeline, even when a later edit returns it to draft.
   const confirmedAt=old?.confirmedAt||(old?.confirmed&&old.updated)||(confirmed?time:undefined);
@@ -102,7 +114,7 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain){
     record(s,docs.get(doc),session,grades,confirmedAt);
   }
   const value={id:attemptId,created:old?.created||time,updated:time,confirmed,wrong:[...chosen].sort((a,b)=>a-b),
-    ...(confirmedAt?{confirmedAt}:{}),
+    ...(confirmedAt?{confirmedAt}:{}),...(minutes?{minutes:{...minutes}}:{}),
     ...(doubt.size||old?.uncertain?{uncertain:[...doubt].sort((a,b)=>a-b)}:{}),
     revision:crypto.randomUUID(),parents:old?[...new Set([...(old.parents||[]),old.revision])]:[]};
   const previousReviews=new Map(s.reviews.filter(r=>r.worksheetAttempt===attemptId).map(r=>[r.q,r]));

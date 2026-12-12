@@ -102,7 +102,9 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   for(const d of incoming.documents){
     if(byId.has(d.id)&&byId.get(d.id).hash!==d.hash)throw Error('같은 자료 ID의 원본이 서로 달라 병합을 중단했습니다.');
     const peers=byHash.get(d.hash)||[],sameId=byId.get(d.id);
+    if(sameId&&sameId.practiceHash!==d.practiceHash)throw Error('창작 모의고사의 문항과 정답 정보가 다릅니다.');
     const compatible=peers.filter(p=>{
+      if(d.practicePaper||p.practicePaper)return d.id===p.id;
       if(p.officialPaperId||d.officialPaperId){
         const localPaper=p.officialPaperId||localLinks.get(p.id)?.p.id;
         const incomingPaper=d.officialPaperId||incomingLinks.get(d.id)?.p.id;
@@ -123,7 +125,7 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   }
   const qmap=new Map(incoming.questions.map(q=>[q.id,map.get(q.doc)+'#'+q.number]));
   const remapQ=id=>{const i=id.lastIndexOf('#');return qmap.get(id)||(i>0&&map.has(id.slice(0,i))?map.get(id.slice(0,i))+id.slice(i):id)};
-  if(incoming.outputLog)existing.outputLog=mergeOutputs(existing.outputLog,incoming.outputLog.map(e=>e.questions?{...e,questions:e.questions.map(remapQ)}:e));
+  if(incoming.outputLog)existing.outputLog=mergeOutputs(existing.outputLog,incoming.outputLog.map(e=>e.questions?{...e,questions:e.questions.map(remapQ)}:e),choices);
   mergeCollections(existing,incoming,map,choices);
   if(incoming.worksheets)existing.worksheets=mergeWorksheets(existing.worksheets||[],incoming.worksheets,map,choices);
   if(incoming.studyNotes){
@@ -237,6 +239,8 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     if(delta&&!merge)throw Error('변경분 ZIP은 설정의 ‘백업 병합’으로 여세요.');
     if((manifest.project||'default')!==projectId)throw Error('다른 학습 프로젝트의 백업입니다. 먼저 해당 프로젝트로 전환하세요.');
     const incoming=validate(JSON.parse(await meta.text())),keys=archiveHashes(incoming),expected=new Set(manifest.files);
+    for(const d of incoming.documents)if(d.practicePaper&&await hash(new Blob([JSON.stringify(d.practicePaper)]))!==d.practiceHash)
+      throw Error('창작 모의고사의 문항 또는 정답 확인 번호가 맞지 않습니다.');
     const questionAssets=new Map((incoming.officialPapers||[]).map(p=>[p.contentHash,p]));
     const evidenceAssets=new Set((incoming.officialPapers||[]).map(p=>p.officialEvidenceHash).filter(Boolean));
     const viewer=incoming.viewer,studyRows=verifyStudyRows(incoming.studyLog);delete incoming.viewer;delete incoming.studyLog;

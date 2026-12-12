@@ -1,3 +1,4 @@
+import {validMinutes} from './session-format.js';
 import {projectId} from './project-context.js';
 
 // Uncommitted marks belong to this tab only. The archive, Drive sync, daily
@@ -13,7 +14,7 @@ export function mergeDraft(current,draft){
   return values;
 }
 const patches=draft=>[draft.add,draft.remove,draft.flags.add,draft.flags.remove];
-const hasMarks=draft=>patches(draft).some(list=>list.length);
+const hasMarks=draft=>patches(draft).some(list=>list.length)||draft.minutes!==undefined;
 const limit=16;
 
 export function gradeDrafts(storage,project){
@@ -52,10 +53,10 @@ export function gradeDrafts(storage,project){
       if(read(doc,attempt))return attempt;
     }
   }
-  function remember(doc,attempt,wrong,baseline,flags,original){
+  function remember(doc,attempt,wrong,baseline,flags,original,minutes){
     if(!attempt)return;
     const id=keyOf(doc,attempt);
-    const draft={hash:doc.hash,revision:attempt.grading?.revision||'',...delta(wrong,baseline),flags:delta(flags,original)};
+    const draft={hash:doc.hash,revision:attempt.grading?.revision||'',...delta(wrong,baseline),flags:delta(flags,original),...(minutes?{minutes:{...minutes}}:{})};
     entries.delete(id);
     if(hasMarks(draft))entries.set(id,draft);
     if(entries.size>limit)entries.delete(entries.keys().next().value);
@@ -98,11 +99,15 @@ export function worksheetDraft(sheet,selectedId,cache=paperDrafts){
   const baseline=new Set(previous?.wrong||[]),priorDoubt=new Set(previous?.uncertain||[]);
   const wrong=mergeDraft(baseline,draft),uncertain=mergeDraft(priorDoubt,draft?.flags);
   const changed=(a,b)=>a.size!==b.size||[...a].some(n=>!b.has(n));
-  const dirty=()=>changed(wrong,baseline)||changed(uncertain,priorDoubt);
+  let priorMinutes=previous?.minutes||{};
+  const minutes={...(validMinutes(sheet.numbering,draft?.minutes)?draft?.minutes||priorMinutes:priorMinutes)};
+  const timingChanged=()=>Object.keys(minutes).length!==Object.keys(priorMinutes).length||
+    Object.keys(minutes).some(name=>minutes[name]!==priorMinutes[name]);
+  const dirty=()=>changed(wrong,baseline)||changed(uncertain,priorDoubt)||timingChanged();
   const forget=()=>cache.forget(ref,current);
-  const remember=()=>cache.remember(ref,current,wrong,baseline,uncertain,priorDoubt);
+  const remember=()=>cache.remember(ref,current,wrong,baseline,uncertain,priorDoubt,timingChanged()?minutes:undefined);
   const saved=()=>{
-    forget();
+    priorMinutes={...minutes};forget();
     baseline.clear();for(const n of wrong)baseline.add(n);
     priorDoubt.clear();for(const n of uncertain)priorDoubt.add(n);
   };
@@ -110,7 +115,7 @@ export function worksheetDraft(sheet,selectedId,cache=paperDrafts){
   if(draft&&[...wrong].some(n=>uncertain.has(n))){
     forget();return worksheetDraft(sheet,current.id,cache);
   }
-  return {previous,wrong,uncertain,dirty,forget,remember,saved};
+  return {previous,wrong,uncertain,minutes,dirty,forget,remember,saved};
 }
 
 let store;

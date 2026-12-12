@@ -99,7 +99,11 @@ try{
   await page.locator('#modal form button').first().click();
   await page.locator('#home-history').click();
   await page.locator('#history-focus summary').first().click();
-  await page.locator('.history-sources button').filter({hasText:'8번'}).waitFor();
+  await page.locator('#history-focus .history-sources button').filter({hasText:'8번'}).waitFor();
+  await page.locator('#history-retests summary').first().click();
+  await page.locator('#history-retests details details summary').first().click();
+  assert.match(await page.locator('#history-retests summary').first().innerText(),/△에서 확실한 정답 1문항/);
+  await page.locator('[data-retest]').filter({hasText:'8번'}).waitFor();
   const saved=await current();assert.deepEqual(saved.events,s.events);
   assert.equal(saved.worksheets[0].attempts[0].confirmed,true);
   assert.deepEqual(saved.worksheets[0].attempts[0].uncertain,[]);

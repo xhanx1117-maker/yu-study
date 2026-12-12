@@ -43,6 +43,6 @@ export function worksheetHistory(sheet,docs){
       }
       for(const [sub,total] of totals)scores.set(sub,score(total,wrong.get(sub)||0));
     }
-    return {sheet:sheet.id,attempt:a.id,number:index+1,flags:a.uncertain?.length||0,subjectFlags,date:a.confirmedAt||a.updated,subjects,title:sheet.title,score:score(positions.length,a.wrong.length),scores};
+    return {sheet:sheet.id,attempt:a.id,...(a.minutes?{minutes:a.minutes,timed:Boolean(a.confirmed&&sheet.numbering&&sheet.refs.length===25*subjects.length)}:{}),number:index+1,flags:a.uncertain?.length||0,subjectFlags,date:a.confirmedAt||a.updated,subjects,title:sheet.title,score:score(positions.length,a.wrong.length),scores};
   });
 }

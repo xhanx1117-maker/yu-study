@@ -1,3 +1,4 @@
+import {practiceQuestion} from './practice-paper.js';
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
 import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
 import {printedSolutionPages} from './printed-pages.js';
@@ -93,7 +94,7 @@ export async function showResource(d,mode,open,initial=0){
     const tag=q&&tags.get(q.id),theme=themeList.get(tag?.theme||local?.theme);
     const title=theme&&[theme.number,theme.title].filter(Boolean).join(' ');
     const labels=[title&&bookThemeText(theme,title),...[tag?.concept,tag?.difficulty].filter(Boolean).map(esc)].filter(Boolean);
-    const answer=questionAnswer(rawByNum.get(number),mapped.get(number),manualAnswers.get(number),d.generatedItem,items);
+    const answer=questionAnswer(rawByNum.get(number),mapped.get(number),manualAnswers.get(number),practiceQuestion(d,number),items);
     return {number,q,items,local,crop,labels,answer};
   });
   const caption=[p?.date,d.schedule,p?.section,p?.agency,bookletLabel(form)].filter(Boolean).join(' · ');

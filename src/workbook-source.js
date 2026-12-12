@@ -1,4 +1,4 @@
-import {regionKey as regionId,sessionPassageLabels} from './session-passages.js';
+import {regionKey as regionId,sessionPassageLabels,reviewPassages} from './session-passages.js';
 import {checkSessionOrder,sessionPosition} from './session-format.js';
 import {materialKind} from './materials.js';
 import {bookletLabel} from './exam-identity.js';
@@ -189,13 +189,14 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     const ids=owners.get(regionId(doc.hash,r));
     if(ids.size>1&&[...ids].every(id=>individualBodies.has(id)))mark(doc,r);
   }
-  const passages=numbering?sessionPassageLabels(unique,position,knownShared):null;
+  const review=filters.blindMock&&!numbering&&knownShared.size?reviewPassages(unique,knownShared):null;
+  const passages=numbering?sessionPassageLabels(unique,position,knownShared):review?.labels;
   let lastTheme;
   for(const [i,row] of unique.entries()){
     const {question:q,doc}=row,t=themeFor(row), seq=i+1;
     if(!q.regions?.length)throw Error(doc.title+' '+q.number+'번의 영역을 지정하거나 미지정 문항 제외를 선택하세요.');
     const exam=position(seq);
-    const labels=exam?[{role:'exam',text:exam.label}]:filters.blindMock?[{role:'source',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
+    const labels=exam?[{role:'exam',text:exam.label}]:filters.blindMock?[{role:'exam',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
     if(passages?.has(i))labels.push({role:'exam',text:passages.get(i)});
     if(options.sections&&(t?.id||'none')!==lastTheme){
       labels.unshift({role:'section',text:t?[t.number,t.title].filter(Boolean).join(' '):'테마 미분류'});lastTheme=t?.id||'none';
@@ -212,7 +213,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
       const isPassage=r=>knownShared.has(regionId(doc.hash,r));
       for(const r of [...q.regions.filter(isPassage),...q.regions.filter(r=>!isPassage(r))]){
         if(isPassage(r)){
-          const key=JSON.stringify([regionId(doc.hash,r),row.wrongSession||row.printOccurrence||'']);
+          const key=JSON.stringify([regionId(doc.hash,r),row.wrongSession||row.printOccurrence||'',review?.starts.get(i)]);
           if(shared.has(key))continue;
           shared.add(key);
         }
