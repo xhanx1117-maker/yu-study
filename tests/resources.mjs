@@ -170,6 +170,8 @@ test('library separates linked PDFs, independent review holds and readable quest
   const manualConflict=describe({...original,solutionIds:['sol']},[{...solution,form:'나'}]);
   assert.equal(manualConflict.group.status.solutions.needsReview,true);
   assert.doesNotMatch(manualConflict.card,/해설 연결 확인/);
+  assert.match(manualConflict.card,/해설 연결 오류/);
+  assert.match(describe({...original,answerIds:['missing']},[]).card,/정답 연결 오류/);
   assert.match(describe(original,[candidate],[1,5,21]).card,/>해설 2\/20<\/span>/);
   assert.doesNotMatch(describe(original,[candidate],Array.from({length:20},(_,i)=>i+1)).card,/해설 연결 확인|해설 20\/20/);
   assert.match(describe(original,[],[1,5,21]).card,/>해설 2\/20<\/span>/);
@@ -233,4 +235,15 @@ test('a dated solution filename conflicting with its assigned paper flags review
   assert.deepEqual(assigned.solutions,[solution]);assert.equal(assigned.status.solutions.needsReview,true);
   assert.match(assigned.status.solutions.reason,/직접 지정.*2026-06-20/);assert.deepEqual(manual.solutionIds,[solution.id]);
   assert.equal(materialIndex([paper,{...solution,filename:'260620 스캔.pdf'}]).groupFor(paper.id).status.solutions.needsReview,false);
+});
+
+test('local cards hide complete answers and notes only after every number is present',()=>{
+  const paper={...doc,count:2,countKnown:true},s=base([paper],[]);
+  s.questions=[1,2].map(number=>({id:paper.id+'#'+number,doc:paper.id,number,solution:{text:'해설',answer:'1'}}));
+  const card=()=>paperCardStatus(paper,materialIndex(s.documents).groupFor(paper.id),resourceIndex(s),new Map());
+  assert.match(card(),/data-card-status hidden/);
+  s.questions[0].solution.answer='';
+  assert.match(card(),/정답 일부 1\/2/);
+  s.questions[1].solution.text='';
+  assert.match(card(),/해설 1\/2/);
 });

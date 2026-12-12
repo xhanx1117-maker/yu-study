@@ -153,7 +153,7 @@ export function resourceIndex(s,proofs=new Set()){
     }
   }
   const localOwner=id=>exactCopies.get(id)||id;
-  const manualKeys=new Set(),rawNotes=new Map(),emptyNotes=new Map(),questionMap=new Map();
+  const manualKeys=new Set(),localAnswers=new Map(),rawNotes=new Map(),emptyNotes=new Map(),questionMap=new Map();
   const notes=(s.studyNotes||[]).filter(n=>!n.hiddenAt&&n.kind==='explanation');
   const needed=new Set(notes.flatMap(n=>n.questionIds||[]));
   function addNote(key,n,note){
@@ -168,6 +168,12 @@ export function resourceIndex(s,proofs=new Set()){
   }
   for(const q of s.questions||[]){
     if(q.solution?.answer){manualKeys.add(localOwner(q.doc));const paper=local.get(q.doc)?.p;if(paper)manualKeys.add(paper.id)}
+    if(q.solution?.answer?.toString().trim()&&!local.has(q.doc)){
+      const owner=localOwner(q.doc);
+      if(!localAnswers.has(owner))localAnswers.set(owner,new Map());
+      const numbers=localAnswers.get(owner),value=String(q.solution.answer).trim();
+      numbers.set(q.number,numbers.has(q.number)&&numbers.get(q.number)!==value?null:value);
+    }
     if(needed.has(q.id))questionMap.set(q.id,q);
     if(q.solution?.text?.trim())place(q.doc,q.number,{id:q.id,kind:'explanation',origin:'사용자',title:q.number+'번 해설',body:q.solution.text,questionIds:[q.id],options:[]});
   }
@@ -202,6 +208,7 @@ export function resourceIndex(s,proofs=new Set()){
     papersForFile:hash=>byHash.get(hash)||[],
     paperFor:d=>d&&(local.get(d.id)?.p||(d.bankOnly?byPaper.get(d.id):undefined)),
     hasManualAnswers:d=>Boolean(d.generatedItem?.answer)||manualKeys.has(localOwner(d.id))||manualKeys.has(local.get(d.id)?.p.id),
+    manualCount:d=>[...(localAnswers.get(localOwner(d.id))||[])].filter(([n,value])=>value&&Number.isInteger(n)&&n>0&&n<=d.count).length,
     hasNoteAnswers:d=>noteKeys.has(local.get(d.id)?.p.id||localOwner(d.id)),
     notesFor:d=>rawNotes.get(local.get(d.id)?.p.id||localOwner(d.id))||emptyNotes,
     originalFor:p=>(members.get(p.id)||[]).find(d=>!aliases.has(d.id)),

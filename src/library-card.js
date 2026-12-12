@@ -82,12 +82,19 @@ export function paperCardStatus(d,group,resources,counts,{detail=false}={}){
   if(detail&&(group?.status?.solutions?.needsReview||held))explanations='해설 연결 확인';
   else if(notes)explanations='해설 '+notes+(confirmed?'/'+total:'문항');
   else if(group?.solutions?.length)explanations='해설 PDF · 문항해설 미등록';
-  const keyComplete=!held&&!group?.status?.answers?.needsReview&&confirmed&&summary?.final===total;
+  const manual=!paper&&resources?.manualCount?.(d);
+  if(manual&&manual<total&&key==='정답 등록')key='정답 일부 '+manual+'/'+total;
+  const keyComplete=!held&&confirmed&&(summary?.final===total||manual===total&&!group?.status?.answers?.needsReview);
   const notesComplete=confirmed&&notes===total;
   const bankPending=paper&&!summary;
-  // Link checks are kept in the detail, not repeated as vague catalog badges.
-  const lines=[(detail||!keyComplete&&key!=='정답 연결 확인')&&key,(detail||!notesComplete)&&explanations].filter(Boolean);
-  if(detail)return lines.join(' · ');
+  if(detail)return [key,explanations].join(' · ');
+  // A broken explicit link is distinct from an unverified candidate PDF.
+  const broken=field=>group?.status?.[field]?.needsReview&&group.status[field].reason?.startsWith('직접 지정');
+  const lines=[
+    broken('answers')?'정답 연결 오류':held?'책형 연결 검토':!keyComplete&&(key==='정답 연결 확인'?'정답 연결 검토':key),
+    !notesComplete&&explanations,
+    broken('solutions')?'해설 연결 오류':!notesComplete&&group?.status?.solutions?.state==='후보 검토'&&'해설 연결 검토'
+  ].filter(Boolean);
   return '<small class="library-resources" data-card-status'+(bankPending?' data-bank-key':'')+(lines.length?'':' hidden')+'>'+lines.map(t=>'<span>'+esc(t)+'</span>').join(' · ')+'</small>';
 }
 export function paperCard(d,group,inTrash,resources,counts,title,{grade='',category='',completed=0}={}){

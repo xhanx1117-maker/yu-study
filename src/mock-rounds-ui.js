@@ -6,7 +6,7 @@ import {materialIndex} from './materials.js';
 import {storedRounds} from './mock-rounds.js';
 import {subjects,themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
-import {explanationView} from './explanation-presentation.js';
+import {answerHeading,explanationView} from './explanation-presentation.js';
 import {localAnswers,questionAnswer} from './reading-answers.js';
 import {studyDay} from './study-events.js';
 
@@ -152,11 +152,11 @@ export function roundShelf(box,openReader){
       const choices=q?.parts.slice(3).filter(Boolean)||[];
       const explanations=notes.map(note=>{
         const v=explanationView(note);
-        return '<h4>'+esc(v.title)+'</h4><p>'+esc(v.body||'')+'</p>'+v.options.map(o=>'<p>'+o.number+'번 '+esc(o.ox)+' · '+esc(o.reason)+'</p>').join('');
+        return '<h4>'+esc(v.title)+'</h4>'+(v.body?'<p>'+esc(v.body)+'</p>':'')+v.options.map(o=>'<p>'+o.number+'번 '+esc(o.ox)+' · '+esc(o.reason)+'</p>').join('');
       }).join('')+(generated?'<p>'+esc(generated.solution)+'</p>'+generated.optionReasons.map((r,i)=>'<p>'+(i+1)+'번 · '+esc(r)+'</p>').join(''):'');
       slice.innerHTML='<p class="quiet">'+esc(d.title)+' · 원문 '+n+'번</p><p class="round-stem">'+esc(prompt)+'</p>'+
         (choices.length?'<ol>'+choices.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ol>':'')+
-        '<details class="round-explanation"><summary>정답·해설</summary><p>'+esc([key?.status,key?.answer].filter(Boolean).join(' · ')||'정답 미확인')+'</p>'+
+        '<details class="round-explanation"><summary>정답·해설</summary><p>'+esc([answerHeading(key?.status),key?.answer].filter(Boolean).join(' · ')||'정답 미확인')+'</p>'+
         (explanations?'<button data-enlarge aria-pressed="false">해설 글자 확대</button><div class="round-note">'+explanations+'</div>':'<p>문항 해설 미등록</p>')+
         '<button data-original-note>원본의 정답·해설 열기</button></details><button data-source>원문 위치 열기</button>';
     }

@@ -1,5 +1,5 @@
 import {esc} from './ui.js';
-import {displayedAnswer,explanationView,answerWarnings,studyText} from './explanation-presentation.js';
+import {displayedAnswer,explanationView,answerWarnings,studyText,answerHeading} from './explanation-presentation.js';
 import {sourceHtml} from './question-markup.js';
 import {splitLocalChoices} from './library-question-search.js';
 
@@ -19,13 +19,13 @@ function renderNote(note,choices,combined){
     const source=choices[o.number-1]||note.originalChoices?.[o.number-1];
     const verdict=o.ox==='O'?'옳은 진술':o.ox==='X'?'틀린 진술':o.ox;
     return '<li><div class="option-verdict"><span>'+esc(o.number)+'.</span><b data-verdict="'+esc(o.ox)+'" aria-label="'+esc(verdict)+'">'+esc(o.ox)+'</b></div>'+
-      '<div class="option-content">'+(source?'<div class="option-source">'+sourceHtml(source)+'</div>':'')+'<p>'+esc(o.reason)+'</p></div></li>';
+      '<div class="option-content">'+(source?'<div class="option-source">'+sourceHtml(source)+'</div>':'')+(o.reason?'<p>'+esc(o.reason)+'</p>':'')+'</div></li>';
   });
   const options=rows.length?'<details open class="reading-options"><summary>선지별 해설</summary>'+
     (combined?'<p class="reading-combination">O/X는 각 선택지 조합에 대한 판단입니다.</p>':'')+
     '<ol role="list">'+rows.join('')+'</ol></details>':'';
   return '<article class="reading-note explanation-note"><header class="reading-concept"><small>핵심 개념</small><h3>'+esc(v.title)+'</h3></header>'+
-    '<div class="reading-block"><h4>정답 근거</h4><p class="reading-reason">'+esc(v.body)+'</p></div>'+
+    (v.body?'<div class="reading-block"><h4>정답 근거</h4><p class="reading-reason">'+esc(v.body)+'</p></div>':'')+
     options+(v.takeaway?'<div class="reading-block"><h4>핵심 정리</h4><p>'+esc(v.takeaway)+'</p></div>':'')+
     (v.law.length?'<details class="reading-law"><summary>출제 당시와 기준일</summary>'+v.law.map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'')+
     '</article>';
@@ -45,10 +45,10 @@ export function readingHtml(question, notes, emptyState, {original=true,original
   const source=originalContent!==null?'<details class="reading-original"><summary>원본 문제 보기</summary>'+originalContent+regions+'</details>':
     regions?'<details class="reading-original" open><summary>원본 지문·그림</summary>'+regions+'</details>':'';
   const final=['공식 정답','공개 정답','공식 최종 정답','출제 당시 정답 · 원본 대조'].includes(label);
-  return source+'<div class="reading-answer" data-key-grade="'+(final?'final':'other')+'"><strong>'+esc(final?'정답':label)+'</strong> '+answer+
-    (combinations.length?'<span class="reading-final-combination">'+combinations.map(esc).join(' / ')+'</span>':'')+(final?' <small>'+esc(label)+'</small>':'')+'</div>'+
+  return source+'<div class="reading-answer" data-key-grade="'+(final?'final':'other')+'"><strong>'+esc(final?'정답':answerHeading(label))+'</strong> '+answer+
+    (combinations.length?'<span class="reading-final-combination">'+combinations.map(esc).join(' / ')+'</span>':'')+'</div>'+
     (evidence?'<p class="sub" data-original-warning>원문 확인 · '+esc(studyText(evidence.warning))+'</p>':'')+
-    answerWarnings(question,notes).map(text=>'<p class="sub reading-warning">'+esc(text)+'</p>').join('')+
+    answerWarnings(question,notes,{screen:true}).map(text=>'<p class="sub reading-warning">'+esc(text)+'</p>').join('')+
     (notes.length?notes.map(n=>renderNote(n,choices,combined)).join(''):'<p class="sub">'+esc(emptyState)+'</p>');
 }
 

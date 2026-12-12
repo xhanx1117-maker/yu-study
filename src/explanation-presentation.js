@@ -9,17 +9,43 @@ export function studyText(value){
     return hasUrl&&/^\s*(?:(?:공식\s*)?(?:출처|참고(?:\s*자료)?|다운로드|자료\s*확인|검토\s*정보)\s*[:：·-]?)?\s*$/u.test(text)?'':text;
   }).join('\n').replace(/\n{3,}/g,'\n\n').trim();
 }
-export function explanationView(note) {
+// Screen only. Drop provenance fields, not dates or citations in substantive text.
+const address=/(?:https?:\/\/|www\.|\b(?:[a-z\d-]+\.)+(?:kr|com|org|net|edu|gov|io)\b)[^\s<>()\[\]」』]*/giu;
+const provenance=/^(?:(?:공식\s*)?(?:(?:문제지?|시험지|정답표?|정답지|해설지)(?:\s*[·/및]\s*(?:정답표?|정답지))?\s*)?(?:출처|홈페이지|원본\s*링크|다운로드|URL)|출처\s*및\s*검토\s*정보|검토\s*정보)(?:$|[\s:：·-])/iu;
+const review=/^(?:(?:자료|원문|법령|판례|최종|마지막|해설)?\s*(?:확인|검토|검증|대조)(?:일자?|일시|날짜|기준일)?|기준일)\s*[:：·-]?\s*(?:20\d\d[년./-]\s*\d{1,2}(?:[월./-]\s*\d{1,2}일?)?\.?(?:\s+\d\d?:\d\d)?|완료|미기록)$/u;
+export function screenText(value){
+  return String(value??'').split(/\r?\n/).map(line=>{
+    const text=line.replace(/\[([^\]]+)\]\((?:https?:\/\/|www\.)[^)]+\)/giu,'$1')
+      .replace(address,'').replace(/\(\s*\)|\[\s*\]|<\s*>/g,'').trim();
+    if(review.test(text))return '';
+    const fields=text.split(/\s+[·|]\s*|\s+(?=(?:문제지|정답표|시험지)\s*출처\s*[:：])/u);
+    const keep=fields.filter((field,i)=>{
+      if(i&&review.test(fields[i-1]+' '+field))return false;
+      const label=field.replace(/^[\s[(*#-]+|[\s\])*:：]+$/gu,'').trim();
+      if(!label||/^(?:ChatGPT|개인\s*학습\s*해설|사용자\s*검토\s*완료|검토\s*완료|(?:자료|원문|최종)?\s*(?:확인|검토|검증)(?:일|일시)?|문제지|정답표|참고(?:\s*자료)?|(?:개인\s*)?해설\s*검토\s*완료)$/iu.test(label)||review.test(label))return false;
+      return !provenance.test(label)||/제\s*\d+\s*조|판례|대법원|헌법재판소|\d{2,4}[가-힣]{1,4}\d+|개정|시행|오류|불일치|복수\s*정답|정답\s*변경/u.test(label);
+    });
+    return keep.length===fields.length?text:keep.join(' · ');
+  }).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+}
+export function answerHeading(label){
+  if(label==='개인 해설 · 원본 대조'||label==='제작 시 대조한 출제 당시 정답')return '출제 당시 정답';
+  return label?.endsWith(' 제시 답')?'해설 제시 답':label;
+}
+export function explanationView(note,clean=screenText) {
   const law=note.law?[['출제 당시',note.law.atExam],['현행·검토 기준',note.law.current]]
-    .map(([label,value])=>[label,studyText(value)]).filter(([,text])=>text&&!/^(?:미확인|확인 전|재검토 필요|검토 완료)$/u.test(text))
+    .map(([label,value])=>[label,clean(value)]).filter(([,text])=>text&&!/^(?:미확인|확인 전|재검토 필요|검토 완료)$/u.test(text))
     .map(([label,text])=>label+' · '+text):[];
-  return {law,title:studyText(note.title)||'핵심 해설',body:studyText(note.body),
-    options:(note.options||[]).map(o=>({...o,reason:studyText(o.reason)})),takeaway:studyText(note.takeaway)};
+  return {law,title:clean(note.title)||'핵심 해설',body:clean(note.body),
+    options:(note.options||[]).map(o=>({...o,reason:clean(o.reason)})),takeaway:clean(note.takeaway)};
 }
 const normalizedAnswer=value=>String(value||'').normalize('NFKC').replace(/[\s,·/및와과+]+/gu,'').split('').sort().join('');
-export function answerWarnings(question,notes){
+export function answerWarnings(question,notes,{screen=false}={}){
   const warnings=[];
   if(question?.status==='검토 필요')warnings.push('정답 대조가 필요합니다.');
+  if(screen)for(const detail of [question?.crosscheck,...(question?.warnings||[])]){
+    if(typeof detail==='string'&&/충돌|불일치|오류|취소|정답 변경|복수 정답/.test(detail))warnings.push(screenText(detail));
+  }
   const key=normalizedAnswer(question?.answer);
   if(key&&notes.some(note=>note.answer&&normalizedAnswer(note.answer)!==key))
     warnings.push('정답표와 저장된 해설의 제시 답이 다릅니다.');
@@ -51,7 +77,7 @@ export function displayedAnswer(question, notes) {
 }
 
 export function explanationBlocks(note, question, {includeStem = false, grade = ''} = {}) {
-  const v = explanationView(note);
+  const v = explanationView(note,studyText);
   const answer=displayedAnswer(question,[note]), blocks=[];
   if(includeStem&&question?.parts?.[1])blocks.push({kind:'stem',text:question.parts[1]});
   blocks.push({kind:'answer',text:answer.label+(answer.value?' · '+answer.value:''),...answer},

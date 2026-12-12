@@ -1,5 +1,6 @@
 import {localAnswers,readingAnswer} from './reading-answers.js';
-import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
+import {readingHtml,explanationState} from './question-reading.js';
+import {cropProblem,regionRecord,usableRegion} from './region-records.js';
 import {sourceHtml} from './question-markup.js';
 import {readingBookletRows} from './reading-booklet.js';
 import {bankQuestions} from './official-bank.js';
@@ -72,19 +73,71 @@ export function openTrash(archive,refresh){
   }
   draw();
 }
-export async function renderRegions(container, row, width=1100){
+// Prefer one complete set for this question. Imported originals may include a
+// separate passage or diagram outside the locally detected rectangle.
+function covers(a,b){
+  return a.page===b.page&&a.x<=b.x+.005&&a.y<=b.y+.005&&
+    a.x+a.w>=b.x+b.w-.005&&a.y+a.h>=b.y+b.h-.005;
+}
+async function detailProblem(box,{doc,question:q},notes=[],parts,paper,official){
+  const record=regionRecord(doc,q),number=q.number;
+  const original=notes.find(n=>n.personalExplanation&&n.sourceFileHash&&n.originalRegions?.length&&n.originalRegions.every(usableRegion));
+  const hash=original?.sourceFileHash||paper?.pdfHash;
+  const regions=original?.originalRegions||official?.reviewedRegions||official?.originalRegions;
+  const valid=rs=>rs?.length&&rs.every(r=>usableRegion(r)&&(r.number==null||r.number===number));
+  const sets=[];
+  const printed=/^\s*문\s*제?\s*(\d{1,3})\s*[.)．]/u.exec(record.text||'');
+  if((!q.doc||q.doc===doc.id)&&(!printed||Number(printed[1])===number)&&
+    (record.number==null||record.number===number)&&valid(record.regions)&&!cropProblem(doc,number,record)){
+    // A smaller, clipped crop must not replace an available full original.
+    const clipped=hash===doc.hash&&valid(regions)&&regions.some(r=>!record.regions.some(c=>covers(c,r)));
+    if(!clipped)sets.push([doc.hash,record.regions]);
+  }
+  if(hash&&valid(regions)){
+    const shared=hash===doc.hash?(record.regions||[]).filter(c=>c.shared&&usableRegion(c)&&!regions.some(r=>covers(r,c)||covers(c,r))):[];
+    sets.push([hash,[...shared,...regions]]);
+  }
+  for(const [file,selection] of sets){
+    if(!box.isConnected)return;
+    try{
+      await renderRegions(box,{doc:{hash:file},question:{number,regions:selection}},1100,true);
+      return;
+    }catch{
+      // Discard a partial render before trying the original PDF or transcription.
+      box.replaceChildren();
+    }
+  }
+  if(!box.isConnected)return;
+  const choices=original?.originalChoices||[];
+  if(parts?.some(Boolean)){
+    const options=Array.from({length:Math.max(parts.length-3,choices.length)},(_,i)=>parts[i+3]||choices[i]);
+    box.innerHTML='<article class="question-read">'+parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t)+'</div>').join('')+
+      '<ol>'+options.map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol></article>';
+  }else if(q.text&&(!printed||Number(printed[1])===number))box.innerHTML='<p class="question-text">'+esc(q.text)+'</p>';
+  else box.textContent='원본 시험지에서 '+number+'번 문항을 확인하세요.';
+}
+
+export async function renderRegions(container, row, width=1100, checkInk=false){
   if(!row.question.regions.length){container.textContent='영역 미지정 · 원본에서 문항 영역을 지정하세요.';return}
   const pdf=await openPdf(await get('files',row.doc.hash));
   try{
     const regions=row.question.regions;
+    const target=checkInk?document.createDocumentFragment():container;
     for(const region of [...regions.filter(r=>r.shared),...regions.filter(r=>!r.shared)]){
       if(!container.isConnected)return;
       const canvas=document.createElement('canvas');
       await paint(pdf,region.page,canvas,width,region);
       if(!container.isConnected){canvas.width=canvas.height=1;return}
+      if(checkInk){
+        const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+        let ink=0;
+        for(let i=0;i<pixels.length&&ink<10;i+=4)if(pixels[i+3]&&Math.min(pixels[i],pixels[i+1],pixels[i+2])<220)ink++;
+        if(ink<10)throw Error('빈 문항 영역');
+      }
       canvas.setAttribute('aria-label',row.question.number+'번 추출 영역');
-      container.append(canvas);
+      target.append(canvas);
     }
+    if(checkInk&&container.isConnected)container.replaceChildren(target);
   }finally{await pdf.destroy()}
 }
 
@@ -117,23 +170,21 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
   }
   import('./resource-store.js').then(async({resourcesFor})=>{
     const lookup=await resourcesFor(archive);if(!section.isConnected)return;
-    const paper=lookup.paperFor(doc),rows=paper?await bankQuestions(paper,{verifyReading:true,notes:archive.studyNotes}):[];
+    const paper=lookup.paperFor(doc),rows=paper?await bankQuestions(paper,{verifyReading:true,notes:archive.studyNotes}).catch(error=>{if(section.isConnected)notice(error.message);return []}):[];
     const official=rows.find(item=>item.number===q.number);
     const parts=readingBookletRows(rows).find(item=>item.number===q.number)?.parts;
     const localKey=official?.answer?null:(await localAnswers(doc,group).catch(()=>new Map())).get(q.number);
     if(!section.isConnected)return;
     const cropArea=section.querySelector('#detail-crops');
-    if(!q.regions.length&&(official?.parts||q.text)){
-      cropArea.innerHTML=official?'<article class="question-read">'+official.parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t)+'</div>').join('')+'<ol>'+official.parts.slice(3).map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol></article>':'<p class="question-text">'+esc(q.text)+'</p>';
-    }
     const reading=section.querySelector('#detail-reading'),notes=[...(lookup.notesFor(doc).get(q.number)?.values()||[])];
-    reading.innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,doc.generatedItem),notes,explanationState(lookup,doc,group,solution),{parts,text:q.text||''});
-    void paintReadingOriginal(reading,notes);
+    reading.innerHTML=readingHtml(readingAnswer(official,localKey,q.solution?.answer,doc.generatedItem),notes,explanationState(lookup,doc,group,solution),{original:false,parts,text:q.text||''});
+    void detailProblem(cropArea,row,notes,parts,paper,official);
     const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,(id,anchor,n,page)=>openOriginal(id,page?undefined:n||q.number,anchor||doc.id,page),q.number)})};
     if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');
     if((!solution||notes.some(n=>n.personalExplanation))&&notes.length)direct('#goto-solution','notes');
-  }).catch(error=>{if(section.isConnected)notice(error.message)});
-  const crops=$('#detail-crops');renderRegions(crops,row).catch(error=>{if(crops.isConnected)crops.textContent=error.message});
+  }).catch(error=>{
+    if(section.isConnected){notice(error.message);void detailProblem(section.querySelector('#detail-crops'),row)}
+  });
   on('reanalyze',()=>{if(mayLeaveModal())return compareRegions([row],{refresh,openOriginal})});
   on('detail-exchange',async()=>{
     if(!mayLeaveModal())return;

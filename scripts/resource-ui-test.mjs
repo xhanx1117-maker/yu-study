@@ -128,8 +128,9 @@ try{
     assert.match(await keyButtons.nth(4).getAttribute('aria-label'),/5번 · 검토 필요/);
     const keySources=page.locator('.resource-originals');
     assert.equal(await keySources.evaluate(el=>el.open),false);
-    assert.match(await keySources.textContent(),/4번 · 가답안 · 가상 정답표/);
-    assert.match(await keySources.textContent(),/5번 · 검토 필요 · 가상 정답표/);
+    assert.match(await keySources.textContent(),/4번 · 가답안/);
+    assert.match(await keySources.textContent(),/5번 · 검토 필요/);
+    assert.doesNotMatch(await keySources.textContent(),/가상 정답표|https?:\/\//);
     assert.equal(await page.locator('.answer-grid [data-key-grade="final"]').count(),3);
     assert.deepEqual(await page.locator('.answer-grid button strong').allTextContents(),['①','①','①','①','①']);
     await shot('answers');

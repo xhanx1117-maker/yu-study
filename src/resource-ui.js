@@ -10,7 +10,7 @@ import {themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
 import {resourcesFor,summaries,fillSummaries,verifyOrders} from './resource-store.js';
 import {materialIndex,materialKind} from './materials.js';
-import {explanationBlocks} from './explanation-presentation.js';
+import {explanationBlocks,screenText} from './explanation-presentation.js';
 import {sourceHtml} from './question-markup.js';
 import {readingBookletRows} from './reading-booklet.js';
 import {linkedCardGroup} from './library-card.js';
@@ -99,12 +99,11 @@ export async function showResource(d,mode,open,initial=0){
   const panel=modal('<h2>'+esc(paperDisplayTitle(d,p))+'</h2>'+(caption?'<p class="section-meta">'+esc(caption)+'</p>':'')+
     '<div id="res-body"></div>'),body=panel.querySelector('#res-body');
   panel.closest('dialog').dataset.presentation='document';
-  const keyDetails=questionRows.map(({number,answer})=>'<p class="sub">'+esc([number+'번',answer.status||'미확보',
-    answer.source,answer.crosscheck,...(answer.warnings||[])].filter(Boolean).join(' · '))+'</p>').join('');
-  const sourceLinks=p?.track==='psat-verbal'?[
-    ['문제지',p.sourceUrl],['사이트 정답',p.answerSourceUrl],['공식 최종정답',p.finalSourceUrl],
-    ['정답 원본',p.finalSourceRecord],['시험일 공고',p.dateSourceUrl],['시행 기관',p.agencySourceUrl]
-  ].filter(([,url])=>url).map(([label,url])=>'<p class="sub">'+esc(label+' · '+url)+'</p>').join(''):'';
+  const keyDetails=questionRows.flatMap(({number,answer})=>{
+    const warnings=[answer.status==='검토 필요'&&answer.status,answer.status==='가답안'&&answer.status,
+      /충돌|불일치|오류|취소|정답 변경/.test(answer.crosscheck||'')&&screenText(answer.crosscheck)].filter(Boolean);
+    return warnings.length?['<p class="sub">'+esc([number+'번',...warnings].join(' · '))+'</p>']:[];
+  }).join('');
   const solutionFiles=(group?.solutions||[]).map(key=>'<button data-linked-file="'+esc(key.id)+'">해설 원본 · '+esc(key.title)+'</button>').join('');
   const printedGrid=printed?'<section aria-label="원문 번호 정답표"><h3>원문 번호 정답표</h3><p class="section-meta">'+
     esc(printed.status+' · '+printed.first+'~'+printed.last+'번 · '+printed.numbers.size+'문항')+
@@ -120,11 +119,11 @@ export async function showResource(d,mode,open,initial=0){
     printedGrid+(printed?'<details><summary>기존 자료실 번호와 정답</summary>':'')+
     '<h3>'+(printed?'자료실 번호':'정답표')+'</h3><div class="answer-grid resource-key">'+
     questionRows.map(({number,answer})=>resourceAnswerCell(number,answer)).join('')+
-    '</div>'+(printed?'</details>':'')+'<details class="resource-originals"><summary>원본·출처 및 인쇄</summary>'+
+    '</div>'+(printed?'</details>':'')+'<details class="resource-originals"><summary>원본 및 인쇄</summary>'+
     '<div class="row"><button id="res-print">정답표 A4 PDF</button>'+
     (readable.size?'<button id="res-print-notes">해설집 A4 PDF</button>':'')+fileButtons+solutionFiles+
     (keyFile?'<button id="res-original">공식 정답 원본 PDF</button>':p?.officialEvidenceHash?'<button id="res-evidence">공식 정답 공고 원문 저장</button>':
-      keyHash?'<small>기기에 공식 정답 PDF 원본 없음</small>':'')+'</div>'+sourceLinks+keyDetails+'</details>'+
+      keyHash?'<small>기기에 공식 정답 PDF 원본 없음</small>':'')+'</div>'+keyDetails+'</details>'+
     (available.length?'<div class="resource-navigation"><label>문항 선택<select id="res-number">'+available.map(n=>
       '<option value="'+n+'">'+n+'번'+(readable.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label></div>':'')+
     questionRows.map(({number,q,items,local,crop,labels,answer})=>'<section class="resource-question" data-reading-number="'+number+'" aria-labelledby="res-question-'+number+'">'+

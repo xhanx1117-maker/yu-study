@@ -67,3 +67,18 @@ test('hides embedded metadata in screen and print, keeps the original records an
   for(const value of [html,print])assert.doesNotMatch(value,/https?:|저장한 자료|출처 및 검토|2026-12-10|2026-11-30/);
   assert.deepEqual(item,before);
 });
+
+test('reading hides source fields without changing saved explanations, verdicts or legal dates',()=>{
+  const item={...note,origin:'ChatGPT',body:'자료 확인일: 2026-12-10\n문제지·정답표 출처: 인사혁신처 cyber.go.kr/a?b=c\nChatGPT · 개인 학습 해설 · 검토 완료\n권리·의무는 2025. 1. 1. 개정법 제7조에 따른다.',
+    takeaway:'정답표 출처: www.example.com',options:[{number:2,ox:'X',reason:'대법원 2013두9287 · https://example.com/long'}]};
+  const before=structuredClone(item),html=readingHtml(null,[item],'');
+  assert.doesNotMatch(html,/출처|ChatGPT|개인 학습 해설|검토 완료|cyber|2026-12|example|핵심 정리|인사혁신처|· <\/p>/);
+  assert.match(html,/권리·의무는 2025\. 1\. 1\. 개정법 제7조/);
+  assert.match(html,/대법원 2013두9287/);
+  assert.match(html,/data-verdict="X"/);
+  assert.match(html,/해설 제시 답/);
+  const warning=readingHtml({answer:'2',crosscheck:'정답 불일치'},[{...item,body:'검토일 · 2026-12-10'}],'');
+  assert.match(warning,/정답 불일치/);assert.doesNotMatch(warning,/2026-12-10/);
+  assert.doesNotMatch(readingHtml(null,[{...item,body:'출처: example.org'}],''),/reading-reason|정답 근거/);
+  assert.deepEqual(item,before);
+});
