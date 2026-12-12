@@ -26,7 +26,7 @@ import {resourcesFor} from './resource-store.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
 import {homeOverview,recentHomeWrong,mountHistory,mountReview,historySnapshot,restoreHistory} from './study-dashboard.js';
 const menus=['홈','자료실','오답노트','학습 기록','설정'],app=$('#app');
-let section='홈',revision=0,cleanup,readerAbort,readerRoute=null,restoreDetail=null;
+let section='홈',revision=0,cleanup,practiceSnapshot,readerAbort,readerRoute=null,restoreDetail=null;
 window.addEventListener('yu-storage-progress',e=>{const loading=document.querySelector('#app > [data-loading]');if(loading)loading.textContent=e.detail});
 bindPress();startAppearance();
 
@@ -48,13 +48,13 @@ function rememberList(){
 const router=navigation(()=>{
   if(pendingTab)return pendingTab.snapshot;
   rememberList();
-  return {section,nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
+  return {section,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
     notebook:notebookSnapshot(),history:historySnapshot(),y:window.scrollY};
 },async (view,direction)=>{
   pendingTab=null;restoreLibrary(view.library);restoreNotebook(view.notebook);restoreHistory(view.history);restoreDetail=view.overlay?.detail;
   const tab=menus.indexOf(view.section)-menus.indexOf(section);
   if(tab&&menus.includes(section)&&menus.includes(view.section)&&!readerRoute&&!view.reader)direction=Math.sign(tab);
-  await show(view.section,view.reader?.id,view.reader?.number,view.reader||{nextSubject:view.nextSubject},direction,view.reader?null:view);
+  await show(view.section,view.reader?.id,view.reader?.number,view.reader||{nextSubject:view.nextSubject,practice:view.practice},direction,view.reader?null:view);
 },canDismissForBack);
 function primaryIndex(){
   if(app.inert||readerRoute||$('#modal').open||section==='자료실'&&app.querySelector('#trash-back'))return -1;
@@ -102,7 +102,7 @@ async function show(name=section,id,number,position={},direction='forward',landi
  if(tab)departTab(app,direction,offset);
  const slow=setTimeout(()=>{if(active()){progress.hidden=false;pendingView(app)}},250);
  app.ondrop=app.ondragover=null;readerAbort?.abort();readerAbort=null;
- const closing=cleanup?.();cleanup=null;
+ const closing=cleanup?.();cleanup=null;practiceSnapshot=null;
  section=name;readerRoute=id?{id,number,...position}:null;
  if(!app.firstChild)app.innerHTML='<p data-loading role="status">자료를 불러오는 중…</p>';
  try{
@@ -206,7 +206,8 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  }else if(name==='다음 시험지 추천'){
    const {mountNextPage}=await import('./next-paper-ui.js');
    if(turn!==revision)return;
-   await mountNextPage(app,s,position.nextSubject,openReader,()=>router.back()||root('홈'));
+   await mountNextPage(app,s,position.nextSubject,openReader,()=>router.back()||root('홈'),
+     position.practice,snapshot=>{practiceSnapshot=snapshot},()=>turn===revision);
  }else if(name==='자료실'){
  const open=openReader,refresh=()=>show('자료실');
  const resources=prepared,counts=new Map();
@@ -226,7 +227,13 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  }else if(name==='실전 모의고사'){
    const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader);collectionSeed=null}
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
-   await mountReview(app,s,notebookIndex(s),{refresh:()=>show(name),active:()=>turn===revision,openReader,collect:(subject,theme)=>{collectionSeed={subject,theme};return root('실전 모의고사')}},name);
+   await mountReview(app,s,notebookIndex(s),{refresh:()=>show(name),active:()=>turn===revision,openReader,
+     restore:position.practice,remember:snapshot=>{practiceSnapshot=snapshot},
+     recommend:(nextSubject,focus)=>{
+       router.step();
+       return show('다음 시험지 추천',undefined,undefined,{nextSubject,practice:{focus}},'forward',{y:0});
+     },
+     collect:(subject,theme)=>{collectionSeed={subject,theme};return root('실전 모의고사')}},name);
    if(name==='맞춤 문제지'){
      const {listWorksheets}=await import('./worksheet-ui.js');if(turn===revision)listWorksheets(app,s,()=>show(name));
    }

@@ -377,3 +377,40 @@
   .reader-pages #pg::-webkit-inner-spin-button,.reader-pages #pg::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
   .reader-page-total{font-size:var(--type-control);color:var(--muted);font-variant-numeric:tabular-nums}
 }
+
+/* The same paper actions appear in the full view and the narrow grading pane. */
+@media screen {
+  .practice-panel {
+    min-width:0;margin:var(--space-3) 0;padding:var(--space-panel);
+    background:var(--surface);border:1px solid var(--edge);border-radius:var(--radius-panel);
+    overflow-wrap:anywhere;word-break:keep-all;container-type:inline-size
+  }
+  .practice-panel :is(h2,h3){font-size:var(--type-section);margin:.42rem 0 .25rem;line-height:1.4}
+  .practice-panel h2 span{font-weight:500;margin-right:.25rem;color:var(--muted);font-size:var(--type-body)}
+  .practice-panel p{margin:.38rem 0;line-height:1.55}
+  .practice-panel .practice-meta,.practice-kicker,.practice-scope,.practice-details p{
+    color:var(--muted);font-size:var(--type-control);line-height:1.55
+  }
+  .practice-kicker,.practice-scope,.practice-source{
+    display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.12rem .65rem
+  }
+  .practice-kicker b,.practice-source b{color:var(--accent);font-weight:var(--weight-heading)}
+  .practice-scope{background:var(--soft);padding:.5rem .75rem;border-radius:.6rem;overflow-wrap:anywhere}
+  .practice-scope b{color:var(--ink)}
+  button.practice-source{width:100%;margin-top:.6rem;padding:.32rem .7rem;text-align:left;border-color:transparent;background:var(--soft)}
+  .practice-source span{min-width:0;flex:1}.practice-source b{white-space:nowrap}
+  .practice-panel .practice-actions{justify-content:flex-start;margin:.6rem 0;gap:.35rem;flex-wrap:wrap}
+  .practice-panel button{min-height:44px;max-width:100%;white-space:normal;font-size:var(--type-control)}
+  .practice-panel details{margin:0;border-top:1px solid var(--rule)}
+  .practice-panel summary{min-height:44px;display:flex;align-items:center;color:var(--muted);font-size:var(--type-control)}
+  .practice-panel details:last-child:not([open]){margin-bottom:-.45rem}
+  .practice-details ul{padding:0;margin:0 0 .5rem;list-style:none}
+  .practice-details li{display:grid;grid-template-columns:2.6rem 1fr auto;gap:.25rem .5rem;align-items:baseline;padding-block:.25rem;font-size:var(--type-control)}
+  .practice-details li b{color:var(--accent)}
+  .practice-details li small{color:var(--muted);font-size:var(--type-meta)}
+  @container (max-width:390px){
+    .practice-panel .practice-actions button{flex:1 1 auto;padding-inline:.48rem}
+    .practice-details li{grid-template-columns:2.6rem minmax(0,1fr)}
+    .practice-details li small{grid-column:2}
+  }
+}
