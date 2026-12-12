@@ -108,7 +108,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   const examOptions=()=>options(['전체 시험',...choices(examChoices(),f.exam)],f.exam);
   const availableYears=choices(years,'',true);
   const yearButtons=['',...availableYears.filter(studyYear)].map(year=>{
-    return '<button data-lib-year="'+esc(year)+'" aria-label="'+esc(year?year+'년':'전체 연도')+'" aria-pressed="'+(year===f.year)+'"><span>'+esc(year?year.slice(2):'전체')+'</span></button>';
+    return '<button data-lib-year="'+esc(year)+'" aria-label="'+esc(year?year+'년':'전체 연도')+'" aria-pressed="'+(year===f.year)+'"><span data-prefix="'+esc(year.slice(0,2))+'">'+esc(year?year.slice(2):'전체')+'</span></button>';
   }).join('');
   const otherYears=availableYears.filter(y=>y&&!studyYear(y));
   const archiveValues=[...(otherYears.some(olderYear)?['archive']:[]),...otherYears,...(years.has('')?['undated']:[])];

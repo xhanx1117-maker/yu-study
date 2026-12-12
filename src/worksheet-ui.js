@@ -1,3 +1,4 @@
+import {sheetPosition,checkSessionOrder,keyRows} from './session-format.js';
 import {state,change,get,hash} from './db.js';
 import {download} from './download.js';
 import {$,esc,modal,guard,notice,markModalSaved,mayLeaveModal} from './ui.js';
@@ -14,8 +15,9 @@ import {localAnswers,readingAnswer} from './reading-answers.js';
 import {markFeedback} from './motion.js';
 import {gradeModeButtons,updateGradeMode} from './grade-ui.js';
 
-export async function storeWorksheet(title,file,refs,origin,daily=false){
+export async function storeWorksheet(title,file,refs,origin,daily=false,numbering){
   const key=await hash(file),identity=origin?[key,refs,origin.planId,origin.volumeNumber]:daily?[key,refs,'daily',studyDay(new Date())]:[key,refs];
+  if(numbering)identity.push(numbering);
   const id=await hash(new Blob([JSON.stringify(identity)]));
   let kept=id;const writes=[];
   await change(s=>{
@@ -24,7 +26,11 @@ export async function storeWorksheet(title,file,refs,origin,daily=false){
       if(JSON.stringify(refs)!==JSON.stringify(prior.refs))throw Error('저장한 권의 원문 순서가 달라졌습니다.');
       kept=prior.id;return;
     }
-    keepWorksheet(s,{id,title,hash:key,refs,created:new Date().toISOString(),attempts:[],...origin,...(daily?{daily:true}:{})});
+    if(numbering){
+      const subjects=new Map(s.documents.map(d=>[d.id,d.subject]));
+      checkSessionOrder(numbering,refs.map(r=>subjects.get(r.doc)));
+    }
+    keepWorksheet(s,{id,title,hash:key,refs,...(numbering?{numbering}:{}),created:new Date().toISOString(),attempts:[],...origin,...(daily?{daily:true}:{})});
     writes.push([key,file]);
   },writes);
   return kept;
@@ -46,7 +52,7 @@ export function listWorksheets(app,s,refresh){
   app.querySelectorAll('[data-sheet]').forEach(b=>b.onclick=guard(()=>openSheet(list[Number(b.dataset.sheet)].id,refresh)));
 }
 
-export async function companion(s,sheet,docs,type){
+async function companionEntries(s,sheet,docs,type){
   const resources=await resourcesFor(s),cache=new Map(),keys=new Map(),links=materialIndex(s.documents),qs=new Map(s.questions.map(q=>[q.id,q]));
   const entries=[],mappedByDoc=new Map();
   for(const [i,r] of sheet.refs.entries()){
@@ -54,10 +60,19 @@ export async function companion(s,sheet,docs,type){
     const p=resources.paperFor(d);
     if(p&&!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p)).map(q=>[q.number,q])));
     const official=cache.get(p?.id)?.get(r.number),lines=[];
-    let original;
+    let original,digit;
+    if(official?.status==='공개 정답'&&!official.warnings?.length)digit=official.answer;
     const created=d?.generatedItem,group=links.groupFor(d.id),question=qs.get(d.id+'#'+r.number);
     const key=group?.answers[0];
-    if(type==='정답표'&&!official?.answer&&!created&&key&&!key.combined&&(key.forms?.length||0)<2&&key.subject===d.subject){
+    if(type==='정답표'&&sheet.numbering&&!official?.answer&&!created){
+      if(!mappedByDoc.has(d.id))mappedByDoc.set(d.id,await localAnswers(d,group).catch(()=>new Map()));
+      const mapped=mappedByDoc.get(d.id).get(r.number);
+      if(mapped){
+        if(mapped.status==='공식 최종 정답')digit=mapped.answer;
+        lines.push([mapped.status,mapped.answer+'번',mapped.source].filter(Boolean).join(' · '));
+      }
+    }
+    if(type==='정답표'&&!sheet.numbering&&!official?.answer&&!created&&key&&!key.combined&&(key.forms?.length||0)<2&&key.subject===d.subject){
       const cacheKey=key.hash+'|'+d.count;
       if(!keys.has(cacheKey)){
         const file=await get('files',key.hash);
@@ -87,26 +102,35 @@ export async function companion(s,sheet,docs,type){
       else if(!lines.length&&group?.solutions.length)lines.push('연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번');
       if(!lines.length)lines.push('저장한 문항 해설 없음');
     }
-    entries.push({heading:(i+1)+'번 · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines});
+    const label=sheetPosition(sheet,i+1)?.label||(i+1)+'번';
+    entries.push({heading:label+' · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines,digit});
   }
-  const title=type==='정답표'?sheet.title+' — '+type:'Yu: study 개인 학습 해설 · '+sheet.title;
-  const {handout}=await import('./handout.js');const file=await handout(title,entries);download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title});
+  return entries;
 }
 
-// Keep the continuous print numbers, even if a subject appears in several blocks.
+export async function companion(s,sheet,docs,type){
+  const entries=await companionEntries(s,sheet,docs,type);
+  const title=type==='정답표'?sheet.title+' — '+type:'Yu: study 개인 학습 해설 · '+sheet.title;
+  const file=type==='정답표'&&sheet.numbering?
+    await (await import('./session-key.js')).sessionKey(sheet,title,entries):
+    await (await import('./handout.js')).handout(title,entries);
+  download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title});
+}
+
+// The displayed number can restart. data-serial and all saved marks never do.
 function sheetMarks(sheet,docs,wrong){
   const sections=[];
   for(const [i,r] of sheet.refs.entries()){
-    const d=docs.get(r.doc),subject=d?.subject||'미분류';
+    const d=docs.get(r.doc),position=sheetPosition(sheet,i+1),subject=position?.subject||d?.subject||'미분류';
     if(sections.at(-1)?.subject!==subject)sections.push({subject,buttons:[]});
     const label=[d?.title,bookletLabel(d?.form)].filter(Boolean).join(' · ')+' · 원문 '+r.number+'번';
-    sections.at(-1).buttons.push({label,n:i+1});
+    sections.at(-1).buttons.push({label,n:i+1,number:position?.number||i+1});
   }
-  const compact=sections.length>1&&sections.length<=6&&sheet.refs.length>=20;
-  const button=({label,n})=>'<button data-serial="'+n+'" aria-pressed="'+wrong.has(n)+'" title="'+esc(label)+'"><b>'+n+'번</b>'+
+  const compact=Boolean(sheet.numbering)||sections.length>1&&sections.length<=6&&sheet.refs.length>=20;
+  const button=({label,n,number})=>'<button data-serial="'+n+'" aria-pressed="'+wrong.has(n)+'" title="'+esc(label)+'"><b>'+number+'번</b>'+
     (compact?'':'<small>'+esc(label)+'</small>')+'</button>';
   if(!compact)return '<div class="sheet-marks">'+sections.flatMap(s=>s.buttons.map(button)).join('')+'</div>';
-  return '<div class="sheet-sections">'+sections.map(s=>'<div data-mark-group><div class="sheet-group-title"><b>'+esc(s.subject)+
+  return '<div class="sheet-sections">'+sections.map(s=>'<div data-mark-group role="group" aria-label="'+esc(s.subject)+'"><div class="sheet-group-title"><b>'+esc(s.subject)+
     '</b><small></small></div><div class="sheet-marks">'+s.buttons.map(button).join('')+'</div></div>').join('')+'</div>';
 }
 
@@ -128,9 +152,12 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row sheet-files"><button id="sheet-pdf">문제지 PDF</button><button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">해설 PDF</button></div>'+
     '<label>풀이 회차<select id="sheet-attempt">'+sheet.attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     '<option value="new" '+(!previous?'selected':'')+'>새 회차</option></select></label><p id="sheet-score" class="sub">'+score+'</p>'+
-    '<div class="sheet-mode-bar">'+gradeModeButtons()+'</div>'+sheetMarks(sheet,docs,wrong)+
+    '<div class="sheet-mode-bar">'+gradeModeButtons()+(sheet.numbering?'<button id="sheet-key-toggle" aria-pressed="false">정답 보기</button>':'')+'</div>'+sheetMarks(sheet,docs,wrong)+
     '<div class="sheet-save"><strong id="sheet-checked" role="status"></strong><div class="row"><button id="sheet-partial">표시만 저장</button><button id="sheet-confirm" class="primary">전체 채점 완료</button></div></div>',{isDirty:dirty});
   panel.classList.add('sheet-grading');
+  if(sheet.numbering)panel.classList.add('session-grading');
+  const answerToggle=$('#sheet-key-toggle',panel),painters=[];
+  let answerRows,showAnswers=false;
   const finishButton=$('#sheet-confirm',panel),partialButton=$('#sheet-partial',panel);
   partialButton.hidden=complete;
   if(complete)finishButton.textContent='수정한 채점 저장';
@@ -151,7 +178,9 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     finishButton.parentElement.hidden=done;
     panel.classList.toggle('sheet-complete',done);
     $('#sheet-checked',panel).textContent=done?score:'오답 '+wrong.size+'개 선택'+(uncertain.size?' · △ '+uncertain.size+'개':'')+(edited?' · 저장 전':'');
-    $('#sheet-score',panel).textContent=edited?(complete?'저장하면 이번 회차 점수가 바뀔 수 있어요.':'△는 헷갈린 정답이에요.'):score;
+    const caption=edited?(complete?'저장하면 이번 회차 점수가 바뀔 수 있어요.':'△는 헷갈린 정답이에요.'):score;
+    $('#sheet-score',panel).textContent=showAnswers?'원 안의 숫자가 정답이에요.'+
+      (answerRows.some(row=>row.answer==='*')?' * 표시는 정답표 PDF에서 확인하세요.':''):caption;
   }
   update();
   $('#sheet-attempt',panel).onchange=guard(async e=>{
@@ -162,6 +191,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   panel.querySelectorAll('[data-grade-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.gradeMode;update()});
   panel.querySelectorAll('[data-serial]').forEach(b=>{
     const n=Number(b.dataset.serial),group=groups.get(b.closest('[data-mark-group]'));
+    const position=sheetPosition(sheet,n),display=position?.number||n;
     if(group){
       if(wrong.has(n))group.wrong++;
       if(uncertain.has(n))group.flags++;
@@ -169,10 +199,16 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     const paint=()=>{
       b.classList.toggle('uncertain',uncertain.has(n));
       b.setAttribute('aria-pressed',String(wrong.has(n)||uncertain.has(n)));
-      b.setAttribute('aria-label',n+'번'+(wrong.has(n)?' 오답':uncertain.has(n)?' 헷갈린 정답':'')+' · '+b.title);
-      $('b',b).textContent=(uncertain.has(n)?'△ ':wrong.has(n)?'× ':'')+n+(group?'':'번');
+      const key=showAnswers?answerRows[n-1].answer:'';
+      const hint=key==='*'?' 정답 확인 필요':key?' 정답 '+key+'번':'';
+      b.setAttribute('aria-label',(position?.label||n+'번')+(wrong.has(n)?' 오답':uncertain.has(n)?' 헷갈린 정답':'')+hint+' · '+b.title);
+      const badge=b.querySelector('.sheet-key');
+      if(key&&!badge){
+        const el=document.createElement('span');el.className='sheet-key';el.textContent=key;b.append(el);
+      }else if(!key)badge?.remove();
+      $('b',b).textContent=(uncertain.has(n)?'△ ':wrong.has(n)?'× ':'')+display+(group?'':'번');
     };
-    paint();
+    paint();if(answerToggle)painters.push(paint);
     b.onclick=()=>{
       const wasWrong=wrong.has(n),wasFlag=uncertain.has(n);
       const target=mode==='wrong'?wrong:uncertain;
@@ -187,6 +223,22 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     };
   });
   for(const group of groups.values())groupSummary(group);
+  if(answerToggle)answerToggle.onclick=guard(async()=>{
+    if(!answerRows){
+      answerToggle.disabled=true;answerToggle.textContent='확인 중…';
+      try{
+        const entries=await companionEntries(s,sheet,docs,'정답표');
+        if(!active())return;
+        answerRows=keyRows(sheet,entries);
+      }finally{answerToggle.disabled=false;answerToggle.textContent='정답 보기'}
+    }
+    showAnswers=!showAnswers;
+    answerToggle.setAttribute('aria-pressed',String(showAnswers));
+    answerToggle.textContent=showAnswers?'정답 숨기기':'정답 보기';
+    panel.classList.toggle('show-sheet-key',showAnswers);
+    for(const paint of painters)paint();
+    update();
+  });
   $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title})});
   $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
   $('#sheet-notes',panel).onclick=guard(()=>companion(s,sheet,docs,'문항별 해설'));

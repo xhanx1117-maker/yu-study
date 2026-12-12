@@ -1,3 +1,4 @@
+import {sheetPosition} from './session-format.js';
 import {printOriginal} from './original-print.js';
 import {state,get,hash,entries} from './db.js';
 import {esc,guard,modal} from './ui.js';
@@ -128,6 +129,7 @@ export function roundShelf(box,openReader){
       else if(e.target.matches('[data-level]'))selectedLevel=e.target.value;else return;list()};
     box.onclick=guard(e=>{const b=e.target.closest('[data-round]');if(b)detail(visible[Number(b.dataset.round)])});
   }
+  const labelFor=(round,serial)=>sheetPosition(round.sheet,serial)?.label||serial+'번';
   function report(round){
     const result=roundOutcome(round);
     if(!result)return '';
@@ -137,7 +139,7 @@ export function roundShelf(box,openReader){
       '<div class="exam-results">'+subjects.map(s=>'<div><strong>'+esc(s.subject)+'</strong><b>'+
         (score===null?'오답 '+s.wrong.length+'개':(s.total-s.wrong.length)+' / '+s.total+' 정답')+'</b></div>').join('')+'</div>'+
       (wrong.length?'<p class="sub">틀린 번호를 누르면 해당 문항을 다시 볼 수 있어요.</p><div class="row">'+
-        wrong.map(n=>'<button data-miss="'+n+'">'+n+'번</button>').join('')+'</div>':'')+'</section>';
+        wrong.map(n=>'<button data-miss="'+n+'">'+labelFor(round,n)+'</button>').join('')+'</div>':'')+'</section>';
   }
   function detail(round){
     activeId=round.id;generation++;
@@ -150,7 +152,7 @@ export function roundShelf(box,openReader){
         (topicNames.length?'<p>교재 테마 · '+esc(topicNames.join(', '))+'</p>':'')+'</details>':'')+
       (round.count?'<p>문항 해설 '+round.explanations+'/'+round.count+(round.rated?' · 난도 평가 '+round.rated+'/'+round.count+(round.level?' ('+esc(round.level)+')':''):'')+'</p>':'')+
       '<div class="row"><button data-paper>시험지 열람·인쇄</button><button data-grade>채점·오답 기록</button></div>'+
-      report(round)+(round.rows.length?'<label>문항 미리보기 <select data-number>'+round.rows.map((_,i)=>'<option value="'+i+'">'+(i+1)+'번</option>').join('')+'</select></label><div data-question aria-live="polite"></div>':'')+'</section>';
+      report(round)+(round.rows.length?'<label>문항 미리보기 <select data-number>'+round.rows.map((_,i)=>'<option value="'+i+'">'+labelFor(round,i+1)+'</option>').join('')+'</select></label><div data-question aria-live="polite"></div>':'')+'</section>';
     const slice=box.querySelector('[data-question]'),number=box.querySelector('[data-number]');
     async function showNumber(){
       const turn=++generation,row=round.rows[Number(number.value)],d=row.source,n=row.ref.number;

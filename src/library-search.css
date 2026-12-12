@@ -185,3 +185,14 @@
   .library-favorite { font-size:.83em; color:var(--muted); }
   .card-press-actions {display:grid;gap:5px}
   .card-press-actions button {min-height:44px;text-align:left}
+@media screen and (min-width:740px){
+  main[data-section="자료실"][data-layout=catalog]:has([data-lib-year]:nth-child(2)){
+    padding-inline-start:max(var(--catalog-gutter),calc(env(safe-area-inset-left) + 54px - max(0px,50vw - 31rem)));
+  }
+  .library-years{left:max(calc(env(safe-area-inset-left) + 3px),50% - 31rem - 32px)}
+  .library-years::before{inset-inline:1px}
+  .library-years button{font-size:clamp(12px,.8rem,14px)}
+  .library-years button span{display:flex;justify-content:center;width:38px;min-height:32px;white-space:nowrap}
+  .library-years button span::before{content:attr(data-prefix)}
+  .library-years.year-dragging::after{left:calc(50% - 19px);width:38px;height:32px}
+}

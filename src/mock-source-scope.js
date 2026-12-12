@@ -1,4 +1,4 @@
-import {compact,publishedExtraSitting} from './exam-identity.js';
+import {compact,gradeOf,publishedExtraSitting} from './exam-identity.js';
 import {isPsatVerbal} from './psat-scope.js';
 
 export const mockSourceCaption='인사혁신처 계열(국가직·지방직·서울시), 소방간부, 소방, 군무원, 국회직';
@@ -20,4 +20,28 @@ export function inMockExamRange(...sources){
   const known=sources.filter(Boolean);
   if(known.some(notAllowed))return false;
   return known.some(s=>publishedExtraSitting(s)||labels(s).some(v=>general.test(v)||other.test(v)||s.year==='2017'&&special2017.test(v)));
+}
+
+export const isLanguage=subject=>subject==='국어'||subject==='영어';
+
+// For this session only. An expanded administration pool must never expand
+// Korean or English. Reject contradictory linked originals as well.
+export function modernLanguageSource({years,doc,paper},category){
+  const year=Number(years.examYear);
+  if(years.conflict||!Number.isInteger(year)||year<2025||!['국가직','지방직'].includes(category))return false;
+  let ninth=false;
+  for(const source of [doc,paper].filter(Boolean)){
+    if(source.year&&Number(source.year)!==year)return false;
+    const names=[source.grade,source.exam,source.sourceExam,source.title,source.filename].map(compact);
+    for(const name of names){
+      if(/[1-8]급|서울(?:특별)?시|군무원|국회직|소방|교육청|경력경쟁|경채/u.test(name))return false;
+      if((category==='국가직'?/지방직|지방공무원/u:/국가직|국가공무원/u).test(name))return false;
+      if(gradeOf(name)==='9급')ninth=true;
+    }
+    for(const value of [source.title,source.filename]){
+      const listed=String(value||'').normalize('NFKC').match(/^\s*((?:19|20)\d{2})(?=\D|$)/u);
+      if(listed&&Number(listed[1])!==year)return false;
+    }
+  }
+  return ninth;
 }

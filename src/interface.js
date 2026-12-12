@@ -13,6 +13,8 @@ const icons={
   settings:'M5 5v14 M12 5v14 M19 5v14 M2 9h6 M9 15h6 M16 8h6',
   review:'M4 5h10l4 4v4 M4 5v15h8 M8 10h5 M8 14h3 M15 18l2 2 5-6',
   weak:'M3 20V5 M3 20h18 M7 15l4-5 4 2 6-7',
+  expand:'M9 4H4v5 M15 4h5v5 M20 15v5h-5 M4 15v5h5',
+  panel:'M4 4h16v16H4z M14 4v16 M17 8v1 M17 12v1',
   print:'M7 8V3h10v5 M6 17H3V9h18v8h-3 M7 14h10v7H7z M17 11h1',
   cards:'M3 8h15v12H3z M7 4h14v12',
   mock:'M5 4h14v16H5z M9 9h6 M9 13h6',

@@ -1,3 +1,4 @@
+import {validNumbering} from './session-format.js';
 import {record} from './model.js';
 import {versioned} from './replica.js';
 import {validDay} from './study-events.js';
@@ -22,7 +23,7 @@ export function checkWorksheets(sheets,docs) {
   for(const sheet of sheets){
     if(!sheet||!digest.test(sheet.hash)||!digest.test(sheet.id)||ids.has(sheet.id)||
       typeof sheet.title!=='string'||!sheet.title||!Array.isArray(sheet.refs)||!sheet.refs.length||
-      !Array.isArray(sheet.attempts)||!Number.isFinite(Date.parse(sheet.created)))invalid();
+      !validNumbering(sheet.numbering,sheet.refs.length)||!Array.isArray(sheet.attempts)||!Number.isFinite(Date.parse(sheet.created)))invalid();
     ids.add(sheet.id);
     const keys=new Map(),attempts=new Set();
     for(const r of sheet.refs){
@@ -49,7 +50,7 @@ export function mergeWorksheets(existing,incoming,docs,choices){
   for(const source of incoming){
     const refs=source.refs.map(r=>({...r,doc:docs.get(r.doc)||r.doc})),sheet=byId.get(source.id);
     if(!sheet){byId.set(source.id,{...source,refs});continue}
-    if(sheet.hash!==source.hash||refsKey(sheet.refs)!==refsKey(refs))invalid();
+    if(sheet.hash!==source.hash||sheet.numbering!==source.numbering||refsKey(sheet.refs)!==refsKey(refs))invalid();
     const tries=new Map(sheet.attempts.map(a=>[a.id,a]));
     for(const attempt of source.attempts){
       const prior=tries.get(attempt.id);

@@ -1,3 +1,4 @@
+import {passagePrefix} from './passage-range.js';
 import {questionSampler} from './question-sketch.js';
 import {explanationMarkers} from './exam-catalog.js';
 import {examPixels,pageFrame,beforeLine,tightBand,regionVersion,repeatedPageEdges} from './exam-regions.js';
@@ -57,14 +58,15 @@ export async function probePdf(data,worker,path='',signal,collectQuestions=false
     return {heading,sample,tailSample,questionSketch:sketch,pages:pdf.numPages,scanned:!sample.trim(),explicitCount:explicitCount&&+explicitCount[1]<=300?+explicitCount[1]:0};
   }finally{await pdf.destroy()}
 }
-export async function paint(pdf,page,canvas,width=1100,region=null,signal,intent='display'){
+export async function paint(pdf,page,canvas,width=1100,region=null,signal,intent='display',maxPixels=Infinity){
   const p=await pdf.getPage(page);
   let task;
   const abort=()=>task?.cancel();
   try{
     signal?.throwIfAborted();
-    const original=p.getViewport({scale:1}),vp=p.getViewport({scale:Math.min(3,width/original.width)});
-    const r=region||{x:0,y:0,w:1,h:1};
+    const original=p.getViewport({scale:1}),r=region||{x:0,y:0,w:1,h:1};
+    const cap=Math.sqrt(maxPixels/(original.width*r.w*original.height*r.h));
+    const vp=p.getViewport({scale:Math.min(3,width/original.width,cap)});
     canvas.width=Math.max(1,Math.ceil(vp.width*r.w));canvas.height=Math.max(1,Math.ceil(vp.height*r.h));
     task=p.render({intent,canvasContext:canvas.getContext('2d'),viewport:vp,transform:[1,0,0,1,-vp.width*r.x,-vp.height*r.y]});
     signal?.addEventListener('abort',abort,{once:true});await task.promise;
@@ -80,7 +82,6 @@ export async function textContent(page){
  return content;
 }
 const numberPrefix=/^\s*(?:문\s*제?\s*(\d{1,3})(?:[.)．]|\s|$)|(\d{1,3})\s*[.)．](?=\s|$|[^\d]))/;
-const passagePrefix=/[\[(【［]\s*(\d+)\s*[~～∼–-]\s*(\d+)\s*[\])】］]/;
 function pageText(view,tc){
   return tc.items.filter(t=>t.str?.trim()).map(t=>{
     const [a,b,c,d,x,y]=t.transform, along=Math.hypot(a,b)||1,up=Math.hypot(c,d)||1;

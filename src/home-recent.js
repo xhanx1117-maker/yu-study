@@ -1,3 +1,4 @@
+import {sheetPosition} from './session-format.js';
 import {isCourtExam} from './library-labels.js';
 import {recentOutputs} from './output-log.js';
 
@@ -26,7 +27,7 @@ export function homeSources(s,views=[],clearedThrough=''){
 
 // A mixed worksheet uses printed positions, not original question numbers.
 export function worksheetHistory(sheet,docs){
-  const positions=sheet.refs.map(r=>docs.get(r.doc)?.subject),totals=new Map();
+  const positions=sheet.refs.map((r,i)=>sheetPosition(sheet,i+1)?.subject||docs.get(r.doc)?.subject),totals=new Map();
   for(const sub of positions)totals.set(sub,(totals.get(sub)||0)+1);
   const subjects=[...totals.keys()];
   return sheet.attempts.map((a,index)=>{

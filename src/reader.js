@@ -62,18 +62,23 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  const focus=isPaper&&!context.resume&&(s.questions.find(q=>q.doc===id && q.number===questionNumber&&q.regions.length) || baseDoc(d).detected?.[questionNumber]);
  let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),regionN=questionNumber||1,edit=false,busy=false,session=requested||d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
  // Paint off-screen first. Swap the heading and its PDF in the same frame.
+ const tablet=matchMedia('(min-width:760px)');
+ if(!context.resume&&(requested||focus||questionNumber))files.wide=false;
+ const renderWidth=()=>files.wide&&tablet.matches?Math.min(1660,Math.max(1100,Math.ceil((innerWidth-32)*devicePixelRatio))):1100;
+ const displayPage=(n,canvas,signal)=>paint(pdf,n,canvas,renderWidth(),null,signal,'display',4000000);
  const firstPage=document.createElement('canvas');
- try{await paint(pdf,page,firstPage,1100,null,context.signal)}
+ try{await displayPage(page,firstPage,context.signal)}
  catch(error){firstPage.width=firstPage.height=1;await close();throw error}
  if(!alive()){firstPage.width=firstPage.height=1;await close();return}
- const app=$('#app');app.innerHTML='<header class="reader-header"><div class="reader-title">'+action('view-back',icon('back',18)+'뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1>'+(isPaper?'<div class="reader-tools">'+action('print-original',icon('print',18)+'인쇄')+'<button id="jump-grade" aria-controls="grading">'+icon('review',18)+'채점</button></div>':'')+'</div><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div>'+gradingControls(d.count)+'<details class="box region-tools"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
+ const app=$('#app');app.innerHTML='<header class="reader-header"><div class="reader-title">'+action('view-back',icon('back',18)+'뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1><div class="reader-tools">'+action('reader-wide','')+(isPaper?action('print-original',icon('print',18)+'인쇄')+'<button id="jump-grade" aria-controls="grading">'+icon('review',18)+'채점</button>':'')+'</div></div><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div>'+gradingControls(d.count)+'<details class="box region-tools"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
  app.querySelector('.paper canvas').replaceWith(firstPage);files.clearFrame();
  const paperStats=isPaper?studyStats(s).get(d.id):null;
  const sheet=app.querySelector('.sheet');let saveTimer,baseline=new Set(),restoreScroll=true,positionDirty=false;
  let savedPosition=position;
  function persist(){
    clearTimeout(saveTimer);if(!positionDirty)return;positionDirty=false;
-   const value={page:painted||page,zoom:1,x:sheet.scrollLeft,y:sheet.scrollTop,windowY:window.scrollY};
+   const value={page:painted||page,zoom:1,x:sheet.scrollLeft,y:sheet.scrollTop,windowY:window.scrollY,
+     ...(sheet.scrollTop?{pageWidth:sheet.clientWidth}:{})};
    if(Object.keys(value).every(k=>value[k]===(savedPosition[k]??(k==='zoom'?1:0))))return;
    const prior=savedPosition;savedPosition=value;
    return writePosition(d,value).catch(error=>{
@@ -125,7 +130,29 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    });
    on('print-original',()=>printOriginal(d,blob,lifetime.signal));
  }
- const column=app.querySelector('.workspace > div:last-child');
+ const lifetime=new AbortController();
+ const workspace=app.querySelector('.workspace'),wideButton=$('#reader-wide',app);
+ const column=workspace.lastElementChild;
+ column.id='reader-panel';
+ wideButton.setAttribute('aria-controls',column.id);
+ function layout(){
+   const wide=Boolean(files.wide&&tablet.matches);
+   workspace.classList.toggle('paper-only',wide);
+   wideButton.setAttribute('aria-expanded',String(!wide));
+   wideButton.innerHTML=wide?icon('panel',17)+(isPaper?'채점 보기':'자료 정보'):icon('expand',17)+'넓게 보기';
+ }
+ layout();
+ tablet.addEventListener('change',layout,{signal:lifetime.signal});
+ on('reader-wide',async()=>{
+   if(!tablet.matches)return;
+   if(edit)drawing(false);
+   const before=sheet.clientWidth,offset=sheet.scrollTop/Math.max(1,before);
+   files.wide=!files.wide;layout();
+   sheet.scrollTop=offset*sheet.clientWidth;
+   moved();
+   if(files.wide&&renderWidth()>paper.querySelector('canvas').width+60)await draw(true);
+ });
+
  if(!isPaper)column.innerHTML='<p class="box">'+esc(materialKind(d)==='정답지'?answerLabel(d):d.type)+'</p>'+(questionNumber?'<p>'+questionNumber+'번 · 페이지를 직접 선택하거나 문항 번호를 찾으세요.</p><button id="find-number">'+questionNumber+'번 위치 찾기</button><div id="number-hits" role="status"></div>':'');
  else{
    const tools=document.createElement('details');tools.className='box';tools.innerHTML='<summary>시험지 풀이·복습 상태</summary><label>상태<select id="reader-study">'+options(studyStates,studyState(d,paperStats))+'</select></label><p class="sub" id="reader-stat"></p>';
@@ -135,7 +162,6 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    on('reader-study',async e=>{const status=e.target.value;await saveDoc((doc,v)=>setStudy(v,doc,status));const v=await state();if(alive())describe(v.documents.find(doc=>doc.id===id),studyStats(v).get(id))},'change');
    if(group?.status?.answers?.needsReview){const hint=document.createElement('small');hint.textContent='정답지 연결 검토 · 자료 관리에서 정답지를 지정할 수 있습니다.';tools.append(hint)}
  }
- const lifetime=new AbortController();
  async function saveDoc(fn){await change(v=>{fn(v.documents.find(x=>x.id===id),v)})}
  let shownAttempt,recommendationKey,summary,mode='wrong',flagBaseline=new Set(),uncertain=new Set();
  function refreshGrades(){
@@ -255,18 +281,18 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    previousPage.canvas.width=previousPage.canvas.height=1;previousPage=null;
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)dropPrevious()},{signal:lifetime.signal});
- async function draw(){
+ async function draw(refine=false){
    const token=++rev,drawPage=page;
    rendering?.abort();
-   if(drawPage!==painted){
+   if(drawPage!==painted||refine){
      let cv;
-     if(previousPage?.number===drawPage){
+     if(previousPage?.number===drawPage&&previousPage.canvas.width+60>=renderWidth()){
        cv=previousPage.canvas;previousPage=null;
      }else{
        dropPrevious();
        cv=document.createElement('canvas');
        const controller=rendering=new AbortController();
-       try{await paint(pdf,drawPage,cv,1100,null,controller.signal)}
+       try{await displayPage(drawPage,cv,controller.signal)}
        catch(error){cv.width=cv.height=1;if(controller.signal.aborted||!alive())return;page=painted||1;$('#pg').value=page;throw error}
        if(!alive()||token!==rev){cv.width=cv.height=1;return}
      }
@@ -282,7 +308,8 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      restoreScroll=false;
      const same=!context.page&&!focus&&(!requested||context.resume);
      const previousScale=[1.5,2].includes(position.zoom)?position.zoom:1;
-     sheet.scrollTo(0,same?(position.y||0)/previousScale:0);
+     const ratio=position.pageWidth>0?sheet.clientWidth/position.pageWidth:1/previousScale;
+     sheet.scrollTo(0,same?(position.y||0)*ratio:0);
      window.scrollTo(0,same?position.windowY||0:0);
      if(requested&&!context.resume&&gradingPanel&&matchMedia('(max-width:759px)').matches)gradingPanel.scrollIntoView({block:'start'});
    }

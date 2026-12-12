@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {PDFDocument} from 'pdf-lib';
 import {chromium,webkit} from 'playwright';
 import {testServer} from './test-server.mjs';
@@ -9,6 +10,7 @@ import {checkCatalog,checkQuestions} from '../src/official-model.js';
 const subjects=['국어','영어','행정법','행정학'],assets=[],s=initial(),date=new Date().toISOString();
 const hints={theme:true,bookPage:true,memo:true,count:true,answers:true,source:true,number:true,order:'theme'};
 s.printSettings=hints;s.officialPapers=[];
+const answerFor=(subjectIndex,n)=>String(1+((subjectIndex+3*n+Math.floor(n/4))%4));
 function asset(bytes,type){
   const data=Buffer.from(bytes),hash=createHash('sha256').update(data).digest('hex');
   assets.push({hash,data:[...data],type});return hash;
@@ -16,25 +18,32 @@ function asset(bytes,type){
 for(const [i,subject] of subjects.entries()){
   const pdf=await PDFDocument.create(),paperId='PRB-'+String(i+1).padStart(16,'0'),exam='국가직 9급';
   const doc={id:'session-source-'+i,title:'2025 '+exam+' '+subject+' 실전 예시',year:'2025',exam,subject,form:'가',
-    type:'기출문제지',session:'seed-'+i,count:10,countKnown:true,officialPaperId:paperId,created:date,detected:{}};
+    type:'기출문제지',session:'seed-'+i,count:25,countKnown:true,officialPaperId:paperId,created:date,detected:{}};
   const rows=[];let page;
-  for(let n=1;n<=10;n++){
+  for(let n=1;n<=25;n++){
     const slot=(n-1)%5;if(!slot)page=pdf.addPage([595,842]);
     const y=45+slot*140;
     page.drawText('Subject '+i+' question '+n,{size:11,x:38,y:842-y-15});
     page.drawText('A   B   C   D',{size:10,x:38,y:842-y-36});
     const stem='가상 발문 '+i+'번 과목의 '+n+'번 문제입니다.';
     doc.detected[n]={text:stem,reviewed:true,regions:[{page:Math.ceil(n/5),x:.05,y:y/842,w:.42,h:.06}]};
+    const shared=i<2&&n<=2?'가상 공통 지문 '+subject:'';
+    if(shared){
+      if(n===1)page.drawText('Shared passage '+i,{size:10,x:38,y:818});
+      doc.detected[n].regions.unshift({page:1,x:.05,y:.01,w:.42,h:.03,shared:true});
+    }
     s.questions.push({id:doc.id+'#'+n,doc:doc.id,number:n,regions:[],secondary:[],theme:null,status:'미복습',memo:'숨겨야 할 힌트'});
-    rows.push({number:n,id:paperId+'-Q'+n,parts:['',stem,'','가','나','다','라',''],answer:'2',status:'공개 정답',source:'가상',group:'',warnings:[]});
+    rows.push({number:n,id:paperId+'-Q'+n,parts:[shared,stem,'','가','나','다','라',''],answer:answerFor(i,n),status:'공개 정답',source:'가상',group:'',warnings:[]});
   }
   doc.hash=asset(await pdf.save(),'application/pdf');
   const contentHash=asset(JSON.stringify(rows),'application/json');
   const paper={id:paperId,examId:'EXM-2025-01',title:doc.title,year:doc.year,exam,sourceExam:exam,subjectCode:String(i+1),
-    subjectName:subject,subject,form:'가',count:10,available:10,contentHash,pdfHash:doc.hash,answerHash:''};
+    subjectName:subject,subject,form:'가',count:25,available:25,contentHash,pdfHash:doc.hash,answerHash:''};
   checkQuestions(paper,rows);s.officialPapers.push(paper);s.documents.push(doc);
   s.sessions.push({id:doc.session,doc:doc.id,date});
 }
+s.outputLog=[{id:'prior-print',at:date,type:'문제지',subjects,count:60,
+  questions:s.officialPapers.flatMap(p=>Array.from({length:15},(_,i)=>p.id+'-Q'+(i+11)))}];
 checkCatalog(s.officialPapers);validate(s);
 
 const server=testServer({sourceModules:true}),isWebKit=process.env.YU_TEST_ENGINE==='webkit';
@@ -55,14 +64,20 @@ try{
   const session=page.locator('#session-workspace'),shelf=page.locator('#round-workspace');
   await page.locator('#home-mock').click();
   await page.locator('[data-workspace="session"][aria-pressed=true]').waitFor();
-  assert.equal(await session.locator('select[name=per]').inputValue(),'20');
-  await session.locator('select[name=per]').selectOption('25');
+  assert.equal(await session.locator('select[name=per]').inputValue(),'25');
+  assert.equal(await session.locator('[data-total]').innerText(),'총 25문항');
+  assert.equal(await session.locator('[data-format][aria-pressed=true] b').innerText(),'행정법');
+  await session.locator('[data-format="four-subject-v1"]').click();
+  assert.match(await session.innerText(),/2025년 이후 국가직·지방직 9급/);
+  await session.locator('button[type=submit]').click();
+  await session.getByText('15문항 부족',{exact:true}).first().waitFor();
+  assert.equal(await session.locator('[data-print-session]').count(),0);
   assert.equal(await session.locator('[data-total]').innerText(),'총 100문항');
   await session.locator('select[name=per]').selectOption('20');
   await session.locator('button[type=submit]').click();
   await session.getByText('10문항 부족',{exact:true}).first().waitFor();
   assert.equal(await session.locator('[data-print-session]').count(),0);
-  await session.getByRole('button',{name:'과목당 10문항으로 구성'}).click();
+  await session.getByRole('button',{name:'과목당 10문항으로 연습'}).click();
   await session.locator('[data-print-session]').waitFor();
   assert.match(await session.innerText(),/총 40문항/);
   for(const width of [390,834]){
@@ -80,6 +95,11 @@ try{
   assert.equal(refs.length,40);assert.equal(new Set(refs.map(r=>r.doc+'#'+r.number)).size,40);
   assert.deepEqual(refs.map(r=>r.doc),s.documents.flatMap(d=>Array(10).fill(d.id)));
   assert.deepEqual(saved.printSettings,hints);
+  assert.equal(saved.worksheets[0].numbering,'four-subject-v1');
+  for(const i of [0,1]){
+    const index=refs.findIndex(r=>r.doc===s.documents[i].id&&r.number===1);
+    assert.deepEqual(refs[index+1],{doc:s.documents[i].id,number:2});
+  }
   await page.locator('#modal form button').first().click();await session.locator('[data-session-shelf]').click();
   await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-grade]').click();
   await page.locator('#modal[open] [data-mark-group]').first().waitFor();
@@ -99,10 +119,165 @@ try{
   await page.reload();await page.locator('#home-mock').click();
   await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-miss="21"]').click();
   assert.equal(await shelf.locator('[data-number]').inputValue(),'20');
+  assert.equal(await shelf.locator('[data-miss="21"]').innerText(),'행정법 1번');
+  assert.equal(await shelf.locator('[data-number] option:checked').innerText(),'행정법 1번');
   assert.equal(await shelf.locator('.exam-report').getByText('9 / 10 정답',{exact:true}).count(),4);
   const final=await current();
   assert.deepEqual(final.events.map(e=>e.q).sort(),[0,10,20,30].map(i=>refs[i].doc+'#'+refs[i].number).sort());
   assert.deepEqual(final.printSettings,hints);
+  // Build the complete 2027 practice sheet from 100 distinct source positions.
+  await page.locator('[data-workspace="session"]').click();
+  await session.locator('select[name=per]').selectOption('25');
+  await session.locator('form summary').click();
+  await session.locator('[name=unseen]').uncheck();
+  await session.locator('[name=unprinted]').uncheck();
+  await session.locator('form summary').click();
+  await session.locator('button[type=submit]').click();
+  await session.locator('[data-print-session]').click();
+  await page.locator('#make-proof').click();await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+  async function pdfFrom(button){
+    const ready=page.waitForEvent('download');await page.locator(button).click();
+    const pdf=await PDFDocument.load(await readFile(await (await ready).path()));
+    for(const p of pdf.getPages()){
+      assert.ok(Math.abs(p.getWidth()-595.28)<1&&Math.abs(p.getHeight()-841.89)<1);
+    }
+    return pdf;
+  }
+  const paper=await pdfFrom('#pdfsave');
+  const labels=subjects.flatMap(sub=>Array.from({length:25},(_,i)=>sub+' '+(i+1)+'번'));
+  assert.deepEqual(paper.getSubject().split('\n').map(line=>line.split(' = ')[0]),labels);
+  await page.waitForFunction(async()=>(await (await import('/proof-src/db.js')).state()).worksheets?.length===2);
+  const key=await pdfFrom('#proof-key');
+  assert.equal(key.getPageCount(),1);
+  const full=(await current()).worksheets[1];
+  const answers=full.refs.map(r=>answerFor(s.documents.findIndex(d=>d.id===r.doc),r.number));
+  const expectedKey=labels.map((label,i)=>label+' = '+answers[i]).join('\n');
+  assert.equal(key.getSubject(),expectedKey);
+  assert.equal(full.refs.length,100);assert.equal(new Set(full.refs.map(r=>r.doc+'#'+r.number)).size,100);
+  assert.deepEqual(full.refs.map(r=>r.doc),s.documents.flatMap(d=>Array(25).fill(d.id)));
+  await page.locator('#modal form button').first().click();await session.locator('[data-session-shelf]').click();
+  await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-grade]').click();
+  await page.locator('#modal[open] [data-serial="100"]').waitFor();
+  assert.equal((await pdfFrom('#sheet-answers')).getSubject(),expectedKey);
+  const fields=page.locator('[data-serial]');
+  assert.deepEqual(await fields.evaluateAll(nodes=>nodes.map(b=>b.getAttribute('aria-label').split(' · ')[0])),labels);
+  for(const n of [1,26,51,76])assert.equal(await page.locator('[data-serial="'+n+'"] b').innerText(),'1');
+  const show=page.locator('#sheet-key-toggle');
+  assert.equal(await page.locator('.sheet-key').count(),0);
+  await show.click();await page.locator('#sheet-key-toggle[aria-pressed=true]').waitFor();
+  assert.deepEqual(await page.locator('.sheet-key').allTextContents(),answers);
+  await page.locator('[data-serial="1"]').click();
+  assert.equal(await page.locator('[data-serial="26"]').getAttribute('aria-pressed'),'false');
+  await page.locator('[data-grade-mode="uncertain"]').click();
+  await page.locator('[data-serial="26"]').click();
+  await page.locator('[data-serial="100"]').click();
+  assert.equal(await page.locator('[data-serial="26"] .sheet-key').innerText(),answers[25]);
+  for(const [width,height,columns] of [[834,1194,2],[1194,834,4],[768,1024,2],[1133,744,4],[820,1180,2]]){
+    await page.setViewportSize({width,height});
+    const layout=await page.locator('.session-grading').evaluate(async el=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const boxes=[...el.querySelectorAll('[data-serial]')].map(b=>b.getBoundingClientRect());
+      const score=el.querySelector('#sheet-score').getBoundingClientRect();
+      const toolbar=el.querySelector('.sheet-mode-bar').getBoundingClientRect(),footer=el.querySelector('.sheet-save').getBoundingClientRect();
+      return {columns:new Set([...el.querySelectorAll('[data-mark-group]')].map(g=>g.getBoundingClientRect().left)).size,
+        smallest:Math.min(...boxes.map(b=>Math.min(b.width,b.height))),overlap:score.bottom-toolbar.top,
+        shown:boxes.filter(b=>b.top>=toolbar.bottom-1&&b.bottom<=footer.top+1&&b.top>0&&b.bottom<innerHeight).length};
+    });
+    assert.equal(layout.columns,columns);assert.ok(layout.smallest>=43.5&&layout.overlap<=1,width+' '+JSON.stringify(layout));
+    assert.equal(layout.shown,100,width+' '+JSON.stringify(layout));
+  }
+  await page.setViewportSize({width:834,height:1194});
+  await show.click();
+  assert.equal(await page.locator('.sheet-key').count(),0);
+  assert.equal(await fields.evaluateAll(buttons=>buttons.filter(b=>b.getAttribute('aria-pressed')==='true').length),3);
+  page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
+  await page.locator('#sheet-score').filter({hasText:'99점'}).waitFor();
+  const result=await current(),attempt=result.worksheets[1].attempts[0];
+  assert.deepEqual(attempt.wrong,[1]);assert.deepEqual(attempt.uncertain,[26,100]);
+  assert.deepEqual(result.events.filter(e=>e.session.startsWith(attempt.id+'/')).map(e=>e.q),[full.refs[0].doc+'#'+full.refs[0].number]);
+  assert.deepEqual(result.worksheets[0],final.worksheets[0]);
+  assert.deepEqual(result.printSettings,hints);validate(result);
+  await page.reload();await page.locator('#home-mock').click();
+  await shelf.locator('[data-round="0"]').click();
+  assert.equal(await shelf.locator('[data-miss="1"]').innerText(),'국어 1번');
+  await shelf.locator('[data-number]').selectOption('25');
+  await shelf.locator('[data-question] .round-stem').filter({hasText:'1번 과목의 '+full.refs[25].number+'번'}).waitFor();
+  assert.equal(await shelf.locator('[data-number] option:checked').innerText(),'영어 1번');
+  // A project with only the requested PDFs can print, reopen and grade.
+  for(const [format,indices] of [['admin-law-v1',[2]],['public-admin-v1',[3]],['admin-pair-v1',[2,3]]]){
+    const sample=structuredClone(s),names=indices.map(i=>subjects[i]);
+    const total=indices.length*25,heading=names.join('·');
+    sample.outputLog=[];
+    sample.documents=indices.map(i=>s.documents[i]);
+    sample.questions=sample.questions.filter(q=>sample.documents.some(d=>d.id===q.doc));
+    sample.sessions=indices.map(i=>s.sessions[i]);
+    sample.officialPapers=indices.map(i=>s.officialPapers[i]);
+    const files=new Set(sample.officialPapers.flatMap(p=>[p.contentHash,p.pdfHash]));
+    validate(sample);
+    await page.goto(origin+'/seed.html');
+    await page.evaluate(async({sample,assets})=>{
+      const db=await import('/proof-src/db.js');
+      await db.change(()=>sample,assets.map(a=>[a.hash,new Blob([Uint8Array.from(a.data)],{type:a.type})]),true);
+    },{sample,assets:assets.filter(a=>files.has(a.hash))});
+    await page.goto(origin+'/yu-study/');
+    await page.locator('#home-mock').click();
+    if(indices.length===2){
+      await session.locator('[data-format="four-subject-v1"]').click();
+      await session.locator('button[type=submit]').click();
+      await session.getByText('25문항 부족',{exact:true}).first().waitFor();
+      assert.equal(await session.getByText('25문항 부족',{exact:true}).count(),2);
+      await session.getByRole('button',{name:'행정법·행정학만 50문항 구성'}).click();
+    }else{
+      await session.locator('[data-format="'+format+'"]').click();
+      await session.locator('button[type=submit]').click();
+    }
+    await session.locator('[data-print-session]').waitFor();
+    assert.equal(await session.locator('[data-session-title]').innerText(),heading+' 실전');
+    assert.equal(await session.locator('[data-total]').innerText(),'총 '+total+'문항');
+    assert.deepEqual(await session.locator('.exam-results strong').allTextContents(),names);
+    assert.equal(await session.locator('.exam-evidence').count(),0);
+    await session.locator('[data-print-session]').click();
+    await page.locator('#modal[open] #make-proof').waitFor();
+    assert.match(await page.locator('#modal').innerText(),/1~25번/);
+    await page.locator('#make-proof').click();
+    await page.locator('#modal section[aria-busy="false"] #pdfsave').waitFor();
+    const output=await pdfFrom('#pdfsave');
+    await page.waitForFunction(async()=>(await (await import('/proof-src/db.js')).state()).worksheets?.length===1);
+    const source=(await current()).worksheets[0];
+    assert.equal(source.numbering,format);assert.ok(source.title.includes(heading+' 실전 '+total+'문항'));
+    assert.deepEqual(source.refs.map(r=>r.doc),sample.documents.flatMap(d=>Array(25).fill(d.id)));
+    const titles=names.flatMap(name=>Array.from({length:25},(_,i)=>name+' '+(i+1)+'번'));
+    assert.deepEqual(output.getSubject().split('\n').map(line=>line.split(' = ')[0]),titles);
+    const digits=source.refs.map(r=>answerFor(s.documents.findIndex(d=>d.id===r.doc),r.number));
+    const values=titles.map((name,i)=>name+' = '+digits[i]).join('\n');
+    const key=await pdfFrom('#proof-key');
+    assert.equal(key.getPageCount(),1);assert.equal(key.getSubject(),values);
+    await page.reload();await page.locator('#home-mock').click();
+    await page.locator('[data-workspace="session"]').click();
+    assert.equal(await session.locator('[data-format][aria-pressed=true]').getAttribute('data-format'),format);
+    await page.locator('[data-workspace="shelf"]').click();
+    await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-grade]').click();
+    await page.locator('#modal[open] [data-serial="25"]').waitFor();
+    assert.equal(await page.locator('[data-mark-group]').count(),names.length);
+    assert.deepEqual(await fields.evaluateAll(nodes=>nodes.map(b=>b.getAttribute('aria-label').split(' · ')[0])),titles);
+    await show.click();await page.locator('#sheet-key-toggle[aria-pressed=true]').waitFor();
+    assert.deepEqual(await page.locator('.sheet-key').allTextContents(),digits);
+    const miss=indices.length===1?1:26;
+    await page.locator('[data-serial="'+miss+'"]').click();
+    if(miss===26){
+      assert.equal(await page.locator('[data-serial="1"]').getAttribute('aria-pressed'),'false');
+      await page.locator('[data-grade-mode="uncertain"]').click();
+      await page.locator('[data-serial="1"]').click();
+    }
+    page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
+    await page.locator('#sheet-score').filter({hasText:indices.length===1?'96점':'98점'}).waitFor();
+    const recorded=await current(),attempt=recorded.worksheets[0].attempts[0];
+    assert.deepEqual(attempt.wrong,[miss]);
+    assert.deepEqual(attempt.uncertain||[],miss===26?[1]:[]);
+    assert.deepEqual(recorded.events.map(e=>e.q),[source.refs[miss-1].doc+'#'+source.refs[miss-1].number]);
+    validate(recorded);
+  }
+  console.log('PASS law alone, administration alone, administration pair without language files, matching PDFs, keys, serials and results');
   assert.deepEqual(errors,[]);
   console.log('PASS four paper sections, safe shortage, hidden hints, auto-storage, grading, reopen and wrong-answer navigation');
 } catch(error){

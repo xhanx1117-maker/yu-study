@@ -108,7 +108,7 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
   function blockLabels(item,width){
     const lines=[];
     for(const label of item.labels||[]){
-      const size=label.role==='section'?11:label.role==='memo'?8:7;
+      const size=label.role==='section'?11:label.role==='exam'?10:label.role==='memo'?8:7;
       for(const line of wrapLines(label.text,width,measure,size)) lines.push({kind:'label',text:line,role:label.role,size,h:labelLineHeight(size)});
     }
     if(lines.length && item.parts.length)lines.at(-1).h+=captionBodyGap;

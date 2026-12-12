@@ -114,7 +114,7 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
       for(const item of sheet.placements){
         signal.throwIfAborted();
         if(item.kind==='label'){
-          await labelImage(output,paper,item.text,item.x,item.y,item.size,item.width,plan.height,item.role==='section');continue;
+          await labelImage(output,paper,item.text,item.x,item.y,item.size,item.width,plan.height,item.role==='section'||item.role==='exam');continue;
         }
         const p=item.part;
         progress('PDF 구성',++finished,total);

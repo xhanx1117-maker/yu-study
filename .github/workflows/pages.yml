@@ -122,7 +122,7 @@ jobs:
           YU_TEST_ENGINE=webkit node scripts/paper-study-test.mjs
           node scripts/sync-test.mjs
           YU_TEST_ENGINE=webkit node scripts/sync-test.mjs
-          for script in notebook-period-test original-grading-test study-coach-test mock-rounds-test next-paper-test library-filter-flow-test psat-package-test; do
+          for script in notebook-period-test original-grading-test study-flow-test study-coach-test mock-rounds-test mock-session-test next-paper-test library-filter-flow-test psat-package-test; do
             node "scripts/$script.mjs"
             YU_TEST_ENGINE=webkit node "scripts/$script.mjs"
           done

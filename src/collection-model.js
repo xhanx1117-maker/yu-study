@@ -46,7 +46,7 @@ function contentSignature(q,text,subject){
   return JSON.stringify([subject,normalized(stripNumber(stem)),...choices.map(normalized)]);
 }
 const fileUsable=(keys,d)=>Boolean(d?.hash&&(keys?keys.has(d.hash):!d.fileMissing));
-export async function collectionIndex(s,subject,{resources,files,readBank,readRegions,links,catalog,progress=()=>{},signal}){
+export async function collectionIndex(s,subject,{resources,files,readBank,readRegions,links,catalog,progress=()=>{},signal,session=false}){
   const knownThemes=new Set((catalog||themes({schemaVersion:1,books:s.books})).filter(t=>t.subject===subject&&t.enabled!==false).map(t=>t.id));
   const docs=s.documents.filter(d=>!d.deleted&&!d.generatedItem&&d.subject===subject&&materialKind(d)==='문제지'&&d.type!=='모의고사');
   const sets=new Map(),questions=new Map(s.questions.map(q=>[q.id,q]));
@@ -119,6 +119,7 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
       const row={id:officialId||(first.id+'#'+number),paper:p,doc:chosen,number,subject,exam:meta.exam||'',title:meta.title,
         form:meta.form||first?.form||first?.forms?.join('·')||'',round:meta.round||first?.round||first?.schedule||'',years:sourceYears,
         bank:Boolean(p),library:Boolean(chosen),mockEligible:chosen?scopeByOriginal.get(chosen.id):bankScope,text:body,excerpt:q?.parts[1]||text,searchText:localText&&!plain.includes(localText)?plain+' '+localText:plain,
+        ...(session&&crop?{examRegions:chosenRecord.regions}:{}),
         sourceIds:ids,themeIds:[...themeIds],concept:tag?.concept||'',detail:q,signature,
         ready:!localPdf&&!bankPdf?'missing':crop?'ready':'region',
         cropMessage:localPdf?(problem||(chosenRecord?.reviewed===false?'자동 인식 · 미리보기로 확인':'')):'',

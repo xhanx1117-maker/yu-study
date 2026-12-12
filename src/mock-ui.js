@@ -12,7 +12,7 @@ import {registerBankPapers,bankQuestions} from './official-bank.js';
 import {openPrint} from './print-ui.js';
 import {openPdf,detect} from './pdf.js';
 import {mountSession} from './mock-session-ui.js';
-import {sessionSubjects} from './mock-session.js';
+import {formatsFor} from './session-format.js';
 import {regionRecord,cropProblem} from './region-records.js';
 import {bookletLabel} from './exam-identity.js';
 import {notebookIndex} from './notebook-model.js';
@@ -68,11 +68,11 @@ export async function printable(questions,active,status,customTitle,options={}){
     if(options.blindMock&&cropProblem(doc,item.number,regionRecord(doc,q)))
       throw Error(doc.title+' · '+item.number+'번의 인쇄 영역을 확인해 주세요.');
     const row=index.byId.get(id)||{id,doc,question:q,linked:[],events:[],count:0,latest:''};
-    return {...row,question:q,linked:item.themeIds?item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean):row.linked,
+    return {...row,question:q,passageLength:item.passageLength,linked:item.themeIds?item.themeIds.map(t=>index.themeMap.get(t)).filter(Boolean):row.linked,
       ...(item.occurrence?{printOccurrence:item.occurrence,wrongDay:item.wrongDay,wrongSession:item.wrongSession}:{})};
   });
   const type=generated.length===questions.length?'검토한 신규·변형':generated.length?'기출·신규 혼합':'기출 재구성';
-  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources},{origin,onStored,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
+  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources,numbering:options.numbering},{origin,onStored,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
 }
 
 export async function storedRegions(doc){
@@ -85,9 +85,9 @@ export async function storedRegions(doc){
   const pdf=await openPdf(file);try{const areas=await detect(pdf,doc.count);await putMeta(cache,areas);return areas}finally{await pdf.destroy()}
 }
 export function mountMock(app,s,seed,openReader,workspace){
-  const enabled=sessionSubjects.every(sub=>subjects.includes(sub));
+  const formats=formatsFor(subjects),enabled=formats.length>0;
   app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick" aria-label="신규·변형 원고 가져오기">원고 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
-    '<div class="collection-modes round-modes" role="group" aria-label="모의고사">'+(enabled?'<button data-workspace="session">네 과목 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="all" aria-label="테마별 전 문항 모음">테마별 모음</button><button data-workspace="mock" aria-label="문항 수 지정 모의고사">문항 수 지정</button><button data-workspace="legacy" aria-label="실전 유형·전과목">실전 유형</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
+    '<div class="collection-modes round-modes" role="group" aria-label="모의고사">'+(enabled?'<button data-workspace="session">과목별 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="all" aria-label="테마별 전 문항 모음">테마별 모음</button><button data-workspace="mock" aria-label="문항 수 지정 모의고사">문항 수 지정</button><button data-workspace="legacy" aria-label="실전 유형·전과목">실전 유형</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
   const reviewSlot=app.querySelector('#mock-drafts'),batchBox=app.querySelector('#mock-batches');
   function drawDrafts(notes){
     guard(()=>showDraftBatches(batchBox,notes,printable))();
@@ -142,7 +142,7 @@ export function mountMock(app,s,seed,openReader,workspace){
   async function select(mode){
     if(mode==='session'&&enabled){
       cancelPreparation?.();activate(mode);
-      cancelSession??=mountSession(quick,printable,()=>{shelf.reset();return select('shelf')});
+      cancelSession??=mountSession(quick,formats,printable,()=>{shelf.reset();return select('shelf')});
       return;
     }
     if(mode==='shelf'){cancelPreparation?.();activate(mode);return shelf.refresh()}

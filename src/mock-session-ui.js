@@ -1,15 +1,21 @@
-import {chooseSection,sessionSubjects} from './mock-session.js';
+import {chooseSection} from './mock-session.js';
 import {studyDay} from './study-events.js';
 import {state} from './db.js';
 import {esc,guard} from './ui.js';
 import {resourcesFor} from './resource-store.js';
-import {mockSourceCaption} from './mock-source-scope.js';
+import {sessionSizes} from './session-format.js';
+import {isLanguage,mockSourceCaption} from './mock-source-scope.js';
+import {projectId} from './project-context.js';
 
-export function mountSession(box,printable,showRounds){
-  box.innerHTML='<section class="exam-planner"><div class="exam-heading"><h2>네 과목 실전</h2><strong data-total></strong></div>'+
-    '<p class="sub">2015~2026년 기출을 재구성해요.</p><ol class="exam-order" aria-label="시험지 순서">'+
-    sessionSubjects.map(subject=>'<li>'+esc(subject)+'</li>').join('')+'</ol>'+
-    '<form><div class="exam-fields"><label>과목당 문항 수<select name="per"><option value="10">10문항</option><option value="20" selected>20문항</option><option value="25">25문항</option></select></label>'+
+export function mountSession(box,formats,printable,showRounds){
+  const key='yu-study:session-format:'+projectId;
+  let chosen=formats[0];
+  try{chosen=formats.find(f=>f.numbering===localStorage.getItem(key))||chosen}catch{}
+  box.innerHTML='<section class="exam-planner"><div class="exam-heading"><h2 data-session-title>2027 대비 실전</h2><strong data-total></strong></div>'+
+    (formats.length===1?'':'<div class="exam-choice" role="group" aria-label="실전 과목">'+
+      formats.map(f=>'<button type="button" data-format="'+f.numbering+'"><b>'+esc(f.label)+'</b><small></small></button>').join('')+'</div>')+
+    '<p class="sub" data-session-intro></p>'+
+    '<form><div class="exam-fields"><label>과목당 문항 수<select name="per">'+sessionSizes.map(n=>'<option value="'+n+'">'+n+'문항'+(n===25?'':' 연습')+'</option>').join('')+'</select></label>'+
     '<label>구성 방식<select name="focus"><option value="balance">실전 균형</option><option value="weak">약점 보완</option></select></label>'+
     '<label>출제 범위<select name="scope"><option value="basic">국가직·지방직·서울시 9급</option><option value="expanded">다른 급수·직렬 포함</option></select></label></div>'+
     '<details><summary>중복 제외와 정답 기준</summary><p class="sub" data-ratio></p>'+
@@ -17,7 +23,7 @@ export function mountSession(box,printable,showRounds){
     '<label class="tick"><input type="checkbox" name="unprinted" checked>최근 30일 보관·출력한 문항 제외</label>'+
     '<label class="tick"><input type="checkbox" name="publicOnly">문항별 공개 정답이 확인된 문항만</label>'+
     '<label class="tick"><input type="checkbox" name="readyOnly">인쇄 영역이 준비된 문항만</label>'+
-    '<p class="sub">확장 범위 · '+esc(mockSourceCaption)+'<br>가답안·정답 검토 대상은 제외합니다. 정답 PDF만 연결된 문항은 원본 확인이 필요할 수 있습니다.</p></details>'+
+    '<p class="sub">행정법·행정학은 2015~2026년 기출을 사용해요. 범위를 넓히면 다음 시험도 포함해요.<br>'+esc(mockSourceCaption)+'<br>가답안·정답 검토 대상은 제외합니다. 정답 PDF만 연결된 문항은 원본 확인이 필요할 수 있습니다.</p></details>'+
     '<div class="row"><button type="submit" class="primary">실전 문제지 구성</button><button data-cancel type="button" hidden>준비 취소</button></div></form>'+
     '<p role="status" aria-live="polite"></p><div data-session-result></div></section>';
   const form=box.querySelector('form'),fields=form.elements,result=box.querySelector('[data-session-result]'),
@@ -30,44 +36,80 @@ export function mountSession(box,printable,showRounds){
   }
   function settings(){
     const field=k=>fields.namedItem(k);
-    return {per:Number(field('per').value),focus:field('focus').value==='weak',expanded:field('scope').value==='expanded',
+    return {format:chosen,per:Number(field('per').value),focus:field('focus').value==='weak',expanded:field('scope').value==='expanded',
       unseen:field('unseen').checked,unprinted:field('unprinted').checked,publicOnly:field('publicOnly').checked,readyOnly:field('readyOnly').checked};
   }
   function changed(){
     cancel();result.replaceChildren();status.textContent='';
-    const {per,focus}=settings();
-    box.querySelector('[data-total]').textContent='총 '+per*sessionSubjects.length+'문항';
-    box.querySelector('[data-ratio]').textContent='최근 기출과 인쇄 영역을 확인한 문항부터 고릅니다. 과목당 최대 '+Math.ceil(per*(focus ? .5 : .25))+'문항은 최근 오답과 같은 테마로, 나머지는 주제와 출처를 고르게 섞습니다. 약점 자료가 부족하면 일반 기출로 채웁니다.';
+    const {per,focus}=settings(),{subjects,label}=chosen;
+    const full=subjects.some(isLanguage);
+    box.querySelector('[data-session-title]').textContent=label+' '+(per===25?'실전':'연습');
+    box.querySelector('[data-session-intro]').textContent=full?
+      '기출 재구성 · 국어와 영어는 2025년 이후 국가직·지방직 9급만 사용해요.':
+      '기출 재구성 · '+label+' 기출에서만 골라요. '+(subjects.length===1?'1~'+per+'번으로 구성해요.':'과목마다 1~'+per+'번으로 구성해요.');
+    for(const [i,button] of [...box.querySelectorAll('[data-format]')].entries()){
+      button.setAttribute('aria-pressed',String(chosen===formats[i]));
+      button.querySelector('small').textContent=per*formats[i].subjects.length+'문항';
+    }
+    start.textContent=per===25?'실전 문제지 구성':'연습 문제지 구성';
+    box.querySelector('[data-total]').textContent='총 '+per*subjects.length+'문항';
+    box.querySelector('[data-ratio]').textContent=(subjects.length>1?'과목마다 ':'')+Math.ceil(per*(focus ? .5 : .25))+'문항까지 최근 오답 테마를 우선해요.'+
+      (full?' 공통 지문은 한 묶음으로 유지하고 국어·영어의 시험과 연도 조건은 바꾸지 않아요.':'');
   }
+  function choose(format){
+    chosen=format;
+    try{localStorage.setItem(key,chosen.numbering)}catch{}
+    changed();
+  }
+  box.querySelectorAll('[data-format]').forEach((button,i)=>button.onclick=()=>{
+    if(chosen!==formats[i])choose(formats[i]);
+  });
   form.onchange=changed;stop.onclick=cancel;changed();
   function nudge(text,field,value){
     const button=document.createElement('button');button.type='button';button.textContent=text;
-    button.onclick=()=>{const el=fields.namedItem(field);if(el.type==='checkbox')el.checked=value;else el.value=value;changed();form.requestSubmit()};
+    button.onclick=()=>{
+      if(field==='format')choose(value);
+      else{
+        const el=fields.namedItem(field);
+        if(el.type==='checkbox')el.checked=value;else el.value=value;
+        changed();
+      }
+      form.requestSubmit();
+    };
     result.querySelector('[data-adjust]').append(button);
   }
   function render(sections,opts,date){
-    const {per}=opts,short=sections.filter(s=>s.deficit),items=sections.flatMap(s=>s.items);
+    const {per,format}=opts,short=sections.filter(s=>s.deficit),items=sections.flatMap(s=>s.items);
     const total=k=>sections.reduce((n,s)=>n+s[k],0);
-    status.textContent=short.length?'문항이 부족한 과목이 있어요. 조건을 조정하면 네 과목을 같은 수로 구성할 수 있어요.':
-      '9급 기본 범위 '+total('basic')+'문항 · 약점 관련 '+total('weak')+'문항';
-    result.innerHTML='<div class="exam-results">'+sections.map((section,i)=>{
-      const {subject,available,weak,deficit}=section;
-      const note=deficit?deficit+'문항 부족':short.length?'구성 가능':(i*per+1)+'~'+((i+1)*per)+'번';
+    status.textContent=short.length?'조건에 맞는 문항이 부족해요.':(sections.length>1?'과목마다 ':format.label+' ')+'1~'+per+'번으로 채점해요.';
+    result.innerHTML='<div class="exam-results">'+sections.map(({subject,items,weak,deficit})=>{
+      const note=deficit?deficit+'문항 부족':short.length?'구성 가능':'1~'+per+'번';
       return '<div><strong>'+esc(subject)+'</strong><b class="'+(deficit?'need':'')+'">'+note+'</b><small>'+
-        (short.length?'후보 '+available+'문항':'약점 관련 '+weak+'문항')+'</small></div>';
+        (short.length?items.length+' / '+per+'문항':weak?'약점 관련 '+weak+'문항':per+'문항')+'</small></div>';
     }).join('')+'</div>';
     if(short.length){
-      result.insertAdjacentHTML('beforeend','<div class="row" data-adjust></div><p class="sub">자료실에서 부족한 과목의 원본과 정답 자료를 확인하거나, 문항 수 지정 모의고사에서 과목별로 만들 수 있습니다.</p>');
-      if(!opts.expanded)nudge('출제 범위 넓히기','scope','expanded');
-      if(opts.per>10&&sections.every(s=>s.available>=10))nudge('과목당 10문항으로 구성','per','10');
-      if(total('recent'))nudge('최근 출력 문항 허용','unprinted',false);
-      if(total('solved'))nudge('이미 푼 문항 허용','unseen',false);
+      const language=short.some(s=>isLanguage(s.subject)),admin=short.some(s=>!isLanguage(s.subject));
+      const blocks=short.some(s=>s.available>s.items.length);
+      result.insertAdjacentHTML('beforeend','<p class="sub">'+(language?'국어·영어는 2025년 이후 국가직·지방직 9급만 포함해요. ':'')+
+        (blocks?'공통 지문을 나누지 않고 구성할 수 있는 수예요. ':'')+
+        '자료실에서 원본 시험지와 정답을 확인하세요.</p><div class="row" data-adjust></div>');
+      const alternative=formats.findLast(f=>f.subjects.every(sub=>sections.some(s=>s.subject===sub&&!s.deficit)));
+      if(alternative)nudge(alternative.label+'만 '+per*alternative.subjects.length+'문항 구성','format',alternative);
+      if(short.some(s=>s.solved))nudge('이미 푼 문항 허용','unseen',false);
+      if(short.some(s=>s.recent))nudge('최근 출력 문항 허용','unprinted',false);
+      if(admin&&!opts.expanded)nudge((sections.length===1?format.label:'행정법·행정학')+' 범위 넓히기','scope','expanded');
       if(opts.publicOnly)nudge('정답 PDF 연결 문항 허용','publicOnly',false);
       if(opts.readyOnly)nudge('원본에서 인쇄 영역 찾기','readyOnly',false);
+      for(const n of sessionSizes)if(n<per&&sections.every(s=>s.possible&(1<<n)))nudge((sections.length===1?'':'과목당 ')+n+'문항으로 연습','per',String(n));
       return;
     }
+    const summary=values=>[...values].map(([name,count])=>esc(name)+' '+count+'문항').join(' · ');
+    const details=!format.subjects.some(isLanguage)?'':'<details class="exam-evidence"><summary>국어·영어 기출과 유형 확인</summary>'+
+      sections.filter(s=>isLanguage(s.subject)).map(s=>'<h3>'+s.subject+'</h3><p>'+summary(s.origins)+'</p><p class="sub">'+
+        summary(s.types)+(s.passages?' · 공통 지문 '+s.passages+'묶음':'')+'</p>').join('')+
+      '<p class="sub">발문과 지문으로 유형을 추정해 보유 기출의 분포를 참고해요. 실제 시험의 유형별 문항 수는 달라질 수 있어요.</p></details>';
     const extra=items.length-total('publicKeys');
-    result.insertAdjacentHTML('beforeend','<p class="sub">공개 정답 '+total('publicKeys')+'문항'+(extra?' · 정답 PDF 원본 확인 '+extra+'문항':'')+
+    result.insertAdjacentHTML('beforeend',details+'<p class="sub">공개 정답 '+total('publicKeys')+'문항'+(extra?' · 정답 PDF 원본 확인 '+extra+'문항':'')+
       (total('pending')?' · 인쇄 영역 확인 예정 '+total('pending')+'문항':'')+'</p>'+
       '<div class="row"><button data-print-session class="primary">A4 미리보기</button><button data-session-shelf>회차 목록에서 채점</button></div>'+
       '<p class="sub">PDF로 저장하거나 인쇄하면 문제지가 보관됩니다. 종이로 푼 뒤 회차 목록에서 틀린 번호를 선택하세요.</p>');
@@ -77,9 +119,9 @@ export function mountSession(box,printable,showRounds){
       cancel();controller=new AbortController();const {signal}=controller;
       busy(true);print.disabled=true;
       try{
-        const title=date+' · 네 과목 '+(opts.focus?'약점 보완':'실전 균형')+' · 기출 재구성 모의고사';
-        await printable(items,()=>current(signal),status,title,{signal,preserveSources:true,keepOnOutput:true,blindMock:true});
-        if(current(signal))status.textContent='인쇄 전 각 과목의 첫 번호와 공통 지문이 온전히 보이는지 확인해 주세요.';
+        const title=date+' · '+format.label+' '+(per===25?'실전':'연습')+' '+items.length+'문항 · 기출 재구성 모의고사'+(opts.focus?' · 약점 보완':'');
+        await printable(items,()=>current(signal),status,title,{signal,preserveSources:true,keepOnOutput:true,blindMock:true,numbering:format.numbering});
+        if(current(signal))status.textContent='인쇄 전 문항 번호와 지문이 온전히 보이는지 확인해 주세요.';
       }catch(error){
         if(current(signal))status.textContent=error.message+' 조건에서 인쇄 영역이 준비된 문항만 선택해 다시 구성할 수 있습니다.';
       }finally{print.disabled=false;if(controller?.signal===signal){controller=null;busy(false)}}
@@ -98,11 +140,11 @@ export function mountSession(box,printable,showRounds){
       const blocked=new Set((archive.libraryCards||[]).filter(c=>c.excluded||c.deleted||c.libraryHidden).map(c=>c.id));
       const goal=[archive.targetExam,archive.targetExam?.secondary].filter(x=>x?.name&&(!x.day||x.day>=date)).sort((a,b)=>(a.day||'9999').localeCompare(b.day||'9999'))[0];
       const target=goal?.name.match(/국가직|지방직|서울시/u)?.[0];
-      for(const subject of sessionSubjects){
+      for(const subject of opts.format.subjects){
         if(!current(signal))return;
         const data=await loadCollection(archive,subject,signal,(n,total)=>{
           if(current(signal))status.textContent=subject+' · 원본 '+n+' / '+total+'개 확인 중';
-        });
+        },undefined,true);
         sections.push(chooseSection(data.rows,plan(subject,now),{...opts,subject,year:Number(date.slice(0,4)),target,blocked,tags}));
       }
       if(current(signal))render(sections,opts,date);

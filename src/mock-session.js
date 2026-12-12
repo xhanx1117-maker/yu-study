@@ -1,9 +1,11 @@
 import {gradeOf} from './exam-identity.js';
 import {libraryExamCategory} from './library-labels.js';
-import {inMockExamRange} from './mock-source-scope.js';
-import {defaultSubjects} from './project-context.js';
+import {passageBlocks} from './session-passages.js';
+import {languageType,typeBalance} from './session-language.js';
+import {inMockExamRange,isLanguage,modernLanguageSource} from './mock-source-scope.js';
+import {sessionSubjects,sheetPosition} from './session-format.js';
 
-export const sessionSubjects=defaultSubjects;
+export {sessionSubjects};
 
 // Form, number and source PDF are not stable across the different booklets of one exam.
 // Join only verified groups, complete-text signatures or identical positions in identical PDFs.
@@ -54,13 +56,14 @@ function primaryTheme(row,tags){
 }
 
 function candidate(row,options,targets,random){
-  const {doc,paper,years}=row,year=Number(years.examYear);
-  if(!Number.isInteger(year)||year<2015||year>Math.min(options.year,2026)||years.conflict||!row.mockEligible||
+  const {doc,paper,years}=row,year=Number(years.examYear),language=isLanguage(row.subject);
+  if(!Number.isInteger(year)||year<2015||year>(language?options.year:Math.min(options.year,2026))||years.conflict||!row.mockEligible||
     !inMockExamRange(doc,paper)||doc?.deleted||doc?.libraryHidden||paper?.libraryHidden||
     options.blocked?.has(paper?.id)||options.blocked?.has(doc?.id))return;
   const source=doc||paper,category=libraryExamCategory(source,paper);
   const grade=gradeOf(source.grade||source.exam)||gradeOf(paper?.exam)||gradeOf(source.title);
-  const primary=['국가직','지방직','서울시'].includes(category)&&grade==='9급';
+  if(language&&!modernLanguageSource(row,category))return;
+  const primary=language||['국가직','지방직','서울시'].includes(category)&&grade==='9급';
   if(!primary&&!options.expanded)return;
   // A linked answer PDF does not prove machine-readable question answers.
   const confirmed=row.answer==='공개 정답'&&Boolean(row.detail?.answer);
@@ -72,52 +75,108 @@ function candidate(row,options,targets,random){
   // Prefer printable, verifiable recent questions and the current target exam.
   const score=(row.ready==='ready'?4:0)+(confirmed?3:0)+(primary?4:0)+
     (primary&&category===options.target?1:0)+(row.explanation?1:0)+Math.max(0,6-(options.year-year))*.6+random()*3;
-  return {row,theme,weak,key,score,confirmed,primary,year};
+  return {row,theme,weak,key,score,confirmed,primary,year,category,kind:language?languageType(row):''};
+}
+
+// Keep the best complete original of a connected set. Alternate forms share
+// evidence (solved/printed), but their stems and page crops cannot be mixed.
+function sectionPool(rows,options,targets,random){
+  const byRow=new Map(),required=new Map(),blocked=new Set();
+  let solved=0,recent=0,id=0;
+  for(const bucket of groupRows(rows)){
+    const key=++id;
+    for(const r of bucket.rows)byRow.set(r,key);
+    if(options.unseen&&bucket.rows.some(r=>r.done)){blocked.add(key);solved++}
+    else if(options.unprinted&&bucket.rows.some(r=>r.printed)){blocked.add(key);recent++}
+  }
+  const blocks=passageBlocks(rows),best=new Map();
+  for(const block of blocks){
+    const keys=block.rows.map(row=>byRow.get(row));
+    block.keys=new Set(keys);
+    if(block.incomplete||block.keys.size!==keys.length){
+      for(const k of keys)blocked.add(k);
+      continue;
+    }
+    if(keys.length===1)continue;
+    for(const key of keys){
+      if(!required.has(key))required.set(key,new Set());
+      for(const other of keys)required.get(key).add(other);
+    }
+  }
+  for(const {rows:members,keys} of blocks){
+    if(members.some(r=>blocked.has(byRow.get(r))))continue;
+    if([...keys].some(k=>required.has(k)&&required.get(k).size!==keys.size))continue;
+    const items=members.map(row=>candidate(row,options,targets,random));
+    if(items.some(item=>!item))continue;
+    const score=items.reduce((v,item)=>v+item.score,0)/items.length;
+    const key=Math.min(...keys);
+    if(!best.has(key)||score>best.get(key).score)best.set(key,{items,score});
+  }
+  return {pool:[...best.values()],solved,recent};
+}
+
+// With a maximum of 25 slots a bit set covers every reachable length. Never
+// break up a reading passage or strand a slot if an exact fill is possible.
+function reachable(pool,limit,omit=-1){
+  const mask=(1<<(limit+1))-1;
+  let bits=1;
+  for(const {items} of pool){
+    if(items.length===omit){omit=-1;continue}
+    if(items.length<=limit)bits=(bits|bits<<items.length)&mask;
+    if(bits===mask)break;
+  }
+  return bits;
 }
 
 export function chooseSection(rows,plan,options,random=Math.random){
-  const {subject,per,unseen,unprinted,focus}=options;
+  const {subject,per,focus}=options;
   if(!sessionSubjects.includes(subject)||!Number.isInteger(per)||per<1||per>25||!Number.isInteger(options.year))
     throw Error('실전 구성의 과목, 연도, 문항 수를 확인하세요.');
-  const targets=weakThemes(plan,subject),pool=[];
-  let solved=0,recent=0;
-  for(const bucket of groupRows(rows.filter(r=>r.subject===subject))){
-    let best;
-    for(const row of bucket.rows){
-      const item=candidate(row,options,targets,random);
-      if(item&&(!best||item.score>best.score))best=item;
-    }
-    if(!best)continue;
-    if(unseen&&bucket.rows.some(r=>r.done)){solved++;continue}
-    if(unprinted&&bucket.rows.some(r=>r.printed)){recent++;continue}
-    pool.push(best);
-  }
-  const selected=[],themes=new Map(),papers=new Map(),available=pool.length;
+  const {pool,solved,recent}=sectionPool(rows.filter(r=>r.subject===subject),options,weakThemes(plan,subject),random);
+  const candidates=pool.flatMap(g=>g.items),balance=typeBalance(candidates);
+  const selected=[],themes=new Map(),papers=new Map(),available=candidates.length;
   const quota=Math.ceil(per*(focus ? .5 : .25));
-  let targeted=0;
-  for(let n=0;n<per&&pool.length;n++){
-    let index=0,top=-Infinity;
-    for(let j=0;j<pool.length;j++){
-      const {theme,key,weak,score}=pool[j],topicCount=themes.get(theme)||0;
-      const need=weak&&n<quota;
-      const priority=need?22+(weak.repeat||weak.count>=2?6:0)+4/(1+weak.order):0;
-      const value=score+priority-(papers.get(key)||0)*1.8-(theme?topicCount*5:0);
+  let targeted=0,filled=0;
+  const possible=reachable(pool,per),limit=31-Math.clz32(possible);
+  const weight=({theme,key,weak,score,kind})=>{
+    const priority=weak&&filled<quota?22+(weak.repeat||weak.count>=2?6:0)+4/(1+weak.order):0;
+    return score+priority+balance.priority(kind,filled)-(papers.get(key)||0)*1.8-(theme?(themes.get(theme)||0)*5:0);
+  };
+  while(filled<limit){
+    const room=limit-filled,allowed=new Map();
+    let index=-1,top=-Infinity;
+    for(const [j,{items}] of pool.entries()){
+      const size=items.length;
+      if(size>room)continue;
+      if(!allowed.has(size))allowed.set(size,Boolean(reachable(pool,room-size,size)&1<<(room-size)));
+      if(!allowed.get(size))continue;
+      const value=items.reduce((sum,item)=>sum+weight(item),0)/size;
       if(value>top){top=value;index=j}
     }
-    const [row]=pool.splice(index,1);
-    if(n<quota&&row.weak)targeted++;
-    if(row.theme)themes.set(row.theme,(themes.get(row.theme)||0)+1);
-    papers.set(row.key,(papers.get(row.key)||0)+1);
-    selected.push(row);
+    if(index<0)throw Error('공통 지문을 포함한 문항 수를 확인하세요.');
+    const [{items}]=pool.splice(index,1);
+    for(const row of items){
+      if(filled++<quota&&row.weak)targeted++;
+      if(row.theme)themes.set(row.theme,(themes.get(row.theme)||0)+1);
+      papers.set(row.key,(papers.get(row.key)||0)+1);balance.record(row.kind);
+    }
+    selected.push(items);
   }
-  // Do not reveal which serial numbers are remediation items by placing them first.
+  // Keep weak items anonymous while preserving the source order inside each passage.
   for(let i=selected.length-1;i>0;i--){
     const j=Math.floor(random()*(i+1));[selected[i],selected[j]]=[selected[j],selected[i]];
   }
-  return {subject,available,solved,recent,deficit:per-selected.length,topics:themes.size,targeted,
-    weak:selected.filter(i=>i.weak).length,publicKeys:selected.filter(i=>i.confirmed).length,
-    basic:selected.filter(i=>i.primary).length,pending:selected.filter(i=>i.row.ready!=='ready').length,
-    items:selected.map(({row:r})=>({docId:r.doc?.id,p:r.paper||r.doc,number:r.number,themeIds:r.review?[]:r.themeIds}))};
+  const picked=selected.flat(),origins=new Map();
+  for(const {year,category} of picked){
+    const label=year+' '+category;
+    origins.set(label,(origins.get(label)||0)+1);
+  }
+  return {subject,available,solved,recent,deficit:per-filled,topics:themes.size,targeted,possible,
+    types:balance.counts,origins,passages:selected.filter(block=>block.length>1).length,
+    weak:picked.filter(i=>i.weak).length,publicKeys:picked.filter(i=>i.confirmed).length,
+    basic:picked.filter(i=>i.primary).length,pending:picked.filter(i=>i.row.ready!=='ready').length,
+    items:selected.flatMap(group=>group.map(({row:r},i)=>({docId:r.doc?.id,p:r.paper||r.doc,number:r.number,
+      ...(i===0&&group.length>1?{passageLength:group.length}:{}),themeIds:r.review?[]:r.themeIds})))};
 }
 
 export function roundOutcome(round){
@@ -125,7 +184,7 @@ export function roundOutcome(round){
   if(!latest||!round.rows.length)return null;
   const subjects=new Map(),wrong=new Set(latest.wrong);
   round.rows.forEach((row,i)=>{
-    const key=row.source?.subject||'기타';
+    const key=sheetPosition(round.sheet,i+1)?.subject||row.source?.subject||'기타';
     if(!subjects.has(key))subjects.set(key,{subject:key,total:0,wrong:[]});
     const result=subjects.get(key);result.total++;
     if(wrong.has(i+1))result.wrong.push(i+1);
