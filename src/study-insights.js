@@ -55,7 +55,7 @@ export function coverageSummary(result){
   function rowFor(g){
     const hit=g.unit.concept||!g.unit.theme?details.get(g.unit.key):pending.get(g.unit.theme);
     const level=hit?(hit.repeat||hit.count>=2?'urgent':'review'):
-      !g.answered.size?'empty':g.marked.size>=3&&g.correct/g.tested>=.9?'stable':
+      !g.answered.size?'empty':g.pendingConfidence?.size?'review':g.marked.size>=3&&g.correct/g.tested>=.9?'stable':
       g.marked.size<3?'light':'review';
     return {g,level,score:hit?.score||0,count:hit?.count||0};
   }

@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import {chromium,webkit} from 'playwright';
+import {testServer} from './test-server.mjs';
+import {fixture} from './workbook-fixture.mjs';
+
+const server=testServer({sourceModules:true});
+await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+const url='http://127.0.0.1:'+server.address().port+'/yu-study/';
+const wk=process.env.YU_TEST_ENGINE==='webkit';
+let context;
+try{
+  context=await (wk?webkit:chromium).launchPersistentContext('',{headless:true,serviceWorkers:'block',acceptDownloads:true,
+    isMobile:true,hasTouch:true,reducedMotion:'reduce',viewport:{width:390,height:844},...(!wk?{executablePath:process.env.YU_BROWSER}:{})});
+  const page=await context.newPage(),errors=[];
+  page.setDefaultTimeout(24000);page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url+'proof.html');
+  const {archive:s,files}=await fixture(Buffer.from(await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]),'base64'));
+  const a=s.sessions.find(a=>a.doc==='law');
+  const date=new Date(Date.now()-2*86400000).toISOString();
+  a.grading={confirmed:true,wrong:[1,2,3,4,5,6,7],total:8,updated:date,details:{8:{state:'정답',uncertain:true,choice:0,reason:'',note:''}}};
+  for(const e of s.events)e.date=date;
+  await page.evaluate(async({s,files})=>{
+    const db=await import('/proof-src/db.js');
+    await db.change(()=>s,files.map(f=>[f.hash,new Blob([new Uint8Array(f.bytes)],{type:'application/pdf'})]),true);
+  },{s,files});
+  const current=()=>page.evaluate(async()=>(await (await import('/proof-src/db.js')).state()));
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  await page.locator('#daily-open').click();
+  for(const width of [320,390,834,1194]){
+    await page.setViewportSize({width,height:width===390?844:820});
+    await page.locator('#daily-items button').first().waitFor();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('.modal-panel').scrollWidth<=document.querySelector('.modal-panel').clientWidth+1));
+  }
+  await page.locator('[data-scope="flags"]').click();
+  assert.equal(await page.locator('#daily-items button').count(),1);
+  // Safari does not focus a clicked button, so restore via an explicit opener.
+  await page.locator('#daily-limit').selectOption('25');
+  await page.locator('[data-daily-row="0"]').click();
+  const grid=page.locator('[data-n="2"]');
+  await grid.scrollIntoViewIfNeeded();
+  await page.locator('[data-grade-mode="wrong"]').focus();
+  await page.waitForTimeout(250);
+  await grid.click({delay:700});
+  await page.locator('#mark-state').waitFor();
+  await page.locator('#modal form button').first().click();
+  await page.locator('#modal').waitFor({state:'hidden'});
+  await page.locator('#view-back').click();
+  await page.locator('#daily-limit').waitFor();
+  assert.equal(await page.locator('#daily-limit').inputValue(),'25');
+  assert.equal(await page.locator('[data-scope="flags"]').getAttribute('aria-pressed'),'true');
+  await page.locator('#daily-print').click();
+  await page.locator('#make-proof').click();await page.locator('#proof-canvas canvas').waitFor();
+  const downloading=page.waitForEvent('download');await page.locator('#pdfsave').click();
+  assert.equal((await downloading).suggestedFilename(),'헷갈린 정답.pdf');
+  await page.locator('#proof-keep[data-grade-sheet]').waitFor();
+  const before=await current(),sheet=before.worksheets[0];
+  assert.deepEqual(sheet.refs.map(r=>r.doc+'#'+r.number),['law#8']);
+  assert.equal(sheet.daily,true);assert.deepEqual(before.events,s.events);assert.deepEqual(before.sessions,s.sessions);
+  await page.locator('#modal form button').first().click();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('#daily-primary').filter({hasText:'채점하기'}).click();
+  await page.locator('[data-grade-mode="uncertain"]').click();await page.locator('[data-serial="1"]').click();
+  await page.locator('#sheet-partial').click();
+  await page.waitForFunction(async()=>(await (await import('/proof-src/db.js')).state()).worksheets[0].attempts.length===1);
+  await page.locator('#modal[open] [data-serial].uncertain').waitFor();
+  await page.locator('#sheet-attempt option').first().filter({hasText:'1회'}).waitFor({state:'attached'});
+  await page.locator('[data-grade-mode="uncertain"]').click();await page.locator('[data-serial="1"]').click();
+  page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
+  await page.locator('#sheet-score').filter({hasText:'100점'}).waitFor();
+  await page.locator('#modal form button').first().click();
+  await page.locator('#daily-primary').waitFor({state:'detached'});
+  await page.locator('#daily-open').click();assert.equal(await page.locator('[data-scope="flags"]').isDisabled(),true);
+  await page.locator('#modal form button').first().click();
+  await page.locator('#home-history').click();
+  await page.locator('#history-focus summary').first().click();
+  await page.locator('.history-sources button').filter({hasText:'8번'}).waitFor();
+  const saved=await current();assert.deepEqual(saved.events,s.events);
+  assert.equal(saved.worksheets[0].attempts[0].confirmed,true);
+  assert.deepEqual(saved.worksheets[0].attempts[0].uncertain,[]);
+  assert.deepEqual(errors,[]);
+  console.log('PASS',wk?'WebKit':'Chromium','△ print, original mapping, stored reload, partial → correct, historical △ retained');
+}finally{await context?.close();server.close()}

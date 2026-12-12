@@ -1,0 +1,118 @@
+import {studyDay} from './study-events.js';
+import {gradeSummary,uncertainNumbers} from './paper-grading.js';
+import {reviewQueue} from './review-plan.js';
+import {isPsatVerbal} from './psat-scope.js';
+
+const key=(doc,n)=>doc+'#'+n;
+const tomorrow=day=>new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10);
+const symptoms={correct:0,uncertain:1,wrong:2};
+
+// Keep the source ID + original number throughout. Paper serial numbers may repeat
+// the same question. Use the least certain outcome at equal timestamps.
+export function dailyPlan(s,visible,today=studyDay(new Date())){
+  const docs=new Map(visible.filter(d=>!d.deleted&&!d.libraryHidden&&!isPsatVerbal(d)).map(d=>[d.id,d]));
+  const questions=new Map(s.questions.map(q=>[q.id,q])),wrong=new Map(),last=new Map();
+  const within=(d,n)=>d&&Number.isInteger(n)&&n>=1&&n<=d.count;
+  const setLast=(id,kind,date)=>{
+    const time=Date.parse(date),past=last.get(id);
+    if(Number.isFinite(time)&&(!past||past.time<time||past.time===time&&symptoms[kind]>symptoms[past.kind]))
+      last.set(id,{kind,date,time});
+  };
+  for(const e of s.events){
+    const q=questions.get(e.q),doc=docs.get(q?.doc);
+    if(!within(doc,q?.number))continue;
+    const time=Date.parse(e.date);
+    if(!Number.isFinite(time))continue;
+    const row=wrong.get(e.q)||{id:e.q,question:q,doc,count:0,time:-Infinity};
+    row.count++;
+    if(row.time<time){row.time=time;row.latest=e.date}
+    wrong.set(e.q,row);setLast(e.q,'wrong',e.date);
+  }
+  // Gather flags first. Only inspect later marks for these sources and actual
+  // mistakes. No creation of synthetic notebook entries for correct answers.
+  const flagged=new Map(),rounds=[];
+  function flag(doc,n,date){
+    if(!within(docs.get(doc),n))return;
+    const id=key(doc,n);
+    flagged.set(id,{doc:docs.get(doc),number:n,question:questions.get(id)||null});
+    setLast(id,'uncertain',date);
+  }
+  for(const a of s.sessions){
+    if(!docs.has(a.doc)||a.kind==='worksheet'||!gradeSummary(a))continue;
+    const date=a.solvedAt||a.grading.updated||a.date,flags=uncertainNumbers(a);
+    for(const n of flags)flag(a.doc,n,date);
+    rounds.push({a,date,flags});
+  }
+  let pending;
+  for(const w of s.worksheets||[]){
+    if(w.daily&&w.refs.length&&w.refs.every(r=>within(docs.get(r.doc),r.number))&&
+       (!w.attempts.length||!w.attempts.at(-1).confirmed)&&(!pending||w.created>pending.created))pending=w;
+    for(const a of w.attempts)if(a.confirmed){
+      const misses=new Set(a.wrong);
+      for(const pos of a.uncertain||[]){
+        const r=w.refs[pos-1];
+        if(r&&!misses.has(pos))flag(r.doc,r.number,a.confirmedAt||a.updated);
+      }
+    }
+  }
+  const reviews=[...(s.reviews||[])];
+  for(const r of reviews)if(r.outcome==='정답'||r.outcome==='오답')
+    setLast(r.q,r.outcome==='정답'?'correct':'wrong',r.date);
+  for(const {a,date,flags} of rounds){
+    const misses=new Set(a.grading.wrong),end=Math.min(a.grading.total,docs.get(a.doc).count);
+    for(let n=1;n<=end;n++){
+      const id=key(a.doc,n);
+      if(!flagged.has(id)&&!wrong.has(id))continue;
+      if(misses.has(n))setLast(id,'wrong',date);
+      else if(!flags.has(n)){
+        setLast(id,'correct',date);
+        if(wrong.has(id)&&Date.parse(date)>wrong.get(id).time)reviews.push({q:id,date,outcome:'정답'});
+      }
+    }
+  }
+  for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed){
+    const misses=new Set(a.wrong),flags=new Set(a.uncertain||[]);
+    w.refs.forEach((r,i)=>{
+      const id=key(r.doc,r.number);
+      if(flagged.has(id))setLast(id,misses.has(i+1)?'wrong':flags.has(i+1)?'uncertain':'correct',a.confirmedAt||a.updated);
+    });
+  }
+  const all=[];
+  for(const [id,item] of flagged){
+    const outcome=last.get(id);
+    if(outcome?.kind!=='uncertain')continue;
+    const due=tomorrow(studyDay(outcome.date));
+    all.push({...item,id,kind:'uncertain',due,count:wrong.get(id)?.count||0});
+  }
+  for(const {row,due,streak} of reviewQueue([...wrong.values()],reviews,today)){
+    if(last.get(row.id)?.kind==='uncertain')continue;
+    all.push({doc:row.doc,question:row.question,number:row.question.number,id:row.id,
+      kind:'wrong',due,count:row.count,streak});
+  }
+  all.sort((a,b)=>(a.due>b.due)-(a.due<b.due)||b.count-a.count||a.id.localeCompare(b.id));
+  const due=all.filter(x=>x.due<=today);
+  return {all,due,pending,flags:all.filter(x=>x.kind==='uncertain'),
+    final:all.filter(x=>x.kind==='uncertain'||x.count>1&&!x.streak).sort((a,b)=>b.count-a.count)};
+}
+
+// Alternate subjects within the short set. Reserve a place for both types of
+// evidence even with a large backlog of older errors.
+export function shortSet(rows,limit=10){
+  const groups=new Map();
+  for(const row of rows){
+    const id=row.kind+'\n'+row.doc.subject;
+    if(!groups.has(id))groups.set(id,[]);
+    const group=groups.get(id);
+    if(group.length<limit)group.push(row);
+  }
+  const result=[],buckets=[...groups.values()];
+  for(let i=0;i<limit;i++){
+    let found=false;
+    for(const bucket of buckets)if(bucket[i]){
+      result.push(bucket[i]);found=true;
+      if(result.length>=limit)return result;
+    }
+    if(!found)break;
+  }
+  return result;
+}

@@ -1,0 +1,40 @@
+@media screen {
+  .grade-modes {
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;
+    margin:8px 0;padding:3px;border-radius:11px;background:var(--tool);
+  }
+  .grade-modes [data-grade-mode] {
+    min-width:0;min-height:var(--hit);margin:0;gap:.36em;padding:4px 2px;
+    border:1px solid transparent;border-radius:8px;font-size:var(--type-control);
+    background:transparent;color:var(--muted);line-height:1.3;word-break:keep-all;
+  }
+  .grade-modes b{font-weight:650}
+  .grade-modes [data-grade-mode=wrong][aria-pressed=true] {
+    background:light-dark(#fff1f3,#302026);color:var(--danger);border-color:light-dark(#ecc6cc,#6e414d);
+  }
+  .grade-modes [data-grade-mode=uncertain][aria-pressed=true],
+  .numbers button.uncertain,.sheet-marks button.uncertain {
+    background:var(--wash);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 42%,var(--edge));
+    text-decoration:none;
+  }
+  .grade-round,.grade-editor{display:flex;align-items:center;gap:6px;min-width:0;margin-block:8px}
+  .grade-round #sessions{flex:1 1 0;min-width:0}
+  .grade-editor label{margin:0;font-size:var(--type-control);color:var(--muted)}
+  .grade-editor #mark-number{min-width:0;width:4rem;padding-inline:6px;text-align:center}
+  .grade-editor #edit-mark{margin-inline-start:auto;min-width:0;padding-inline:6px}
+  .grade-round button,.grade-editor button{font-size:var(--type-control);word-break:keep-all}
+  .paper-grading .numbers{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .paper-grading .numbers button {
+    min-width:0;min-height:var(--hit);align-content:center;justify-items:center;gap:2px;
+    padding-inline:1px;touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;
+  }
+  .paper-grading .numbers small{font-size:.68rem;line-height:1.12;overflow-wrap:anywhere}
+  .paper-grading .numbers small:empty{display:none}
+  .paper-grading .numbers :is(.selected,.uncertain) small,
+  .sheet-marks button:is([aria-pressed=true],.uncertain) small{color:inherit}
+  #finish-grade{width:100%}
+  #paper-score{margin:8px 0 0;word-break:keep-all;font-size:var(--type-control)}
+  #wrong-explanations>.row{margin-top:6px;gap:4px}
+  #wrong-explanations button{font-size:var(--type-control);padding-inline:8px;min-width:var(--hit)}
+  #wrong-explanations [data-uncertain-explanation]{color:var(--accent)}
+}

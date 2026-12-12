@@ -39,6 +39,6 @@ export function worksheetHistory(sheet,docs){
       }
       for(const [sub,total] of totals)scores.set(sub,score(total,wrong.get(sub)||0));
     }
-    return {date:a.updated,subjects,title:sheet.title,score:score(positions.length,a.wrong.length),scores};
+    return {date:a.confirmedAt||a.updated,subjects,title:sheet.title,score:score(positions.length,a.wrong.length),scores};
   });
 }

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initial,record,stats,subjects,validate} from '../src/model.js';
-import {notebookIndex,filterRows,emptyFilters,groupCounts,changeDocumentSubject,assignTheme,removeEvents,restoreEvents,setStatus,trashEntries,changeTrash,reconcilePurged} from '../src/notebook-model.js';
+import {notebookIndex,filterRows,emptyFilters,groupCounts,changeDocumentSubject,assignTheme,removeEvents,restoreEvents,setStatus,trashEntries,changeTrash,reconcilePurged,sortRows} from '../src/notebook-model.js';
+import {datedNotebookRows} from '../src/workbook-selection.js';
 
 function fixture() {
   const s=initial();
@@ -20,6 +21,20 @@ test('legacy events join to four subjects without a write; all counts use unique
     assert.equal(list.length,1);assert.deepEqual(groupCounts(list).get('all'),{unique:1,events:2,repeated:1,learning:1});
   }
   assert.equal(JSON.stringify(s),before);
+});
+test('recent and oldest sorting respect Korean midnight ties and visible period without mutating rows',()=>{
+  const doc={id:'doc',title:'자료 1'};
+  const dates=[['2025-01-02','2025-01-05'],['2025-01-01T15:00:00Z'],['2025-01-01T14:59:59Z'],['invalid']];
+  const s={documents:[doc],books:[],questions:dates.map((_,i)=>({id:'q'+i,number:i+1,doc:'doc'})),
+    events:dates.flatMap((days,i)=>days.map(date=>({date,q:'q'+i})))};
+  const {rows}=notebookIndex(s),before=structuredClone(rows);
+  const sorted=(input,order)=>sortRows(input,order).map(r=>r.question.number);
+  assert.deepEqual(sorted(rows,'recent'),[1,2,3,4]);
+  assert.deepEqual(sorted(rows,'oldest'),[4,3,2,1]);
+  const visible=datedNotebookRows(rows,['2025-01-01','2025-01-02'],false);
+  assert.deepEqual(sorted(visible,'oldest'),[3,1,2]);
+  assert.deepEqual(sorted(visible,'recent'),[1,2,3]);
+  assert.deepEqual(rows,before);
 });
 test('hierarchy and multiple themes deduplicate; search and document reclassification use current source',()=>{
   const s=fixture(),d=s.documents[3],id=d.id+'#7';

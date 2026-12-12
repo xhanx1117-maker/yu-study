@@ -102,7 +102,7 @@ export function modal(html,policy={}){
   d.dataset.presentation=wide?'document':'sheet';
   if(!d.open){
     d.inert=false;d.removeAttribute('aria-hidden');
-    window.dispatchEvent(new CustomEvent('yu-dialog-open',{detail:document.activeElement?.id||''}));
+    window.dispatchEvent(new CustomEvent('yu-dialog-open',{detail:policy.opener||document.activeElement?.id||''}));
     d.dataset.present='';d.showModal();moveDialog(d,true);panel.scrollTop=0;
   }else{
     const sameTitle=Boolean(previousTitle)&&previousTitle===heading?.textContent;

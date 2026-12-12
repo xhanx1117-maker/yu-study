@@ -21,6 +21,7 @@ export function learningPlan(result,events,start,stop,recentFrom){
     // A simultaneous worksheet result is a second representation of the
     // same attempt, not evidence of a later independent success or failure.
     if(!q||e.time<=q.time)continue;
+    if(e.uncertain){q.recovered=false;continue}
     if(e.correct||e.kind==='review'){
       q.recovered=e.correct;
       q.retryMiss=!e.correct;

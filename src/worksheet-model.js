@@ -5,6 +5,15 @@ import {validDay} from './study-events.js';
 const digest=/^[a-f0-9]{64}$/;
 const invalid=()=>{throw Error('저장한 문제지의 문항 번호와 원본 연결을 확인하세요.')};
 const inRange=(n,max)=>Number.isInteger(n)&&n>0&&n<=max;
+function validMarks(wrong,uncertain,total){
+  const valid=list=>Array.isArray(list)&&list.every(n=>inRange(n,total));
+  return valid(wrong)&&valid(uncertain)&&new Set([...wrong,...uncertain]).size===wrong.length+uncertain.length;
+}
+// A source can occur at multiple serials. Only count a confident re-test
+// when none of its appearances is marked for another look.
+export function worksheetDoubts(sheet,attempt){
+  return new Set((attempt.uncertain||[]).map(n=>sheet.refs[n-1]).map(r=>r.doc+'#'+r.number));
+}
 const refsKey=refs=>JSON.stringify(refs.map(r=>[r.doc,r.number,r.occurrence||'',r.wrongSession||'',r.wrongDay||'']));
 
 export function checkWorksheets(sheets,docs) {
@@ -28,7 +37,8 @@ export function checkWorksheets(sheets,docs) {
     }
     for(const a of sheet.attempts){
       if(!a||typeof a.id!=='string'||attempts.has(a.id)||!a.revision||typeof a.confirmed!=='boolean'||
-        !Array.isArray(a.wrong)||new Set(a.wrong).size!==a.wrong.length||a.wrong.some(n=>!inRange(n,sheet.refs.length)))invalid();
+        a.confirmedAt!==undefined&&(typeof a.confirmedAt!=='string'||!Number.isFinite(Date.parse(a.confirmedAt)))||
+        !validMarks(a.wrong,a.uncertain===undefined?[]:a.uncertain,sheet.refs.length))invalid();
       attempts.add(a.id);
     }
   }
@@ -58,42 +68,57 @@ export function keepWorksheet(s,item){
   sheets.push(item);return item;
 }
 
-export function markWorksheet(s,id,attemptId,expected,wrong,finish){
+export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain){
   const sheet=s.worksheets?.find(w=>w.id===id);if(!sheet)invalid();
   const old=sheet.attempts.find(a=>a.id===attemptId);
   if((old?.revision||'')!==expected)throw Error('다른 창에서 이 문제지의 채점 기록이 바뀌었습니다. 다시 여세요.');
-  const chosen=new Set(wrong);if([...chosen].some(n=>!inRange(n,sheet.refs.length)))invalid();
+  uncertain??=(old?.uncertain||[]).filter(n=>!wrong.includes(n));
+  if(!validMarks(wrong,uncertain,sheet.refs.length))invalid();
+  const chosen=new Set(wrong),doubt=new Set(uncertain);
   const time=new Date().toISOString(),docs=new Map(s.documents.map(d=>[d.id,d])),groups=new Map();
   sheet.refs.forEach((r,i)=>{
     const d=docs.get(r.doc);if(!d||d.deleted||!inRange(r.number,d.count))throw Error('원본 시험지를 복구한 뒤 다시 채점하세요.');
     if(!groups.has(d.id))groups.set(d.id,[]);
     if(chosen.has(i+1))groups.get(d.id).push(r.number);
   });
+  const previous=old?.wrong||[],priorDoubt=old?.uncertain||[];
+  const sameWrong=previous.length===chosen.size&&previous.every(n=>chosen.has(n));
+  const confirmed=Boolean(finish||old?.confirmed&&sameWrong);
+  if(old&&sameWrong&&old.confirmed===confirmed&&priorDoubt.length===doubt.size&&priorDoubt.every(n=>doubt.has(n)))return old;
+  // Editing a result is not another study session. Keep the first confirmation
+  // as its position in the timeline, even when a later edit returns it to draft.
+  const confirmedAt=old?.confirmedAt||(old?.confirmed&&old.updated)||(confirmed?time:undefined);
   const sessionMap=new Map(s.sessions.map(a=>[a.id,a]));
+  const priorWrong=new Set(previous.map(n=>sheet.refs[n-1]).map(r=>r.doc+'#'+r.number));
+  const active=priorWrong.size?new Set(s.events.filter(e=>priorWrong.has(e.q)).map(e=>e.session+'#'+e.number)):null;
   for(const [doc,numbers] of groups){
     const session=attemptId+'/source-'+sheet.refs.findIndex(r=>r.doc===doc);
     if(!sessionMap.has(session))s.sessions.push({id:session,doc,date:time,kind:'worksheet',worksheetId:id});
     else if(sessionMap.get(session).worksheetId!==id)invalid();
-    record(s,docs.get(doc),session,numbers);
+    // A past score survives notebook removal. Editing a different mark
+    // must not restore the removed occurrence from the trash.
+    const grades=active?numbers.filter(n=>!priorWrong.has(doc+'#'+n)||active.has(session+'#'+n)):numbers;
+    record(s,docs.get(doc),session,grades,confirmedAt);
   }
-  const previous=old?.wrong||[],kept=Boolean(old?.confirmed)&&previous.length===chosen.size&&previous.every(n=>chosen.has(n));
-  const confirmed=Boolean(finish||kept);
   const value={id:attemptId,created:old?.created||time,updated:time,confirmed,wrong:[...chosen].sort((a,b)=>a-b),
+    ...(confirmedAt?{confirmedAt}:{}),
+    ...(doubt.size||old?.uncertain?{uncertain:[...doubt].sort((a,b)=>a-b)}:{}),
     revision:crypto.randomUUID(),parents:old?[...new Set([...(old.parents||[]),old.revision])]:[]};
   const previousReviews=new Map(s.reviews.filter(r=>r.worksheetAttempt===attemptId).map(r=>[r.q,r]));
   s.reviews=s.reviews.filter(r=>r.worksheetAttempt!==attemptId);
   const known=new Set(s.questions.map(q=>q.id));
   // The sheet keeps each marked print position; one grading session records a source question once.
-  const positions=new Map();
+  const positions=new Map(),unresolved=worksheetDoubts(sheet,value);
   sheet.refs.forEach((r,i)=>{
     const q=r.doc+'#'+r.number;
     if(!positions.has(q)||chosen.has(i+1))positions.set(q,i+1);
   });
   for(const [q,position] of positions){
-    const outcome=chosen.has(position)?'오답':confirmed?'정답':'';
+    const outcome=chosen.has(position)?'오답':confirmed&&!unresolved.has(q)?'정답':'';
     if(!outcome||!known.has(q))continue;
     const prior=previousReviews.get(q);
-    s.reviews.push(prior?.outcome===outcome?prior:{id:attemptId+'/q'+position,q,date:time,outcome,worksheetAttempt:attemptId});
+    const reviewId=attemptId+'/q'+position;
+    s.reviews.push(prior?.outcome===outcome&&prior.id===reviewId?prior:{id:reviewId,q,date:confirmedAt||time,outcome,worksheetAttempt:attemptId});
   }
   if(old)Object.assign(old,value);else sheet.attempts.push(value);
   return value;

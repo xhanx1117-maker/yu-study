@@ -3,6 +3,7 @@ import {isPsatVerbal} from './psat-scope.js';
 import {subjects as studySubjects} from './model.js';
 import {auditAttempts} from './study-insights.js';
 import {studyDay,validDay} from './study-events.js';
+import {worksheetDoubts} from './worksheet-model.js';
 
 export const periods=['7일','30일','3개월','전체','오늘','6개월','직접 지정'];
 const dayMs=86400000;
@@ -34,6 +35,8 @@ const ratio=(correct,total)=>total?Math.round(100*correct/total):null;
 function metrics(){return {wrong:0,tested:0,correct:0,partial:0,reviewed:0,reviewCorrect:0,ids:new Set(),repeated:new Set(),answered:new Set(),reasons:new Map(),last:'',marked:new Set()}}
 function count(m,e){
   m.last=e.day;m.answered.add(e.key);
+  if(e.uncertain)(m.pendingConfidence??=new Set()).add(e.key);
+  else if(e.kind!=='partial')m.pendingConfidence?.delete(e.key);
   if(e.kind==='wrong'){m.wrong++;m.ids.add(e.key);if(e.repeat)m.repeated.add(e.key);if(e.reason)increment(m.reasons,e.reason)}
   if(e.kind==='grade'){m.tested++;m.marked.add(e.key);if(e.correct)m.correct++}
   if(e.kind==='partial')m.partial++;
@@ -50,15 +53,18 @@ function visitStudyEvents(s,questions,visit){
     const g=a.grading;if(!g)continue;
     if(g.confirmed){
       const wrong=new Set(g.wrong);
-      for(let n=1;n<=g.total;n++)visit(a.doc,n,g.updated,'grade',!wrong.has(n),'',null,a.id);
-    }else for(const [n,value] of Object.entries(g.details||{}))if(value.state==='정답')visit(a.doc,Number(n),g.updated,'partial',true);
+      for(let n=1;n<=g.total;n++)visit(a.doc,n,a.solvedAt||g.updated,'grade',!wrong.has(n),'',null,a.id,undefined,
+        g.details?.[n]?.uncertain===true&&!wrong.has(n));
+    }else for(const [n,value] of Object.entries(g.details||{}))if(value.state==='정답')
+      visit(a.doc,Number(n),g.updated,'partial',true,'',null,a.id,undefined,value.uncertain===true);
   }
   for(const w of s.worksheets||[])for(const a of w.attempts||[])if(a.confirmed){
-    const wrong=new Set(a.wrong),first=new Map();
+    const wrong=new Set(a.wrong),first=new Map(),doubts=worksheetDoubts(w,a);
     w.refs.forEach((r,i)=>{
       // markWorksheet creates one source session for every document.
       if(!first.has(r.doc))first.set(r.doc,i);
-      visit(r.doc,r.number,a.updated,'grade',!wrong.has(i+1),'',null,a.id+'/source-'+first.get(r.doc));
+      visit(r.doc,r.number,a.confirmedAt||a.updated,'grade',!wrong.has(i+1),'',null,a.id+'/source-'+first.get(r.doc),undefined,
+        doubts.size>0&&doubts.has(r.doc+'#'+r.number)&&!wrong.has(i+1));
     });
   }
   for(const v of s.reviews||[]){
@@ -68,12 +74,12 @@ function visitStudyEvents(s,questions,visit){
 
 // History draws counts by subject and day. Leave concept attribution, evidence
 // rows and per-question ranking sets to the diagnosis screen.
-export function historyCounts(s,docs,resources){
+export function historyCounts(s,docs,resources,onFocus){
   const byDay=new Map(), dates=new Map(), subjects=new Map();
   const official=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const counts=()=>({wrong:0,tested:0,correct:0});
   const questions=new Map(s.questions.map(q=>[q.id,q]));
-  visitStudyEvents(s,questions,(id,number,time,kind,correct)=>{
+  visitStudyEvents(s,questions,(id,number,time,kind,correct,reason,event,session,source,uncertain)=>{
     if(!time)return;
     if(!subjects.has(id)){
       const doc=docs.get(id);
@@ -89,6 +95,8 @@ export function historyCounts(s,docs,resources){
     const groups=byDay.get(day);
     if(!groups.has(subject))groups.set(subject,counts());
     const row=groups.get(subject);
+    if(kind==='wrong'&&reason||kind==='grade'&&correct&&uncertain)
+      onFocus?.({id,number,day,subject,reason:kind==='wrong'?reason:''});
     if(kind==='wrong')row.wrong++;
     if(kind==='grade'){row.tested++;if(correct)row.correct++}
   });
@@ -150,11 +158,11 @@ export function diagnosisIndex(s,notebook,resources){
     for(const g of groups)g.linked.add(key);
     const value={id,key,subject:d.subject,groups};references.set(id,value);return value;
   }
-  function add(r,time,kind,correct=false,reason='',event=null,session,source){
+  function add(r,time,kind,correct=false,reason='',event=null,session,source,uncertain=false){
     if(!r||!time)return;
     const clock=typeof time==='string'&&time.endsWith('Z')?time.slice(0,13):time;
     if(!dates.has(clock))dates.set(clock,studyDay(time));
-    const day=dates.get(clock);if(day)events.push({...r,day,time,kind,correct,reason,event,session,source});
+    const day=dates.get(clock);if(day)events.push({...r,day,time,kind,correct,reason,event,session,source,uncertain});
   }
   visitStudyEvents(s,questions,(doc,n,...fields)=>add(ref(doc,n),...fields));
   events.sort((a,b)=>a.day.localeCompare(b.day)||a.time.localeCompare(b.time));
@@ -212,7 +220,7 @@ export function diagnosisIndex(s,notebook,resources){
       g.fresh=Boolean(g.wrong&&first>=recent&&first<=to);
       g.long=Boolean(g.wrong&&first&&lastWrong&&at(lastWrong)-at(first)>=30*dayMs);
       g.stale=Boolean(g.lastKnown&&at(g.lastKnown)<=cutoff);
-      g.mastery=g.marked.size<3?'검증 부족':g.wrong?'복습 권장':g.accuracy>=90?'정답 근거 충분':'추가 점검';
+      g.mastery=g.marked.size<3?'검증 부족':g.wrong||g.pendingConfidence?.size?'복습 권장':g.accuracy>=90?'정답 근거 충분':'추가 점검';
     }
     const result={subject,from,to,total,subjects,days,groups:[...stats.values()],evidence:[...evidence.values()],accuracy:ratio(total.correct,total.tested)};
     let plan,audit,prior;

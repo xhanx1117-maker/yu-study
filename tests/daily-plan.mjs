@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {dailyPlan,shortSet} from '../src/daily-plan.js';
+import {focusRows} from '../src/history-focus.js';
+import {historyCounts} from '../src/diagnosis-model.js';
+import {initial} from '../src/model.js';
+
+function data(){
+  const s=initial();
+  const when='2026-05-03T15:10:00Z';
+  s.documents=[{id:'a',count:20,subject:'행정법'},{id:'b',count:20,subject:'행정학'}];
+  s.sessions.push({id:'first',doc:'a',solvedAt:when,grading:{total:20,wrong:[1],confirmed:true,updated:when,
+    details:{1:{state:'오답',reason:'판례 혼동'},2:{state:'정답',uncertain:true},3:{state:'정답',uncertain:true}}}});
+  s.events.push({id:'first#1',q:'a#1',number:1,session:'first',date:when});
+  s.questions.push({id:'a#1',doc:'a',number:1});
+  return s;
+}
+test('△ appears after Korean midnight, distinct from wrong, invisible if an original is hidden or removed',()=>{
+  const s=data(),copy=structuredClone(s);
+  const today=dailyPlan(s,s.documents,'2026-05-04');
+  assert.equal(today.due.length,0);
+  assert.deepEqual(today.flags.map(r=>r.number),[2,3]);
+  assert.deepEqual(dailyPlan(s,s.documents,'2026-05-05').due.map(r=>r.number),[1,2,3]);
+  assert.deepEqual(s,copy);
+  assert.equal(dailyPlan(s,s.documents.slice(1)).all.length,0);
+  s.documents[0].libraryHidden=true;
+  assert.equal(dailyPlan(s,s.documents).all.length,0);
+  s.documents[0].libraryHidden=false;s.documents[0].deleted=true;
+  assert.equal(dailyPlan(s,s.documents).all.length,0);
+});
+test('partial marks wait, later answer by printed position clears only the exact source',()=>{
+  const s=data();
+  const sheet={daily:true,created:'2026-05-06',refs:[{doc:'b',number:2},{doc:'a',number:3},{doc:'a',number:2}],
+    attempts:[{confirmed:false,updated:'2026-05-07',wrong:[],uncertain:[2]}]};
+  s.worksheets=[sheet];
+  const get=()=>dailyPlan(s,s.documents,'2026-05-08');
+  assert.equal(get().pending,sheet);
+  assert.equal(get().flags.length,2);
+  sheet.attempts[0].confirmed=true;
+  assert.equal(get().pending,undefined);
+  assert.deepEqual(get().flags.map(x=>x.id),['a#3']);
+  assert.equal(get().flags[0].due,'2026-05-08');
+  s.sessions[0].grading.updated='2026-05-09';
+  assert.equal(get().flags.length,1);
+  s.sessions.push({id:'second',doc:'a',solvedAt:'2026-05-08',grading:{total:20,confirmed:true,wrong:[]}});
+  assert.equal(get().flags.length,0);
+  assert.equal(get().due.length,0);
+  assert.equal(get().all[0].due,'2026-05-11');
+});
+test('repeat mistake and uncertainty appear once in final review; subsequent wrong stays scheduled',()=>{
+  const s=data();
+  s.events.push({...s.events[0],id:'earlier',date:'2026-05-01'});
+  s.questions.push({id:'a#2',doc:'a',number:2});
+  s.events.push({id:'next',q:'a#2',number:2,date:'2026-05-06'});
+  const plan=dailyPlan(s,s.documents,'2026-05-07');
+  assert.deepEqual(plan.final.map(x=>x.id),['a#1','a#3']);
+  assert.equal(plan.all.find(x=>x.id==='a#2').kind,'wrong');
+  assert.equal(plan.all.length,3);
+});
+test('short sets interleave subjects and uncertainty even with a large backlog',()=>{
+  const [a,b]=data().documents;
+  const rows=Array.from({length:500},(_,i)=>({doc:a,kind:'wrong',i}));
+  rows.push({doc:b,kind:'wrong'},{doc:b,kind:'uncertain'});
+  const chosen=shortSet(rows);
+  assert.equal(chosen.length,10);assert.equal(new Set(chosen).size,10);
+  assert.deepEqual(chosen.slice(0,3),[rows[0],rows[500],rows[501]]);
+  assert.deepEqual(shortSet([],20),[]);
+});
+test('period analysis preserves official score and separates marked-correct and recorded reasons',()=>{
+  const s=data(),rows=[];
+  const counts=historyCounts(s,new Map(s.documents.map(d=>[d.id,d])),null,r=>rows.push(r));
+  const range=['2026-05-04','2026-05-04'];
+  assert.equal(counts('',...range).accuracy,95);
+  assert.equal(focusRows(rows,'행정법',range).flags.length,2);
+  assert.equal(focusRows(rows,'',range).causes[0][0],'판례 혼동');
+  assert.equal(focusRows(rows,'행정학',range).flags.length,0);
+  assert.equal(focusRows(rows,'',['','2026-05-03']).flags.length,0);
+});

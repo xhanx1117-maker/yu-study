@@ -26,31 +26,57 @@ export function sessionWrongNumbers(attempt,events){
   return new Set([...(attempt?.grading?.wrong||[]),...events.filter(e=>e.session===attempt?.id).map(e=>e.number)]);
 }
 
-export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expected}={}) {
+// A flagged answer earns full credit. It should never create a notebook error.
+export function uncertainNumbers(attempt){
+  const marks=attempt?.grading,wrong=new Set(marks?.wrong||[]),result=new Set();
+  for(const [key,mark] of Object.entries(marks?.details||{})){
+    const n=Number(key);
+    if(mark?.uncertain===true&&mark.state==='정답'&&Number.isInteger(n)&&n>0&&n<=marks.total&&!wrong.has(n))result.add(n);
+  }
+  return result;
+}
+
+export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expected,uncertain}={}) {
   const attempt=s.sessions.find(a=>a.id===sessionId&&a.doc===doc.id);
   if(!attempt||attempt.kind==='worksheet')throw Error('원본 시험지의 풀이 회차를 다시 선택하세요.');
   const old=attempt.grading||{}, details={...old.details}, wrong=new Set(numbers);
   if(expected!==undefined && expected!==(old.revision||''))throw Error('다른 창에서 채점 기록이 바뀌었습니다. 회차를 다시 여세요.');
+  // Apply the grid first, then explicit edits from the single-mark sheet.
+  if(uncertain!==undefined){
+    const flagged=new Set(uncertain);
+    for(const n of uncertainNumbers(attempt))if(!flagged.has(n)){
+      details[n]={...details[n]};delete details[n].uncertain;
+    }
+    for(const n of flagged){
+      if(!Number.isInteger(n)||n<1||n>doc.count)throw Error('헷갈린 문항의 번호를 확인하세요.');
+      if(!wrong.has(n))details[n]={...(details[n]||{reason:'',choice:0,note:''}),state:'정답',uncertain:true};
+    }
+  }
   for(const [raw,value] of Object.entries(edits)){
     const n=Number(raw);
     if(!Number.isInteger(n)||n<1||n>doc.count||!answerStates.includes(value.state)||
        !['',...errorReasons].includes(value.reason)||typeof value.note!=='string'||value.note.length>2000||
+       (value.uncertain!==undefined&&typeof value.uncertain!=='boolean')||
        !Number.isInteger(value.choice)||value.choice<0||value.choice>10)throw Error('문항별 채점 내용을 확인하세요.');
     details[n]={...value};
     if(value.state==='오답')wrong.add(n);else wrong.delete(n);
   }
   for(const [raw,value] of Object.entries(details)){
     if(wrong.has(Number(raw)))details[raw]={...value,state:'오답'};
-    else if(value.state==='오답')details[raw]={...value,state:finish?'정답':'미채점'};
+    else if(value.state==='오답')details[raw]={...value,state:'정답'};
+    if(details[raw].state!=='정답'&&details[raw].uncertain!==undefined){
+      details[raw]={...details[raw]};delete details[raw].uncertain;
+    }
   }
   if(finish && Object.values(details).some(v=>v.state==='미풀이'||v.state==='미채점')){
-    throw Error('미풀이·미채점으로 지정한 문항을 먼저 채점하세요.');
+    const remaining=Object.entries(details).filter(([,v])=>v.state==='미풀이'||v.state==='미채점').map(([n])=>n+'번');
+    throw Error('미풀이·미채점으로 지정한 문항을 먼저 채점하세요. '+remaining.slice(0,8).join(', '));
   }
   const ordered=[...wrong].sort((a,b)=>a-b);
   // Removing a notebook entry leaves its original grade in the session history.
   // Re-saving that grade must not move the removed entry back into the notebook.
   const priorWrong=new Set(old.wrong||[]),activeWrong=new Set(s.events.filter(e=>e.session===sessionId).map(e=>e.number));
-  record(s,doc,sessionId,ordered.filter(n=>!priorWrong.has(n)||activeWrong.has(n)));
+  record(s,doc,sessionId,ordered.filter(n=>!priorWrong.has(n)||activeWrong.has(n)),attempt.solvedAt||undefined);
   const same=old.total===doc.count && JSON.stringify(ordered)===JSON.stringify(old.wrong);
   const complete=finish || (old.confirmed && same && !Object.values(details).some(v=>v.state==='미풀이'||v.state==='미채점'));
   if(same && old.confirmed===Boolean(complete) && JSON.stringify(details)===JSON.stringify(old.details||{})){
