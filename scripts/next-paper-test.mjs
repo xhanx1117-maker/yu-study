@@ -144,8 +144,15 @@ try{
   assert.match(await plan.innerText(),/재확인 1문항/);
   await capture('diagnosis-action');
   await plan.locator('[data-practice-print]').click();
-  await page.locator('#make-proof').click();await page.locator('#pdfsave').waitFor();
-  await page.locator('dialog form button').click();
+  await page.locator('#make-proof').click();
+  // Save controls appear before the first page finishes rendering. Dismissal
+  // is intentionally guarded until rendering and settings persistence finish.
+  const proof=page.locator('#modal[open]');
+  await proof.locator('section[aria-busy="false"] #proof-canvas canvas').waitFor();
+  assert.equal(await proof.locator('#proof-page').innerText(),'1 / 1');
+  assert.ok(await proof.locator('#pdfsave').isEnabled());
+  await proof.locator('form button').click();
+  await proof.waitFor({state:'hidden'});
   await plan.locator('[data-recommend]').click();
   await root.locator('[data-unfocus]').waitFor();
   assert.match(await card.locator('h3').innerText(),/2024/);
