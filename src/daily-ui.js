@@ -29,7 +29,7 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent}){
       else $('#pdf-files')?.click();
     });
     const pick=$('#daily-open',host);
-    if(pick)pick.onclick=()=>choose(plan,{open,refresh,signal,onStored:(id)=>{
+    if(pick)pick.onclick=e=>choose(plan,{open,refresh,signal,restore:!e.isTrusted,onStored:(id)=>{
       if(signal.aborted)return;
       // The print dialog saves the worksheet after this view was mounted.
       import('./db.js').then(m=>m.state()).then(archive=>{
@@ -59,14 +59,14 @@ function choose(plan,hooks){
   const help={due:'복습일이 된 오답과 △를 과목별로 섞어요.',flags:'최근 채점에서 맞혔지만 헷갈린 문항이에요.',
     final:'다시 맞히지 못한 반복 오답과 남은 △를 모았어요.',all:'복습일이 오지 않은 오답과 △도 포함해요.'};
   let scope=scopes.find(([, ,rows])=>rows.length)?.[0]||'all',selected=[];
-  const restore=lastChoice;lastChoice=null;
+  const restore=hooks.restore&&lastChoice;lastChoice=null;
   if(restore&&scopes.some(([key,,rows])=>key===restore.scope&&rows.length))scope=restore.scope;
   const panel=modal('<div class="daily-panel"><h2>복습지 만들기</h2><div class="daily-tabs" role="group" aria-label="복습 범위">'+
     scopes.map(([key,label,rows])=>'<button data-scope="'+key+'" '+(rows.length?'':'disabled')+'>'+label+'</button>').join('')+
     '</div><p id="daily-help"></p><div class="daily-select"><label>과목<select id="daily-sub"><option value="">전체 과목</option></select></label>'+
     '<label>문항 수<select id="daily-limit">'+[5,10,20,25].map(n=>'<option value="'+n+'" '+(n===10?'selected':'')+'>'+n+'문항</option>').join('')+'</select></label></div>'+
     '<button class="primary" id="daily-print">'+icon('print',17)+'<span></span></button>'+
-    '<p role="status" id="daily-status"></p><div id="daily-items"></div></div>',{swipeClose:true});
+    '<p role="status" id="daily-status"></p><div id="daily-items"></div></div>',{swipeClose:true,opener:'daily-open'});
   const sub=$('#daily-sub',panel),limit=$('#daily-limit',panel),print=$('#daily-print',panel),list=$('#daily-items',panel),status=$('#daily-status',panel);
   function draw(reset){
     const rows=scopes.find(([key])=>key===scope)[2];

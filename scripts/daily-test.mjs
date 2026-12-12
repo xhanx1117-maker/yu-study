@@ -33,6 +33,21 @@ try{
   }
   await page.locator('[data-scope="flags"]').click();
   assert.equal(await page.locator('#daily-items button').count(),1);
+  // Safari does not focus a clicked button, so restore via an explicit opener.
+  await page.locator('#daily-limit').selectOption('25');
+  await page.locator('[data-daily-row="0"]').click();
+  const grid=page.locator('[data-n="2"]');
+  await grid.scrollIntoViewIfNeeded();
+  await page.locator('[data-grade-mode="wrong"]').focus();
+  await page.waitForTimeout(250);
+  await grid.click({delay:700});
+  await page.locator('#mark-state').waitFor();
+  await page.locator('#modal form button').first().click();
+  await page.locator('#modal').waitFor({state:'hidden'});
+  await page.locator('#view-back').click();
+  await page.locator('#daily-limit').waitFor();
+  assert.equal(await page.locator('#daily-limit').inputValue(),'25');
+  assert.equal(await page.locator('[data-scope="flags"]').getAttribute('aria-pressed'),'true');
   await page.locator('#daily-print').click();
   await page.locator('#make-proof').click();await page.locator('#proof-canvas canvas').waitFor();
   const downloading=page.waitForEvent('download');await page.locator('#pdfsave').click();

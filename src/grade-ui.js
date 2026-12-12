@@ -29,7 +29,10 @@ export function bindGradeHold(grid,open,signal){
     },500)};
   });
   listen(window,'pointermove',e=>{if(hold&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>9)cancel()});
-  for(const type of ['scroll','pointerup','pointercancel','blur','pagehide','yu-dialog-open'])listen(window,type,cancel);
+  // Moving focus from another mark also fires a captured blur. Only blur of
+  // the window itself should cancel this press.
+  window.addEventListener('blur',cancel,{signal});
+  for(const type of ['scroll','pointerup','pointercancel','pagehide','yu-dialog-open'])listen(window,type,cancel);
   signal.addEventListener('abort',cancel,{once:true});
   grid.addEventListener('contextmenu',e=>{if(e.target.closest('[data-n]'))e.preventDefault()},{signal});
   window.addEventListener('click',e=>{
