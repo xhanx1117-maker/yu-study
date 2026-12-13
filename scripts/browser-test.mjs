@@ -87,6 +87,21 @@ await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForFunction(()=>
 const oldCaches=await p.evaluate(async()=>(await caches.keys()).filter(k=>k.startsWith('yu-study-shell-')));assert.ok(oldCaches.length);
 if(previous)await p.getByText('기기 저장 · v'+(process.env.YU_PREVIOUS_VERSION||'0.4.1'),{exact:true}).waitFor();
 if(!previous){
+  // Confirm readiness only after activation. Simulate a partial eviction in
+  // the temporary profile, then use the normal reconnection path to repair it.
+  const ready=()=>p.locator('#offline-files').filter({hasText:'오프라인 사용 준비 완료'}).waitFor();
+  await ready();
+  const missing=await p.evaluate(async()=>{
+    const build=document.querySelector('meta[name="yu-study-build"]').content;
+    const name='yu-study-shell-'+build,url=new URL('vendor/pdf-lib.min.js',document.baseURI).href;
+    if(!await (await caches.open(name)).delete(url))throw Error('Expected a cached PDF library');
+    window.dispatchEvent(new Event('online'));
+    return {name,url};
+  });
+  await waitForStorage(p,async({name,url})=>(await (await caches.open(name)).match(url))?.ok,missing);
+  await ready();
+  assert.deepEqual((await storedArchive(p)).archive,before.archive);
+  console.log('PASS: one missing static resource restored on reconnect with the archive unchanged');
   // Hold one network check while exercising both controls and a settings remount.
   let releaseResponse,requests=0;
   const requestReceived=new Promise(resolve=>{releaseReply=res=>{requests++;releaseResponse=res;resolve()}});

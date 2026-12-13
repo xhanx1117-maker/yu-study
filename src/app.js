@@ -1,3 +1,4 @@
+import {watchOfflineFiles} from './offline-files.js';
 import {practiceEditions} from './practice-paper.js';
 import {nextPractice} from './practice-learning.js';
 import {policySubject,saveSourceReview} from './source-review.js';
@@ -569,4 +570,6 @@ async function sampleLink(){
   history.replaceState(null,'',location.pathname+location.search);
   const {openSample}=await import('./sample-print.js');await openSample(fragment);
 }
-guard(async()=>{await show();await sampleLink()})();window.addEventListener('hashchange',guard(sampleLink));if('serviceWorker' in navigator)navigator.serviceWorker.register(new URL('sw.js',document.baseURI),{scope:'./'}).catch(e=>notice('오프라인 준비 실패 · '+e.message));
+guard(async()=>{await show();await sampleLink()})();
+window.addEventListener('hashchange',guard(sampleLink));
+if('serviceWorker' in navigator)watchOfflineFiles(navigator.serviceWorker).catch(e=>notice('오프라인 준비 실패 · '+e.message));
