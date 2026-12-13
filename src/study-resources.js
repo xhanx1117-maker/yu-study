@@ -83,6 +83,7 @@ export function resourceIndex(s,proofs=new Set()){
     append(byHash,p.pdfHash,p);append(byScope,[id.year,id.subject,id.exam].join('|'),p);
   }
   for(const d of bank.length?paperDocs:[]){
+    if(d.practicePaper)continue;
     const a=catalogIdentity(d),sameHash=byHash.get(d.hash)||[];
     const edition=!d.deleted&&printedEdition(d.hash);
     if(edition){
@@ -143,7 +144,7 @@ export function resourceIndex(s,proofs=new Set()){
   // A matching title alone says nothing about two stored PDFs' question order.
   // Only evaluate identities for repeated bytes; keep every physical file and its study ID.
   const byLocalHash=new Map(),exactCopies=new Map(),exactGroups=new Map();
-  for(const d of paperDocs)if(!d.deleted&&!local.has(d.id)&&d.hash)append(byLocalHash,d.hash,d);
+  for(const d of paperDocs)if(!d.deleted&&!d.practicePaper&&!local.has(d.id)&&d.hash)append(byLocalHash,d.hash,d);
   for(const copies of byLocalHash.values()){
     if(copies.length<2)continue;
     const sets=new Map();
@@ -180,14 +181,24 @@ export function resourceIndex(s,proofs=new Set()){
   }
   // Private rounds carry their own fixed keys and explanations. Index them
   // locally without generating official records or synthetic mistake events.
+  const pendingNotes=new Map();
   for(const d of s.documents||[])if(d.practicePaper&&!d.deleted){
     manualKeys.add(d.id);
+    pendingNotes.set(d.id,d);
+  }
+  // Populate the four option explanations only for a paper the caller uses.
+  function notesFor(doc){
+    const key=local.get(doc.id)?.p.id||localOwner(doc.id),d=pendingNotes.get(key);
+    if(!d)return rawNotes.get(key)||emptyNotes;
+    pendingNotes.delete(key);
     for(const q of d.practicePaper.questions){
       const id=d.id+'#'+q.number;
+      if([...rawNotes.get(key)?.get(q.number)?.values()||[]].some(n=>n.personalExplanation))continue;
       addNote(d.id,q.number,{id:'practice-note-'+id,kind:'explanation',origin:'창작 모의고사',title:q.kind,
         body:q.solution,answer:q.answer,questionIds:[id],options:q.optionReasons.map((reason,i)=>({
           number:i+1,ox:i+1===Number(q.answer)?'정답':'오답',reason}))});
     }
+    return rawNotes.get(key)||emptyNotes;
   }
   for(const note of notes){
     for(const id of new Set([...(note.officialIds||[]),...(note.questionIds||[])])){
@@ -229,8 +240,8 @@ export function resourceIndex(s,proofs=new Set()){
     paperFor:d=>d&&(local.get(d.id)?.p||(d.bankOnly?byPaper.get(d.id):undefined)),
     hasManualAnswers:d=>Boolean(d.generatedItem?.answer)||manualKeys.has(localOwner(d.id))||manualKeys.has(local.get(d.id)?.p.id),
     manualCount:d=>[...(localAnswers.get(localOwner(d.id))||[])].filter(([n,value])=>value&&Number.isInteger(n)&&n>0&&n<=d.count).length,
-    hasNoteAnswers:d=>noteKeys.has(local.get(d.id)?.p.id||localOwner(d.id)),
-    notesFor:d=>rawNotes.get(local.get(d.id)?.p.id||localOwner(d.id))||emptyNotes,
+    hasNoteAnswers:d=>pendingNotes.has(d.id)||Boolean(activePapers.get(d.id)?.practicePaper)||noteKeys.has(local.get(d.id)?.p.id||localOwner(d.id)),
+    notesFor,
     originalFor:p=>(members.get(p.id)||[]).find(d=>!aliases.has(d.id)),
     candidatesFor:d=>byScope.get([String(d.year||''),subjectName(d.subject),catalogIdentity(d).exam].join('|'))||[]};
 }

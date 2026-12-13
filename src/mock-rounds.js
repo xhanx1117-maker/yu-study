@@ -14,7 +14,7 @@ export function storedRounds(s,index){
       const tag=tags.get((paper?.id||source?.officialPaperId)+'-Q'+ref.number);
       const level=q?.difficulty||tag?.difficulty;
       const detail=source?.generatedItem;
-      const hasExplanation=Boolean(source&&!source.deleted&&(detail?.solution||index.notesFor(source).has(ref.number)||q?.solution?.text?.trim()));
+      const hasExplanation=Boolean(source&&!source.deleted&&(source.practicePaper||detail?.solution||index.notesFor(source).has(ref.number)||q?.solution?.text?.trim()));
       return {ref,source,paper,question:q,themeIds:unique([q?.theme||tag?.theme,...(q?.secondary||[]),...(tag?.secondary||[])]),
         level:topicLevels.includes(level)?level:'',hasExplanation};
     });

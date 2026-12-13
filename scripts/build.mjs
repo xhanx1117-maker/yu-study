@@ -51,7 +51,7 @@ export async function buildApp(portable=true){
   await copy(path.join(mods,'pdf-lib/dist/pdf-lib.min.js'),'vendor/pdf-lib.min.js');
   await copy(path.join(mods,'pdf-lib/LICENSE.md'),'vendor/pdf-lib-LICENSE.txt');
   const files=(await list(dist)).filter(x=>x!=='sw.js'&&x!=='version.json'&&!legacyIcons.includes(x)).sort();
-  const hash=createHash('sha256').update('verified-shell-v4').update(version).update(installShell.toString());
+  const hash=createHash('sha256').update('verified-shell-v5').update(version).update(installShell.toString());
   for(const f of files)hash.update(f).update(await readFile(path.join(dist,f)));
   const build=hash.digest('hex').slice(0,16),cache='yu-study-shell-'+build;
   const indexPath=path.join(dist,'index.html'),html=await readFile(indexPath,'utf8');
@@ -63,9 +63,18 @@ export async function buildApp(portable=true){
 const assets=new Set(files),indexURL=new URL('index.html',self.registration.scope).href;
 ${installShell.toString()}
 self.addEventListener('install',event=>event.waitUntil(installShell(cache,files,indexURL,${JSON.stringify(marker)})));
+let repairing;
 self.addEventListener('message',event=>{
   const reply=event.ports[0];
   if(event.data?.type==='SHELL_BUILD'){reply?.postMessage({build:${JSON.stringify(build)}});return}
+  if(event.data?.type==='CHECK_SHELL'){
+    if(event.data.build!==${JSON.stringify(build)}||!event.source?.url?.startsWith(self.registration.scope)){
+      reply?.postMessage({ready:false});return;
+    }
+    repairing??=installShell(cache,files,indexURL,${JSON.stringify(marker)},true).finally(()=>{repairing=null});
+    event.waitUntil(repairing.then(()=>reply?.postMessage({ready:true}),()=>reply?.postMessage({ready:false})));
+    return;
+  }
   if(event.data?.type!=='APPLY_UPDATE')return;
   event.waitUntil((async()=>{
     const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});

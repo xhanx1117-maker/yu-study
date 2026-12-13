@@ -117,6 +117,7 @@ export function mountMock(app,s,seed,openReader,workspace){
   drawDrafts(s.studyNotes);
   const file=app.querySelector('#mock-draft-file');
   app.querySelector('#mock-draft-pick').onclick=()=>file.click();
+  const fileJob=new AbortController();
   file.onchange=guard(async()=>{
     const selected=file.files?.[0];file.value='';if(!selected)return;
     const pick=app.querySelector('#mock-draft-pick');
@@ -124,11 +125,21 @@ export function mountMock(app,s,seed,openReader,workspace){
     let imported;
     try{
       const {readPractice}=await import('./practice-import.js');
-      imported=await readPractice(selected,subjects);
+      imported=await readPractice(selected,subjects,{signal:fileJob.signal,
+        progress:(i,n)=>{pick.textContent=n>1?'파일 확인 '+i+' / '+n:'파일 확인 중…'}});
+    }catch(error){
+      if(fileJob.signal.aborted)return;
+      throw error;
     }finally{pick.disabled=false;pick.textContent='모의고사 가져오기'}
-    if(!pick.isConnected)return;
+    if(!pick.isConnected||imported?.cancelled)return;
     if(imported){
       const current=await state();if(!pick.isConnected)return;
+      if(imported.editions.length>1||imported.revised){
+        await loadEdition(current,null);
+        notice([imported.editions.length+'회분',imported.added?'보관 '+imported.added+'개':'이미 보관한 회차예요.',
+          imported.revised?'수정판 '+imported.revised+'개':'',imported.existing&&imported.added?'기존 '+imported.existing+'개 유지':''].filter(Boolean).join(' · '));
+        return;
+      }
       await loadEdition(current,imported);
       notice(imported.added?imported.title+' · '+imported.subjects.join('·')+' 보관 완료':'이미 보관한 회차예요. 기록은 그대로 유지했어요.');
       return;
@@ -149,7 +160,7 @@ export function mountMock(app,s,seed,openReader,workspace){
   async function loadEdition(archive,edition){
     s=archive;
     cancelSession?.();cancelSession=null;quick.replaceChildren();
-    shelf.reset();await select('session',edition);
+    shelf.reset();await select(edition?'session':'shelf',edition);
   }
   function activate(mode){
     primary.hidden=mode!=='all'&&mode!=='mock';legacy.hidden=mode!=='legacy';panel.hidden=mode!=='shelf';
@@ -172,11 +183,11 @@ export function mountMock(app,s,seed,openReader,workspace){
     if(mode)collection.mode(mode);
   }
   modes.forEach(b=>b.onclick=guard(()=>select(b.dataset.workspace)));
-  const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem&&!d.practicePaper);
+  const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem&&!d.libraryHidden);
   const previous=modes.some(b=>b.dataset.workspace===workspace)?workspace:null;
   const landing=hasRounds?'shelf':enabled?'session':null;
   guard(()=>select(seed?null:previous||landing))();
-  return ()=>{shelf.hide();cancelSession?.();cancelPreparation?.();collection?.dispose()};
+  return ()=>{fileJob.abort();shelf.hide();cancelSession?.();cancelPreparation?.();collection?.dispose()};
 }
 
 function mountLegacy(app,s){

@@ -246,12 +246,12 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
     }
     const current=selectedEdition();
     if(!current)return;
-    const latest=practiceEditions(archiveSnapshot);
+    const latest=new Map(practiceEditions(archiveSnapshot).map(e=>[e.key,e]));
     for(const entry of editions){
-      const match=latest.find(v=>v.key===entry.key);
+      const match=latest.get(entry.key);
       if(match)entry.status=match.status;
     }
-    if(!latest.some(v=>v.key===current.key))return;
+    if(!latest.has(current.key))return;
     box.querySelector('[data-practice-state]').textContent=practiceStatus(current);
   }
   form.onsubmit=guard(async e=>{

@@ -12,6 +12,7 @@ export async function handout(title,entries){
   if(!entries.length)throw Error('출력할 내용이 없습니다.');
   const library=await loadLibrary(),pdf=await library.PDFDocument.create(),font=await pdf.embedFont(library.StandardFonts.Helvetica);
   pdf.setTitle(title);pdf.setCreator('Yu: study');
+  if(entries.every(e=>e.detail?.mark))pdf.setSubject(entries.map(e=>e.heading).join('\n'));
   await loadPrintFont(title+entries.map(r=>r.heading+r.lines.map(line=>typeof line==='string'?line:line?.text||'').join('')).join(''));
   const ctx=document.createElement('canvas').getContext('2d'),margin=34,width=A4.width-2*margin;
   const labelCanvas=document.createElement('canvas');

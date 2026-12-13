@@ -1,3 +1,4 @@
+import {revisionNotice} from './practice-shelf.js';
 import {practiceQuestion} from './practice-paper.js';
 import {sheetPosition,checkSessionOrder,keyRows,gradeCheck,sessionFormats} from './session-format.js';
 import {state,change,get,hash} from './db.js';
@@ -54,10 +55,13 @@ export function listWorksheets(app,s,refresh){
   app.querySelectorAll('[data-sheet]').forEach(b=>b.onclick=guard(()=>openSheet(list[Number(b.dataset.sheet)].id,refresh)));
 }
 
-async function companionEntries(s,sheet,docs,type){
+export async function companionEntries(s,sheet,docs,type,marks){
+  const selected=marks&&new Map(marks.map(m=>[m.serial,m]));
   const resources=await resourcesFor(s),cache=new Map(),keys=new Map(),links=materialIndex(s.documents),qs=new Map(s.questions.map(q=>[q.id,q]));
   const entries=[],mappedByDoc=new Map();
   for(const [i,r] of sheet.refs.entries()){
+    const mark=selected?.get(i+1);
+    if(selected&&!mark)continue;
     const d=docs.get(r.doc);if(!d)throw Error('문항의 원본 자료를 찾을 수 없습니다.');
     const p=resources.paperFor(d);
     if(p&&!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p)).map(q=>[q.number,q])));
@@ -95,22 +99,28 @@ async function companionEntries(s,sheet,docs,type){
     else{
       if(created&&!created.practice)lines.push('ChatGPT '+created.variant+' · 사용자 검토 완료',created.solution,...created.optionReasons.map((r,i)=>(i+1)+'번 근거 · '+r),...created.sources,...(created.asOf?['기준일 '+created.asOf]:[]));
       const notes=resources.notesFor(d).get(r.number);
-      if(notes?.size&&!created&&!official?.answer&&!mappedByDoc.has(d.id))mappedByDoc.set(d.id,await localAnswers(d,group).catch(()=>new Map()));
+      if((notes?.size||mark)&&!created&&!official?.answer&&!mappedByDoc.has(d.id))mappedByDoc.set(d.id,await localAnswers(d,group).catch(()=>new Map()));
       const resolved=readingAnswer(official,mappedByDoc.get(d.id)?.get(r.number),question?.solution?.answer,created);
       for(const n of notes?.values()||[]){
         if(n.originalRegions?.length)original=n;
         lines.push(...explanationBlocks(n,{...official,...resolved}));
       }
+      const hasText=Boolean(lines.length);
+      if(mark&&!hasText&&resolved?.answer)lines.push({kind:'answer',text:[resolved.status,resolved.answer].filter(Boolean).join(' · ')});
       const source=question?.solution?.doc&&docs.get(question.solution.doc);
       if(source)lines.push('연결한 해설 원본 · '+source.title+' · '+question.solution.page+'쪽');
-      else if(!lines.length&&group?.solutions.length)lines.push('연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번');
-      if(!lines.length)lines.push('저장한 문항 해설 없음');
+      else if(!hasText&&group?.solutions.length)lines.push('연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번');
+      else if(!hasText&&question?.solution?.text?.trim())lines.push(question.solution.text.trim());
+      else if(!hasText)lines.push('저장한 문항 해설 없음');
     }
     const label=sheet.batchSize?'제'+(Math.floor(i/sheet.batchSize)+1)+'회 '+(i%sheet.batchSize+1)+'번':
       sheetPosition(sheet,i+1)?.label||(i+1)+'번';
-    const practice=type!=='정답표'&&created?.practice&&resources.notesFor(d).get(r.number)?.size===1&&!question?.solution?.doc?
-      {question:created,heading:sheet.numbering?label:label+' · '+d.subject+' 원문 '+r.number+'번',subject:d.subject}:null;
-    entries.push({practice,heading:label+' · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines,digit});
+    const slot=mark?(mark.mark==='wrong'?'오답':'△')+' · '+(mark.heading||label):label;
+    const practice=type!=='정답표'&&created?.practice&&resources.notesFor(d).get(r.number)?.size===1&&
+      resources.notesFor(d).get(r.number).has('practice-note-'+d.id+'#'+r.number)&&!question?.solution?.doc?
+      {question:created,heading:sheet.numbering||mark?.heading?slot:slot+' · '+d.subject+' 원문 '+r.number+'번',subject:d.subject}:null;
+    const detail=mark?{mark,doc:d,number:r.number,official,created,question}:undefined;
+    entries.push({detail,practice,heading:slot+' · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines,digit});
   }
   return entries;
 }
@@ -164,6 +174,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     '<div class="sheet-save"><strong id="sheet-checked" role="status"></strong><div class="row"><button id="sheet-partial">표시만 저장</button><button id="sheet-confirm" class="primary">전체 채점 완료</button></div></div>',{isDirty:dirty,onDiscard:edits.forget});
   panel.classList.add('sheet-grading');
   if(sheet.numbering)panel.classList.add('session-grading');
+  revisionNotice(panel.querySelector('.sheet-files'),sheet,s,docs);
   const answerToggle=$('#sheet-key-toggle',panel),painters=[];
   let answerRows,showAnswers=false;
   const finishButton=$('#sheet-confirm',panel),partialButton=$('#sheet-partial',panel);
@@ -263,6 +274,16 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title})});
   $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
   $('#sheet-notes',panel).onclick=guard(()=>companion(s,sheet,docs,'문항별 해설'));
+  if(previous&&(previous.wrong.length||previous.uncertain?.length)){
+    const explain=document.createElement('button');explain.dataset.sheetReview='';
+    explain.textContent='오답·△ 해설 모아보기　'+(previous.wrong.length+(previous.uncertain?.length||0));
+    explain.onclick=guard(async()=>{
+      if(dirty()){notice('변경한 표시를 먼저 저장하세요.');return}
+      const {reviewSheet}=await import('./practice-review-ui.js');
+      if(active()&&!dirty())return reviewSheet(s,sheet,previous,()=>openSheet(id,refresh,attempt));
+    });
+    panel.querySelector('.sheet-save').before(explain);
+  }
   if(previous?.wrong.length){
     const again=document.createElement('button');again.textContent='이 회차 오답만 다시 출력 ('+previous.wrong.length+'문항)';panel.append(again);
     again.onclick=guard(async()=>{
