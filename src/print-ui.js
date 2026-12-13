@@ -25,6 +25,9 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   rows=rows.filter(row=>materialKind(row.doc)==='문제지');
   if(!rows.length)return notice(excluded?'현재 선택에는 순수 문제지 문항이 없습니다.':'출력할 문항이 없습니다.');
   const {numbering}=filters;
+  // Library search also auto-stores its PDF, but returns to the search
+  // selection. Only a grading flow can refresh the view after marking it.
+  const directGrading=Boolean(daily||numbering||(keepOnOutput&&onGraded));
   const batchSize=daily?.batchSize>0&&daily.batchSize<rows.length?daily.batchSize:0;
   if(numbering)checkSessionOrder(numbering,rows.map(row=>row.doc.subject));
   const originals=originalPapers(rows,numbering),allOriginal=originals.length>0&&originals.length*25===rows.length;
@@ -210,7 +213,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         const stored=await keeping;
         const button=$('#proof-keep',section);
         if(button&&readyFile===file){
-          if(daily||numbering||keepOnOutput){
+          if(directGrading){
             button.disabled=false;button.textContent=batchSize?'선택한 회차 채점하기':numbering?'보관됨 · 지금 채점하기':'출력 번호로 채점하기';
             button.dataset.gradeSheet=stored[0];
             if(batchSize&&!section.querySelector('#proof-round')){
@@ -220,7 +223,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
               button.before(select);markModalSaved();
             }
           }else{
-            button.disabled=true;button.textContent='보관됨 · 맞춤 문제지에서 채점';
+            button.disabled=true;button.textContent=keepOnOutput?'보관됨 · 출력 번호로 채점':'보관됨 · 맞춤 문제지에서 채점';
           }
         }
       }
@@ -246,7 +249,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         if(origin){$('#proof-keep',section).disabled=true;$('#proof-keep',section).textContent='보관됨 · 출력 번호로 채점'}
         on('proof-keep',async()=>{
           const button=$('#proof-keep',section);
-          if((daily||numbering||keepOnOutput)&&button.dataset.gradeSheet){
+          if(directGrading&&button.dataset.gradeSheet){
             if(!mayLeaveModal())return;
             const active=()=>!daily?.signal.aborted&&dialog.open&&section.isConnected&&readyFile===file;
             const {openSheet}=await import('./worksheet-ui.js');
