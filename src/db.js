@@ -63,4 +63,4 @@ export function change(fn,files=[],replace=false){
     });
   });
 }
-export async function hash(data){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await data.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+export async function hash(data){return digestBytes(await data.arrayBuffer())}

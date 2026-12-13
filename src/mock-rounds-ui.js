@@ -1,4 +1,5 @@
-import {practiceQuestion,practiceEditions,practiceStatus,practicePrompt} from './practice-paper.js';
+import {practiceShelf,revisionNotice} from './practice-shelf.js';
+import {practiceQuestion,practiceEditions,practicePrompt} from './practice-paper.js';
 import {sheetPosition} from './session-format.js';
 import {printOriginal} from './original-print.js';
 import {policySubject,reviewInfo,setQuestionReview} from './source-review.js';
@@ -110,6 +111,7 @@ function markedPrompt(text,ranges=[]){
 export function roundShelf(box,openReader,openPractice){
   let selectedSubject='',selectedLevel='',activeId='',generation=0;
   let archive,resources,materials,rounds=[],themeMap;
+  const remembered={};
   const available=()=>box.isConnected&&!box.hidden;
   async function refresh(){
     const turn=++generation,s=await state(),index=await resourcesFor(s);
@@ -120,7 +122,7 @@ export function roundShelf(box,openReader,openPractice){
     const selected=rounds.find(r=>r.id===activeId);
     if(selected)detail(selected);else list();
   }
-  function list(){
+  function list(limit=24){
     activeId='';generation++;
     const filters=subjects.filter(sub=>rounds.some(r=>r.subjects.includes(sub)));
     const levels=[...new Set(rounds.map(r=>r.level).filter(Boolean))];
@@ -128,26 +130,24 @@ export function roundShelf(box,openReader,openPractice){
     if(!levels.includes(selectedLevel))selectedLevel='';
     const visible=rounds.filter(r=>(!selectedSubject||r.subjects.includes(selectedSubject))&&(!selectedLevel||r.level===selectedLevel));
     const editions=openPractice?practiceEditions(archive):[];
-    const next=editions.findIndex(e=>[...e.papers.values()].some(d=>!e.status.get(d.id).date));
-    const shelf=editions.length?'<div class="edition-return"><div><label>창작 모의고사<select data-edition>'+
-      editions.map((e,i)=>'<option value="'+i+'" '+(i===next?'selected':'')+'>'+esc(e.title)+'</option>').join('')+
-      '</select></label><small data-edition-status></small></div><button data-use-edition>과목 선택</button></div>':'';
+    const shelf=editions.length?'<section class="practice-shelf"></section>':'';
     box.innerHTML=shelf+'<div class="round-filters"'+(!rounds.length&&shelf?' hidden':'')+'><label>과목<select data-subject><option value="">전체 과목 ('+rounds.length+')</option>'+
       filters.map(sub=>'<option value="'+esc(sub)+'">'+esc(sub)+' ('+rounds.filter(r=>r.subjects.includes(sub)).length+')</option>').join('')+
       '</select></label><label>문항별 평가 난도<select data-level><option value="">전체 난도</option>'+levels.map(option).join('')+'</select></label></div>'+
-      '<div class="round-shelf">'+visible.map((r,i)=>{
+      '<div class="round-shelf">'+visible.slice(0,limit).map((r,i)=>{
         const sub=r.subjects.join('·')||'과목 미분류',tone=palette[r.subjects[0]]||'other';
         const last=r.sheet?.attempts.at(-1);
         const status=!r.sheet?.numbering?'':last?.confirmed?Math.round(1000*(1-last.wrong.length/r.count))/10+'점':last?'채점 중':'채점 전';
         return '<button class="round-book '+tone+'" data-round="'+i+'"><span class="round-cover"><small>'+esc(sub)+'</small><strong>'+esc(r.round||r.kind)+'</strong>'+(r.grades.length?'<span>'+esc(r.grades.join('·'))+'</span>':'')+'</span>'+
           '<strong>'+esc(r.title)+'</strong><small>'+esc([r.count===null?'문항 수 미확인':r.count+'문항',status,r.level,r.volume?r.volume+'권':''].filter(Boolean).join(' · '))+'</small></button>';
       }).join('')+'</div>'+(!visible.length&&(!shelf||rounds.length)?'<p class="quiet">'+(rounds.length?'해당 조건으로 보관한 회차가 없습니다.':'보관한 문제지가 없습니다. 위에서 기출을 구성하고 A4 미리보기에서 보관할 수 있습니다.')+'</p>':'');
-    if(shelf){
-      const select=box.querySelector('[data-edition]'),chosen=()=>editions[Number(select.value)];
-      select.onchange=()=>{box.querySelector('[data-edition-status]').textContent=practiceStatus(chosen())};
-      select.onchange();
-      box.querySelector('[data-use-edition]').onclick=guard(()=>openPractice(archive,{key:chosen().key,subjects:[...chosen().papers.keys()]}));
+    if(visible.length>limit){
+      const more=document.createElement('button');
+      more.dataset.moreRounds='';more.textContent='회차 더 보기 · '+(visible.length-limit)+'회';
+      more.onclick=()=>{list(limit+24);box.querySelector('[data-round="'+limit+'"]')?.focus({preventScroll:true})};
+      box.append(more);
     }
+    if(shelf)practiceShelf(box.querySelector('.practice-shelf'),archive,editions,openPractice,refresh,openReader,remembered);
     box.querySelector('[data-subject]').value=selectedSubject;box.querySelector('[data-level]').value=selectedLevel;
     box.onchange=e=>{if(e.target.matches('[data-subject]'))selectedSubject=e.target.value;
       else if(e.target.matches('[data-level]'))selectedLevel=e.target.value;else return;list()};
@@ -166,7 +166,8 @@ export function roundShelf(box,openReader,openPractice){
       (wrong.length?'<div class="row exam-links"><strong>오답</strong>'+
         wrong.map(n=>'<button data-miss="'+n+'">'+labelFor(round,n)+'</button>').join('')+'</div>':'')+
       (flags.length?'<div class="row exam-links"><strong>△ 헷갈림</strong>'+
-        flags.map(n=>'<button data-doubt="'+n+'">'+labelFor(round,n)+'</button>').join('')+'</div>':'')+'</section>';
+        flags.map(n=>'<button data-doubt="'+n+'">'+labelFor(round,n)+'</button>').join('')+'</div>':'')+
+      (wrong.length||flags.length?'<button data-round-review>오답·△ 해설 모아보기</button>':'')+'</section>';
   }
   function detail(round){
     activeId=round.id;generation++;
@@ -183,6 +184,7 @@ export function roundShelf(box,openReader,openPractice){
       (session?'':coverage)+
       '<div class="row"><button data-paper>시험지 열람·인쇄</button><button data-grade'+(session?' class="primary"':'')+'>채점·오답 기록</button></div>'+
       report(round)+(round.rows.length?'<label>문항 미리보기 <select data-number>'+round.rows.map((_,i)=>'<option value="'+i+'">'+labelFor(round,i+1)+'</option>').join('')+'</select></label><div data-question aria-live="polite"></div>':'')+'</section>';
+    if(round.sheet)revisionNotice(box.querySelector('[data-grade]').parentElement,round.sheet,archive,new Map(archive.documents.map(d=>[d.id,d])));
     const slice=box.querySelector('[data-question]'),number=box.querySelector('[data-number]');
     async function showNumber(){
       const turn=++generation,row=round.rows[Number(number.value)],d=row.source,n=row.ref.number;
@@ -236,6 +238,11 @@ export function roundShelf(box,openReader,openPractice){
         return;
       }
       if(b.hasAttribute('data-paper'))return round.sheet?sheetPreview(round):openReader(round.doc.id);
+      if(b.hasAttribute('data-round-review')){
+        const {reviewSheet}=await import('./practice-review-ui.js');
+        if(available())return reviewSheet(archive,round.sheet,round.sheet.attempts.at(-1));
+        return;
+      }
       if(b.hasAttribute('data-grade')){
         if(round.doc)return openReader(round.doc.id);
         const {openSheet}=await import('./worksheet-ui.js');return openSheet(round.sheet.id,refresh);
@@ -250,5 +257,5 @@ export function roundShelf(box,openReader,openPractice){
     });
     if(slice)guard(showNumber)();
   }
-  return {refresh,reset(){selectedSubject='';selectedLevel='';activeId=''},hide(){generation++}};
+  return {refresh,reset(){remembered.key='';selectedSubject='';selectedLevel='';activeId=''},hide(){generation++}};
 }

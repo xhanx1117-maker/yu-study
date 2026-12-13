@@ -1,0 +1,182 @@
+/* The practice shelf is part of the existing round list. Keep the fields
+   touch-sized even when iPad multitasking narrows the page. */
+@media screen {
+  .practice-shelf,.practice-dialog,#home-practice {
+    --tint:color-mix(in srgb,var(--accent) 7%,var(--surface));
+    --divider:color-mix(in srgb,var(--edge) 80%,var(--surface));
+    font-variant-numeric:tabular-nums;
+  }
+  #home-practice {
+    grid-column:1/-1;display:flex;align-items:center;gap:12px;
+    padding:9px 14px;min-height:46px;margin-top:10px;background:var(--tint);
+    border:1px solid color-mix(in srgb,var(--accent) 19%,transparent);
+    border-radius:11px;color:var(--accent);font-size:.9375rem;
+  }
+  #home-practice span{margin-left:auto;font-size:.875rem;font-weight:500}
+  #home-practice b:last-child,.shelf-next button span{font:400 1.25rem/1 system-ui}
+  .practice-shelf {
+    display:grid;gap:10px;padding:12px clamp(14px,2vw,22px) 14px;margin:0 0 18px;
+    background:var(--surface);border:1px solid var(--edge);border-radius:16px;
+  }
+  .practice-shelf :is(button,select),.practice-dialog :is(button,input,select,.btn),[data-sheet-review],[data-round-review],[data-more-rounds]{
+    min-height:44px;border-radius:10px;overflow-wrap:anywhere;
+  }
+  .practice-shelf select{padding:6px 12px;width:100%;min-width:0;font-size:1rem;text-overflow:ellipsis}
+  .shelf-heading,.shelf-line,.shelf-next,.shelf-line [data-edition-status],.batch-tools,.review-top,.weak-actions,.batch-grades button {
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  }
+  .shelf-heading h3,.review-top h2{font-size:var(--type-section);margin:0 auto 0 0;font-weight:var(--weight-heading)}
+  .shelf-heading h3 span,.weak-types h3 span{font-size:.875rem;margin-left:4px;font-weight:500;color:var(--muted)}
+  .shelf-heading button,.shelf-line button,.review-top [data-review-back] {
+    background:none;border-color:transparent;padding:5px 9px;font-weight:550;color:var(--accent);
+  }
+  .shelf-heading [data-print-batch],.review-top [data-review-pdf]{background:var(--wash);color:var(--accent);border-color:transparent}
+  .shelf-pick{display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,auto);gap:10px}
+  .shelf-line{justify-content:space-between;gap:2px 10px;color:var(--muted);font-size:.875rem}
+  .shelf-line [data-edition-status]{gap:0 16px;min-height:34px}
+  .shelf-line [data-edition-status] button{padding:5px 0;border:0;font-size:inherit}
+  .shelf-line [data-errata]{text-decoration:underline;text-underline-offset:3px}
+  .shelf-next{gap:4px}
+  .shelf-next button{display:flex;align-items:center;gap:6px}
+  [data-round-review],[data-sheet-review],[data-revision-alert]{color:var(--accent);font-weight:550}
+  [data-more-rounds]{display:block;margin:14px auto}
+  [data-revision-alert]{flex:1 1 100%;font-size:.875rem}
+  [data-revision-alert] summary{min-height:44px;align-content:center}
+  [data-revision-alert] .revision-block{color:var(--ink);font-weight:400}
+  #wrong-explanations [data-reader-review]{width:100%;margin:8px 0;min-height:44px;color:var(--accent)}
+  .round-book>strong{word-break:keep-all}
+  .revision-block{border-top:1px solid var(--edge);padding:12px 0}
+  .revision-block :is(h3,p){margin:0 0 8px}
+  .revision-block p{display:grid;grid-template-columns:44px 1fr;gap:8px;overflow-wrap:anywhere;white-space:pre-wrap}
+  .revision-block b{color:var(--accent)}
+  .practice-dialog :is(h2,h3,p){margin:0}
+  .practice-dialog .review-top h2{margin-right:auto}
+  .practice-dialog :is(.sub,h2,h3){word-break:keep-all;overflow-wrap:anywhere}
+  .practice-dialog [hidden],.practice-dialog [role=status]:empty{display:none}
+  .practice-dialog :is(.sub,small){color:var(--muted)}
+  .practice-dialog :is(.sub,[role=status]){font-size:.875rem}
+  .practice-dialog button[aria-pressed=true]{
+    background:var(--wash);color:var(--accent);border-color:var(--accent);
+  }
+  .practice-search,.batch-files,.weak-types,.weak-options{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .practice-search{grid-template-columns:minmax(0,1fr) minmax(7.5rem,32%)}
+  .practice-dialog :is(input,select){width:100%}
+  .batch-tools{justify-content:space-between}
+  .batch-tools button{color:var(--accent);background:none;border-color:transparent;padding-inline:8px}
+  .batch-list,.batch-grades,.weak-types {
+    position:relative;overflow:auto;overscroll-behavior:contain;scroll-padding:5px;max-height:min(42dvh,460px);
+    border-block:1px solid var(--divider);padding:4px;
+  }
+  .batch-row{display:grid;align-items:stretch;grid-template-columns:minmax(0,1.65fr) repeat(2,minmax(0,1fr));gap:10px;padding:6px 0}
+  .batch-row button,.weak-types button{text-align:left;line-height:1.45;padding:8px 10px;background:var(--surface)}
+  .batch-row [data-whole]{border-color:transparent;font-size:.9375rem}
+  .batch-row [data-whole][aria-pressed=mixed]{color:var(--accent);background:var(--tint)}
+  .batch-row [data-whole][aria-pressed=true]{border-color:transparent;background:var(--tint)}
+  .batch-row button small,.weak-types button small{display:block;font-size:.8125rem;margin-top:2px}
+  .batch-row [data-paper-id],.weak-types button{position:relative;padding-right:28px}
+  .batch-row [data-paper-id]::after,.weak-types button::after{
+    content:"✓";position:absolute;right:9px;top:8px;opacity:0;font-size:1rem;transform:scale(.7);
+  }
+  .batch-row [data-paper-id][aria-pressed=true]::after,.weak-types button[aria-pressed=true]::after{opacity:1;transform:none}
+  .batch-list [data-more]{width:100%;margin-top:6px}
+  .batch-end{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding-top:4px}
+  .batch-end strong,.weak-actions strong{color:var(--accent);font-size:.9375rem}
+  .batch-grades button{width:100%;justify-content:space-between;text-align:left;background:var(--base);margin:4px 0}
+  .batch-files .btn{display:grid;place-items:center}
+  .weak-types{gap:6px 20px;max-height:min(46dvh,560px);align-items:start}
+  .weak-types section{display:block;min-width:0}
+  .weak-types h3{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap}
+  .weak-types h3 b{margin-left:auto;color:var(--accent);font-size:.875rem;font-weight:600}
+  .weak-types .weak-type{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;justify-content:space-between;width:100%}
+  .weak-types .weak-kinds{flex-basis:100%;word-break:keep-all;overflow-wrap:anywhere}
+  .weak-types :is(.weak-type strong,.weak-type small){word-break:keep-all;overflow-wrap:anywhere}
+  .weak-types .weak-type strong{font-size:.9rem;color:var(--ink)}
+  .weak-types .weak-type small{font-size:.79rem}
+  .weak-types button[aria-pressed=true] .weak-type strong{color:var(--accent)}
+  .weak-types .weak-type small:not(.weak-kinds){color:var(--ink);font-weight:500}
+  .weak-types h3{margin:8px 0 2px}
+  .weak-types p{font-size:.875rem;color:var(--muted);margin-bottom:8px}
+  .weak-types button{width:100%;margin-bottom:6px;display:flex;justify-content:flex-start}
+  .weak-types button:disabled{border-color:transparent;color:var(--muted);opacity:.85}
+  .weak-options{grid-template-columns:auto minmax(0,1fr) minmax(0,1.3fr);margin-bottom:12px}
+  .weak-actions strong{margin-right:auto}
+  .weak-selection [role=status]{margin-top:6px}
+  .review-top,.review-controls,.review-paging,.review-answer{display:flex;align-items:center;flex-flow:row wrap;gap:8px}
+  .review-top{padding-right:48px}
+  .review-controls,.review-answer{justify-content:space-between}
+  .review-controls [role=group]{display:flex;gap:5px}
+  .review-controls [role=status]{font-size:.875rem;text-align:center;min-width:4rem}
+  .review-controls button{padding-inline:12px}
+  .review-page{display:grid;gap:12px;min-height:0;overflow-wrap:anywhere;font-size:1rem;line-height:1.8}
+  .review-split.larger .review-page{font-size:1.1875rem}
+  .review-problem,.review-solution{min-width:0;border:1px solid var(--divider);border-radius:14px;padding:clamp(14px,1.9vw,24px)}
+  .review-problem{background:var(--base)}
+  .review-page :is(p,.review-choice,.review-reason){white-space:pre-wrap;margin:0 0 .65em}
+  .review-page h3,.review-page h4{margin:0;font-size:1.06em;font-weight:650}
+  .review-page h4{margin:1.1em 0 .6em;font-size:1em}
+  .review-problem h3 span{font-size:.85em;padding:4px 9px;background:var(--wash);color:var(--accent);border-radius:8px;margin-right:4px}
+  .review-problem small{display:block;font-size:.84em;margin:.25em 0 1em;line-height:1.55}
+  .review-problem u{text-underline-offset:3px}
+  .review-page canvas{width:100%;height:auto;display:block;background:#fff;border-radius:6px}
+  .review-answer{padding-bottom:.65em;border-bottom:1px solid var(--divider);margin-bottom:1em}
+  .review-answer b,.review-solution .note-answer{color:var(--accent);font-weight:650;font-size:1.1em}
+  .review-answer span{font-size:.875em;color:var(--muted)}
+  .review-choice,.review-reason{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.6em;align-items:start}
+  .review-choice b{font-weight:500}
+  .review-reason b{background:var(--soft);border-radius:50%;display:grid;place-items:center;font-size:.86em;width:1.8em;height:1.8em;margin-top:.13em}
+  .review-reason.is-key b{background:var(--accent);color:var(--on)}
+  .review-version{font-size:.875em;background:var(--wash);padding:10px 12px;margin-bottom:12px;border-radius:10px;color:var(--accent)}
+  @media(min-width:700px){
+    #modal[data-presentation] .modal-panel:has(.practice-dialog.weak-dialog){width:min(814px,100% - 40px)}
+    #modal[data-presentation] .modal-panel:has(.practice-dialog.batch-select){width:min(720px,100% - 48px)}
+  }
+  @media(min-width:860px) and (min-height:490px){
+    #modal[data-presentation=document] .modal-panel:has(.review-split){
+      width:min(1280px,100% - 40px);max-height:94dvh;height:min(94dvh,1050px);overflow:hidden;padding-block:14px 20px;
+    }
+    #modal .modal-panel>.review-split{height:100%;grid-template-rows:auto auto minmax(0,1fr);gap:12px}
+    .review-page{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:16px}
+    .review-page>div{overflow:auto;overscroll-behavior:contain}
+  }
+  @media(max-width:859px){
+    .review-page{max-height:59dvh;overflow:auto;overscroll-behavior:contain}
+  }
+  @media(max-width:620px){
+    .shelf-heading{gap:3px}
+    .shelf-heading :is(h3,button){font-size:.88rem}
+    .shelf-heading button{padding:4px 7px}
+    .shelf-heading h3 span{font-size:.78rem}
+    .shelf-pick{grid-template-columns:minmax(0,1fr) auto}
+    .shelf-line{gap:0}
+    .shelf-next{flex:1 1 100%;justify-content:flex-end;border-top:1px solid var(--divider)}
+    .shelf-next small{margin-right:auto}
+    .review-controls{gap:6px;justify-content:center}
+    .review-top{gap:4px;padding-right:46px}
+    .review-top h2{flex-basis:100%}
+    .review-top button,.review-controls button,.weak-actions button{padding:5px 9px}
+    .review-paging{justify-content:space-between;width:100%}
+    .review-controls [role=group]{width:100%}
+    .review-controls [role=group] button{flex:1}
+    .review-page{max-height:max(210px,calc(93dvh - 258px))}
+    .batch-end{grid-template-columns:1fr}
+    .batch-tools button{padding-inline:4px;font-size:.8rem}
+    .batch-end strong{text-align:center}
+    .batch-row{gap:6px;grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr))}
+    .batch-row button,.batch-row [data-whole]{padding:6px;font-size:.84rem}
+    .batch-row [data-paper-id]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:6px 13px 6px 4px;word-break:keep-all}
+    .batch-row [data-paper-id] :is(b,small){max-width:100%;text-align:center}
+    .batch-row button small{font-size:.75rem}
+    .batch-row [data-paper-id]::after{right:4px;top:4px;font-size:.875rem}
+    .weak-types{grid-template-columns:minmax(0,1fr)}
+    .weak-options{gap:6px}
+    .weak-options :is(button,select){padding-inline:5px}
+    .weak-actions{gap:5px}
+    .weak-actions strong{font-size:.82rem}
+    #home-practice{padding:8px;gap:6px}
+  }
+  @media(prefers-reduced-motion:no-preference){
+    .batch-row [data-paper-id]::after,.weak-types button::after{
+      transition:opacity var(--time-choice) ease-out,transform var(--time-choice) var(--ease-settle);
+    }
+  }
+}

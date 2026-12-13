@@ -235,6 +235,19 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
        links.append(row);
      }
      if(summary){
+       if(shownAttempt.grading.wrong.length||flagBaseline.size){
+         const review=document.createElement('button');
+         review.dataset.readerReview='';
+         review.textContent='오답·△ 해설 모아보기';
+         const saved={wrong:[...shownAttempt.grading.wrong],uncertain:[...flagBaseline]};
+         review.onclick=guard(async()=>{
+           const {reviewSheet}=await import('./practice-review-ui.js');
+           if(!review.isConnected||!alive()||links.hidden)return;
+           const refs=Array.from({length:d.count},(_,i)=>({doc:d.id,number:i+1}));
+           return reviewSheet(v,{title:d.title,refs,reviewHeadings:refs.map(r=>d.subject+' '+r.number+'번')},saved);
+         });
+         links.append(review);
+       }
        explain('오답 확인',shownAttempt.grading.wrong,'wrongExplanation');
        explain('△ 다시 보기',[...flagBaseline],'uncertainExplanation');
      }

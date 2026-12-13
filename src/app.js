@@ -1,3 +1,5 @@
+import {practiceEditions} from './practice-paper.js';
+import {nextPractice} from './practice-learning.js';
 import {policySubject,saveSourceReview} from './source-review.js';
 import {icon,startAppearance,useAppearance,appearance} from './interface.js';
 import {bindPress,enterView,pendingView,retireMotion,departTab,dragView,releaseView,switchTab,stopTab} from './motion.js';
@@ -218,6 +220,17 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    '</div></div>'+homeActions()+'<section id="home-queue" hidden></section>'+(docs.length?history:firstSteps())+recentOutput+action('home-daily-log','오늘 오답 복사·내보내기');
  const latestView=recent[0];
  const refreshHome=()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈');
+ const editions=practiceEditions(s),upcoming=nextPractice(editions);
+ if(upcoming.length){
+   const practiceButton=document.createElement('button');
+   practiceButton.id='home-practice';
+   practiceButton.innerHTML='<b>오늘의 실전</b><span>'+upcoming.map(({doc})=>esc(doc.subject)+' '+doc.practicePaper.round+'회').join(' · ')+'</span><b aria-hidden="true">›</b>';
+   $('#home-daily').after(practiceButton);
+   practiceButton.onclick=guard(async()=>{
+     const {openBatch}=await import('./practice-batch-ui.js');
+     if(practiceButton.isConnected)openBatch(editions,refreshHome,{today:true});
+   });
+ }
  const queue=mountQueue($('#home-queue'),s,docs,{open:openReader,refresh:refreshHome,changed:next=>daily.reload(next)});
  const daily=mountDaily($('#home-daily'),s,docs,loadedDay,{
    open:openReader,go:root,refresh:refreshHome,queue,

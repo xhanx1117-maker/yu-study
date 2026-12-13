@@ -1,4 +1,4 @@
-import {get,hash} from './db.js';
+import {get,digestBytes} from './db.js';
 import {loadLibrary,writeWorkbook} from './export.js';
 import {prepareWorkbook} from './workbook-source.js';
 import {checkSessionOrder,selectedFormat,sessionPosition} from './session-format.js';
@@ -25,17 +25,19 @@ export async function practiceBook({archive,targets,filters,options,signal,progr
   if(!papers.length)throw Error('창작 문제지의 문항 순서를 확인하세요.');
   const {PDFDocument}=await loadLibrary(),output=await PDFDocument.create();
   const references=[],questionOrder=[];
-  async function append(blob,expected){
+  async function append(blob,expected,doc){
     signal.throwIfAborted();
-    const source=await PDFDocument.load(await blob.arrayBuffer());
+    const bytes=await blob.arrayBuffer();
+    if(doc&&await digestBytes(bytes)!==doc.hash)throw Error(doc.subject+' 문제지를 확인할 수 없어요. 개인 파일을 다시 가져오세요.');
+    const source=await PDFDocument.load(bytes,{updateMetadata:false});
     if(expected&&source.getPageCount()!==expected)throw Error('보관한 원본 문제지의 쪽수를 확인하세요.');
     for(const page of await output.copyPages(source,source.getPageIndices()))output.addPage(page);
   }
   for(const [index,doc] of papers.entries()){
     progress(doc.subject+' 원본 불러오는 중',index+1,papers.length);
     const file=await readFile(doc.hash);
-    if(!file||await hash(file)!==doc.hash)throw Error(doc.subject+' 문제지를 확인할 수 없어요. 개인 파일을 다시 가져오세요.');
-    await append(file,doc.practicePaper.pages);
+    if(!file)throw Error(doc.subject+' 문제지를 확인할 수 없어요. 개인 파일을 다시 가져오세요.');
+    await append(file,doc.practicePaper.pages,doc);
     for(let number=1;number<=25;number++){
       questionOrder.push({doc:doc.id,number});
       const {label}=sessionPosition(filters.numbering,targets.length,questionOrder.length);

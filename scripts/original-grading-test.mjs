@@ -52,6 +52,10 @@ try{
   await page.locator('[data-n="2"]').click();
   await confirm();
   await page.locator('[data-wrong-explanation="2"]').waitFor();
+  await page.locator('[data-reader-review]').click();
+  await page.locator('.review-problem h3').filter({hasText:'행정학 2번'}).waitFor();
+  assert.equal(await page.locator('[data-review-next]').isDisabled(),true);
+  await page.locator('dialog form button').click();
   await page.locator('[data-wrong-explanation="2"]').click();
   await page.waitForFunction(()=>document.querySelector('#res-number')?.value==='2');
   await page.locator('dialog form button').click();

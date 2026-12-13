@@ -205,12 +205,12 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
           storeReviews(book.rounds||[{title,file,refs:book.questionOrder}],daily.includeHeld)):
           import('./worksheet-ui.js').then(async({storeWorksheet})=>
             [await storeWorksheet(title,file,book.questionOrder,undefined,false,numbering)]))
-          .then(ids=>{if(daily&&!daily.signal.aborted)daily.onStored?.(ids[0]);if(numbering)onStored?.(ids[0]);return ids})
+          .then(ids=>{if(daily&&!daily.signal.aborted)daily.onStored?.(ids[0]);if(numbering||keepOnOutput)onStored?.(ids[0]);return ids})
           .catch(error=>{keeping=null;throw error});
         const stored=await keeping;
         const button=$('#proof-keep',section);
         if(button&&readyFile===file){
-          if(daily||numbering){
+          if(daily||numbering||keepOnOutput){
             button.disabled=false;button.textContent=batchSize?'선택한 회차 채점하기':numbering?'보관됨 · 지금 채점하기':'출력 번호로 채점하기';
             button.dataset.gradeSheet=stored[0];
             if(batchSize&&!section.querySelector('#proof-round')){
@@ -220,7 +220,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
               button.before(select);markModalSaved();
             }
           }else{
-            button.disabled=true;button.textContent=keepOnOutput?'보관됨 · 출력 번호로 채점':'보관됨 · 맞춤 문제지에서 채점';
+            button.disabled=true;button.textContent='보관됨 · 맞춤 문제지에서 채점';
           }
         }
       }
@@ -246,7 +246,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         if(origin){$('#proof-keep',section).disabled=true;$('#proof-keep',section).textContent='보관됨 · 출력 번호로 채점'}
         on('proof-keep',async()=>{
           const button=$('#proof-keep',section);
-          if((daily||numbering)&&button.dataset.gradeSheet){
+          if((daily||numbering||keepOnOutput)&&button.dataset.gradeSheet){
             if(!mayLeaveModal())return;
             const active=()=>!daily?.signal.aborted&&dialog.open&&section.isConnected&&readyFile===file;
             const {openSheet}=await import('./worksheet-ui.js');

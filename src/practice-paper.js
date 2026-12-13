@@ -1,12 +1,12 @@
 import {usableRegion} from './region-records.js';
+import {editionKey,latestPractice,paperKey,validateVersion} from './practice-versions.js';
+export {editionKey,paperKey};
 
 export const practiceFormat='yu-study-practice';
 const languages=['국어','영어'];
 const validText=(t,max)=>typeof t==='string'&&t.trim()&&t.length<=max&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(t);
 const choices=list=>Array.isArray(list)&&list.length===4&&list.every(t=>validText(t,2000));
 const cropKey=r=>JSON.stringify([r.page,r.x,r.y,r.w,r.h]);
-export const editionKey=p=>JSON.stringify([p.series,p.round]);
-export const paperKey=p=>JSON.stringify([p.series,p.round,p.subject]);
 export const practiceName=p=>p.series+' 제'+p.round+'회';
 
 // Character offsets are UTF-16 indices into the same plain text shown in the
@@ -31,10 +31,11 @@ export function validatePractice(p){
   if(!p||!validText(p.series,40)||/[\r\n\\/:*?"<>|]/.test(p.series)||!Number.isInteger(p.round)||p.round<1||p.round>9999||
     !languages.includes(p.subject)||!Number.isInteger(p.pages)||p.pages<1||p.pages>50||
     !Array.isArray(p.questions)||p.questions.length!==25)throw Error('창작 모의고사는 과목별로 25문항과 회차 정보가 필요합니다.');
+  validateVersion(p);
   const common=new Map(),bodies=new Set(),stems=new Set();
   for(const [i,q] of p.questions.entries()){
     const invalid=()=>{throw Error(p.subject+' '+(i+1)+'번의 문항·선지·정답·해설 또는 인쇄 영역을 확인하세요.')};
-    if(!q||q.number!==i+1||!validText(q.kind,60)||!validText(q.prompt,8000)||
+    if(!q||q.number!==i+1||!validText(q.kind,60)||q.area!==undefined&&!validText(q.area,40)||!validText(q.prompt,8000)||
       !choices(q.choices)||new Set(q.choices.map(t=>t.trim().normalize('NFKC'))).size!==4||
       !['1','2','3','4'].includes(q.answer)||!validText(q.solution,4000)||!choices(q.optionReasons)||
       !Array.isArray(q.regions)||!q.regions.length||q.regions.length>6||
@@ -67,29 +68,45 @@ export function practiceQuestion(d,n){
 }
 
 export function practiceDocuments(docs){
-  return docs.filter(d=>d.practicePaper&&!d.deleted&&!d.libraryHidden&&d.subject===d.practicePaper.subject&&d.count===25);
+  return [...latestPractice(docs).values()].filter(d=>!d.deleted&&!d.libraryHidden&&d.subject===d.practicePaper.subject&&d.count===25);
 }
 
 export function practiceEditions(s){
   const docs=practiceDocuments(s.documents);
   if(!docs.length)return [];
-  const status=new Map();
-  for(const d of docs)status.set(d.id,{date:'',label:'사용 전'});
-  const note=(id,date,label)=>{
+  const status=new Map(),byKey=new Map();
+  for(const d of docs){
+    const item={date:'',label:'사용 전',state:'new',completed:false};
+    status.set(d.id,item);byKey.set(paperKey(d.practicePaper),item);
+  }
+  const past=new Map();
+  for(const d of s.documents)if(d.practicePaper&&!status.has(d.id)&&!d.deleted)
+    past.set(d.id,byKey.get(paperKey(d.practicePaper)));
+  function note(id,date,state,label,link){
     const item=status.get(id);
-    if(item&&date>=item.date){item.date=date;item.label=label}
-  };
+    if(!item){
+      if(state==='done'&&past.get(id))past.get(id).previous=true;
+      return;
+    }
+    if(state==='done')item.completed=true;
+    if(date>=item.date)Object.assign(item,{date,label,state,link});
+  }
   for(const w of s.worksheets||[]){
     if(!w.numbering)continue;
-    const a=w.attempts.at(-1),wrong=new Set(a?.wrong);
-    const totals=new Map();
-    for(const [index,r] of w.refs.entries())if(status.has(r.doc)){
-      const part=totals.get(r.doc)||{count:0,wrong:0};
-      part.count++;if(wrong.has(index+1))part.wrong++;
+    const a=w.attempts.at(-1),wrong=new Set(a?.wrong),totals=new Map();
+    for(const [index,r] of w.refs.entries())if(status.has(r.doc)||past.has(r.doc)){
+      const part=totals.get(r.doc)||{numbers:new Set(),wrong:0};
+      part.numbers.add(r.number);if(wrong.has(index+1))part.wrong++;
       totals.set(r.doc,part);
     }
-    for(const [id,part] of totals)if(part.count===25)note(id,a?.updated||w.created,
-      a?.confirmed?(25-part.wrong)*4+'점':a?'채점 중':'채점 전');
+    for(const [id,part] of totals)if(part.numbers.size===25){
+      if(w.attempts.some(v=>v.confirmed)){
+        if(status.has(id))status.get(id).completed=true;
+        else if(past.get(id))past.get(id).previous=true;
+      }
+      note(id,a?.confirmedAt||a?.updated||w.created,a?.confirmed?'done':a?'draft':'ready',
+        a?.confirmed?(25-part.wrong)*4+'점':a?'채점 중':'채점 전',{sheet:w.id});
+    }
   }
   for(const e of s.outputLog||[]){
     if(e.type!=='문제지'||e.count<25||!e.questions)continue;
@@ -98,10 +115,11 @@ export function practiceEditions(s){
       const id=key.split('#')[0];
       if(status.has(id)&&!status.get(id).date)printed.set(id,(printed.get(id)||0)+1);
     }
-    for(const [id,n] of printed)if(n===25)note(id,e.at,'출력함');
+    for(const [id,n] of printed)if(n===25)note(id,e.at,'printed','출력함');
   }
-  for(const a of s.sessions||[])if(a.kind!=='worksheet'&&a.grading&&a.grading.total===25)
-    note(a.doc,a.grading.updated,a.grading.confirmed?(25-a.grading.wrong.length)*4+'점':'채점 중');
+  for(const a of s.sessions||[])if(a.kind!=='worksheet'&&a.grading?.total===25)
+    note(a.doc,a.solvedAt||a.grading.updated,a.grading.confirmed?'done':'draft',a.grading.confirmed?(25-a.grading.wrong.length)*4+'점':'채점 중',{session:a.id});
+  for(const item of status.values())if(item.previous&&!item.date)item.label='이전 판 응시';
   const result=new Map();
   for(const d of docs){
     const p=d.practicePaper,key=editionKey(p);
