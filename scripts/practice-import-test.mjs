@@ -47,6 +47,8 @@ try{
   await el('[data-adjust] button').filter({hasText:'국어·영어만'}).click();
   await el('#modal section[aria-busy="false"] #pdfsave').waitFor();
   const exported=async selector=>{
+    const more=page.locator('.mock-exports:not([open])').filter({has:page.locator(selector)});
+    if(await more.count())await more.locator('summary').click();
     const done=page.waitForEvent('download');await click(selector);
     return PDFDocument.load(await readFile(await (await done).path()));
   };
@@ -99,3 +101,6 @@ try{
   if(page)console.error(await page.evaluate(()=>[...document.querySelectorAll('#notice,#print-status,[role=status]')].map(n=>n.textContent.slice(0,150))));
   throw error;
 }finally{await context?.close();server.close()}
+
+// Both browser jobs exercise the imported edition before and after grading.
+await import('./mock-reading-test.mjs');

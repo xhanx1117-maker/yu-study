@@ -168,8 +168,10 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     previous?'표시 저장됨 · 이어서 채점하세요.':'출력 번호로 채점 · △는 정답에 포함';
   let mode='wrong';
   const search=isSearchWorksheet(sheet);
-  const companions=search?'<button id="sheet-reading">문항 해설</button>':
-    '<button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">해설 PDF</button>';
+  const downloads='<button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">해설 PDF</button>';
+  const reader='<button id="sheet-reading">문항 해설</button>';
+  const companions=search?reader:sheet.numbering?reader+
+    '<details class="mock-exports"><summary>PDF 더보기</summary><div class="row">'+downloads+'</div></details>':downloads;
   const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row sheet-files"><button id="sheet-pdf">문제지 PDF</button>'+companions+'</div>'+
     '<label>풀이 회차<select id="sheet-attempt">'+sheet.attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     '<option value="new" '+(!previous?'selected':'')+'>새 회차</option></select></label><p id="sheet-score" class="sub">'+score+'</p>'+
@@ -281,8 +283,17 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
       if(active())openSheetReader(panel,$('#sheet-reading',panel),s,sheet);
     });
   }else{
-    $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
-    $('#sheet-notes',panel).onclick=guard(()=>companion(s,sheet,docs,'문항별 해설'));
+    if(sheet.numbering)$('#sheet-reading',panel).onclick=guard(async()=>{
+      const {openMockReading}=await import('./mock-reading.js');
+      if(active())openMockReading(s,sheet,{owner:panel,opener:$('#sheet-reading',panel),attempt:{wrong,uncertain}});
+    });
+    function exportPdf(type){
+      const menu=$('.mock-exports',panel);
+      if(menu){menu.open=false;menu.querySelector('summary').focus({preventScroll:true})}
+      return companion(s,sheet,docs,type);
+    }
+    $('#sheet-answers',panel).onclick=guard(()=>exportPdf('정답표'));
+    $('#sheet-notes',panel).onclick=guard(()=>exportPdf('문항별 해설'));
   }
   if(previous&&(previous.wrong.length||previous.uncertain?.length)){
     const explain=document.createElement('button');explain.dataset.sheetReview='';

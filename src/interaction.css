@@ -2,6 +2,7 @@
 @import './recommendation.css';
 @import './mock-polish.css';
 @import './practice.css';
+@import './mock-reading.css';
 
 /* Screen controls and motion. Print geometry and source PDF canvases have their own rules. */
 @media screen {
@@ -289,7 +290,7 @@
 
 /* A full-page preview with the paper and its actions in the same viewport. */
 @media screen and (min-width:700px){
-  #modal[data-presentation=document] .modal-panel:has(.print-panel[data-step=preview]){
+  #modal[data-presentation=document] .modal-panel:has(.print-panel[data-step=preview]:not([hidden])){
     width:min(880px,100% - 36px);
     max-height:calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
@@ -301,7 +302,7 @@
   #proof-canvas.proof canvas{max-height:clamp(370px,100dvh - 350px - env(safe-area-inset-top) - env(safe-area-inset-bottom),980px)}
 }
 @media screen and (min-width:980px) and (orientation:landscape){
-  #modal[data-presentation=document] .modal-panel:has(.print-panel[data-step=preview]){width:min(1080px,100% - 40px)}
+  #modal[data-presentation=document] .modal-panel:has(.print-panel[data-step=preview]:not([hidden])){width:min(1080px,100% - 40px)}
   #proof-result{grid-template-columns:minmax(0,1.6fr) minmax(310px,1fr);
     grid-template-rows:auto auto auto 1fr auto;gap:12px 22px}
   #proof-result>*,#proof-result .proof-store,#proof-result .proof-companions{grid-column:2;align-self:start}

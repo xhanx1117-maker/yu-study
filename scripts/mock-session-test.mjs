@@ -188,6 +188,8 @@ try{
   await session.locator('[data-print-session]').click();
   await waitForPreview(page);
   async function pdfFrom(button){
+    const more=page.locator('.mock-exports:not([open])').filter({has:page.locator(button)});
+    if(await more.count())await more.locator('summary').click();
     const ready=page.waitForEvent('download');await page.locator(button).click();
     const pdf=await PDFDocument.load(await readFile(await (await ready).path()));
     for(const p of pdf.getPages()){
@@ -206,6 +208,21 @@ try{
   const answers=full.refs.map(r=>answerFor(s.documents.findIndex(d=>d.id===r.doc),r.number));
   const expectedKey=labels.map((label,i)=>label+' = '+answers[i]).join('\n');
   assert.equal(key.getSubject(),expectedKey);
+  await page.locator('#proof-reading').click();
+  const reader=page.locator('.mock-reading'),picker=reader.locator('[data-review-number]');
+  await reader.locator('.reading-answer').waitFor();
+  assert.deepEqual(await picker.locator('option').allTextContents(),labels);
+  for(const i of [0,1,24,25,26,49,50,74,75,99]){
+    await picker.selectOption(String(i+1));
+    await reader.locator('.reading-answer').waitFor();
+    assert.equal(await reader.locator('.correct-number').innerText(),answers[i]);
+    const prompt=await reader.locator('.question-read').textContent(),n=full.refs[i].number;
+    assert.ok(prompt.includes('가상 발문 '+Math.floor(i/25)+'번 과목의 '+n+'번 문제입니다.'));
+    if(i<50&&n<=2)assert.ok(prompt.includes('가상 공통 지문 '+subjects[Math.floor(i/25)]));
+  }
+  await reader.locator('.source-picture summary').click();
+  await reader.locator('.source-picture canvas').first().waitFor();
+  await reader.locator('[data-review-back]').click();
   assert.equal(full.refs.length,100);assert.equal(new Set(full.refs.map(r=>r.doc+'#'+r.number)).size,100);
   assert.deepEqual(full.refs.map(r=>r.doc),s.documents.flatMap(d=>Array(25).fill(d.id)));
   await page.locator('#modal form button').first().click();await session.locator('[data-session-shelf]').click();

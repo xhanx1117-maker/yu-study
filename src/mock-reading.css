@@ -1,0 +1,108 @@
+@media screen {
+  .practice-shelf .shelf-pick{grid-template-columns:minmax(0,1fr) auto auto}
+  #modal .proof-companions:has(.mock-exports) #proof-reading{flex:1 1 auto}
+  .batch-grades .batch-action{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:6px}
+  .batch-grades .batch-action [data-batch-reading]{background:var(--wash);color:var(--accent);border-color:transparent}
+  .batch-action [data-batch-grade] span{min-width:0;overflow-wrap:anywhere}
+  :is(#proof-result,.sheet-grading) .mock-exports{flex:0 0 auto}
+  :is(#proof-result,.sheet-grading) .mock-exports[open]{flex:1 0 100%}
+  .mock-exports summary,.mock-reading summary{cursor:pointer;min-height:44px;align-content:center;color:var(--accent)}
+  .mock-exports summary{font-size:var(--type-control);padding-inline:6px;white-space:nowrap}
+  .mock-exports .row{margin:0;gap:6px}
+  .mock-exports .row button{flex:1}
+  :is(.proof-companions,.sheet-files):has(.mock-exports) :is(#proof-reading,#sheet-reading),
+  [data-session-reading],[data-edition-reading],[data-round-reading],[data-stored-reading]{
+    background:var(--wash);border-color:transparent;color:var(--accent);white-space:nowrap;min-height:44px
+  }
+  #modal[open][data-presentation=document] .modal-panel:has(>.mock-reading){
+    width:min(1280px,100% - 32px);height:min(96dvh,100% - 28px);max-height:calc(100dvh - 28px);
+    padding:12px clamp(14px,1.6vw,24px) 18px;overflow:hidden
+  }
+  #modal .modal-panel:has(>.mock-reading)>section[hidden]{display:none!important}
+  #modal .mock-reading{
+    display:grid;grid-template:min-content min-content 3px minmax(0,1fr)/minmax(0,1fr);
+    height:100%;min-height:0;gap:10px
+  }
+  .mock-head,.mock-tools,.read-subjects,.read-navigation{display:flex;align-items:center;gap:8px;min-width:0}
+  .mock-head{padding-right:48px}
+  .mock-head h2{font-size:var(--type-section);font-weight:var(--weight-heading);margin:0 auto 0 0;outline:none}
+  .mock-head button,.mock-tools button{display:inline-flex;justify-content:center;align-items:center;gap:3px;padding:6px 12px;white-space:nowrap}
+  .mock-head button,.mock-tools [data-read-jump]{background:transparent;color:var(--accent);border-color:transparent}
+  .mock-head [data-review-back]{padding-left:4px}
+  .mock-tools{flex-wrap:wrap}
+  .mock-reading .mock-tools select{width:auto;max-width:100%;min-width:0;min-height:44px;padding-block:5px}
+  .read-navigation{margin-left:auto;gap:5px}
+  .read-navigation button{padding:0;min-width:44px}
+  .read-subjects{gap:3px;padding:3px;border-radius:13px;background:var(--soft);flex-wrap:wrap}
+  .read-subjects button{flex:auto;min-width:4.25rem;background:transparent;color:var(--muted);border:1px solid transparent}
+  .mock-tools .read-subjects button[aria-pressed=true]{
+    color:var(--accent);background:var(--surface);border-color:var(--divider);box-shadow:0 1px 3px #1006240d
+  }
+  .read-track{background:var(--divider);border-radius:4px;overflow:hidden}
+  .read-track i{display:block;height:100%;background:var(--accent);transform-origin:left;border-radius:4px}
+  .mock-reading .review-page{
+    min-height:0;max-height:none;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;
+    align-content:start;overflow:auto;overscroll-behavior:contain;gap:14px;line-height:1.78
+  }
+  .mock-reading .review-page>div{overflow:visible}
+  .mock-reading.larger .review-page{font-size:1.1875rem}
+  .mock-reading .review-page p{font-size:inherit;line-height:inherit}
+  .mock-source{font-size:.84em;line-height:1.5;margin-bottom:1em;color:var(--muted);word-break:keep-all}
+  .mock-reading .review-original>p:first-child{font-weight:400}
+  .mock-reading .review-original>p:first-child::first-line{font-weight:600}
+  .mock-reading .question-read{font-size:inherit;line-height:inherit;padding:0}
+  .mock-reading .review-solution :is(.reading-note,.reading-answer){
+    --reading-body:1rem;--reading-title:1.0625rem;--reading-label:.9375rem;--reading-meta:.875rem
+  }
+  .mock-reading.larger .review-solution :is(.reading-note,.reading-answer){
+    --reading-body:1.1875rem;--reading-title:1.25rem;--reading-label:1.125rem;--reading-meta:1rem
+  }
+  .mock-reading .reading-options li{font-size:var(--reading-body)}
+  .mock-reading .review-page p{margin-top:0}
+  .mock-reading .review-solution .lesson-block>p{margin-block:.5em}
+  .mock-reading .review-choice{padding-block:.38em;margin:0}
+  .mock-reading .review-solution{background:var(--surface)}
+  .mock-reading .review-reason{padding-block:.5em;margin:0}
+  .mock-reading .review-reason+.review-reason{border-top:1px solid var(--divider)}
+  .mock-reading .lesson-block h4,.mock-reading .reason-head{color:var(--accent);margin-bottom:.3em}
+  .review-page .translation-block,.mock-reading .source-picture{border-block-start:1px solid var(--divider);padding:.22em 0}
+  .review-page .translation-block summary{font-weight:600;min-height:44px;align-content:center;cursor:pointer;color:var(--accent)}
+  .review-page .takeaway{background:var(--tint);padding:.8em 1em;margin:1em 0;border-radius:12px}
+  .review-page .takeaway h4{margin-top:0}
+  .review-page .takeaway p:last-child{margin:0}
+  .mock-reading .reading-warning{color:var(--muted);font-size:.9em}
+  @media(min-width:740px) and (orientation:landscape){
+    .mock-reading .review-page{
+      grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+      align-content:stretch;overflow:hidden
+    }
+    .mock-reading .review-page>div{overflow:auto;min-height:0;overscroll-behavior:contain}
+    .mock-reading [data-read-jump]{display:none}
+  }
+  @media(max-width:640px){
+    .practice-shelf .shelf-pick{grid-template-columns:1fr 1fr;gap:6px}
+    .practice-shelf .shelf-pick select{grid-column:1/-1}
+    #modal[open][data-presentation=document] .modal-panel:has(>.mock-reading){
+      width:calc(100% - 8px);height:calc(100% - 14px);max-height:calc(100dvh - 14px);
+      padding:8px 8px max(10px,env(safe-area-inset-bottom))
+    }
+    #modal .mock-reading{gap:6px}
+    .mock-head{gap:3px;padding-right:44px}
+    .mock-head h2{font-size:1rem}
+    .mock-head button,.mock-tools [data-read-jump]{padding-inline:4px;font-size:.875rem}
+    .mock-tools{gap:5px}
+    .read-subjects{flex:auto}
+    .read-subjects button{padding-inline:6px;min-width:0}
+    .read-navigation{margin-left:0;flex:1 1 12rem;max-width:100%}
+    .mock-tools .read-navigation select{flex:1;width:4em}
+    .mock-reading .review-page>div{padding:14px}
+  }
+  @media(max-width:540px){
+    .mock-tools:has(.read-subjects) .read-navigation{flex-basis:calc(100% - 68px)}
+    .mock-reading .mock-tools [data-read-jump]{min-width:58px}
+  }
+  @media(prefers-reduced-motion:no-preference){
+    .mock-reading .read-track i{transition:transform .22s cubic-bezier(.2,.72,.25,1)}
+    .mock-reading .read-subjects button{transition:background-color .16s,color .16s,box-shadow .16s}
+  }
+}

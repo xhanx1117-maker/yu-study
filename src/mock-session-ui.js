@@ -35,7 +35,7 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
     '<label class="tick"><input type="checkbox" name="readyOnly">인쇄 영역이 준비된 문항만</label>'+
     '<label data-policy>법령·제도 검토<select name="policy"><option value="safe">검토 필요·정답 변경 표시 제외</option><option value="checked">직접 검토 완료한 문항만</option><option value="all">검토 표시와 관계없이 모두 포함</option></select><small>회차 목록에서 문항별로 표시할 수 있어요. 표시가 없으면 출제 당시 기준이에요.</small></label>'+
     '<p class="sub"><span data-admin-source>범위를 넓히면 다음 시험도 포함해요.<br>'+esc(mockSourceCaption)+'<br></span>가답안·정답 검토 대상은 제외합니다. 정답 PDF만 연결된 문항은 원본 확인이 필요할 수 있습니다.</p></details>'+
-    '<div class="row"><button type="submit" class="primary">실전 문제지 구성</button><button data-cancel type="button" hidden>준비 취소</button></div></form>'+
+    '<div class="row"><button type="submit" class="primary">실전 문제지 구성</button><button data-session-reading type="button" hidden>문항 해설</button><button data-cancel type="button" hidden>준비 취소</button></div></form>'+
     '<p role="status" aria-live="polite"></p><div data-session-result></div></section>';
   const form=box.querySelector('form'),fields=form.elements,result=box.querySelector('[data-session-result]'),
     start=form.querySelector('[type=submit]'),stop=form.querySelector('[data-cancel]'),status=box.querySelector('[role=status]');
@@ -45,6 +45,11 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
   const selectedEdition=()=>source?.value?editions[Number(source.value)]:null;
   const languagesOnly=()=>chosen?.subjects.every(isLanguage);
   const hasSet=()=>chosen?.subjects.some(isLanguage)&&selectedEdition();
+  const read=form.querySelector('[data-session-reading]');
+  read.onclick=guard(async()=>{
+    const {readEdition}=await import('./mock-reading.js');
+    if(hasSet()&&languagesOnly())readEdition(archiveSnapshot,hasSet(),read,chosen.subjects);
+  });
   let controller,missing=[];
   if(source)source.onchange=()=>{
     const selected=selectedEdition();
@@ -75,6 +80,7 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
     const {per,focus}=settings();
     const languages=subjects.filter(isLanguage),admin=subjects.filter(name=>!isLanguage(name));
     missing=active?languages.filter(n=>!active.papers.has(n)):[];
+    read.hidden=!fixed||missing.length>0;
     priorSheet=null;
     if(source)source.closest('.practice-source').hidden=!languages.length;
     const selection=selectedEdition();

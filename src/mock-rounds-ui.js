@@ -69,13 +69,22 @@ export async function showDraftBatches(box,notes,print){
   }
 }
 
-async function sheetPreview(round){
+async function sheetPreview(round,archive){
   const blob=await get('files',round.sheet.hash);
   if(!blob)throw Error('보관한 PDF가 없습니다.');
   const {openPdf,paint}=await import('./pdf.js');
   const pdf=await openPdf(blob);
   const panel=modal('<h2>'+esc(round.title)+'</h2><div class="row"><button data-prev>이전 쪽</button><span data-page></span><button data-next>다음 쪽</button><button data-print>인쇄</button></div><canvas class="round-pdf" aria-label="저장한 시험지"></canvas>');
   const dialog=panel.closest('dialog'),abort=new AbortController();
+  if(round.sheet.numbering){
+    const opener=document.createElement('button');
+    opener.dataset.storedReading='';opener.textContent='문항 해설';
+    panel.querySelector('[data-print]').before(opener);
+    opener.onclick=guard(async()=>{
+      const {openMockReading}=await import('./mock-reading.js');
+      openMockReading(archive,round.sheet,{owner:panel,opener});
+    });
+  }
   const watcher=new MutationObserver(()=>{if(!panel.isConnected)close()});
   function close(){
     if(abort.signal.aborted)return;
@@ -182,7 +191,7 @@ export function roundShelf(box,openReader,openPractice){
         (round.sources.length?'<p>수록 시험 · '+esc(round.sources.join(', '))+'</p>':'')+
         (topicNames.length?'<p>교재 테마 · '+esc(topicNames.join(', '))+'</p>':'')+(session?coverage:'')+'</details>':'')+
       (session?'':coverage)+
-      '<div class="row"><button data-paper>시험지 열람·인쇄</button><button data-grade'+(session?' class="primary"':'')+'>채점·오답 기록</button></div>'+
+      '<div class="row"><button data-paper>시험지 열람·인쇄</button>'+(session?'<button data-round-reading>문항 해설</button>':'')+'<button data-grade'+(session?' class="primary"':'')+'>채점·오답 기록</button></div>'+
       report(round)+(round.rows.length?'<label>문항 미리보기 <select data-number>'+round.rows.map((_,i)=>'<option value="'+i+'">'+labelFor(round,i+1)+'</option>').join('')+'</select></label><div data-question aria-live="polite"></div>':'')+'</section>';
     if(round.sheet)revisionNotice(box.querySelector('[data-grade]').parentElement,round.sheet,archive,new Map(archive.documents.map(d=>[d.id,d])));
     const slice=box.querySelector('[data-question]'),number=box.querySelector('[data-number]');
@@ -237,7 +246,12 @@ export function roundShelf(box,openReader,openPractice){
         if(available()){number.focus({preventScroll:true});number.scrollIntoView({block:'center'})}
         return;
       }
-      if(b.hasAttribute('data-paper'))return round.sheet?sheetPreview(round):openReader(round.doc.id);
+      if(b.hasAttribute('data-paper'))return round.sheet?sheetPreview(round,archive):openReader(round.doc.id);
+      if(b.hasAttribute('data-round-reading')){
+        const {openMockReading}=await import('./mock-reading.js');
+        if(available())openMockReading(archive,round.sheet,{opener:b,start:Number(number?.value||0)+1});
+        return;
+      }
       if(b.hasAttribute('data-round-review')){
         const {reviewSheet}=await import('./practice-review-ui.js');
         if(available())return reviewSheet(archive,round.sheet,round.sheet.attempts.at(-1));

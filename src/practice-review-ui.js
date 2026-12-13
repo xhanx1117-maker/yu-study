@@ -18,11 +18,34 @@ export function markedPrompt(text,ranges=[]){
   return html+esc(text.slice(offset));
 }
 
+function lesson(text){
+  // Only exact, standalone captions in the manuscript become section titles.
+  const parts=text.split(/^(빠른 풀이|자세히 보기|헷갈릴 때|전체 해석|구문|표현|다음에 떠올릴 한 줄)\r?$/mu);
+  let html=parts[0].trim()?'<p>'+esc(parts[0].trim())+'</p>':'';
+  for(let i=1;i<parts.length;i+=2){
+    const label=parts[i],body=parts[i+1].trim();
+    const content=body.split(/\r?\n\r?\n/).map(t=>'<p>'+esc(t)+'</p>').join('');
+    if(['전체 해석','구문','표현'].includes(label)){
+      html+='<details class="translation-block"><summary>'+label+'</summary>'+content+'</details>';
+    }else{
+      html+='<section class="lesson-block'+(label==='다음에 떠올릴 한 줄'?' takeaway':'')+'"><h4>'+label+'</h4>'+content+'</section>';
+    }
+  }
+  return html;
+}
+
+export function practiceExplanation(q){
+  return '<div class="review-answer"><b>정답 '+esc(q.answer)+'번</b><span>'+esc(q.kind)+'</span></div>'+
+    lesson(q.solution)+'<h4 class="reason-head">선지별 해설</h4>'+q.optionReasons.map((reason,i)=>{
+      const key=String(i+1)===q.answer;
+      return '<div class="review-reason'+(key?' is-key':'')+'"><b aria-label="'+(i+1)+'번 '+(key?'정답':'오답')+'">'+
+        (i+1)+'</b><span>'+esc(reason)+'</span></div>';
+    }).join('');
+}
+
 function explanation(entry){
   const q=entry.practice?.question;
-  if(q)return '<div class="review-answer"><b>정답 '+q.answer+'번</b><span>'+esc(q.kind)+'</span></div><p>'+esc(q.solution)+'</p>'+
-    '<h4>선지별 해설</h4>'+q.optionReasons.map((reason,i)=>'<div class="review-reason'+(q.answer===String(i+1)?' is-key':'')+
-      '"><b aria-label="'+(i+1)+'번 '+(q.answer===String(i+1)?'정답':'오답')+'">'+(i+1)+'</b><span>'+esc(reason)+'</span></div>').join('');
+  if(q)return practiceExplanation(q);
   return entry.lines.map(block=>{
     if(!block)return '';
     const kind=typeof block==='string'?'body':block.kind;
@@ -46,7 +69,7 @@ async function crops(host,hash,regions,signal){
   }finally{await pdf.destroy()}
 }
 
-function question(entry,latest){
+export function reviewOriginal(entry,latest){
   const {doc,created:q,number,official,question:local}=entry.detail;
   const text=q?.practice?practicePrompt(q):official?.parts?.slice(0,3).filter(Boolean).join('\n')||
     q?.prompt||local?.text||doc.detected?.[number]?.text||'원문을 확인해 주세요.';
@@ -97,7 +120,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
     for(const b of filtered())b.setAttribute('aria-pressed',String(mode===b.dataset.reviewFilter));
     const problem=find('.review-problem'),solution=find('.review-solution');
     problem.innerHTML='<h3><span>'+(mark.mark==='wrong'?'오답':'△ 정답')+'</span> '+esc(mark.heading||mark.label)+'</h3>'+
-      '<small>'+esc(doc.title)+' · 원문 '+number+'번</small>'+question(entry,latest);
+      '<small>'+esc(doc.title)+' · 원문 '+number+'번</small>'+reviewOriginal(entry,latest);
     solution.innerHTML=explanation(entry);
     const position=regionRecord(doc,local||{number});
     if(!created&&position?.regions?.length){
@@ -118,7 +141,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
     size.setAttribute('aria-pressed',String(large));size.textContent=large?'기본 크기':'글자 확대';
   };
   for(const b of filtered())b.onclick=()=>{
-    if(!entries.length||mode===b.dataset.reviewFilter||printing)return;
+    if(!entries.length||mode===b.dataset.reviewFilter)return;
     mode=b.dataset.reviewFilter;index=0;draw();
   };
   prev.onclick=()=>{if(index>0){index--;draw(-1)}};

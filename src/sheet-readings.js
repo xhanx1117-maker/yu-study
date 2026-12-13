@@ -61,7 +61,9 @@ async function readPaper(context,doc,slots){
   if(paper){
     try{bank=await readSource(()=>bankQuestions(paper,{verifyReading:true,notes:s.studyNotes||[]}),signal)}
     catch{signal?.throwIfAborted();warnings.push('문제은행 문항을 읽지 못했어요.')}
-  }else if(doc.externalRegions&&slots.some(r=>!doc.detected?.[r.number]&&!local.get(r.number)?.text)){
+  }
+  // Automatically detected regions may live only in the print cache.
+  if(doc.hash&&slots.some(({number:n})=>!practiceQuestion(doc,n)&&!doc.detected?.[n]?.regions?.length&&!local.get(n)?.regions?.length)){
     try{external=await readSource(()=>get('meta','auto-regions:'+doc.id+':'+doc.hash),signal)}
     catch{signal?.throwIfAborted();warnings.push('원문 영역을 읽지 못했어요.')}
   }
@@ -81,11 +83,12 @@ async function readPaper(context,doc,slots){
     const created=practiceQuestion(doc,number);
     if(created&&!created.practice)notes.push(generatedNote(created));
     const answer=questionAnswer(raw.get(number),mapped.get(number),manual.get(number),created,notes);
-    const q=local.get(number),detected=doc.detected?.[number]||external?.[number];
+    const q=local.get(number),stored=doc.detected?.[number];
+    const detected=stored?.regions?.length?stored:external?.[number]||stored;
     const crop=q?.regions?.length?q:detected?.regions?.length?detected:q?.text?q:detected;
     const warning=warnings.join(' ')||(paper&&!raw.has(number)?'문제은행에 이 문항이 없어요.':'');
     const source=q&&crop===q?context.docs.get(q.doc):doc;
-    return {...slot,answer,notes,parts:parts.get(number),text:crop?.text||'',
+    return {...slot,answer,notes,parts:parts.get(number),text:crop?.text||q?.text||stored?.text||'',
       crop:source&&crop?.regions?.length?{doc:source,question:{number,regions:crop.regions}}:null,
       emptyState:explanationState(index,doc,group,q?.solution?.doc),warning};
   });
