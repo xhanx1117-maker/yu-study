@@ -217,6 +217,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
           if(directGrading){
             button.disabled=false;button.textContent=batchSize?'선택한 회차 채점하기':numbering?'보관됨 · 지금 채점하기':'출력 번호로 채점하기';
             button.dataset.gradeSheet=stored[0];
+            $('#proof-grade',section)?.remove();
             if(batchSize&&!section.querySelector('#proof-round')){
               const select=document.createElement('select');select.id='proof-round';select.setAttribute('aria-label','채점할 회차');
               for(const [i,id] of stored.entries())select.add(new Option('제'+(i+1)+'회 · '+book.rounds[i].refs.length+'문항',id));
@@ -253,7 +254,24 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
               openSheetReader(section,$('#proof-reading',section),searchArchive,{title,refs:book.questionOrder});
           });
         }else{
-          companions.innerHTML='<button id="proof-key">정답표 PDF</button><button id="proof-notes">문항·선지 해설 PDF</button>';
+          const downloads='<button id="proof-key">정답표 PDF</button><button id="proof-notes">문항·선지 해설 PDF</button>';
+          companions.innerHTML=numbering?'<button id="proof-reading">문항 해설</button><button id="proof-grade">채점하기</button>'+
+            '<details class="mock-exports"><summary>PDF 더보기</summary><div class="row">'+downloads+'</div></details>':downloads;
+          if(numbering){
+            const current=()=>dialog.open&&section.isConnected&&readyFile===file&&section.dataset.step==='preview';
+            on('proof-reading',async()=>{
+              const {openMockReading}=await import('./mock-reading.js');
+              if(current())openMockReading(archive,{title,refs:book.questionOrder,numbering},{owner:section,opener:$('#proof-reading',section)});
+            });
+            on('proof-grade',async()=>{
+              const grade=$('#proof-grade',section);
+              grade.disabled=true;
+              try{
+                await keepForGrading();
+                if(current()&&!section.hidden)$('#proof-keep[data-grade-sheet]',section)?.click();
+              }finally{grade.disabled=false}
+            });
+          }
           const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder,numbering,batchSize},new Map(archive.documents.map(d=>[d.id,d])),type)};
           on('proof-key',()=>extra('정답표'));on('proof-notes',()=>extra('문항별 해설'));
         }

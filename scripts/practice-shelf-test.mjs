@@ -83,6 +83,14 @@ try{
   assert.match(answers[25],/제1회.*영어 1번 = 2$/);assert.match(answers[50],/제2회.*국어 1번 = 1$/);
   assert.equal((await current()).worksheets.length,2);
   await capture('batch-ready');
+  await click('[data-batch-reading="1"]');
+  await see('.mock-source','제2회');
+  assert.equal(await el('[data-review-number] option').count(),25);
+  await click('[data-review-back]');
+  await click('[data-batch-reading="0"]');
+  await see('.mock-source','제1회');
+  assert.equal(await el('[data-review-number] option').count(),50);
+  await click('[data-review-back]');
   phase='paired grade';
   await click('[data-batch-grade="0"]');await click('[data-serial="1"]');
   await click('[data-grade-mode=uncertain]');await click('[data-serial="26"]');
@@ -107,14 +115,20 @@ try{
   await page.keyboard.press('ArrowRight');await see('.review-problem h3','영어 1번');
   await page.keyboard.press('ArrowLeft');await see('.review-problem h3','국어 1번');
   phase='filtered review PDF';
-  await click('[data-note-size]');await click('[data-review-filter=flag]');
-  await see('.review-problem h3','영어 1번');
-  const flag=await exported('[data-review-pdf]');
+  const reviewPdf=async mode=>{
+    const filter='[data-review-filter='+mode+']';
+    await click(filter);await el(filter+'[aria-pressed=true]').waitFor();
+    const pdf=await exported('[data-review-pdf]');
+    // WebKit can report the download before the output log finishes saving.
+    await el('[data-review-pdf]:enabled').waitFor();
+    return pdf;
+  };
+  await click('[data-note-size]');
+  const flag=await reviewPdf('flag');await see('.review-problem h3','영어 1번');
   assert.match(flag.getSubject(),/^△ · 영어 1번/);assert.doesNotMatch(flag.getSubject(),/국어/);
-  await click('[data-review-filter=wrong]');const wrong=await exported('[data-review-pdf]');
+  const wrong=await reviewPdf('wrong');await see('.review-problem h3','국어 1번');
   assert.match(wrong.getSubject(),/^오답 · 국어 1번/);assert.doesNotMatch(wrong.getSubject(),/영어/);
-  await click('[data-review-filter=both]');
-  assert.equal((await exported('[data-review-pdf]')).getSubject().split('\n').length,2);
+  assert.equal((await reviewPdf('both')).getSubject().split('\n').length,2);
   await page.emulateMedia({reducedMotion:'reduce',colorScheme:'light'});
   await page.evaluate(async()=>(await import('/proof-src/interface.js')).useAppearance('light'));
   for(const [width,height] of [[834,1194],[680,900],[390,844],[320,700]]){

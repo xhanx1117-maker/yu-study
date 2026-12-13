@@ -139,8 +139,9 @@ function showBatch(batch,ids,refresh){
   const panel=modal('<h2>인쇄 준비 완료</h2><p>'+esc(batch.title)+' · 문제지만 포함</p>'+
     '<div class="batch-files"><button class="primary" data-batch-print></button><button data-batch-save>문제지 PDF 저장</button>'+
     '<a class="btn" target="_blank" rel="noopener">미리보기</a><button data-batch-key>정답표 PDF</button></div>'+
-    '<p class="sub" role="status"></p><h3>회차별 채점</h3><div class="batch-grades">'+batch.rounds.map((r,i)=>
-      '<button data-batch-grade="'+i+'"><span>'+esc(r.title)+'</span><small>'+r.refs.length+'문항　›</small></button>').join('')+'</div>');
+    '<p class="sub" role="status"></p><h3>회차별 채점과 해설</h3><div class="batch-grades">'+batch.rounds.map((r,i)=>
+      '<div class="batch-action"><button data-batch-grade="'+i+'"><span>'+esc(r.title)+'</span><small>'+r.refs.length+'문항 채점　›</small></button>'+
+      '<button data-batch-reading="'+i+'" aria-label="'+esc(r.title)+' 문항 해설">문항 해설</button></div>').join('')+'</div>');
   panel.classList.add('practice-dialog');
   changePage(panel);
   const signal=lifetime(panel),find=k=>panel.querySelector(k),url=URL.createObjectURL(batch.file);
@@ -161,6 +162,13 @@ function showBatch(batch,ids,refresh){
       await logOutput('정답표',batch.refs.length,batch.subjects,undefined,{title:batch.title+' · 정답표'});
     }catch(error){if(!signal.aborted)throw error}
     finally{key.disabled=false;key.textContent='정답표 PDF'}
+  });
+  for(const opener of panel.querySelectorAll('[data-batch-reading]'))opener.onclick=guard(async()=>{
+    const [{state},{openMockReading}]=await Promise.all([import('./db.js'),import('./mock-reading.js')]);
+    const archive=await state(),sheet=archive.worksheets?.find(w=>w.id===ids[Number(opener.dataset.batchReading)]);
+    if(signal.aborted)return;
+    if(!sheet)throw Error('보관한 회차를 찾을 수 없어요.');
+    openMockReading(archive,sheet,{owner:panel,opener});
   });
   for(const b of panel.querySelectorAll('[data-batch-grade]'))b.onclick=guard(async()=>{
     const {openSheet}=await import('./worksheet-ui.js');

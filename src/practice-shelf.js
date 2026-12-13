@@ -47,10 +47,15 @@ export function practiceShelf(host,archive,editions,openPractice,refresh,openRea
     (hasGrades?'<button data-weak>유형별 복습</button>':'')+'<button data-print-batch>여러 회 인쇄</button></div>'+
     '<div class="shelf-pick"><select data-edition aria-label="창작 모의고사 회차">'+editions.map((e,i)=>
       '<option value="'+i+'" '+(e.key===start?'selected':'')+'>'+esc(e.title)+([...e.papers.values()].some(d=>versionOf(d.practicePaper)>1)?' · 수정판':'')+'</option>').join('')+
-      '</select><button class="primary" data-use-edition>과목 선택</button></div>'+
+      '</select><button data-edition-reading>문항 해설</button><button class="primary" data-use-edition>과목 선택</button></div>'+
     '<div class="shelf-line"><div data-edition-status></div>'+nextLine+'</div>';
   const find=k=>host.querySelector(k),select=find('[data-edition]'),status=find('[data-edition-status]');
   const chosen=()=>editions[Number(select.value)];
+  const read=find('[data-edition-reading]');
+  read.onclick=guard(async()=>{
+    const {readEdition}=await import('./mock-reading.js');
+    readEdition(archive,chosen(),read);
+  });
   function update(){
     const entry=chosen();remember.key=entry.key;
     const papers=[...entry.papers.values()];

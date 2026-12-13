@@ -38,6 +38,7 @@ function bindDialog(d){
     moveDialog(d,false);
   });
   function dismiss(implicit){
+    if(returnFromReading(d))return;
     if(!d.open || dialogPolicy?.section.getAttribute('aria-busy')==='true' || d.querySelector('form button').disabled)return;
     if(implicit&&dialogPolicy?.critical)return;
     if(mayLeaveModal())d.close();
@@ -86,8 +87,14 @@ function bindDialog(d){
   d.addEventListener('cancel',e=>{e.preventDefault();dismiss(true)});
   d.querySelector('form').addEventListener('submit',e=>{e.preventDefault();dismiss(false)});
 }
+function returnFromReading(d){
+  const back=d.open&&d.querySelector('[data-reading-layer] [data-review-back]');
+  if(!back)return false;
+  back.click();return true;
+}
 export function canDismissForBack(){
   const d=$('#modal');if(!d.open)return true;
+  if(returnFromReading(d))return false;
   return !dialogPolicy?.critical&&dialogPolicy?.section.getAttribute('aria-busy')!=='true'&&!d.querySelector('form button').disabled&&mayLeaveModal();
 }
 export function modal(html,policy={}){
