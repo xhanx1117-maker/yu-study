@@ -100,7 +100,13 @@ try{
   await capture('review');await click('[data-review-next]');await see('.review-problem h3','영어 1번');
   await see('.review-answer','정답 2번');await see('.review-solution','예시 해설 1-1');
   assert.ok(await el('[data-review-next]').isDisabled());
+  phase='review keyboard after focus leaves a disabled button';
+  // Safari can return focus to the document when the final page disables Next.
+  await page.evaluate(()=>document.activeElement?.blur());
   await page.keyboard.press('ArrowLeft');await see('.review-problem h3','국어 1번');
+  await page.keyboard.press('ArrowRight');await see('.review-problem h3','영어 1번');
+  await page.keyboard.press('ArrowLeft');await see('.review-problem h3','국어 1번');
+  phase='filtered review PDF';
   await click('[data-note-size]');await click('[data-review-filter=flag]');
   await see('.review-problem h3','영어 1번');
   const flag=await exported('[data-review-pdf]');
@@ -118,6 +124,7 @@ try{
   }
   await page.setViewportSize({width:1194,height:834});await click('[data-review-back]');await see('#sheet-score','98점');await close();
   await see('#home-practice','국어 3회 · 영어 2회');
+  assert.equal(await page.evaluate(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',cancelable:true}))),true);
   phase='reopen without reassigning attempts';
   await click('#home-practice');await click('[data-clear]');await el('[data-whole]').first().click();
   await click('[data-batch-build]');await click('[data-batch-grade="0"]');await see('#sheet-score','98점');await close();

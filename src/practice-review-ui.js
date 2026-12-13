@@ -123,8 +123,12 @@ export async function reviewSheet(archive,sheet,attempt,back){
   };
   prev.onclick=()=>{if(index>0){index--;draw(-1)}};
   next.onclick=()=>{if(index+1<selected().length){index++;draw(1)}};
-  panel.closest('dialog').addEventListener('keydown',e=>{
-    if(e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
+  // Disabling the last paging button can move keyboard focus back to the
+  // document in WebKit. Keep arrows local to this live review, even then.
+  const dialog=panel.closest('dialog');
+  window.addEventListener('keydown',e=>{
+    if(!active()||!dialog.open||e.defaultPrevented||e.isComposing||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
+    if(e.target?.isContentEditable||e.target?.closest?.('input,textarea,select'))return;
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
       e.preventDefault();(e.key==='ArrowLeft'?prev:next).click();
     }
