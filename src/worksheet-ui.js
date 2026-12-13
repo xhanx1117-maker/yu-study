@@ -5,7 +5,7 @@ import {state,change,get,hash} from './db.js';
 import {download} from './download.js';
 import {$,esc,modal,guard,notice,markModalSaved,mayLeaveModal} from './ui.js';
 import {bankQuestions} from './official-bank.js';
-import {keepWorksheet,markWorksheet} from './worksheet-model.js';
+import {keepWorksheet,markWorksheet,isSearchWorksheet} from './worksheet-model.js';
 import {materialIndex,answerLabel} from './materials.js';
 import {answerLines} from './answer-lines.js';
 import {bookletLabel} from './exam-identity.js';
@@ -18,7 +18,7 @@ import {worksheetDraft} from './grade-drafts.js';
 import {markFeedback} from './motion.js';
 import {gradeModeButtons,updateGradeMode} from './grade-ui.js';
 
-export async function storeWorksheet(title,file,refs,origin,daily=false,numbering){
+export async function storeWorksheet(title,file,refs,origin,daily=false,numbering,fromSearch=false){
   const key=await hash(file),identity=origin?[key,refs,origin.planId,origin.volumeNumber]:daily?[key,refs,'daily',studyDay(new Date())]:[key,refs];
   if(numbering)identity.push(numbering);
   const id=await hash(new Blob([JSON.stringify(identity)]));
@@ -33,7 +33,7 @@ export async function storeWorksheet(title,file,refs,origin,daily=false,numberin
       const subjects=new Map(s.documents.map(d=>[d.id,d.subject]));
       checkSessionOrder(numbering,refs.map(r=>subjects.get(r.doc)));
     }
-    keepWorksheet(s,{id,title,hash:key,refs,...(numbering?{numbering}:{}),created:new Date().toISOString(),attempts:[],...origin,...(daily?{daily:true}:{})});
+    keepWorksheet(s,{id,title,hash:key,refs,...(numbering?{numbering}:{}),created:new Date().toISOString(),attempts:[],...origin,...(daily?{daily:true}:{}),...(fromSearch?{fromSearch:true}:{})});
     writes.push([key,file]);
   },writes);
   return kept;
@@ -167,7 +167,10 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   const score=complete?'채점 완료 · '+correct+' / '+sheet.refs.length+' · '+Math.round(1000*correct/sheet.refs.length)/10+'점':
     previous?'표시 저장됨 · 이어서 채점하세요.':'출력 번호로 채점 · △는 정답에 포함';
   let mode='wrong';
-  const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row sheet-files"><button id="sheet-pdf">문제지 PDF</button><button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">해설 PDF</button></div>'+
+  const search=isSearchWorksheet(sheet);
+  const companions=search?'<button id="sheet-reading">문항 해설</button>':
+    '<button id="sheet-answers">정답표 PDF</button><button id="sheet-notes">해설 PDF</button>';
+  const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row sheet-files"><button id="sheet-pdf">문제지 PDF</button>'+companions+'</div>'+
     '<label>풀이 회차<select id="sheet-attempt">'+sheet.attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     '<option value="new" '+(!previous?'selected':'')+'>새 회차</option></select></label><p id="sheet-score" class="sub">'+score+'</p>'+
     '<div class="sheet-mode-bar">'+gradeModeButtons()+(sheet.numbering?'<button id="sheet-key-toggle" aria-pressed="false">정답 보기</button>':'')+'</div>'+sheetMarks(sheet,docs,wrong)+timing+
@@ -272,8 +275,15 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     update();
   });
   $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title})});
-  $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
-  $('#sheet-notes',panel).onclick=guard(()=>companion(s,sheet,docs,'문항별 해설'));
+  if(search){
+    $('#sheet-reading',panel).onclick=guard(async()=>{
+      const {openSheetReader}=await import('./sheet-reader.js');
+      if(active())openSheetReader(panel,$('#sheet-reading',panel),s,sheet);
+    });
+  }else{
+    $('#sheet-answers',panel).onclick=guard(()=>companion(s,sheet,docs,'정답표'));
+    $('#sheet-notes',panel).onclick=guard(()=>companion(s,sheet,docs,'문항별 해설'));
+  }
   if(previous&&(previous.wrong.length||previous.uncertain?.length)){
     const explain=document.createElement('button');explain.dataset.sheetReview='';
     explain.textContent='오답·△ 해설 모아보기　'+(previous.wrong.length+(previous.uncertain?.length||0));

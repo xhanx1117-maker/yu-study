@@ -187,6 +187,16 @@ try{
     await page.screenshot({path:path.join(captures,'06-selected-questions-a4.png')});
   }
   assert.match(await page.locator('#print-status').innerText(),/3문항/);
+  // Only the printable subset gets slots. Viewing explanations before
+  // exporting must keep both the rendered proof and the search selection.
+  assert.equal(await page.locator('#proof-key,#proof-notes').count(),0);
+  await page.locator('#proof-reading').click();
+  await page.locator('[data-sheet-jump="3"]').waitFor();
+  assert.equal(await page.locator('[data-sheet-item]').count(),3);
+  await page.locator('[data-sheet-jump="3"]').click();
+  assert.equal(await page.locator('.sheet-reader select').inputValue(),'3');
+  await page.locator('[data-sheet-back]').click();
+  await page.locator('#proof-canvas canvas').waitFor();
   const downloading=page.waitForEvent('download');await page.locator('#pdfsave').click();
   const {PDFDocument}=createRequire(import.meta.url)('pdf-lib'),written=await PDFDocument.load(await readFile(await (await downloading).path()));
   assert.ok(written.getPageCount()>=1);assert.ok(Math.abs(written.getPage(0).getWidth()-595.28)<1);
@@ -255,6 +265,17 @@ try{
   assert.equal(await page.locator('#lib-question').inputValue(),'작성 중인 문항 검색어');
   assert.equal(await page.locator('[data-hit-doc="sample-58"]').count(),1);
   assert.ok(Math.abs(after-y)<=4,'restored scroll '+after+' vs '+y);
+  await nav(3);await page.locator('#history-workbook').click();await page.locator('[data-sheet]').first().click();
+  await page.locator('#sheet-pdf').waitFor();
+  assert.equal(await page.locator('#sheet-answers,#sheet-notes').count(),0);
+  await page.locator('[data-serial="2"]').click();
+  await page.locator('#sheet-reading').click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-sheet-item] .reading-answer').length===3);
+  assert.deepEqual(await page.locator('[data-sheet-item] > .section-meta').evaluateAll(list=>list.map(el=>el.textContent.split('원문 ').at(-1))),
+    refs.map(ref=>ref.number+'번'));
+  await page.locator('dialog form button').click();
+  assert.equal(await page.locator('[data-serial="2"]').getAttribute('aria-pressed'),'true');
+  assert.match(await page.locator('#sheet-checked').innerText(),/저장 전/);
   assert.deepEqual(errors,[]);
   console.log('Library metadata ordering, removed legacy conditions, independent theme tags, internal/external question text, PDF back, pagination, tab scroll and reset passed.');
 }finally{await context?.close();await new Promise(resolve=>server.close(resolve))}

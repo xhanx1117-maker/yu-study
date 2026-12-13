@@ -1,5 +1,5 @@
 // The app reuses a single dialog. Replacing its contents is a dismissal too.
-export function lifetime(section){
+export function lifetime(section,until){
   const controller=new AbortController(),dialog=section.closest('dialog');
   const observer=new MutationObserver(()=>{if(!section.isConnected)end()});
   function end(){
@@ -9,6 +9,7 @@ export function lifetime(section){
   }
   observer.observe(section.parentNode,{childList:true});
   dialog.addEventListener('close',end,{once:true});
+  until?.addEventListener('abort',end,{once:true,signal:controller.signal});
   return controller.signal;
 }
 export function changePage(node,direction=1){

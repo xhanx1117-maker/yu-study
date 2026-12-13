@@ -2,7 +2,7 @@ import {practiceQuestion} from './practice-paper.js';
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
 import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
 import {printedSolutionPages} from './printed-pages.js';
-import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
+import {readingHtml,explanationState,paintReadingOriginal,originalQuestionHtml} from './question-reading.js';
 import {bookThemeText,esc,modal,guard,notice} from './ui.js';
 import {state,get,transaction} from './db.js';
 import {logOutput} from './output-log.js';
@@ -12,8 +12,8 @@ import {bankQuestions} from './official-bank.js';
 import {resourcesFor,summaries,fillSummaries,verifyOrders} from './resource-store.js';
 import {materialIndex,materialKind} from './materials.js';
 import {explanationBlocks,screenText} from './explanation-presentation.js';
-import {sourceHtml} from './question-markup.js';
 import {readingBookletRows} from './reading-booklet.js';
+import {bindReadingPosition} from './reading-position.js';
 import {linkedCardGroup} from './library-card.js';
 import {bookletLabel} from './exam-identity.js';
 import {paperDisplayTitle} from './library-labels.js';
@@ -139,11 +139,7 @@ export async function showResource(d,mode,open,initial=0){
     const {number,q,items,local,crop}=questionRows[Number(original.closest('[data-reading-number]').dataset.readingNumber)-1];
     const slot=original.querySelector('[data-source-slot]');
     if(q){
-      const hasRegions=items.some(n=>n.originalRegions?.length);
-      const stem=q.parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t,hasRegions)+'</div>').join('');
-      const choices=q.parts.slice(3).map((t,i)=>t||items.find(n=>n.originalChoices?.[i])?.originalChoices[i]);
-      slot.innerHTML='<article class="question-read">'+stem+'<ol>'+choices.map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol>'+
-        (q.visual&&(d.hash||p?.pdfHash)?'<button data-original-number="'+number+'">그림·표가 있는 원본 열기</button>':'')+'</article>';
+      slot.innerHTML=originalQuestionHtml(q.parts,items,q.visual&&(d.hash||p?.pdfHash)?number:null);
     }else if(crop?.regions?.length){
       slot.className='crops';
       const {renderRegions}=await import('./notebook-detail.js');
@@ -201,58 +197,6 @@ export async function showResource(d,mode,open,initial=0){
     }
   });
   if(mode==='notes'&&available.includes(Number(initial)))goTo(Number(initial));
-}
-
-function bindReadingPosition(panel,select){
-  const scroller=panel.closest('.modal-panel'),dialog=panel.closest('dialog');
-  const nav=select.closest('.resource-navigation'),sections=Array.from(panel.querySelectorAll('[data-reading-number]'));
-  const control=new AbortController();
-  // offsetTop and scrollTop share the panel's unscaled layout coordinates,
-  // including while WebKit animates the first frame of the dialog.
-  const inset=()=>parseFloat(getComputedStyle(scroller).paddingTop)+nav.offsetHeight+4;
-  let target=null,settling=0;
-  function align(){
-    if(!target||!panel.isConnected)return;
-    scroller.scrollTop=target.offsetTop-inset();
-    select.value=target.dataset.readingNumber;
-  }
-  function release(){cancelAnimationFrame(settling);settling=0;target=null}
-  function mark(){
-    if(target){align();return}
-    // Locate the last heading above the sticky number chooser. No question is re-rendered while scrolling.
-    let lo=0,hi=sections.length;
-    // The heading has top padding; a few pixels of font/layout settling still
-    // leave it fully visible below the chooser on both iOS orientations.
-    const line=scroller.scrollTop+inset()+8;
-    while(lo<hi){
-      const mid=Math.floor((lo+hi)/2);
-      if(sections[mid].offsetTop<=line)lo=mid+1;
-      else hi=mid;
-    }
-    select.value=String(Math.max(1,lo));
-  }
-  const cleanup=()=>{release();control.abort();size.disconnect();replacement.disconnect()};
-  const size=new ResizeObserver(()=>{
-    const tail=Math.max(0,scroller.clientHeight-inset());
-    panel.style.setProperty('--reading-last-height',tail+'px');mark();
-  });
-  const replacement=new MutationObserver(()=>{if(!panel.isConnected)cleanup()});
-  replacement.observe(scroller,{childList:true});
-  size.observe(scroller);size.observe(nav);
-  dialog.addEventListener('close',cleanup,{signal:control.signal});
-  scroller.addEventListener('scroll',mark,{passive:true,signal:control.signal});
-  for(const event of ['wheel','touchstart','pointerdown','keydown'])scroller.addEventListener(event,release,{passive:true,signal:control.signal});
-  function goTo(number){
-    const current=sections[number-1];
-    if(!current)return;
-    panel.style.setProperty('--reading-last-height',Math.max(0,scroller.clientHeight-inset())+'px');
-    release();target=current;align();
-    // WebKit may size the dialog after showModal and the first ResizeObserver delivery.
-    // Keep a direct jump aligned through that layout, then resume scroll tracking.
-    settling=requestAnimationFrame(()=>{align();settling=requestAnimationFrame(()=>{align();release()})});
-  }
-  select.onchange=()=>goTo(Number(select.value));
-  return goTo;
 }
 
 export async function showResourceAudit(refresh){
