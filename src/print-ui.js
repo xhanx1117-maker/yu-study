@@ -13,6 +13,7 @@ import {openPdf} from './pdf.js';
 import {cropProblem,regionRecord,usableRegion} from './region-records.js';
 import {wrongPeriods as periodChoices,wrongDateRange,datedNotebookRows,workbookRowKey} from './workbook-selection.js';
 import {studyDay} from './study-events.js';
+import {lifetime} from './practice-dialog.js';
 
 const toggles={divider:'중앙 구분선',balance:'마지막 쪽 두 단 높이 맞추기',source:'원본 시험 출처',number:'원래 문항 번호',serial:'연속 번호',theme:'교재 테마',bookPage:'교재 페이지',
   sections:'테마별로 묶고 제목 표시',count:'누적 오답 횟수',memo:'개인 메모',answers:'연결된 정답·해설을 부록에 포함'};
@@ -20,7 +21,7 @@ function select(id,values,current){
   return '<select id="'+id+'">'+Object.entries(values).map(([key,name])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+name+'</option>').join('')+'</select>';
 }
 
-export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,onGraded,wrongPeriods=false,resources,keepOnOutput=false,blindMock=false,daily}={}){
+export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,onGraded,wrongPeriods=false,resources,keepOnOutput=false,blindMock=false,daily,searchArchive}={}){
   const excluded=rows.filter(row=>materialKind(row.doc)!=='문제지').length;
   rows=rows.filter(row=>materialKind(row.doc)==='문제지');
   if(!rows.length)return notice(excluded?'현재 선택에는 순수 문제지 문항이 없습니다.':'출력할 문항이 없습니다.');
@@ -132,7 +133,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     result?.replaceChildren();
   }
   function abort(){revision++;controller?.abort();discard();section.removeEventListener('change',optionChanged);section.removeEventListener('input',liveInput)}
-  dialog.addEventListener('close',abort,{once:true});
+  lifetime(section).addEventListener('abort',abort,{once:true});
   function optionChanged(e){
     if(e.target.id==='proof-round')return;
     if(readyFile){discard();$('#print-status').textContent='설정이 변경되었습니다. 미리보기를 다시 생성하세요.'}
@@ -207,7 +208,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         keeping??=(daily?import('./review-print.js').then(({storeReviews})=>
           storeReviews(book.rounds||[{title,file,refs:book.questionOrder}],daily.includeHeld)):
           import('./worksheet-ui.js').then(async({storeWorksheet})=>
-            [await storeWorksheet(title,file,book.questionOrder,undefined,false,numbering)]))
+            [await storeWorksheet(title,file,book.questionOrder,undefined,false,numbering,Boolean(searchArchive))]))
           .then(ids=>{if(daily&&!daily.signal.aborted)daily.onStored?.(ids[0]);if(numbering||keepOnOutput)onStored?.(ids[0]);return ids})
           .catch(error=>{keeping=null;throw error});
         const stored=await keeping;
@@ -243,9 +244,19 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       if(keepOnOutput)$('#pdfpreview').addEventListener('click',()=>keepForGrading().catch(error=>notice(error.message,'error')));
       if(saveSettings){
         $('.proof-store',section).innerHTML='<button id="proof-keep">재출력·채점용으로 보관</button>';
-        $('.proof-companions',section).innerHTML='<button id="proof-key">정답표 PDF</button><button id="proof-notes">문항·선지 해설 PDF</button>';
-        const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder,numbering,batchSize},new Map(archive.documents.map(d=>[d.id,d])),type)};
-        on('proof-key',()=>extra('정답표'));on('proof-notes',()=>extra('문항별 해설'));
+        const companions=$('.proof-companions',section);
+        if(searchArchive){
+          companions.innerHTML='<button id="proof-reading">문항 해설</button>';
+          on('proof-reading',async()=>{
+            const {openSheetReader}=await import('./sheet-reader.js');
+            if(dialog.open&&section.isConnected&&readyFile===file&&section.dataset.step==='preview')
+              openSheetReader(section,$('#proof-reading',section),searchArchive,{title,refs:book.questionOrder});
+          });
+        }else{
+          companions.innerHTML='<button id="proof-key">정답표 PDF</button><button id="proof-notes">문항·선지 해설 PDF</button>';
+          const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder,numbering,batchSize},new Map(archive.documents.map(d=>[d.id,d])),type)};
+          on('proof-key',()=>extra('정답표'));on('proof-notes',()=>extra('문항별 해설'));
+        }
         if(origin){$('#proof-keep',section).disabled=true;$('#proof-keep',section).textContent='보관됨 · 출력 번호로 채점'}
         on('proof-keep',async()=>{
           const button=$('#proof-keep',section);
@@ -253,7 +264,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
             if(!mayLeaveModal())return;
             const active=()=>!daily?.signal.aborted&&dialog.open&&section.isConnected&&readyFile===file;
             const {openSheet}=await import('./worksheet-ui.js');
-            if(active()){await openSheet(button.dataset.gradeSheet,daily?.refresh||onGraded,undefined,active);if(!section.isConnected)abort()}
+            if(active())await openSheet(button.dataset.gradeSheet,daily?.refresh||onGraded,undefined,active);
             return;
           }
           button.disabled=true;

@@ -7,6 +7,12 @@ import {validDay} from './study-events.js';
 const digest=/^[a-f0-9]{64}$/;
 const invalid=()=>{throw Error('저장한 문제지의 문항 번호와 원본 연결을 확인하세요.')};
 const inRange=(n,max)=>Number.isInteger(n)&&n>0&&n<=max;
+// Before the search origin was stored, these were the two titles assigned
+// by library-search-print. No conversion or rewrite of old worksheets.
+export function isSearchWorksheet(sheet){
+  if(sheet.daily||sheet.numbering||sheet.planId)return false;
+  return sheet.fromSearch===true||sheet.title==='검색 선택 문항'||sheet.title.startsWith('문항 검색 · ');
+}
 function validMarks(wrong,uncertain,total){
   const valid=list=>Array.isArray(list)&&list.every(n=>inRange(n,total));
   return valid(wrong)&&valid(uncertain)&&new Set([...wrong,...uncertain]).size===wrong.length+uncertain.length;

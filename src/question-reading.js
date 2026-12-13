@@ -1,6 +1,15 @@
 import {esc} from './ui.js';
 import {displayedAnswer,explanationView,answerWarnings,studyText,answerHeading} from './explanation-presentation.js';
 import {splitLocalChoices} from './library-question-search.js';
+import {sourceHtml} from './question-markup.js';
+
+export function originalQuestionHtml(parts,notes,visualNumber){
+  const hasRegions=notes.some(n=>n.originalRegions?.length);
+  const stem=parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t,hasRegions)+'</div>').join('');
+  const choices=parts.slice(3).map((t,i)=>t||notes.find(n=>n.originalChoices?.[i])?.originalChoices[i]);
+  return '<article class="question-read">'+stem+'<ol>'+choices.map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol>'+
+    (visualNumber?'<button data-original-number="'+esc(visualNumber)+'">그림·표가 있는 원본 열기</button>':'')+'</article>';
+}
 
 // Only treat an entire set of short, explicit combinations as combinations.
 // Keep each option's recorded verdict separate from the official answer number.

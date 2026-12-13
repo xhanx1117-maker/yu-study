@@ -34,7 +34,38 @@ import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-tar
 import {homeOverview,homeActions,homeMetrics,recentHomeWrong,historySnapshot,restoreHistory} from './study-dashboard.js';
 const menus=['홈','자료실','오답노트','학습 기록','설정'],app=$('#app');
 let section='홈',revision=0,cleanup,practiceSnapshot,readerAbort,readerFiles,readerRoute=null,restoreDetail=null;
-window.addEventListener('yu-storage-progress',e=>{const loading=document.querySelector('#app > [data-loading]');if(loading)loading.textContent=e.detail});
+// A slow IndexedDB open can still complete. Offer a fresh connection only on
+// request and only while the user is looking at the initial loading screen.
+const boot=document.createElement('section');
+boot.dataset.loading='';
+boot.innerHTML='<p role="status">자료를 불러오는 중…</p>';
+app.append(boot);
+let bootTimer;
+function offerBootRetry(error){
+ if(boot.parentNode!==app)return;
+ app.inert=false;app.removeAttribute('aria-busy');app.removeAttribute('data-waiting');
+ $('#view-progress').hidden=true;
+ if(!$('#boot-retry',boot)){
+   boot.className='study-empty';
+   boot.insertAdjacentHTML('afterbegin','<h2>자료를 여는 데 시간이 걸리고 있어요</h2>');
+   boot.insertAdjacentHTML('beforeend','<p>계속 기다리거나 앱을 다시 열 수 있어요. 저장된 자료와 학습 기록은 그대로 유지돼요.</p><button type="button" id="boot-retry" class="primary">앱 다시 열기</button>');
+   $('#boot-retry',boot).onclick=()=>{if(boot.parentNode===app&&!$('#modal').open)location.reload()};
+ }
+ if(error){
+   $('h2',boot).textContent='자료를 열지 못했어요';
+   $('[role=status]',boot).textContent=error.name==='QuotaExceededError'?'기기의 저장 공간을 확인해 주세요.':
+     error.name==='SecurityError'?'브라우저에서 이 앱의 저장 공간을 사용할 수 없어요.':'다른 Yu: study 창이 열려 있다면 닫고 다시 시도해 주세요.';
+   $('p:last-of-type',boot).textContent='앱을 다시 열어도 저장된 자료와 학습 기록은 그대로 유지돼요.';
+ }
+}
+function bootProgress(event){
+ if(boot.parentNode!==app)return;
+ if(event)$('[role=status]',boot).textContent=event.detail;
+ clearTimeout(bootTimer);
+ if(!$('#boot-retry',boot))bootTimer=setTimeout(()=>offerBootRetry(),12000);
+}
+window.addEventListener('yu-storage-progress',bootProgress);
+bootProgress();
 bindPress();startAppearance();
 
 const nav=$('nav');nav.innerHTML=menus.map((m,i)=>'<button data-menu="'+i+'" style="grid-column:'+(i+1)+'">'+icon(['home','library','notebook','history','settings'][i],18)+'<span>'+m+'</span></button>').join('');
@@ -109,17 +140,19 @@ async function show(name=section,id,number,position={},direction='forward',landi
  const turn=++revision,active=()=>turn===revision;
  cancelSwipe();stopTab();
  const moved=name!==section||(id||null)!==(readerRoute?.id||null);
- const tab=moved&&typeof direction==='number'&&direction!==0;
+ const starting=boot.parentNode===app,offered=starting&&$('#boot-retry',boot);
+ const tab=!starting&&moved&&typeof direction==='number'&&direction!==0;
  const related=Boolean(readerFiles&&readerRoute&&id&&position.resume);
  if(!related){readerFiles?.retire();readerFiles=null}
- app.inert=Boolean(app.firstChild);app.setAttribute('aria-busy','true');
+ app.inert=!starting&&Boolean(app.firstChild);
+ if(!offered)app.setAttribute('aria-busy','true');
  const progress=$('#view-progress');progress.hidden=true;app.removeAttribute('data-waiting');retireMotion(app);
  if(tab)departTab(app,direction,offset);
- const slow=setTimeout(()=>{if(active()){progress.hidden=false;pendingView(app)}},250);
+ // Startup has its own live status. A late tab change must not cover its retry.
+ const slow=starting?null:setTimeout(()=>{if(active()){progress.hidden=false;pendingView(app)}},250);
  app.ondrop=app.ondragover=null;readerAbort?.abort();readerAbort=null;
  const closing=cleanup?.();cleanup=null;practiceSnapshot=null;
  section=name;readerRoute=id?{id,number,...position}:null;
- if(!app.firstChild)app.innerHTML='<p data-loading role="status">자료를 불러오는 중…</p>';
  try{
    const snapshot=readViewState();
    const [s,prepared]=await Promise.all([snapshot,prepareView(name,id,snapshot,active),closing]);
@@ -146,9 +179,16 @@ async function show(name=section,id,number,position={},direction='forward',landi
      if(active()){if(moved&&direction)enterView(app,related?'material':direction);else releaseView(app,0,false)}
    }
    return active();
- }catch(error){if(active())releaseView(app,0,false);throw error}
+ }catch(error){
+   if(active()){
+     releaseView(app,0,false);
+     if(starting)offerBootRetry(error);
+   }
+   throw error;
+ }
  finally{
    clearTimeout(slow);
+   if(active()&&starting){clearTimeout(bootTimer);window.removeEventListener('yu-storage-progress',bootProgress)}
    if(active()){app.inert=false;app.removeAttribute('aria-busy');app.removeAttribute('data-waiting');progress.hidden=true}
  }
 }

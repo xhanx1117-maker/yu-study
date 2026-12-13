@@ -1,0 +1,62 @@
+export function bindReadingPosition(panel,select,onChange){
+  const scroller=panel.closest('.modal-panel'),dialog=panel.closest('dialog');
+  const nav=select.closest('.resource-navigation'),sections=Array.from(panel.querySelectorAll('[data-reading-number]'));
+  const control=new AbortController();
+  // offsetTop and scrollTop share the panel's unscaled layout coordinates,
+  // including while WebKit animates the first frame of the dialog.
+  const inset=()=>parseFloat(getComputedStyle(scroller).paddingTop)+nav.offsetHeight+4;
+  let target=null,settling=0;
+  function markNumber(value){
+    if(select.value!==value)select.value=value;
+    onChange?.(Number(value));
+  }
+  function align(){
+    if(!target||!panel.isConnected)return;
+    scroller.scrollTop=target.offsetTop-inset();
+    markNumber(target.dataset.readingNumber);
+  }
+  function release(){cancelAnimationFrame(settling);settling=0;target=null}
+  function mark(){
+    if(target){align();return}
+    // Locate the last heading above the sticky number chooser. No question is re-rendered while scrolling.
+    let lo=0,hi=sections.length;
+    // The heading has top padding; a few pixels of font/layout settling still
+    // leave it fully visible below the chooser on both iOS orientations.
+    const line=scroller.scrollTop+inset()+8;
+    while(lo<hi){
+      const mid=Math.floor((lo+hi)/2);
+      if(sections[mid].offsetTop<=line)lo=mid+1;
+      else hi=mid;
+    }
+    markNumber(String(Math.max(1,lo)));
+  }
+  let resizing=0;
+  const cleanup=()=>{release();cancelAnimationFrame(resizing);control.abort();size.disconnect();replacement.disconnect()};
+  const size=new ResizeObserver(()=>{
+    // The last section affects the dialog's own height. Defer the write to
+    // the next frame so WebKit can finish delivering this resize first.
+    cancelAnimationFrame(resizing);
+    resizing=requestAnimationFrame(()=>{
+      if(!panel.isConnected)return;
+      const tail=Math.max(0,scroller.clientHeight-inset());
+      panel.style.setProperty('--reading-last-height',tail+'px');mark();
+    });
+  });
+  const replacement=new MutationObserver(()=>{if(!panel.isConnected)cleanup()});
+  replacement.observe(scroller,{childList:true});
+  size.observe(scroller);size.observe(nav);
+  dialog.addEventListener('close',cleanup,{signal:control.signal});
+  scroller.addEventListener('scroll',mark,{passive:true,signal:control.signal});
+  for(const event of ['wheel','touchstart','pointerdown','keydown'])scroller.addEventListener(event,release,{passive:true,signal:control.signal});
+  function goTo(number){
+    const current=sections[number-1];
+    if(!current)return;
+    panel.style.setProperty('--reading-last-height',Math.max(0,scroller.clientHeight-inset())+'px');
+    release();target=current;align();
+    // WebKit may size the dialog after showModal and the first ResizeObserver delivery.
+    // Keep a direct jump aligned through that layout, then resume scroll tracking.
+    settling=requestAnimationFrame(()=>{align();settling=requestAnimationFrame(()=>{align();release()})});
+  }
+  select.onchange=()=>goTo(Number(select.value));
+  return goTo;
+}
