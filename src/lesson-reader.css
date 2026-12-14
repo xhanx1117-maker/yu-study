@@ -108,6 +108,8 @@
   #modal .lesson-tabs button[aria-pressed=true]::after{opacity:1;transform:scaleX(1)}
   .lesson-content{padding:1.03em clamp(.95rem,1.65vw,1.3rem) 1em;min-width:0}
   .lesson-section{min-width:0}
+  /* The dialog's generic section grid adds a second gap to each explanation. */
+  #modal .lesson-content :is(.lesson-option,.lesson-block,.lesson-word,.lesson-source-note){display:block}
   #modal .lesson-content p{font:inherit;line-height:inherit;margin:0 0 .55em}
   #modal .lesson-content h4{color:var(--accent);margin:1.14em 0 .46em;font-size:1em}
   #modal .lesson-content :is(.lesson-section,.lesson-block)>h4:first-child{margin-top:0}
@@ -151,14 +153,15 @@
   .lesson-figure i{font-style:normal;color:var(--muted)}
   .lesson-figure .is-focus span{color:var(--lesson-good);font-weight:600}
   .lesson-figure.fig-line>div:nth-child(2){border-inline:1px dashed var(--muted);padding-inline:.25em}
-  .lesson-option{border:1px solid var(--divider);border-radius:12px;padding:.8em .94em;margin-bottom:.72em}
-  .lesson-option>div{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.5em;align-items:start;margin-bottom:.48em}
+  .lesson-option{border:1px solid var(--divider);border-radius:12px;padding:.66em .94em;margin-bottom:.6em}
+  .lesson-option>div{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.5em;align-items:start;margin-bottom:.35em}
   .lesson-option strong{white-space:pre-wrap;font-weight:600}
   .lesson-option>div span{color:var(--muted);font-size:.9em}
   .lesson-option.is-key{background:var(--lesson-good-bg);border-color:transparent}
   .lesson-option.is-key>div :is(span,b){color:var(--lesson-good)}
   .lesson-option.is-selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-  #modal .lesson-option :is(p,.lesson-evidence):last-child{margin-bottom:0}
+  #modal .lesson-option p:last-of-type{margin-bottom:0}
+  #modal .lesson-option .lesson-evidence{margin:.46em 0 0;padding-block:.48em}
   #modal .lesson-content .lesson-muted{color:var(--muted);font-size:.92em}
   .lesson-tip{
     border-radius:10px;padding:.74em .9em;background:var(--lesson-faint);margin:.86em 0;white-space:pre-wrap

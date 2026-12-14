@@ -2,10 +2,22 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {practiceFixture,withLessons} from '../scripts/practice-fixture.mjs';
 import {addLessons,validateLessons} from '../src/practice-lessons.js';
+import {optionHtml} from '../src/lesson-text.js';
 import {validate,initial} from '../src/model.js';
 import {practiceId} from '../src/practice-versions.js';
 import {readingNavigation,shelfMarks,keyDisplay} from '../src/reading-navigation.js';
 import {selectedFormat,sessionSubjects,sessionSizes} from '../src/session-format.js';
+
+test('inline explanations distinguish a position from text and preserve only its own underlines',()=>{
+  const q={inline:true,passage:'앞 ①글',prompt:'①  <봄> 한 번\n다시 봄\n② 마지막 봄'};
+  const raw=q.passage+'\n\n'+q.prompt;
+  q.underlines=[...raw.matchAll(/봄/g)].map(m=>[m.index,m.index+1]);
+  assert.equal(optionHtml(q,'<봄> 한 번\n다시 봄','①'),'&lt;<u>봄</u>&gt; 한 번\n다시 <u>봄</u>');
+  assert.equal(optionHtml(q,'마지막 봄','②'),'마지막 <u>봄</u>');
+  assert.equal(optionHtml(q,'①','①'),'본문 표시 위치');
+  assert.equal(optionHtml(q,'다시 봄','①'),'다시 봄');
+  assert.equal(optionHtml({...q,inline:false},'<봄>','①'),'&lt;봄&gt;');
+});
 
 const {papers}=withLessons(await practiceFixture());
 const docs=papers.map(({paper,lessons,lessonHash,pdfHash, paperHash})=>({

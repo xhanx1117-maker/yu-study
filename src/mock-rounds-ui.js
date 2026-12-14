@@ -3,6 +3,7 @@ import {practiceQuestion,practiceEditions,practicePrompt} from './practice-paper
 import {sheetPosition} from './session-format.js';
 import {printOriginal} from './original-print.js';
 import {storedPrintCopy} from './round-header.js';
+import {markedPrompt} from './lesson-text.js';
 import {policySubject,reviewInfo,setQuestionReview} from './source-review.js';
 import {state,get,hash,entries,change} from './db.js';
 import {esc,guard,modal} from './ui.js';
@@ -108,15 +109,6 @@ async function sheetPreview(round,archive){
     return printOriginal({title:round.title,count:round.count},blob,null,{subjects:round.subjects,refs:round.sheet.refs});
   });
   await draw();
-}
-
-function markedPrompt(text,ranges=[]){
-  let html='',offset=0;
-  for(const [from,to] of ranges){
-    html+=esc(text.slice(offset,from))+'<u>'+esc(text.slice(from,to))+'</u>';
-    offset=to;
-  }
-  return html+esc(text.slice(offset));
 }
 
 export function roundShelf(box,openReader,openPractice){

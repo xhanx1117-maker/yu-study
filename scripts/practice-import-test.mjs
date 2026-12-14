@@ -120,6 +120,9 @@ try{
   assert.equal(await view.locator('.review-original mark').allTextContents().then(a=>a.join('')),data.papers[1].paper.questions[0].prompt);
   await view.locator('[data-analyze="4"]').click();
   assert.equal(await view.locator('.is-selected').getAttribute('data-option'),'4');
+  const selected=view.locator('.lesson-option.is-selected');
+  const gap=await selected.evaluate(box=>box.querySelector('p').getBoundingClientRect().top-box.querySelector('div').getBoundingClientRect().bottom);
+  assert.ok(gap>=0&&gap<=10,'The global dialog grid must not add a second gap to the option explanation');
   await view.locator('[data-lesson=syntax]').click();await view.locator('.lesson-chunks').waitFor();
   await view.locator('[data-lesson=translation]').click();await view.locator('[data-english]').click();
   assert.ok(await view.locator('.lesson-pair [lang=en]').isHidden());

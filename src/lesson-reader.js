@@ -1,6 +1,7 @@
 import {esc} from './ui.js';
 import {icon} from './interface.js';
 import {practicePrompt} from './practice-paper.js';
+import {optionHtml} from './lesson-text.js';
 import {changePage} from './practice-dialog.js';
 
 const digits='①②③④';
@@ -50,7 +51,7 @@ function choices(q,c){
   return q.choices.map((s,i)=>{
     const correct=String(i+1)===q.answer,rival=i+1===c?.rival;
     return '<section class="lesson-option'+(correct?' is-key':'')+'" data-option="'+(i+1)+'">'+
-      '<div><b>'+digits[i]+'</b><strong>'+esc(s)+'</strong><span>'+(correct?'정답':rival?'비교 선지':'오답')+'</span></div>'+
+      '<div><b>'+digits[i]+'</b><strong>'+optionHtml(q,s,digits[i])+'</strong><span>'+(correct?'정답':rival?'비교 선지':'오답')+'</span></div>'+
       (c?.meanings?'<p class="lesson-muted">'+esc(c.meanings[i])+'</p>':'')+
       '<p>'+esc((c?.reasons||q.optionReasons)[i])+'</p>'+evidence(c?.links[i],i+1)+'</section>';
   }).join('');

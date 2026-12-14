@@ -2,6 +2,7 @@ import {esc,guard,modal} from './ui.js';
 import {get} from './db.js';
 import {practicePrompt} from './practice-paper.js';
 import {mountLesson} from './lesson-reader.js';
+import {markedPrompt} from './lesson-text.js';
 import {paperKey,versionOf,latestPractice} from './practice-versions.js';
 import {selectedMarks} from './practice-learning.js';
 import {companionEntries} from './worksheet-ui.js';
@@ -9,15 +10,6 @@ import {download} from './download.js';
 import {logOutput} from './output-log.js';
 import {regionRecord} from './region-records.js';
 import {lifetime,changePage} from './practice-dialog.js';
-
-export function markedPrompt(text,ranges=[]){
-  let html='',offset=0;
-  for(const [from,to] of ranges){
-    html+=esc(text.slice(offset,from))+'<u>'+esc(text.slice(from,to))+'</u>';
-    offset=to;
-  }
-  return html+esc(text.slice(offset));
-}
 
 function explanation(entry){
   return entry.lines.map(block=>{
