@@ -4,7 +4,7 @@ import {chromium,webkit} from 'playwright';
 import {PDFDocument} from 'pdf-lib';
 import {testServer} from './test-server.mjs';
 import {validate} from '../src/model.js';
-import {practiceFixture} from './practice-fixture.mjs';
+import {practiceFixture,withLessons} from './practice-fixture.mjs';
 
 const server=testServer({sourceModules:true});
 await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
@@ -97,6 +97,79 @@ try{
   assert.deepEqual(restored.documents.map(d=>d.practicePaper),data.papers.map(i=>i.paper));
   assert.deepEqual(errors,[]);
   console.log('PASS two-subject private import, integrity, joint key, original 1 vs 1, reprint and merge');
+  // Add a lesson layer to a graded paper, without giving it new document,
+  // session or worksheet identities. Also exercise both backup directions.
+  await page.evaluate(async()=>{
+    const {transferPackage}=await import('/proof-src/backup.js');
+    window.oldPracticeCopy=(await transferPackage()).blob;
+  });
+  const guided=withLessons(data),damaged=structuredClone(guided);
+  damaged.papers[1].lessons.cards[24].detail[0]='깨진 해설';
+  await load(damaged);await el('#notice').filter({hasText:'해설 정보가 바뀌었어요'}).waitFor();
+  assert.deepEqual(await current(),restored);
+  await load(guided);await el('#notice').filter({hasText:'2과목 문항 해설 적용 완료'}).waitFor();
+  const after=await current();validate(after);
+  const plain=s=>({...s,documents:s.documents.map(({practiceLessons,lessonHash,...doc})=>doc)});
+  assert.deepEqual(plain(after),restored);
+  assert.deepEqual(after.documents.map(d=>d.lessonHash),guided.papers.map(p=>p.lessonHash));
+  await click('[data-session-reading]');
+  const view=el('.mock-reading'),guidedRow=view.locator('[data-lesson-format="guided"]');
+  await guidedRow.waitFor();
+  await click('[data-read-subject="영어"]');
+  await view.locator('[data-proof="0"]').click();
+  assert.equal(await view.locator('.review-original mark').allTextContents().then(a=>a.join('')),data.papers[1].paper.questions[0].prompt);
+  await view.locator('[data-analyze="4"]').click();
+  assert.equal(await view.locator('.is-selected').getAttribute('data-option'),'4');
+  const selected=view.locator('.lesson-option.is-selected');
+  const gap=await selected.evaluate(box=>box.querySelector('p').getBoundingClientRect().top-box.querySelector('div').getBoundingClientRect().bottom);
+  assert.ok(gap>=0&&gap<=10,'The global dialog grid must not add a second gap to the option explanation');
+  await view.locator('[data-lesson=syntax]').click();await view.locator('.lesson-chunks').waitFor();
+  await view.locator('[data-lesson=translation]').click();await view.locator('[data-english]').click();
+  assert.ok(await view.locator('.lesson-pair [lang=en]').isHidden());
+  await view.locator('[data-lesson=detail]').click();
+  assert.match(await guidedRow.innerText(),/<i>예시<\/i>/);
+  assert.equal(await guidedRow.locator('i:not([aria-hidden])').count(),0);
+  await view.locator('[data-review-back]').click();
+  await load(data);await el('#notice').filter({hasText:'이미 보관한 회차'}).waitFor();
+  assert.deepEqual(await current(),after);
+  page.on('dialog',d=>d.accept());
+  const preserved=await page.evaluate(async()=>{
+    const {transferPackage,restore}=await import('/proof-src/backup.js');
+    const {state}=await import('/proof-src/db.js');
+    const file=v=>new File([v],'test.zip',{type:'application/zip'});
+    const older=file(window.oldPracticeCopy),newer=file((await transferPackage()).blob);
+    const flags=async()=> (await state()).documents.map(d=>Boolean(d.practiceLessons));
+    const out=[];
+    await restore(older,{merge:true,interactive:false});out.push(await flags());
+    await restore(older);out.push(await flags());
+    await restore(newer,{merge:true,interactive:false});out.push(await flags());
+    await restore(newer);out.push(await flags());
+    return out;
+  });
+  assert.deepEqual(preserved,[[true,true],[false,false],[true,true],[true,true]]);
+  const final=await current();validate(final);
+  assert.deepEqual(final.worksheets,after.worksheets);assert.deepEqual(final.events,after.events);
+  assert.deepEqual(final.documents,after.documents);
+  assert.deepEqual(errors,[]);
+  console.log('PASS guided lessons, failed import atomicity, selection, stale file and both backup merge directions');
+  // A hidden source panel reports all offsets as zero. Returning must
+  // keep the picked number rather than jumping to the last heading.
+  await page.getByRole('button',{name:'오답노트',exact:true}).click();await click('[data-subject="영어"]');
+  await click('[data-q$="#1"] [data-detail]');
+  await click('#goto-solution:enabled');await guidedRow.waitFor();
+  assert.equal(await view.locator('.lesson-source b').textContent(),'영어 1번');
+  await view.locator('[data-review-back]').click();
+  await click('#goto-original');await el('[data-resource="notes"]').first().click();
+  const picker=el('#res-number');
+  await picker.selectOption('19');await click('button[data-practice-reading]');
+  await guidedRow.waitFor();
+  assert.equal(await view.locator('.lesson-source b').textContent(),'영어 19번');
+  await view.locator('[data-review-next]').click();
+  await view.locator('[data-review-back]').click();
+  assert.equal(await picker.inputValue(),'19');
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await picker.inputValue(),'19');
+  assert.deepEqual(errors,[]);
 }catch(error){
   if(page)console.error(await page.evaluate(()=>[...document.querySelectorAll('#notice,#print-status,[role=status]')].map(n=>n.textContent.slice(0,150))));
   throw error;

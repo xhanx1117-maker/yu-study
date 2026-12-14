@@ -50,8 +50,15 @@ try{
     }
     for(const line of q.solution.split('\n'))assert.ok(notes.includes(line.trim()));
     for(const reason of q.optionReasons)assert.ok(notes.includes(reason));
-    assert.equal(await read('[data-review-prev]').isDisabled(),serial===(subset?.[0]??1));
-    assert.equal(await read('[data-review-next]').isDisabled(),serial===(subset?.at(-1)??rows.length));
+    const begin=serial<=25?1:26;
+    const scope=subset||Array.from({length:25},(_,i)=>i+begin);
+    assert.deepEqual(await number.locator('option').evaluateAll(opts=>opts.map(o=>Number(o.value))),scope);
+    assert.equal(await read('[data-review-prev]').isDisabled(),serial===scope[0]);
+    assert.equal(await read('[data-review-next]').isDisabled(),serial===scope.at(-1));
+    assert.equal(await read('#mock-answers [aria-current]').getAttribute('data-to'),String(serial));
+    assert.equal(await read('#mock-answers [aria-current] b').textContent(),'①②③④'[q.answer-1]);
+    assert.equal(await read('#mock-answers button').count(),25);
+    assert.equal(await read('#mock-answers').getAttribute('aria-label'),subject+' 정답표');
   }
   async function geometry(viewport){
     await page.setViewportSize(viewport);
@@ -88,10 +95,10 @@ try{
   await tap('[data-pick="국어"]');
   await tap('[data-workspace=shelf]');
   await tap('[data-edition-reading]');await check(1);
-  await number.selectOption('26');await check(26);
+  await read('[data-read-subject="영어"]').tap();await check(26);
   await number.selectOption('39');await check(39);
   assert.equal(await problem.locator('.review-choice').count(),0);
-  await solution.getByText('전체 해석',{exact:true}).tap();
+  await solution.getByRole('button',{name:'전체 해석',exact:true}).tap();
   await solution.getByText('예시 해석 <b>text</b>',{exact:true}).waitFor();
   await closeReader();
   assert.deepEqual(await state(),imported);
@@ -101,7 +108,7 @@ try{
   const before=await state(),pageNo=await el('#proof-page').innerText();
   await tap('#proof-reading');
   await check(1);
-  assert.equal(await number.locator('option').count(),50);
+  assert.equal(await number.locator('option').count(),25);
   await read('[data-review-next]').tap();await check(2);
   await read('[data-review-next]').tap();await check(3);
   await geometry(tablet);
@@ -128,9 +135,20 @@ try{
       await page.waitForFunction(()=>document.querySelector('.mock-reading .review-page').scrollTop<1);
     }
   }
+  await geometry({width:320,height:568});
+  await number.selectOption('25');await check(25);
+  await read('[data-key-toggle]').tap();
+  assert.ok(await read('#mock-answers').evaluate(key=>{
+    const active=key.querySelector('[aria-current]').getBoundingClientRect();
+    return active.bottom<=key.getBoundingClientRect().bottom+1;
+  }));
+  await read('#mock-answers [data-to="24"]').tap();await check(24);
+  assert.ok(await read('#mock-answers').isHidden());
+  await geometry(tablet);
   await read('[data-note-size]').tap();
   await number.selectOption('25');await check(25);
-  await read('[data-review-next]').tap();await check(26);
+  assert.equal(await read('[data-review-next]').isDisabled(),true);
+  await read('[data-read-subject="영어"]').tap();await check(26);
   await read('[data-read-subject="국어"]').tap();await check(25);
   await read('[data-read-subject="영어"]').tap();await check(26);
   await number.selectOption('50');await check(50);
@@ -162,10 +180,14 @@ try{
   assert.equal(stored.worksheets.length,1);
   assert.equal(stored.worksheets[0].attempts.length,0);
   await page.emulateMedia({reducedMotion:'reduce'});
-  await tap('#sheet-reading');await number.selectOption('26');await check(26);
+  await tap('#sheet-reading');await read('[data-read-subject="영어"]').tap();await check(26);
   await read('[data-review-back]').tap();await el('#sheet-confirm').waitFor();
   assert.deepEqual(await draft(),pending);
-  await tap('#sheet-reading');await read('[data-read-filter]').selectOption('△');
+  await tap('#sheet-reading');
+  assert.equal(await read('[data-read-filter] option[value="△"]').count(),0);
+  await read('[data-read-subject="영어"]').tap();
+  assert.equal(await read('[data-read-filter] option[value="오답"]').count(),0);
+  await read('[data-read-filter]').selectOption('△');
   await check(26,[26]);
   await tap('#modal form button');await el('#sheet-confirm').waitFor();
   assert.deepEqual(await draft(),pending);
@@ -179,10 +201,15 @@ try{
   await tap('[data-workspace=shelf]');await tap('[data-round="0"]');
   await el('[data-number]').selectOption('25');
   await tap('[data-round-reading]');await check(26);
-  await read('[data-read-filter]').selectOption('오답');await check(1,[1]);
-  assert.ok(await read('[data-read-subject="영어"]').isDisabled());
   await read('[data-read-filter]').selectOption('△');await check(26,[26]);
-  assert.ok(await read('[data-read-subject="국어"]').isDisabled());
+  await read('[data-read-subject="국어"]').tap();await check(1);
+  await read('[data-read-filter]').selectOption('오답');await check(1,[1]);
+  await read('[data-read-subject="영어"]').tap();await check(26,[26]);
+  await read('#mock-answers [data-to="27"]').tap();await check(27);
+  assert.equal(await read('[data-read-filter]').inputValue(),'');
+  await read('[data-read-subject="국어"]').tap();await check(1,[1]);
+  assert.equal(await read('[data-read-filter]').inputValue(),'오답');
+  await read('[data-read-subject="영어"]').tap();await check(27);
   await closeReader();
   assert.equal(await el('[data-number]').inputValue(),'25');
   await tap('[data-paper]');await tap('#modal [data-next]');
@@ -191,7 +218,7 @@ try{
   const image=await canvas.evaluate(node=>node.toDataURL());
   assert.equal(await storedPage.innerText(),'2 / 10쪽');
   await tap('[data-stored-reading]');await check(1);
-  await number.selectOption('26');await check(26);
+  await read('[data-read-subject="영어"]').tap();await check(26);
   await read('[data-review-back]').tap();
   await canvas.waitFor();
   assert.equal(await storedPage.innerText(),'2 / 10쪽');

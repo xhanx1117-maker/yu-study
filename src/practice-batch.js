@@ -1,5 +1,6 @@
 import {get,hash,change,digestBytes} from './db.js';
 import {loadLibrary} from './export.js';
+import {roundPrintCopy} from './round-header.js';
 import {selectedFormat,checkSessionOrder} from './session-format.js';
 import {practiceDocuments,practiceSection} from './practice-paper.js';
 import {matchPracticeSheet} from './practice-learning.js';
@@ -78,7 +79,8 @@ export async function preparePracticeBatch(groups,signal,progress=()=>{},read=k=
   if(bundle){
     bundle.setCreator('Yu: study');bundle.setTitle(title);bundle.setSubject(labels.join('\n'));
   }
-  const file=pdfFile(bundle?await bundle.save(saveOptions):rounds[0].file,title);
+  const originalFile=pdfFile(bundle?await bundle.save(saveOptions):rounds[0].file,title);
+  const file=await roundPrintCopy(originalFile,rounds.flatMap(r=>r.papers),signal);
   signal.throwIfAborted();
   return {title,file,refs,rounds,subjects:[...new Set(rounds.flatMap(r=>r.subjects))]};
 }

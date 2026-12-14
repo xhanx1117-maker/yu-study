@@ -127,7 +127,8 @@ export async function showResource(d,mode,open,initial=0){
     (keyFile?'<button id="res-original">공식 정답 원본 PDF</button>':p?.officialEvidenceHash?'<button id="res-evidence">공식 정답 공고 원문 저장</button>':
       keyHash?'<small>기기에 공식 정답 PDF 원본 없음</small>':'')+'</div>'+keyDetails+'</details>'+
     (available.length?'<div class="resource-navigation"><label>문항 선택<select id="res-number">'+available.map(n=>
-      '<option value="'+n+'">'+n+'번'+(readable.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label></div>':'')+
+      '<option value="'+n+'">'+n+'번'+(readable.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
+      (d.practicePaper?'<button data-practice-reading>문제와 함께 보기</button>':'')+'</div>':'')+
     questionRows.map(({number,q,items,local,crop,labels,answer})=>'<section class="resource-question" data-reading-number="'+number+'" aria-labelledby="res-question-'+number+'">'+
       '<h3 id="res-question-'+number+'">'+number+'번</h3>'+(labels.length?'<p class="section-meta">'+labels.join(' · ')+'</p>':'')+
       readingHtml(answer,items,explanationState(index,d,group,local?.solution?.doc),{originalContent:'<div data-source-slot></div>',parts:q?.parts,text:crop?.text||''})+'</section>').join('');
@@ -152,6 +153,11 @@ export async function showResource(d,mode,open,initial=0){
   panel.onclick=guard(async e=>{
     const b=e.target.closest('button');
     if(!b)return;
+    if(b.hasAttribute('data-practice-reading')){
+      const number=Number(select.value);
+      const {readSinglePaper}=await import('./mock-reading.js');
+      return readSinglePaper(s,d,b,panel,number);
+    }
     if(b.dataset.printedNumber){
       const page=printedSolution?.pages.get(Number(b.dataset.printedNumber));
       if(!page)return;

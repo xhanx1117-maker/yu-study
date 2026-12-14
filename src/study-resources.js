@@ -194,8 +194,10 @@ export function resourceIndex(s,proofs=new Set()){
     for(const q of d.practicePaper.questions){
       const id=d.id+'#'+q.number;
       if([...rawNotes.get(key)?.get(q.number)?.values()||[]].some(n=>n.personalExplanation))continue;
-      addNote(d.id,q.number,{id:'practice-note-'+id,kind:'explanation',origin:'창작 모의고사',title:q.kind,
-        body:q.solution,answer:q.answer,questionIds:[id],options:q.optionReasons.map((reason,i)=>({
+      const card=d.practiceLessons?.cards[q.number-1];
+      const body=card?[...card.steps.map((line,i)=>(i+1)+'. '+line),'근거 · '+card.focus.quote,card.why,card.takeaway].join('\n\n'):q.solution;
+      addNote(d.id,q.number,{id:'practice-note-'+id,kind:'explanation',origin:'창작 모의고사',title:card?.title||q.kind,
+        body,answer:q.answer,questionIds:[id],options:(card?.reasons||q.optionReasons).map((reason,i)=>({
           number:i+1,ox:i+1===Number(q.answer)?'정답':'오답',reason}))});
     }
     return rawNotes.get(key)||emptyNotes;

@@ -211,8 +211,16 @@ try{
   await page.locator('#proof-reading').click();
   const reader=page.locator('.mock-reading'),picker=reader.locator('[data-review-number]');
   await reader.locator('.reading-answer').waitFor();
-  assert.deepEqual(await picker.locator('option').allTextContents(),labels);
+  for(const [idx,subject] of subjects.entries()){
+    await reader.locator('[data-read-subject="'+subject+'"]').click();
+    assert.deepEqual(await picker.locator('option').allTextContents(),labels.slice(idx*25,idx*25+25));
+    const key=reader.locator('#mock-answers');
+    assert.equal(await key.getAttribute('aria-label'),subject+' 정답표');
+    await key.locator('b').filter({hasText:'…'}).first().waitFor({state:'hidden'});
+    assert.deepEqual(await key.locator('b').allTextContents(),answers.slice(idx*25,idx*25+25).map(n=>'①②③④⑤'[n-1]));
+  }
   for(const i of [0,1,24,25,26,49,50,74,75,99]){
+    await reader.locator('[data-read-subject="'+subjects[Math.floor(i/25)]+'"]').click();
     await picker.selectOption(String(i+1));
     await reader.locator('.reading-answer').waitFor();
     assert.equal(await reader.locator('.correct-number').innerText(),answers[i]);

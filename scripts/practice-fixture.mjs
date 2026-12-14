@@ -29,6 +29,27 @@ export async function practiceFixture(round=1,series='예시 세트'){
   return {format:'yu-study-practice',version:1,papers};
 }
 
+// Handwritten placeholders only. No personal material or attempt data in CI.
+export function withLessons(data){
+  const bundle=structuredClone(data);bundle.version=3;
+  for(const item of bundle.papers){
+    const cards=item.paper.questions.map(q=>{
+      const text=[q.passage,q.prompt].filter(Boolean).join('\n\n');
+      const anchor={at:text.indexOf(q.prompt),quote:q.prompt};
+      const card={number:q.number,answer:q.answer,stem:anchor,title:'예시 풀이 '+q.number,steps:['순서를 확인합니다.','문장을 대조합니다.'],
+        focus:anchor,links:Array(4).fill(anchor),rival:q.answer==='1'?2:1,why:'두 선지를 비교합니다.',
+        reasons:q.choices.map(x=>'선지 근거 '+x),detail:['상세 설명 <i>예시</i>'],counter:'단서를 찾습니다.',takeaway:'마지막 한 줄',sources:[],
+        diagram:{type:'steps',items:[['조건','첫째'],['결과','둘째']],emphasis:1}};
+      if(item.paper.subject==='영어')Object.assign(card,{syntax:'구문 예시',chunks:[['Test','예시']],lex:[['Test','예시','용례']],
+        moreSyntax:[],morePhrases:[],translation:[{source:'Example text.',ko:'해석 예시'}],readingNote:'예시 안내'});
+      return card;
+    });
+    item.lessons={version:1,paperHash:item.paperHash,pdfHash:item.pdfHash,cards};
+    item.lessonHash=sha(JSON.stringify(item.lessons));
+  }
+  return bundle;
+}
+
 export async function fixtureBundle(rounds=2){
   const sets=[];
   for(let n=1;n<=rounds;n++)sets.push(await practiceFixture(n));

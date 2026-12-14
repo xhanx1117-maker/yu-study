@@ -1,4 +1,5 @@
 import {originalPapers,practiceBook} from './practice-print.js';
+import {roundPrintCopy} from './round-header.js';
 import {checkSessionOrder} from './session-format.js';
 import {materialKind} from './materials.js';
 import {change} from './db.js';
@@ -196,6 +197,8 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         const saved=(await state()).worksheets.find(w=>w.id===kept);
         file=new File([await get('files',saved.hash)],file.name,{type:'application/pdf'});onStored?.(saved);signal.throwIfAborted();
       }
+      const archiveFile=file;
+      if(authored?.checked)file=await roundPrintCopy(file,originals,signal);
       proof=await openPdf(file);if(signal.aborted){discard();return}
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result',section).innerHTML='<div class="row proof-output"><button id="pdfshare" class="primary">공유</button><button id="pdfsave">PDF 파일 저장</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>'+
@@ -208,7 +211,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         keeping??=(daily?import('./review-print.js').then(({storeReviews})=>
           storeReviews(book.rounds||[{title,file,refs:book.questionOrder}],daily.includeHeld)):
           import('./worksheet-ui.js').then(async({storeWorksheet})=>
-            [await storeWorksheet(title,file,book.questionOrder,undefined,false,numbering,Boolean(searchArchive))]))
+            [await storeWorksheet(title,archiveFile,book.questionOrder,undefined,false,numbering,Boolean(searchArchive))]))
           .then(ids=>{if(daily&&!daily.signal.aborted)daily.onStored?.(ids[0]);if(numbering||keepOnOutput)onStored?.(ids[0]);return ids})
           .catch(error=>{keeping=null;throw error});
         const stored=await keeping;

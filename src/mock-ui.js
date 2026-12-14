@@ -137,11 +137,14 @@ export function mountMock(app,s,seed,openReader,workspace){
       if(imported.editions.length>1||imported.revised){
         await loadEdition(current,null);
         notice([imported.editions.length+'회분',imported.added?'보관 '+imported.added+'개':'이미 보관한 회차예요.',
-          imported.revised?'수정판 '+imported.revised+'개':'',imported.existing&&imported.added?'기존 '+imported.existing+'개 유지':''].filter(Boolean).join(' · '));
+          imported.revised?'수정판 '+imported.revised+'개':'',imported.lessons?'문항 해설 '+imported.lessons+'과목 적용':'',
+          imported.existing&&imported.added?'기존 '+imported.existing+'개 유지':''].filter(Boolean).join(' · '));
         return;
       }
       await loadEdition(current,imported);
-      notice(imported.added?imported.title+' · '+imported.subjects.join('·')+' 보관 완료':'이미 보관한 회차예요. 기록은 그대로 유지했어요.');
+      if(imported.lessons)notice(imported.title+' · '+imported.lessons+'과목 문항 해설 적용 완료'+
+        (imported.existing?' · 기존 기록 유지':''));
+      else notice(imported.added?imported.title+' · '+imported.subjects.join('·')+' 보관 완료':'이미 보관한 회차예요. 기록은 그대로 유지했어요.');
       return;
     }
     const {importMockDrafts}=await import('./mock-rounds-ui.js');
