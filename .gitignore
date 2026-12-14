@@ -25,6 +25,7 @@
 !src/interaction.css
 !src/practice.css
 !src/mock-reading.css
+!src/lesson-reader.css
 !src/library-search.css
 !scripts/*.mjs
 !scripts/build-official-bank.py

@@ -1,6 +1,7 @@
 import {esc,guard,modal} from './ui.js';
 import {get} from './db.js';
 import {practicePrompt} from './practice-paper.js';
+import {mountLesson} from './lesson-reader.js';
 import {paperKey,versionOf,latestPractice} from './practice-versions.js';
 import {selectedMarks} from './practice-learning.js';
 import {companionEntries} from './worksheet-ui.js';
@@ -18,34 +19,7 @@ export function markedPrompt(text,ranges=[]){
   return html+esc(text.slice(offset));
 }
 
-function lesson(text){
-  // Only exact, standalone captions in the manuscript become section titles.
-  const parts=text.split(/^(빠른 풀이|자세히 보기|헷갈릴 때|전체 해석|구문|표현|다음에 떠올릴 한 줄)\r?$/mu);
-  let html=parts[0].trim()?'<p>'+esc(parts[0].trim())+'</p>':'';
-  for(let i=1;i<parts.length;i+=2){
-    const label=parts[i],body=parts[i+1].trim();
-    const content=body.split(/\r?\n\r?\n/).map(t=>'<p>'+esc(t)+'</p>').join('');
-    if(['전체 해석','구문','표현'].includes(label)){
-      html+='<details class="translation-block"><summary>'+label+'</summary>'+content+'</details>';
-    }else{
-      html+='<section class="lesson-block'+(label==='다음에 떠올릴 한 줄'?' takeaway':'')+'"><h4>'+label+'</h4>'+content+'</section>';
-    }
-  }
-  return html;
-}
-
-export function practiceExplanation(q){
-  return '<div class="review-answer"><b>정답 '+esc(q.answer)+'번</b><span>'+esc(q.kind)+'</span></div>'+
-    lesson(q.solution)+'<h4 class="reason-head">선지별 해설</h4>'+q.optionReasons.map((reason,i)=>{
-      const key=String(i+1)===q.answer;
-      return '<div class="review-reason'+(key?' is-key':'')+'"><b aria-label="'+(i+1)+'번 '+(key?'정답':'오답')+'">'+
-        (i+1)+'</b><span>'+esc(reason)+'</span></div>';
-    }).join('');
-}
-
 function explanation(entry){
-  const q=entry.practice?.question;
-  if(q)return practiceExplanation(q);
   return entry.lines.map(block=>{
     if(!block)return '';
     const kind=typeof block==='string'?'body':block.kind;
@@ -80,7 +54,10 @@ export function reviewOriginal(entry,latest){
   const message=previous?'<div class="review-version">인쇄 당시 판본입니다. 최신 '+versionOf(current)+'판'+
     (change?' 정오표 · '+esc(change.note):'은 창작 서재에서 확인하세요.')+'</div>':'';
   return message+'<div class="review-original"><p>'+markedPrompt(text,q?.practice?q.underlines:undefined)+'</p>'+
-    choices.map((option,i)=>'<div class="review-choice"><b>'+('①②③④⑤'[i]||i+1)+'</b><span>'+esc(option)+'</span></div>').join('')+'</div>';
+    choices.map((option,i)=>{
+      const text='<b>'+('①②③④⑤'[i]||i+1)+'</b><span>'+esc(option)+'</span>';
+      return q?.practice?'<button class="review-choice" data-analyze="'+(i+1)+'">'+text+'</button>':'<div class="review-choice">'+text+'</div>';
+    }).join('')+'</div>';
 }
 
 function markList(attempt,sheet){
@@ -104,6 +81,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
   panel.closest('dialog').dataset.presentation='document';
   const signal=lifetime(panel),find=k=>panel.querySelector(k),status=find('[role=status]'),prev=find('[data-review-prev]'),
     next=find('[data-review-next]'),print=find('[data-review-pdf]'),size=find('[data-note-size]'),page=find('.review-page');
+  const prefs={english:true};
   let mode='both',entries=[],index=0,controller,printing=false;
   const selected=()=>entries.filter(e=>mode==='both'||e.detail.mark.mark===mode);
   const filtered=()=>[...panel.querySelectorAll('[data-review-filter]')];
@@ -121,7 +99,9 @@ export async function reviewSheet(archive,sheet,attempt,back){
     const problem=find('.review-problem'),solution=find('.review-solution');
     problem.innerHTML='<h3><span>'+(mark.mark==='wrong'?'오답':'△ 정답')+'</span> '+esc(mark.heading||mark.label)+'</h3>'+
       '<small>'+esc(doc.title)+' · 원문 '+number+'번</small>'+reviewOriginal(entry,latest);
-    solution.innerHTML=explanation(entry);
+    if(created?.practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,'',
+      entry.practice?'':explanation(entry));
+    else solution.innerHTML=explanation(entry);
     const position=regionRecord(doc,local||{number});
     if(!created&&position?.regions?.length){
       const target=problem.querySelector('.review-original');

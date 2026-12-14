@@ -11,12 +11,15 @@ export function bindReadingPosition(panel,select,onChange){
     onChange?.(Number(value));
   }
   function align(){
-    if(!target||!panel.isConnected)return;
+    if(!target||!panel.isConnected||panel.hidden)return;
     scroller.scrollTop=target.offsetTop-inset();
     markNumber(target.dataset.readingNumber);
   }
   function release(){cancelAnimationFrame(settling);settling=0;target=null}
   function mark(){
+    // While the side-by-side reader covers the document, every hidden
+    // heading has offsetTop 0. Keep the selection and scroll anchor intact.
+    if(panel.hidden||!panel.isConnected)return;
     if(target){align();return}
     // Locate the last heading above the sticky number chooser. No question is re-rendered while scrolling.
     let lo=0,hi=sections.length;
@@ -37,7 +40,7 @@ export function bindReadingPosition(panel,select,onChange){
     // the next frame so WebKit can finish delivering this resize first.
     cancelAnimationFrame(resizing);
     resizing=requestAnimationFrame(()=>{
-      if(!panel.isConnected)return;
+      if(!panel.isConnected||panel.hidden)return;
       const tail=Math.max(0,scroller.clientHeight-inset());
       panel.style.setProperty('--reading-last-height',tail+'px');mark();
     });

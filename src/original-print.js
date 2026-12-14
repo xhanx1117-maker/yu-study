@@ -3,7 +3,12 @@ import {paperDisplayTitle} from './library-labels.js';
 import {logOutput} from './output-log.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
 
-export function printOriginal(doc,blob,signal,worksheet,originalSession){
+export async function printOriginal(doc,blob,signal,worksheet,originalSession){
+  if(doc.practiceLessons?.header){
+    const {roundPrintCopy}=await import('./round-header.js');
+    blob=await roundPrintCopy(blob,[doc],signal);
+    if(signal?.aborted)return;
+  }
   const title=paperDisplayTitle(doc);
   const filename=(title||'시험지').replace(/[\\/:*?"<>|]/g,'_').replace(/\.pdf$/i,'')+'.pdf';
   const file=new File([blob],filename,{type:'application/pdf'});

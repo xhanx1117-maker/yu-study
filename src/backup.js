@@ -1,4 +1,5 @@
 import {identity,conflict} from './exam-identity.js';
+import {addLessons} from './practice-lessons.js';
 import {materialKind} from './materials.js';
 import {resourceIndex} from './study-resources.js';
 import {restoreStudy,verifyStudyRows,revisionKey} from './study-store.js';
@@ -103,6 +104,7 @@ function mergeRecords(existing,incoming,choices,map,proofs){
     if(byId.has(d.id)&&byId.get(d.id).hash!==d.hash)throw Error('같은 자료 ID의 원본이 서로 달라 병합을 중단했습니다.');
     const peers=byHash.get(d.hash)||[],sameId=byId.get(d.id);
     if(sameId&&sameId.practiceHash!==d.practiceHash)throw Error('창작 모의고사의 문항과 정답 정보가 다릅니다.');
+    if(sameId&&d.practiceLessons)addLessons(sameId,d);
     const compatible=peers.filter(p=>{
       if(d.practicePaper||p.practicePaper)return d.id===p.id;
       if(p.officialPaperId||d.officialPaperId){
@@ -241,6 +243,8 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     const incoming=validate(JSON.parse(await meta.text())),keys=archiveHashes(incoming),expected=new Set(manifest.files);
     for(const d of incoming.documents)if(d.practicePaper&&await hash(new Blob([JSON.stringify(d.practicePaper)]))!==d.practiceHash)
       throw Error('창작 모의고사의 문항 또는 정답 확인 번호가 맞지 않습니다.');
+    for(const d of incoming.documents)if(d.practiceLessons&&await hash(new Blob([JSON.stringify(d.practiceLessons)]))!==d.lessonHash)
+      throw Error('창작 모의고사 해설 확인 번호가 맞지 않습니다.');
     const questionAssets=new Map((incoming.officialPapers||[]).map(p=>[p.contentHash,p]));
     const evidenceAssets=new Set((incoming.officialPapers||[]).map(p=>p.officialEvidenceHash).filter(Boolean));
     const viewer=incoming.viewer,studyRows=verifyStudyRows(incoming.studyLog);delete incoming.viewer;delete incoming.studyLog;

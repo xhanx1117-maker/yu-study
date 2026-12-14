@@ -183,7 +183,14 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
     void detailProblem(cropArea,row,notes,parts,paper,official);
     const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,(id,anchor,n,page)=>openOriginal(id,page?undefined:n||q.number,anchor||doc.id,page),q.number)})};
     if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');
-    if((!solution||notes.some(n=>n.personalExplanation))&&notes.length)direct('#goto-solution','notes');
+    if(doc.practicePaper&&!doc.deleted){
+      const b=section.querySelector('#goto-solution');
+      b.disabled=false;b.dataset.practiceReading='';
+      b.onclick=guard(async()=>{
+        const {readSinglePaper}=await import('./mock-reading.js');
+        readSinglePaper(archive,doc,b,section,q.number);
+      });
+    }else if((!solution||notes.some(n=>n.personalExplanation))&&notes.length)direct('#goto-solution','notes');
   }).catch(error=>{
     if(section.isConnected){notice(error.message);void detailProblem(section.querySelector('#detail-crops'),row)}
   });

@@ -276,7 +276,15 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     for(const paint of painters)paint();
     update();
   });
-  $('#sheet-pdf',panel).onclick=guard(async()=>{const f=await get('files',sheet.hash);if(!f)throw Error('보관한 PDF가 없습니다.');download(f,sheet.title+'.pdf');await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title})});
+  $('#sheet-pdf',panel).onclick=guard(async()=>{
+    const f=await get('files',sheet.hash);
+    if(!f)throw Error('보관한 PDF가 없습니다.');
+    const {storedPrintCopy}=await import('./round-header.js');
+    const file=await storedPrintCopy(f,sheet,docs);
+    if(!active())return;
+    download(file,sheet.title+'.pdf');
+    await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title});
+  });
   if(search){
     $('#sheet-reading',panel).onclick=guard(async()=>{
       const {openSheetReader}=await import('./sheet-reader.js');
@@ -285,7 +293,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   }else{
     if(sheet.numbering)$('#sheet-reading',panel).onclick=guard(async()=>{
       const {openMockReading}=await import('./mock-reading.js');
-      if(active())openMockReading(s,sheet,{owner:panel,opener:$('#sheet-reading',panel),attempt:{wrong,uncertain}});
+      if(active())openMockReading(s,sheet,{owner:panel,opener:$('#sheet-reading',panel),attempt:{wrong,uncertain,confirmed:complete&&!dirty()}});
     });
     function exportPdf(type){
       const menu=$('.mock-exports',panel);

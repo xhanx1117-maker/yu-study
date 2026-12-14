@@ -1,0 +1,263 @@
+/* Reader-only sizing. Do not change the original question font or print rules. */
+@media screen{
+  .practice-dialog{
+    --lesson-good:light-dark(#096554,#7ae6d3);
+    --lesson-warm:light-dark(#864208,#ffc380);
+    --lesson-faint:color-mix(in srgb,var(--muted) 7%,var(--surface));
+    --lesson-good-bg:color-mix(in srgb,var(--lesson-good) 11%,var(--surface))
+  }
+  #modal .mock-reading{
+    position:relative;grid-template-rows:auto auto auto minmax(0,1fr);gap:9px
+  }
+  #modal .mock-reading .review-page{gap:12px;min-width:0}
+  #modal .mock-reading [hidden],#modal .lesson-content [hidden]{display:none!important}
+  .mock-tools [data-key-toggle]{gap:6px;background:transparent;border-color:transparent;padding-inline:6px;font-size:.9375rem}
+  .mock-tools [data-key-toggle] svg{color:var(--muted);transform:rotate(90deg)}
+  .mock-tools [data-key-toggle][aria-expanded=true] svg{transform:rotate(-90deg)}
+  [data-read-tally]{color:var(--muted);font-size:.8125rem;white-space:nowrap}
+  [data-read-tally]:empty{display:none}
+  #modal .mock-tools [data-read-filter]{margin-inline-start:auto;padding-inline-start:11px}
+  #modal .mock-tools [data-read-filter]:not([hidden])+.read-navigation{margin-inline-start:0}
+  .read-key-area{min-width:0;min-height:0}
+  .read-key-area .read-track{height:3px}
+  #mock-answers:not([hidden])+.read-track{display:none}
+  #mock-answers{
+    display:grid;grid-template-columns:repeat(var(--key-count),minmax(0,1fr));
+    border-radius:14px;background:var(--lesson-faint);border:1px solid var(--divider);padding:4px;
+    max-height:34dvh;overflow-y:auto;overscroll-behavior:contain
+  }
+  #mock-answers button{
+    position:relative;display:grid;grid-template-rows:1fr 1fr;place-items:center;
+    min-width:0;min-height:52px;padding:4px 0;font-variant-numeric:tabular-nums;
+    background:transparent;border:1px solid transparent;border-radius:9px;box-shadow:none;line-height:1.25
+  }
+  #mock-answers button>span{color:var(--muted);font-size:.75rem;font-weight:450}
+  #mock-answers button>b{font-size:1rem;font-weight:500}
+  #mock-answers button:nth-child(5n+6)::before{
+    content:"";position:absolute;top:24%;height:52%;left:-1px;width:1px;background:var(--divider)
+  }
+  #mock-answers button i{display:inline-block;font-size:.48rem;margin-inline-end:3px;font-style:normal;vertical-align:2px}
+  #mock-answers button[data-mark="오답"] i{width:5px;height:5px;border-radius:50%;font-size:0;background:currentColor}
+  #mock-answers button[data-mark="△"] i{font-size:.75rem;vertical-align:0}
+  #mock-answers button[data-mark="오답"]>span,#mock-answers button[data-check]>b{color:var(--lesson-warm);font-weight:650}
+  #mock-answers button[data-mark="△"]>span{color:var(--accent);font-weight:650}
+  #mock-answers button[data-outside]>b{color:var(--muted)}
+  #mock-answers button[aria-current]{border-color:var(--accent);background:var(--wash);color:var(--accent)}
+  #mock-answers button[aria-current]>span{color:inherit;font-weight:650}
+  #mock-answers button[aria-current][data-mark="오답"] i{color:var(--lesson-warm)}
+  #mock-answers button[aria-current]::before,#mock-answers button[aria-current]+button::before{display:none}
+  #mock-answers button:focus-visible{outline-offset:-3px}
+  .lesson-source{
+    display:flex;align-items:center;flex-wrap:wrap;gap:2px .8em;min-height:45px;
+    padding:0 1.2rem;margin-bottom:.9em;color:var(--muted);font-size:.8125em;border-bottom:1px solid var(--divider)
+  }
+  .lesson-source b{color:var(--ink);font-size:1.14em;font-weight:600}
+  .lesson-source em{color:var(--lesson-warm);font-style:normal}
+  .lesson-source .read-round{margin-left:auto}
+  #modal .lesson-source button{
+    font-size:inherit;color:var(--accent);background:transparent;display:inline-flex;align-items:center;
+    gap:4px;padding:0 2px;min-height:44px;border:0
+  }
+  #modal .mock-reading .review-problem:has(.lesson-source){
+    padding:0 0 12px;background:var(--surface);line-height:1.74
+  }
+  .mock-reading .lesson-source~*{margin-inline:clamp(.9rem,1.7vw,1.35rem)}
+  #modal .review-original button.review-choice{
+    width:100%;border:1px solid transparent;background:transparent;color:var(--ink);
+    text-align:start;font:inherit;line-height:inherit;letter-spacing:inherit;white-space:pre-wrap;
+    min-height:44px;padding:.38em .26em;gap:.56em;margin:0;overflow-wrap:anywhere
+  }
+  #modal .review-original button.inline-answer{
+    min-width:1.52em;min-height:1.56em;display:inline-block;vertical-align:baseline;
+    font:inherit;font-weight:550;padding:0;border:0;border-radius:6px;line-height:1.45;
+    background:var(--lesson-faint);color:var(--accent)
+  }
+  #modal .review-original button[data-analyze][aria-pressed=true]{background:var(--wash);color:var(--accent)}
+  #modal .lesson-stem{display:block;font-weight:620;font-size:1.045em;margin-bottom:.78em}
+  #modal .review-original p:has(.lesson-stem)::first-line{font-weight:inherit}
+  .review-original mark{
+    background:color-mix(in srgb,var(--lesson-warm) 24%,var(--surface));color:inherit;
+    border-radius:3px;box-shadow:0 1px var(--lesson-warm)
+  }
+  #modal .practice-dialog .review-solution{
+    font-size:.90625rem;line-height:1.56;--reading-body:.90625rem
+  }
+  #modal .practice-dialog.larger .review-solution{font-size:1.09375rem;line-height:1.62}
+  #modal .mock-reading .review-solution :is(.reading-answer,.reading-note){
+    --reading-body:.90625rem;--reading-title:1rem;--reading-label:.875rem;--reading-meta:.8125rem
+  }
+  #modal .mock-reading.larger .review-solution :is(.reading-answer,.reading-note){
+    --reading-body:1.09375rem;--reading-title:1.15625rem;--reading-label:1rem;--reading-meta:.9375rem
+  }
+  #modal .practice-dialog .review-page .review-solution:has(>.lesson-tabs){
+    padding:0;background:var(--surface);overflow-wrap:anywhere;word-break:keep-all
+  }
+  .lesson-tabs{
+    background:var(--surface);display:flex;position:sticky;top:0;z-index:1;isolation:isolate;
+    border-bottom:1px solid var(--divider);padding-inline:6px;border-radius:14px 14px 0 0
+  }
+  #modal .lesson-tabs button{
+    flex:1;position:relative;padding:6px 2px;min-height:44px;min-width:0;
+    color:var(--muted);font-size:.91em;background:transparent;border:none;box-shadow:none;line-height:1.35
+  }
+  #modal .lesson-tabs button::after{
+    position:absolute;content:"";inset:auto 8% 0;height:3px;
+    background:var(--accent);border-radius:6px;transform:scaleX(.4);opacity:0
+  }
+  #modal .lesson-tabs button[aria-pressed=true]{color:var(--accent);font-weight:650}
+  #modal .lesson-tabs button[aria-pressed=true]::after{opacity:1;transform:scaleX(1)}
+  .lesson-content{padding:1.03em clamp(.95rem,1.65vw,1.3rem) 1em;min-width:0}
+  .lesson-section{min-width:0}
+  #modal .lesson-content p{font:inherit;line-height:inherit;margin:0 0 .55em}
+  #modal .lesson-content h4{color:var(--accent);margin:1.14em 0 .46em;font-size:1em}
+  #modal .lesson-content :is(.lesson-section,.lesson-block)>h4:first-child{margin-top:0}
+  #modal .lesson-content .review-answer{
+    flex-wrap:nowrap;justify-content:flex-start;gap:.7em;margin:0 0 .78em;border:0;padding:0
+  }
+  #modal .lesson-content .review-answer>b{
+    background:var(--lesson-good-bg);color:var(--lesson-good);
+    font-size:.94em;line-height:1.4;font-weight:650;white-space:nowrap;padding:.42em .65em;border-radius:8px
+  }
+  .lesson-content .review-answer h3{font-size:1.15em;line-height:1.44;letter-spacing:-.025em}
+  .lesson-steps{margin:0;padding:0;list-style:none;counter-reset:lesson-step}
+  .lesson-steps li{margin-bottom:.42em;display:grid;grid-template-columns:1.5em minmax(0,1fr);gap:.5em}
+  .lesson-steps li::before{
+    content:counter(lesson-step);counter-increment:lesson-step;
+    display:grid;place-items:center;height:1.58em;background:var(--wash);color:var(--accent);
+    border-radius:6px;font-weight:600;font-size:.89em;margin-top:.1em
+  }
+  #modal .lesson-content button{
+    font-size:inherit;font-weight:550;background:transparent;color:var(--accent);padding:0;min-height:44px;
+    border:0;border-radius:8px;box-shadow:none;text-align:left;line-height:1.5;letter-spacing:inherit
+  }
+  #modal .lesson-content .lesson-evidence{
+    display:grid;grid-template-columns:max-content minmax(0,1fr) 16px;align-items:center;
+    gap:.66em;background:var(--lesson-faint);width:100%;padding:.7em .85em;margin:.82em 0;
+    font-size:.95em;font-weight:400;border-radius:10px;color:var(--ink);white-space:normal
+  }
+  .lesson-evidence b{color:var(--accent);font-weight:600}
+  .lesson-evidence svg{transform:rotate(-45deg);color:var(--muted)}
+  .lesson-trap{border-top:1px solid var(--divider);padding-top:.76em}
+  .lesson-trap b{color:var(--lesson-warm);white-space:nowrap;margin-right:.18em;font-weight:600}
+  #modal .lesson-content .lesson-link{display:flex;align-items:center;gap:.36em;font-size:.95em}
+  .lesson-figure{
+    padding:.52em .8em;margin:.8em 0;border-radius:11px;font-size:.94em;background:var(--lesson-faint)
+  }
+  .lesson-figure b{color:var(--accent);font-weight:550}
+  .lesson-figure.fig-pairs>div{display:grid;grid-template-columns:minmax(4.8em,22%) 1fr;gap:.5em;padding:.25em 0}
+  .lesson-figure.fig-pairs>div+div{border-top:1px solid var(--divider)}
+  .lesson-figure:not(.fig-pairs){display:flex;align-items:center;gap:.2em;justify-content:space-evenly}
+  .lesson-figure:not(.fig-pairs)>div{display:grid;gap:.18em;min-width:0;text-align:center;flex:1}
+  .lesson-figure i{font-style:normal;color:var(--muted)}
+  .lesson-figure .is-focus span{color:var(--lesson-good);font-weight:600}
+  .lesson-figure.fig-line>div:nth-child(2){border-inline:1px dashed var(--muted);padding-inline:.25em}
+  .lesson-option{border:1px solid var(--divider);border-radius:12px;padding:.8em .94em;margin-bottom:.72em}
+  .lesson-option>div{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.5em;align-items:start;margin-bottom:.48em}
+  .lesson-option strong{white-space:pre-wrap;font-weight:600}
+  .lesson-option>div span{color:var(--muted);font-size:.9em}
+  .lesson-option.is-key{background:var(--lesson-good-bg);border-color:transparent}
+  .lesson-option.is-key>div :is(span,b){color:var(--lesson-good)}
+  .lesson-option.is-selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  #modal .lesson-option :is(p,.lesson-evidence):last-child{margin-bottom:0}
+  #modal .lesson-content .lesson-muted{color:var(--muted);font-size:.92em}
+  .lesson-tip{
+    border-radius:10px;padding:.74em .9em;background:var(--lesson-faint);margin:.86em 0;white-space:pre-wrap
+  }
+  .lesson-tip>b{display:block;color:var(--accent);margin-bottom:.34em}
+  #modal .lesson-content summary{font-weight:600;min-height:44px;cursor:pointer;align-content:center;color:var(--accent)}
+  .lesson-content details{border-top:1px solid var(--divider)}
+  .lesson-chunks{margin:0}
+  .lesson-chunks>div{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:1em;padding:.4em 0}
+  .lesson-chunks dt,.lesson-word strong[lang=en]{color:var(--accent);font-weight:600}
+  .lesson-chunks dd{margin:0}
+  .lesson-chunks+.lesson-tip{background:var(--lesson-good-bg);color:var(--lesson-good)}
+  .lesson-word,.lesson-pair,.lesson-source-note{padding:.62em 0}
+  .lesson-word+.lesson-word,.lesson-pair+.lesson-pair,.lesson-source-note+.lesson-source-note,.lesson-chunks>div+div{border-top:1px solid var(--divider)}
+  #modal .lesson-word b{font-size:.96em;color:var(--ink);margin-left:.66em;font-weight:550}
+  #modal .lesson-word p,#modal .lesson-pair p{margin:.24em 0 0}
+  #modal .lesson-content [data-part=syntax] .lesson-word{padding:.52em 0}
+  .lesson-content [lang=en]{letter-spacing:normal;word-break:normal}
+  .lesson-lang{display:flex;align-items:center;justify-content:space-between;gap:.4em}
+  #modal .lesson-lang h4{margin:0}
+  #modal .lesson-lang button{font-size:.94em}
+  .lesson-pair p[lang=en]{color:var(--muted)}
+  .lesson-source-note a{font-weight:600;color:var(--accent);text-underline-offset:.18em}
+  @media(min-width:870px){
+    #modal .mock-reading .read-subjects{position:absolute;top:0;left:50%;transform:translateX(-50%);flex-wrap:nowrap}
+    #modal .mock-reading .read-subjects button{min-width:5rem;min-height:40px}
+    #modal .mock-reading .mock-head{padding-bottom:6px;border-bottom:1px solid var(--divider)}
+    .mock-reading .mock-tools{gap:12px}
+  }
+  @media(max-width:939px){
+    #mock-answers{grid-template-columns:repeat(min(var(--key-count),15),minmax(0,1fr))}
+    #mock-answers button:nth-child(15n+1)::before{display:none}
+    #mock-answers button{min-height:46px;padding:2px 0}
+    .lesson-source{gap:.48em;padding-inline:.92rem}
+  }
+  @media(max-width:739px){
+    #mock-answers{grid-template-columns:repeat(min(var(--key-count),10),minmax(0,1fr))}
+    #mock-answers button:nth-child(10n+1)::before{display:none}
+    #modal .mock-tools [data-read-filter]:not([hidden])+.read-navigation{margin-inline-start:auto}
+    #modal .mock-reading .mock-tools .read-subjects{flex:none}
+    #modal .mock-reading .read-subjects button{flex:1;min-width:44px;padding-inline:8px}
+    [data-read-tally]{display:none}
+  }
+  @media(max-width:540px){
+    #mock-answers{grid-template-columns:repeat(min(var(--key-count),5),minmax(0,1fr))}
+    #mock-answers button::before{display:none}
+    #modal .mock-reading .mock-tools [data-key-toggle]{padding-inline:4px;gap:1px;font-size:.85rem}
+    #modal .mock-reading .mock-tools [data-read-filter]{padding-left:6px;max-width:6.4rem}
+    #modal .mock-reading .mock-tools .read-navigation{flex:1 1 calc(100% - 66px)}
+    .mock-reading .mock-tools .read-subjects:has(button:nth-child(3)){flex:1 0 100%}
+    .lesson-source .read-round{display:none}
+    .lesson-source button{margin-left:auto}
+    #modal .lesson-tabs button{font-size:.8125rem;letter-spacing:-.035em}
+    .lesson-content{padding-inline:.82em}
+    .lesson-figure{padding-inline:.48em;font-size:.89em}
+  }
+  @media(min-width:740px) and (orientation:landscape){
+    #modal[open][data-presentation=document] .modal-panel:has(>.mock-reading){
+      width:min(1320px,100% - 22px);height:calc(100% - 20px);max-height:calc(100dvh - 20px);
+      padding:9px clamp(12px,1.45vw,20px) max(12px,env(safe-area-inset-bottom))
+    }
+    #modal .mock-reading{gap:8px}
+    #mock-answers button{grid-template-rows:20px 21px;align-content:center;padding:2px 0;min-height:49px}
+    #mock-answers button[data-mark="오답"] i{vertical-align:middle}
+    #modal .lesson-content .lesson-link{min-height:42px}
+    .lesson-content{padding-block:.92em .72em}
+  }
+  @media(min-width:740px) and (orientation:landscape) and (max-height:790px),
+         (min-width:740px) and (orientation:landscape) and (max-width:1099px){
+    #modal .mock-reading{gap:6px}
+    #modal .mock-reading .mock-head{padding-bottom:4px}
+    #modal .mock-reading:not(.larger) .review-solution:has(.lesson-tabs){font-size:.89rem;line-height:1.51}
+    #modal .mock-reading .lesson-content{padding:.8em 1em .52em}
+    #modal .mock-reading .lesson-steps li{margin-bottom:.32em}
+    #modal .mock-reading .lesson-figure{margin-block:.64em;padding-block:.38em}
+    #modal .mock-reading .lesson-evidence{padding-block:.52em;margin:.6em 0}
+    #modal .mock-reading .lesson-trap{padding-top:.62em}
+    #modal .mock-reading .lesson-content .lesson-link{display:none}
+  }
+  @media(min-width:740px) and (orientation:landscape) and (max-height:580px){
+    #modal .mock-reading .read-subjects{position:absolute;top:0;left:50%;transform:translateX(-50%);flex-wrap:nowrap}
+    #modal .mock-reading .read-subjects button{min-width:50px;padding-inline:8px}
+    #modal .mock-reading .mock-head{padding-bottom:2px}
+    #modal .mock-reading .mock-tools{gap:6px}
+    .lesson-source{min-height:40px}
+  }
+  @media(hover:hover){
+    #mock-answers button:not([aria-current]):hover,#modal .review-original button[data-analyze]:hover,
+    #modal .lesson-content .lesson-evidence:hover{background:var(--wash)}
+    #modal .lesson-tabs button:hover{color:var(--accent)}
+  }
+  @media(prefers-reduced-motion:no-preference){
+    #mock-answers button,#modal .lesson-tabs button,.review-original button[data-analyze]{
+      transition:background-color .16s,color .16s,border-color .16s
+    }
+    .mock-tools [data-key-toggle] svg,#modal .lesson-tabs button::after{
+      transition:transform .19s cubic-bezier(.2,.72,.25,1),opacity .15s
+    }
+    #mock-answers:not([hidden]),.lesson-option.is-selected,.review-original mark{animation:lesson-reveal .18s ease-out}
+    @keyframes lesson-reveal{from{opacity:.55}to{opacity:1}}
+  }
+}

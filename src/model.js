@@ -1,4 +1,5 @@
 import {validatePractice} from './practice-paper.js';
+import {validateLessons} from './practice-lessons.js';
 import {checkPracticeVersions,practiceId} from './practice-versions.js';
 import {recordAdded,recordWithdrawn} from './study-events.js';
 import {checkLibraryCards} from './library-cards.js';
@@ -76,6 +77,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
    if(d.id!==practiceId(p,d.hash,d.practiceHash)||d.subject!==p.subject||d.type!=='모의고사'||d.count!==25||d.officialPaperId||
       !/^[a-f0-9]{64}$/.test(d.practiceHash))throw Error('창작 모의고사 원본과 회차 연결을 확인하세요.');
  }
+ for(const d of s.documents)validateLessons(d);
  checkPracticeVersions(s.documents);
  for(const d of s.documents)if(!/^[a-f0-9]{64}$/.test(d.hash)||!Number.isInteger(d.count)||d.count<1||d.count>300)throw Error('자료 정보 오류');
  for(const a of s.sessions)if(!doc(a.doc))throw Error('풀이 회차 오류');

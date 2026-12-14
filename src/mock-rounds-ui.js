@@ -2,6 +2,7 @@ import {practiceShelf,revisionNotice} from './practice-shelf.js';
 import {practiceQuestion,practiceEditions,practicePrompt} from './practice-paper.js';
 import {sheetPosition} from './session-format.js';
 import {printOriginal} from './original-print.js';
+import {storedPrintCopy} from './round-header.js';
 import {policySubject,reviewInfo,setQuestionReview} from './source-review.js';
 import {state,get,hash,entries,change} from './db.js';
 import {esc,guard,modal} from './ui.js';
@@ -70,8 +71,9 @@ export async function showDraftBatches(box,notes,print){
 }
 
 async function sheetPreview(round,archive){
-  const blob=await get('files',round.sheet.hash);
-  if(!blob)throw Error('보관한 PDF가 없습니다.');
+  const original=await get('files',round.sheet.hash);
+  if(!original)throw Error('보관한 PDF가 없습니다.');
+  const blob=await storedPrintCopy(original,round.sheet,new Map(archive.documents.map(d=>[d.id,d])));
   const {openPdf,paint}=await import('./pdf.js');
   const pdf=await openPdf(blob);
   const panel=modal('<h2>'+esc(round.title)+'</h2><div class="row"><button data-prev>이전 쪽</button><span data-page></span><button data-next>다음 쪽</button><button data-print>인쇄</button></div><canvas class="round-pdf" aria-label="저장한 시험지"></canvas>');

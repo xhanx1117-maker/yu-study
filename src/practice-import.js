@@ -1,6 +1,7 @@
 import {change,hash,get,state,exclusive,digestBytes} from './db.js';
 import {importPlan,practiceId,versionLabel,versionOf} from './practice-versions.js';
 import {batchWorker,openPdf} from './pdf.js';
+import {addLessons,validateLessons} from './practice-lessons.js';
 import {paperKey,editionKey,practiceFormat,practiceName,validatePractice} from './practice-paper.js';
 
 const digest=/^[a-f0-9]{64}$/;
@@ -14,6 +15,13 @@ async function checkFile(item,subjects,signal,worker){
     !item.pdf.startsWith('JVBERi0')||item.pdf.length>16000000))throw Error('모의고사 파일과 확인 번호를 다시 확인하세요.');
   const content=await hash(new Blob([JSON.stringify(p)]));
   if(content!==item.paperHash)throw Error('문항 또는 정답 정보가 바뀌었어요. 원래 파일을 다시 가져오세요.');
+  const companion={};
+  if(item.lessons!==undefined||item.lessonHash!==undefined){
+    companion.practiceLessons=item.lessons;companion.lessonHash=item.lessonHash;
+    validateLessons({practicePaper:p,practiceHash:content,hash:item.pdfHash,...companion});
+    if(await hash(new Blob([JSON.stringify(item.lessons)]))!==item.lessonHash)
+      throw Error('해설 정보가 바뀌었어요. 개인 파일을 다시 확인하세요.');
+  }
   let file,bytes;
   if(reuse){
     file=await get('files',item.pdfHash);
@@ -52,7 +60,7 @@ async function checkFile(item,subjects,signal,worker){
   const doc={id,hash:key,session:'practice-first-'+id.slice('practice-'.length),title,filename:title+'.pdf',subject:p.subject,year:'',
     exam:'창작 모의고사',type:'모의고사',round:String(p.round),count:25,countLocked:true,countKnown:true,classificationLocked:true,
     detected,practicePaper:p,practiceHash:content,page:1,size:file.size,created:new Date().toISOString()};
-  return {doc,file,reuse};
+  return {doc:Object.assign(doc,companion),file,reuse};
 }
 
 function checkCorrectionSource(s,ready){
@@ -64,7 +72,7 @@ function checkCorrectionSource(s,ready){
 }
 
 export async function importPractice(data,subjects,{progress,confirmUpdate,signal}={}){
-  if(data?.format!==practiceFormat||![1,2].includes(data.version)||!Array.isArray(data.papers)||
+  if(data?.format!==practiceFormat||![1,2,3].includes(data.version)||!Array.isArray(data.papers)||
     !data.papers.length||data.papers.length>(data.version===1?2:100))
     throw Error('개인 모의고사 파일의 형식과 과목 수를 확인하세요.');
   const ready=[],seen=new Set(),sets=new Map();
@@ -75,6 +83,7 @@ export async function importPractice(data,subjects,{progress,confirmUpdate,signa
     for(const [i,item] of data.papers.entries()){
       signal?.throwIfAborted();
       progress?.(i+1,data.papers.length);
+      if(data.version===3&&!item?.lessons)throw Error('개인 파일에 함께 들어 있어야 할 문항 해설이 없어요.');
       const valid=await checkFile(item,subjects,signal,worker),p=valid.doc.practicePaper;
       const key=editionKey(p),source=paperKey(p);
       if(seen.has(source)||data.version===1&&(versionOf(p)>1||sets.size&&!sets.has(key)))
@@ -100,7 +109,18 @@ export async function importPractice(data,subjects,{progress,confirmUpdate,signa
     if(!ok)return {cancelled:true};
   }
   return exclusive(async()=>{
-    const writes=[],written=new Set();
+    const writes=[],checked=new Set();
+    // A backup or print preview may still reference this IndexedDB blob.
+    // Keep verified originals in place on WebKit. A full reimport still
+    // repairs missing/damaged files, but never writes a PDF-free erratum.
+    for(const {doc,file,reuse} of ready){
+      signal?.throwIfAborted();
+      if(reuse||checked.has(doc.hash))continue;
+      checked.add(doc.hash);
+      const prior=await get('files',doc.hash);
+      if(prior?.size===file.size&&await hash(prior).catch(()=>'')===doc.hash)continue;
+      writes.push([doc.hash,file]);
+    }
     let summary;
     await change(s=>{
       signal?.throwIfAborted();
@@ -108,18 +128,15 @@ export async function importPractice(data,subjects,{progress,confirmUpdate,signa
       const {added,revised,existing}=importPlan(s,ready);
       if(revised.length!==changes.length||revised.some((d,i)=>d.id!==changes[i].id))
         throw Error('다른 창에서 판본이 바뀌었어요. 가져올 파일을 다시 확인하세요.');
+      const byId=new Map(ready.map(({doc})=>[doc.id,doc]));
+      const attached=existing.filter(prior=>addLessons(prior,byId.get(prior.id))).length;
+      const lessons=attached+added.filter(doc=>doc.practiceLessons).length;
       for(const doc of added){
         s.documents.push(doc);
         s.sessions.push({id:doc.session,doc:doc.id,date:doc.created});
       }
-      // A PDF-free erratum references the blob already stored at this key.
-      // Overwriting a WebKit IndexedDB blob with its own file-backed handle
-      // can invalidate it. Only new, independently decoded files need a write.
-      for(const {doc,file,reuse} of ready)if(!reuse&&!written.has(doc.hash)){
-        writes.push([doc.hash,file]);written.add(doc.hash);
-      }
       summary={...sets.values().next().value,added:added.length,existing:existing.length,
-        revised:revised.length,editions:[...sets.values()]};
+        revised:revised.length,editions:[...sets.values()],lessons};
     },writes);
     return summary;
   });

@@ -1,0 +1,86 @@
+import {sheetPosition} from './session-format.js';
+import {uncertainNumbers} from './paper-grading.js';
+import {displayedAnswer,answerWarnings} from './explanation-presentation.js';
+
+// Only the viewport is filtered. Serial numbers still point to the printed
+// worksheet, even when all the visible subjects start again at question 1.
+export function readingNavigation(sheet,attempt,start=1){
+  const wrong=new Set(attempt?.wrong),flags=new Set(attempt?.uncertain);
+  const groups=new Map();
+  const all=sheet.refs.map((ref,index)=>{
+    const serial=index+1,pos=sheetPosition(sheet,serial),subject=pos?.subject||'';
+    const label=sheet.batchSize?'제'+(Math.floor(index/sheet.batchSize)+1)+'회 '+(index%sheet.batchSize+1)+'번':
+      pos?.label||serial+'번';
+    const item={serial,subject,number:pos?.number||serial,label,mark:wrong.has(serial)?'오답':flags.has(serial)?'△':'',ref};
+    if(!groups.has(subject))groups.set(subject,{subject,serial,filter:'',items:[]});
+    groups.get(subject).items.push(item);
+    return item;
+  });
+  const first=all[start-1]||all[0];
+  let current=groups.get(first.subject);
+  current.serial=first.serial;
+  function view(){
+    const {subject,items,filter,serial}=current;
+    const list=filter?items.filter(v=>v.mark===filter):items;
+    const index=list.findIndex(v=>v.serial===serial);
+    return {subject,items,filter,list,index,item:list[index],wrong:items.filter(v=>v.mark==='오답').length,
+      flags:items.filter(v=>v.mark==='△').length};
+  }
+  function scope(filter){
+    if(filter&&!current.items.some(r=>r.mark===filter))return;
+    current.filter=filter;
+    const {item,list}=view();
+    if(!item)current.serial=list[0].serial;
+  }
+  function select(serial){
+    const to=all[serial-1];
+    if(!to||to.subject!==current.subject)return;
+    if(current.filter&&to.mark!==current.filter)current.filter='';
+    current.serial=serial;
+  }
+  function subject(name){
+    if(groups.has(name))current=groups.get(name);
+  }
+  return {all,subjects:[...groups.keys()],view,scope,select,subject};
+}
+
+// In a shelf view the selected subjects can differ from the printed set.
+// Carry marks only from a complete block of the same immutable document in
+// the same order. Never write these translated positions back to a sheet.
+export function shelfMarks(archive,refs){
+  const parts=new Map(),out={wrong:[],uncertain:[]};
+  const wanted=new Set(refs.map(r=>r.doc));
+  for(const session of archive.sessions||[]){
+    const g=session.grading,date=session.solvedAt||g?.updated||'';
+    if(!wanted.has(session.doc)||session.kind==='worksheet'||g?.total!==25||parts.get(session.doc)?.date>date)continue;
+    parts.set(session.doc,{start:0,a:{wrong:g.wrong,uncertain:[...uncertainNumbers(session)],confirmed:g.confirmed},date});
+  }
+  for(const w of archive.worksheets||[]){
+    const a=w.attempts?.at(-1);
+    if(!w.numbering||!a)continue;
+    const date=a.updated||a.confirmedAt||w.created||'';
+    for(let start=0;start<w.refs.length;start+=25){
+      const doc=w.refs[start].doc;
+      if(!wanted.has(doc)||parts.get(doc)?.date>date||w.refs.length<start+25)continue;
+      if(w.refs.slice(start,start+25).every((r,i)=>r.doc===doc&&r.number===i+1))
+        parts.set(doc,{start,a,date});
+    }
+  }
+  out.confirmed=refs.length>0&&refs.every(r=>parts.get(r.doc)?.a.confirmed);
+  for(const [index,r] of refs.entries()){
+    const part=parts.get(r.doc);
+    if(part)for(const mark of ['wrong','uncertain'])
+      if(part.a[mark]?.includes(part.start+r.number))out[mark].push(index+1);
+  }
+  return out;
+}
+
+export function keyDisplay(row){
+  if(!row)return {symbol:'…',description:'확인 중'};
+  const {answer,notes,warning}=row;
+  const {numbers,label,value}=displayedAnswer(answer,notes);
+  const check=Boolean(warning||label==='검토 필요'||answerWarnings(answer,notes,{screen:true}).length);
+  const symbol=numbers.length>1?'복수':check?'확인':numbers.length===1?'①②③④⑤⑥⑦⑧⑨'[Number(numbers[0])-1]:value?'참고':'–';
+  const description=label+(value?' '+value:'')+(check?' · 확인 필요':'');
+  return {symbol,description,check};
+}
