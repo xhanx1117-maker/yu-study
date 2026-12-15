@@ -131,7 +131,8 @@ export async function companion(s,sheet,docs,type){
   const file=type==='정답표'&&sheet.numbering?
     await (await import('./session-key.js')).sessionKey(sheet,title,entries):
     await (await import('./handout.js')).handout(title,entries);
-  download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title});
+  download(file,file.name);await logOutput(type,sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,
+    {title,sheetIds:sheet.id?[sheet.id]:sheet.sheetIds,sourceKeys:sheet.refs.map(r=>r.doc+'#'+r.number)});
 }
 
 // The displayed number can restart. data-serial and all saved marks never do.
@@ -283,7 +284,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     const file=await storedPrintCopy(f,sheet,docs);
     if(!active())return;
     download(file,sheet.title+'.pdf');
-    await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title});
+    await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title,sheetIds:[sheet.id]});
   });
   if(search){
     $('#sheet-reading',panel).onclick=guard(async()=>{

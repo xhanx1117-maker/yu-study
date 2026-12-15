@@ -40,8 +40,9 @@ export function resourceButtons(d,index,counts){
   return out.join('');
 }
 
-async function printEntries(title,entries,type,count,subject){
-  const {handout}=await import('./handout.js');const file=await handout(title,entries);download(file,file.name);await logOutput(type,count,[subject],undefined,{title});
+async function printEntries(title,entries,type,count,doc){
+  const {handout}=await import('./handout.js');const file=await handout(title,entries);download(file,file.name);
+  await logOutput(type,count,[doc.subject],undefined,{title,sourceKeys:[doc.id+(doc.bankOnly?'-Q1':'#1')]});
 }
 function lastGradeText(attempt,number){
   if(!attempt)return '';
@@ -181,11 +182,11 @@ export async function showResource(d,mode,open,initial=0){
     if(b.id==='res-print'){
       if(printed){
         const lines=[...printed.numbers].sort((a,b)=>a[0]-b[0]).map(([n,a])=>n+'번　'+a);
-        return printEntries([title,bookletLabel(form),'원문 번호 정답표'].filter(Boolean).join(' '),[{heading:printed.status,lines}],'정답표',lines.length,d.subject);
+        return printEntries([title,bookletLabel(form),'원문 번호 정답표'].filter(Boolean).join(' '),[{heading:printed.status,lines}],'정답표',lines.length,d);
       }
       const lines=questionRows.map(({number,answer})=>[number+'번',answer.answer||'—',answer.status||'미확보',answer.source].filter(Boolean).join('　'));
       if(p?.track==='psat-verbal')lines.unshift('정답 출처 · '+[p.answerSourceUrl,p.finalSourceUrl,p.finalSourceRecord].filter(Boolean).join(' · '));
-      return printEntries([title,bookletLabel(form),'정답표'].filter(Boolean).join(' '),[{heading:caption,lines}],'정답표',available.length,d.subject);
+      return printEntries([title,bookletLabel(form),'정답표'].filter(Boolean).join(' '),[{heading:caption,lines}],'정답표',available.length,d);
     }
     if(b.id==='res-print-notes'){
       const attempts=s.sessions.filter(a=>localIds.has(a.doc)&&a.grading).sort((a,b)=>b.grading.updated.localeCompare(a.grading.updated));
@@ -199,7 +200,7 @@ export async function showResource(d,mode,open,initial=0){
       if(pending.length)entries.unshift({heading:'개인 해설 수록 범위',lines:['전체 '+available.length+'문항 중 개인 해설 '+covered+'문항',
         '개인 해설 미등록 · '+pending.join(', ')+'번']});
       const edition=covered?'Yu: study 개인 학습 해설':'Yu: study 저장 해설';
-      return printEntries(edition+' · '+[title,form].filter(Boolean).join(' '),entries,'문항별 해설',readable.size,d.subject);
+      return printEntries(edition+' · '+[title,form].filter(Boolean).join(' '),entries,'문항별 해설',readable.size,d);
     }
   });
   if(mode==='notes'&&available.includes(Number(initial)))goTo(Number(initial));

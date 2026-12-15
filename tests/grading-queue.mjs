@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {gradingQueue,linkOriginal,setQueueHidden,useOriginal} from '../src/grading-queue.js';
+import {gradingQueue,linkOriginal,setQueueHidden,useOriginal,changeQueueVisibility} from '../src/grading-queue.js';
 import {mergeOutputs,validateOutputs} from '../src/output-log.js';
 import {mergeWorksheets} from '../src/worksheet-model.js';
 
@@ -44,4 +44,41 @@ test('hiding and restoring a round is versioned independently of marks and never
   setQueueHidden(copy,true);
   assert.ok(mergeWorksheets([w],[copy],new Map())[0].queue.hidden);
   assert.throws(()=>validateOutputs([{...e,queue:{hidden:1}}]));
+});
+
+test('bulk clear is scoped to the displayed attempts and undo skips previously hidden or newly printed items',()=>{
+  const s=sample(),first=save(s,'a'),hidden=save(s,'b');
+  setQueueHidden(hidden,true);
+  const marks=[{id:'partial',wrong:[2],uncertain:[1],confirmed:false}];
+  const sheet={id:first.id,title:'같은 이름',created:first.at,attempts:structuredClone(marks),refs:[{doc:'a',number:2},{doc:'b',number:1}]};
+  s.worksheets.push(sheet,{...sheet,id:'done',attempts:[{confirmed:true}]});
+  const visible=()=>gradingQueue(s,s.documents).filter(row=>!row.hidden);
+  const rows=visible();
+  assert.equal(rows.length,2);
+  s.worksheets.push({...sheet,id:'later'});
+  const undo=changeQueueVisibility(s,s.documents,rows,true);
+  assert.deepEqual(visible().map(row=>row.id),['later']);
+  assert.deepEqual(sheet.attempts,marks);
+  assert.ok(hidden.queue.hidden);
+  assert.equal(s.worksheets[1].queue,undefined);
+  setQueueHidden(s.worksheets[2],true);
+  changeQueueVisibility(s,s.documents,undo,false);
+  assert.equal(visible().length,2);
+  assert.ok(hidden.queue.hidden&&s.worksheets[2].queue.hidden);
+  assert.deepEqual(sheet.attempts,marks);
+  assert.equal(s.sessions.length,2);
+});
+
+test('bulk actions reject stale queue snapshots before changing any other item',()=>{
+  for(const edit of ['hide','grade','reprint','remove']){
+    const s=sample();save(s,'a');save(s,'b');
+    const rows=gradingQueue(s,s.documents);
+    if(edit==='hide')setQueueHidden(s.outputLog[0],true);
+    if(edit==='grade')s.sessions[0].grading={confirmed:true};
+    if(edit==='reprint')save(s,'a');
+    if(edit==='remove')s.documents[0].deleted=true;
+    const prior=structuredClone(s);
+    assert.throws(()=>changeQueueVisibility(s,s.documents,rows,true),/대기 목록/);
+    assert.deepEqual(s,prior);
+  }
 });

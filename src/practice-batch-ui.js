@@ -146,7 +146,7 @@ function showBatch(batch,ids,refresh){
   changePage(panel);
   const signal=lifetime(panel),find=k=>panel.querySelector(k),url=URL.createObjectURL(batch.file);
   find('a').href=url;signal.addEventListener('abort',()=>URL.revokeObjectURL(url),{once:true});
-  const log=method=>logOutput('문제지',batch.refs.length,batch.subjects,batch.refs.map(r=>r.doc+'#'+r.number),{title:batch.title,method});
+  const log=method=>logOutput('문제지',batch.refs.length,batch.subjects,batch.refs.map(r=>r.doc+'#'+r.number),{title:batch.title,method,sheetIds:ids});
   const actions=bindPdfPrint(batch.file,find('[data-batch-print]'),find('[role=status]'),log);
   find('[data-batch-print]').onclick=guard(actions.start);
   find('[data-batch-save]').hidden=!actions.shareable;
@@ -159,7 +159,7 @@ function showBatch(batch,ids,refresh){
       keyFile??=await batchKey(batch,signal);
       if(signal.aborted)return;
       download(keyFile,keyFile.name);
-      await logOutput('정답표',batch.refs.length,batch.subjects,undefined,{title:batch.title+' · 정답표'});
+      await logOutput('정답표',batch.refs.length,batch.subjects,undefined,{title:batch.title+' · 정답표',sheetIds:ids});
     }catch(error){if(!signal.aborted)throw error}
     finally{key.disabled=false;key.textContent='정답표 PDF'}
   });

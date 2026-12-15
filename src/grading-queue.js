@@ -48,6 +48,27 @@ export function gradingQueue(s,visible){
   return list.sort((a,b)=>b.at.localeCompare(a.at));
 }
 
+// Only affect rows shown in this snapshot, including rows behind "more".
+// Validate the entire batch before changing anything, even across other tabs.
+const rowKey=row=>row.kind+'|'+row.id;
+export function changeQueueVisibility(s,visible,rows,hidden){
+  const live=new Map(gradingQueue(s,visible).map(r=>[rowKey(r),r]));
+  const items=new Map();
+  for(const w of s.worksheets||[])items.set('sheet|'+w.id,w);
+  for(const e of s.outputLog||[])items.set('original|'+e.id,e);
+  for(const row of rows){
+    const current=live.get(rowKey(row));
+    if(!current||current.version!==row.version||current.hidden===hidden||
+        current.attempt!==row.attempt||current.doc!==row.doc||current.count!==row.count||current.at!==row.at)
+      throw Error('다른 창에서 대기 목록이 바뀌었어요. 홈을 다시 여세요.');
+  }
+  return rows.map(row=>{
+    const item=items.get(rowKey(row));
+    setQueueHidden(item,hidden);
+    return {...row,hidden,version:item.queue.revision};
+  });
+}
+
 export function useOriginal(s,row){
   const d=s.documents.find(d=>d.id===row.doc);
   const active=gradingQueue(s,d?[d]:[]).find(o=>o.kind==='original'&&o.id===row.id&&o.attempt===row.attempt);

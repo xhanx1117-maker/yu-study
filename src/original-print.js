@@ -28,7 +28,8 @@ export async function printOriginal(doc,blob,signal,worksheet,originalSession){
   dialog.addEventListener('close',clean,{once:true});
   signal?.addEventListener('abort',clean,{once:true});
   const output=method=>logOutput('문제지',doc.count,worksheet?.subjects||[doc.subject],
-    worksheet?.refs.map(ref=>ref.doc+'#'+ref.number)||Array.from({length:doc.count},(_,i)=>doc.id+'#'+(i+1)),{method,title,originalSession});
+    worksheet?.refs.map(ref=>ref.doc+'#'+ref.number)||Array.from({length:doc.count},(_,i)=>doc.id+'#'+(i+1)),
+    {method,title,originalSession,sheetIds:worksheet?.id?[worksheet.id]:undefined});
   const button=panel.querySelector('[data-print-pages]');
   const actions=bindPdfPrint(file,button,panel.querySelector('[role=status]'),output);
   // When sharing is unavailable the primary action already saves the PDF.

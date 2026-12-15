@@ -138,7 +138,8 @@ export async function reviewSheet(archive,sheet,attempt,back){
       const file=await handout(title,items);
       if(!active())return;
       download(file,file.name);
-      await logOutput('문항별 해설',items.length,items.map(e=>e.detail.doc.subject),undefined,{title});
+      await logOutput('문항별 해설',items.length,items.map(e=>e.detail.doc.subject),undefined,
+        {title,sheetIds:sheet.id?[sheet.id]:undefined,sourceKeys:items.map(e=>e.detail.doc.id+'#'+e.detail.number)});
     }finally{printing=print.disabled=false;print.textContent='해설 PDF'}
   });
   status.textContent='확인 중…';
