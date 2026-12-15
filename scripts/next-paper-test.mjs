@@ -114,6 +114,8 @@ try{
   await root.locator('[data-manager] summary').click();
   assert.match(await root.locator('[data-manager]').innerText(),/이미 푼 시험/);
   await page.evaluate(async()=>{
+    const {putMeta}=await import('/proof-src/db.js');
+    await putMeta('next-paper:feedback:행정법',[{source:'fixture'}]);
     const {transferPackage}=await import('/proof-src/backup.js');
     window.savedBackup=await (await transferPackage()).blob.arrayBuffer();
   });
@@ -124,10 +126,13 @@ try{
     await restore(new File([window.savedBackup],'test.zip'),{merge:true,interactive:false});
   });
   const exclusions=()=>page.evaluate(async()=>(await (await import('/proof-src/db.js')).state()).nextPaperPreferences.filter(r=>r.mode!=='available').length);
+  const feedback=()=>page.evaluate(async()=>await (await import('/proof-src/db.js')).get('meta','next-paper:feedback:행정법'));
   assert.equal(await exclusions(),1);
+  assert.deepEqual(await feedback(),[{source:'fixture'}]);
   page.once('dialog',d=>d.accept());
   await page.evaluate(async()=>{const {restore}=await import('/proof-src/backup.js');await restore(new File([window.savedBackup],'test.zip'))});
   assert.equal(await exclusions(),2);
+  assert.equal(await feedback(),undefined);
   assert.deepEqual(await snapshot(),before);
   await page.reload();await header.click();await page.getByRole('button',{name:'행정법',exact:true}).click();
   const download=page.waitForEvent('download');await card.locator('[data-pdf]').click();

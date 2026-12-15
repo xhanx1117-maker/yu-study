@@ -49,6 +49,12 @@ export async function exclusive(work){
     return work();
   });
 }
+// The recommendation log and today's rotation refer to the current library.
+// Saved exclusions stay in the archive and follow the normal restore policy.
+export function clearRecommendationHistory(meta){
+  for(const prefix of ['next-paper:feedback:','next-paper:deferred:'])
+    meta.delete(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+}
 export function change(fn,files=[],replace=false){
   return transaction(['meta','files','studyLog'],'readwrite',({meta,files:blobs,studyLog},read)=>{
     read(meta.get('archive'),raw=>{
@@ -56,7 +62,10 @@ export function change(fn,files=[],replace=false){
       if(!replace)markEdits(v,before);
       for(const d of v.documents)if(d.practicePaper&&(d.subject!==d.practicePaper.subject||d.count!==25||d.type!=='모의고사'||d.officialPaperId))
         throw Error('창작 모의고사의 과목·문항 수·자료 유형은 바꿀 수 없습니다.');
-      if(replace){validate(v);blobs.clear()}
+      if(replace){
+        validate(v);blobs.clear();
+        clearRecommendationHistory(meta);
+      }
       for(const [key,file] of files)blobs.put(file,key);
       if(flushStudy(studyLog,s,read))meta.put(crypto.randomUUID(),revisionKey);
       meta.put(v,'archive');

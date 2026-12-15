@@ -85,7 +85,8 @@ export async function printSearchQuestions(hits,query,signal,progress,open,optio
     if(signal.aborted)return;
     const docs=archive.documents.map(d=>sources.get(d.id)||d);
     openPrint({...archive,documents:docs},ready.map(v=>v.row),{themeIds:[],preserveSources:true},
-      {title,keepOnOutput:true,daily:options.daily,onGraded:options.onGraded,blindMock:Boolean(options.daily),searchArchive:options.daily?null:archive});
+      {title,keepOnOutput:true,daily:options.daily,onGraded:options.onGraded,onStored:options.onStored,
+        blindMock:Boolean(options.daily),searchArchive:options.daily?null:archive});
   }
   if(!issues.length){if(ready.length)printReady();return}
   const panel=modal('<h2>선택 문항 인쇄 확인</h2><p>선택 '+hits.length+'문항 · 인쇄 가능 '+ready.length+'문항 · 확인 필요 '+issues.length+'문항</p>'+
