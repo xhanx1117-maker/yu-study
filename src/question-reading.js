@@ -44,7 +44,7 @@ export function readingHtml(question, notes, emptyState, {original=true,original
   const savedChoices=Array.isArray(personal?.originalChoices)?personal.originalChoices:[];
   const choices=bankChoices?.some(Boolean)?bankChoices:savedChoices.length?savedChoices:splitLocalChoices(text).choices;
   const {value,label,numbers,evidence}=displayedAnswer(question,notes);
-  const answer=numbers.length?numbers.map(n=>'<b class="correct-number">'+n+'</b>').join(' '):esc(value);
+  const answer=numbers.length?numbers.map(n=>'<b class="correct-number">'+n+'</b>').join(' · '):esc(value);
   const combined=hasCombinations(choices);
   const combinations=combined&&numbers.length?numbers.map(n=>choices[Number(n)-1]).filter(Boolean):[];
   const regions=original&&personal?.sourceFileHash&&personal.originalRegions?.length?

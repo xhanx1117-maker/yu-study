@@ -6,16 +6,16 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#101014",
-  "theme_color": "#101014",
+  "background_color": "#090909",
+  "theme_color": "#090909",
   "icons": [
     {
-      "src": "./yu-v14-192.png",
+      "src": "./yu-v32-192.png",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "./yu-v14-512.png",
+      "src": "./yu-v32-512.png",
       "sizes": "512x512",
       "purpose": "any maskable",
       "type": "image/png"

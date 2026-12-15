@@ -91,8 +91,11 @@ test('shelf projects only full ordered documents and retains individual paper gr
 });
 test('the quick key shows conflicts, multiple answers and unavailable items without guessing',()=>{
   const display=(answer,notes=[])=>keyDisplay({answer,notes});
-  assert.equal(display({answer:'③'}).symbol,'③');
+  assert.equal(display({answer:'③'}).symbol,'3');
   assert.equal(display({answer:'1, 2'}).symbol,'복수');
+  assert.equal(display({answer:'①, ③',status:'공개 정답'}).symbol,'1·3');
+  assert.equal(display({answer:'1, 2, 3',status:'공개 정답'}).symbol,'복수');
+  assert.equal(display({answer:'1, 2',status:'검토 필요'}).symbol,'확인');
   assert.equal(display({answer:'1'},[{answer:'3'}]).check,true);
   assert.equal(display({answer:'1'},[{answer:'3'}]).symbol,'확인');
   assert.equal(display({status:'검토 필요'}).symbol,'확인');

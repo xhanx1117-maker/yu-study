@@ -27,6 +27,11 @@ try{
   },{s,files});
   const current=()=>page.evaluate(async()=>(await (await import('/proof-src/db.js')).state()));
   await page.goto(url,{waitUntil:'domcontentloaded'});
+  // The archive has more than ten due questions. The key describes the selected ten only.
+  const mix=page.locator('#daily-open .daily-mix');
+  assert.equal(await mix.evaluate(node=>node.style.getPropertyValue('--wrong-share')),'90%');
+  assert.equal(await page.locator('#daily-open .wrong').innerText(),'오답 9');
+  assert.equal(await page.locator('#daily-open .uncertain').innerText(),'△ 헷갈린 정답 1');
   await page.locator('#daily-open').click();
   for(const width of [320,390,834,1194]){
     await page.setViewportSize({width,height:width===390?844:820});

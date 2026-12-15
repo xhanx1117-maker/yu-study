@@ -12,7 +12,7 @@ import {bookletLabel} from './exam-identity.js';
 import {resourcesFor} from './resource-store.js';
 import {logOutput} from './output-log.js';
 import {studyDay} from './study-events.js';
-import {explanationBlocks} from './explanation-presentation.js';
+import {explanationBlocks,answerNumbers,compactMultiple} from './explanation-presentation.js';
 import {localAnswers,readingAnswer} from './reading-answers.js';
 import {worksheetDraft} from './grade-drafts.js';
 import {markFeedback} from './motion.js';
@@ -135,6 +135,13 @@ export async function companion(s,sheet,docs,type){
     {title,sheetIds:sheet.id?[sheet.id]:sheet.sheetIds,sourceKeys:sheet.refs.map(r=>r.doc+'#'+r.number)});
 }
 
+// A verified multiple key can be read here without opening the PDF appendix.
+function gradingKey({answer,entry}){
+  if(answer!=='*')return answer;
+  const numbers=answerNumbers(entry.digit);
+  return numbers.length>1&&numbers.every(n=>/^[1-5]$/.test(n))?compactMultiple(numbers):'확인';
+}
+
 // The displayed number can restart. data-serial and all saved marks never do.
 function sheetMarks(sheet,docs,wrong){
   const sections=[];
@@ -212,8 +219,8 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     panel.classList.toggle('sheet-complete',done);
     $('#sheet-checked',panel).textContent=done?score:'오답 '+wrong.size+'개 선택'+(uncertain.size?' · △ '+uncertain.size+'개':'')+(edited?' · 저장 전':'');
     const caption=edited?(complete?'저장하면 이번 회차 점수가 바뀔 수 있어요.':'△는 헷갈린 정답이에요.'):score;
-    $('#sheet-score',panel).textContent=showAnswers?'원 안의 숫자가 정답이에요.'+
-      (answerRows.some(row=>row.answer==='*')?' * 표시는 정답표 PDF에서 확인하세요.':''):caption;
+    $('#sheet-score',panel).textContent=showAnswers?'아래쪽 굵은 숫자가 정답이에요.'+
+      (answerRows.some(key=>key==='확인'||key==='복수')?' ‘확인’과 ‘복수’의 자세한 내용은 문항 해설에 있어요.':''):caption;
   }
   for(const input of panel.querySelectorAll('[data-minutes]'))input.oninput=()=>{
     const value=input.value.normalize('NFKC').replace(/[^0-9]/g,'').replace(/^0+/,'');
@@ -238,12 +245,13 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     const paint=()=>{
       b.classList.toggle('uncertain',uncertain.has(n));
       b.setAttribute('aria-pressed',String(wrong.has(n)||uncertain.has(n)));
-      const key=showAnswers?answerRows[n-1].answer:'';
-      const hint=key==='*'?' 정답 확인 필요':key?' 정답 '+key+'번':'';
+      const key=showAnswers?answerRows[n-1]:'';
+      const hint=key==='확인'?' 정답 확인 필요':key==='복수'?' 복수 정답':key?' 정답 '+key.replace('·','번, ')+'번':'';
       b.setAttribute('aria-label',(position?.label||n+'번')+(wrong.has(n)?' 오답':uncertain.has(n)?' 헷갈린 정답':'')+hint+' · '+b.title);
       const badge=b.querySelector('.sheet-key');
       if(key&&!badge){
-        const el=document.createElement('span');el.className='sheet-key';el.textContent=key;b.append(el);
+        const el=document.createElement('span');el.className='sheet-key';el.textContent=key;
+        el.toggleAttribute('data-wide',key.length>1);b.append(el);
       }else if(!key)badge?.remove();
       $('b',b).textContent=(uncertain.has(n)?'△ ':wrong.has(n)?'× ':'')+display+(group?'':'번');
     };
@@ -267,7 +275,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
       try{
         const entries=await companionEntries(s,sheet,docs,'정답표');
         if(!active())return;
-        answerRows=keyRows(sheet,entries);
+        answerRows=keyRows(sheet,entries).map(gradingKey);
       }finally{answerToggle.disabled=false;answerToggle.textContent='정답 보기'}
     }
     showAnswers=!showAnswers;

@@ -168,6 +168,8 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
   function fillButton(button,item){
     const {symbol,description,check}=keyDisplay(rows.get(item.serial));
     button.lastElementChild.textContent=symbol;
+    button.toggleAttribute('data-numeric-key',/^[1-9]$/.test(symbol));
+    button.toggleAttribute('data-key-pair',symbol.includes('·'));
     button.toggleAttribute('data-check',Boolean(check));
     button.setAttribute('aria-label',[item.label,description,item.mark].filter(Boolean).join(' · '));
   }

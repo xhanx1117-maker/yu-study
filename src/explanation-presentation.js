@@ -61,6 +61,17 @@ export function noteAnswer(notes=[]){
   if(answers.size>1)return {status:'검토 필요',source:'저장한 해설의 제시 답이 서로 다릅니다.'};
   for(const [answer,n] of answers)return {answer,status:n.personalExplanation?'제작 시 대조한 출제 당시 정답':(n.origin||'사용자')+' 제시 답',source:n.title};
 }
+// Only format answer values. A choice marker inside the question must stay intact.
+export function answerNumbers(value){
+  const normalized=String(value??'').trim().replace(/([①-⑨])(?=[①-⑨])/gu,'$1·').normalize('NFKC');
+  return /^[1-9](?:\s*[,·/및와과+ ]\s*[1-9])*$/.test(normalized)?[...new Set(normalized.match(/[1-9]/g))]:[];
+}
+
+// A narrow key cell fits two choices. Never shorten a longer list to a pair.
+export function compactMultiple(numbers){
+  return numbers.length===2?numbers.join('·'):'복수';
+}
+
 export function displayedAnswer(question, notes) {
   question=publishedReading(question,notes);
   const official=question?.answer;
@@ -70,8 +81,7 @@ export function displayedAnswer(question, notes) {
   let label=question?.status||'정답 미확보';
   if(official)label=question.status==='공개 정답'&&personal?.answerComparison&&personal.answer===official?'출제 당시 정답 · 원본 대조':question.status||'공식 정답';
   else if(proposed)label=proposed.status;
-  const normalized=value.normalize('NFKC');
-  const numbers=/^[1-9](?:\s*[,·/및와과+ ]\s*[1-9])*$/.test(normalized)?[...new Set(normalized.match(/[1-9]/g))]:[];
+  const numbers=answerNumbers(value);
   const evidence=answerEvidenceForDisplay(question);
   return {value,label,numbers,...(evidence?{evidence}:{})};
 }

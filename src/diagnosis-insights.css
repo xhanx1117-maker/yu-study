@@ -9,11 +9,11 @@
 #diag-ranking .rank-line b{font-size:var(--type-body);line-height:1.45;overflow-wrap:anywhere}
 #diag-ranking .rank-sub,#coverage-list .coverage-row summary small{line-height:1.6;font-size:var(--type-control)}
 .learning-trend,.period-report{
-  --positive:light-dark(#036553,#63e8c6);
+  --positive:var(--chart-green);
   font-size:var(--type-control);font-variant-numeric:tabular-nums;
 }
 .learning-trend .rate-key{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center;margin:.8rem 0 1.1rem;color:var(--muted)}
-.learning-trend .rate-key strong,.learning-trend .trend-chart strong{color:var(--accent)}
+.learning-trend .rate-key strong,.learning-trend .trend-chart strong{color:var(--chart-orange)}
 .learning-trend .rate-key b,.learning-trend .trend-chart b,.period-report .gain{color:var(--positive)}
 .period-report .drop{color:light-dark(#a3353e,#ff8a93)}
 .learning-trend .rate-plot{

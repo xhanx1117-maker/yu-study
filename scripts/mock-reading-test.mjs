@@ -56,7 +56,7 @@ try{
     assert.equal(await read('[data-review-prev]').isDisabled(),serial===scope[0]);
     assert.equal(await read('[data-review-next]').isDisabled(),serial===scope.at(-1));
     assert.equal(await read('#mock-answers [aria-current]').getAttribute('data-to'),String(serial));
-    assert.equal(await read('#mock-answers [aria-current] b').textContent(),'①②③④'[q.answer-1]);
+    assert.equal(await read('#mock-answers [aria-current] b').textContent(),q.answer);
     assert.equal(await read('#mock-answers button').count(),25);
     assert.equal(await read('#mock-answers').getAttribute('aria-label'),subject+' 정답표');
   }
@@ -113,9 +113,11 @@ try{
   await read('[data-review-next]').tap();await check(3);
   await geometry(tablet);
   const font=()=>problem.evaluate(node=>parseFloat(getComputedStyle(node.querySelector('p')).fontSize));
-  const normal=await font();
+  const answerSize=()=>read('#mock-answers [aria-current] b').evaluate(b=>parseFloat(getComputedStyle(b).fontSize));
+  const normal=await font(),normalAnswer=await answerSize();
   await read('[data-note-size]').tap();await geometry(tablet);
   assert.ok((await font())>normal);
+  assert.ok(normalAnswer>=20&&(await answerSize())>normalAnswer,'zoom enlarges the on-screen answer key');
   await problem.evaluate(p=>p.scrollTop=160);
   assert.ok((await problem.evaluate(p=>p.scrollTop))>0);
   assert.equal(await solution.evaluate(p=>p.scrollTop),0);
@@ -139,7 +141,15 @@ try{
   await number.selectOption('25');await check(25);
   await read('[data-key-toggle]').tap();
   assert.ok(await read('#mock-answers').evaluate(key=>{
-    const active=key.querySelector('[aria-current]').getBoundingClientRect();
+    const current=key.querySelector('[aria-current]');
+    const active=current.getBoundingClientRect();
+    const bg=getComputedStyle(current).backgroundColor;
+    if(bg===getComputedStyle(key.querySelector('button:not([aria-current])')).backgroundColor||
+       bg===getComputedStyle(current.querySelector('b')).color)return false;
+    if(![...key.querySelectorAll('b')].every(el=>{
+      const style=getComputedStyle(el);
+      return parseFloat(style.fontSize)>=20&&Number(style.fontWeight)>=650&&el.scrollWidth<=el.parentElement.clientWidth;
+    }))return false;
     return active.bottom<=key.getBoundingClientRect().bottom+1;
   }));
   await read('#mock-answers [data-to="24"]').tap();await check(24);

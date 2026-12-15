@@ -2,7 +2,7 @@ import {watchOfflineFiles} from './offline-files.js';
 import {practiceEditions} from './practice-paper.js';
 import {nextPractice} from './practice-learning.js';
 import {policySubject,saveSourceReview} from './source-review.js';
-import {icon,startAppearance,useAppearance,appearance} from './interface.js';
+import {icon,startAppearance,useAppearance,appearancePicker} from './interface.js';
 import {bindPress,enterView,pendingView,retireMotion,departTab,dragView,releaseView,switchTab,stopTab} from './motion.js';
 import {bindTabSwipe} from './tab-swipe.js';
 import {recentViews,recentGroups,clearRecent} from './reader-memory.js';
@@ -259,9 +259,8 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const lastRead=recent.length?'<div class="recent-heading"><h2>최근 열람한 PDF</h2><button id="clear-recent" aria-label="열람 기록 지우기">기록 지우기</button></div>'+recentList(docs,recent):'';
  const papers='<div class="home-lower home-papers"><section id="home-queue" hidden></section>'+recentOutput+'</div>';
  const history=lastRead||latest?'<div class="home-lower">'+[lastRead,latest].filter(Boolean).map(group=>'<div>'+group+'</div>').join('')+'</div>':'';
- app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+homeOverview(log)+'<div class="home-shelf"><h2>과목별 서재</h2><div class="subject-shelf">'+
-   subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+
-   '</div></div>'+homeActions()+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
+ app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+
+   homeOverview(log,subjects)+homeActions()+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
  const latestView=recent[0];
  const refreshHome=()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈');
  const outputHost=$('.home-output',app);
@@ -576,8 +575,7 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
    '<div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl>'+groups;
  const study=app.querySelector('#settings-study'),data=app.querySelector('#settings-data');
  study.innerHTML='<section class="settings-group"><h2 id="profile-settings">'+icon('settings',17)+'화면 및 학습</h2>'+
-   '<label class="appearance-setting">화면 모드<select id="appearance">'+
-   '<option value="system">시스템 설정</option><option value="light">라이트</option><option value="dark">다크</option></select></label>'+
+   appearancePicker()+
    '<details class="box" data-settings-panel="target"><summary>목표 시험 D-day</summary>'+targetFields(s.targetExam)+'</details></section>'+
    '<section class="settings-group settings-books"><h2>'+icon('book',17)+'교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+
    s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary></details>').join('')+'</section>';
@@ -599,8 +597,7 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
    panel.addEventListener('yu-unfold',populate,{once:true});
    panel.addEventListener('toggle',()=>{if(panel.open)populate()});
  }
- const select=study.querySelector('#appearance');
- select.value=appearance();select.onchange=()=>useAppearance(select.value);
+ study.querySelector('#appearance').onchange=e=>useAppearance(e.target.value);
  bindTargetFields(app.querySelector('[data-settings-panel="target"]'),async target=>{await change(v=>{v.targetExam=target});await show('설정');const panel=app.querySelector('[data-settings-panel="target"]');if(panel)panel.open=true});
  on('seed',async()=>{const [f]=await pick('.json');if(!f)return;const seed=JSON.parse(await f.text());themes(seed);await change(v=>{const books=[...v.books];for(const b of seed.books){const i=books.findIndex(x=>x.id===b.id);if(i<0)books.push(b);else books[i]=b}const rows=themes({schemaVersion:1,books});for(const q of v.questions)if([q.theme,...q.secondary].filter(Boolean).some(id=>!rows.some(t=>t.id===id&&t.enabled&&t.subject===v.documents.find(d=>d.id===q.doc)?.subject)))throw Error('기존 오답 테마 연결을 유지해야 합니다.');v.books=books});await show();notice('목차를 가져왔습니다.')});
  on('custom',()=>{modal('<h2>개인 테마 추가</h2><label>과목<select id="cs">'+options(subjects)+'</select></label><label>테마명<input id="ct"></label>'+action('csave','추가'),{protectEdits:true});on('csave',async()=>{const title=$('#ct').value.trim(),sub=$('#cs').value;if(!title)return;await change(v=>{let b=v.books.find(x=>x.id==='custom-'+sub);if(!b){b={id:'custom-'+sub,title:'개인 목차',subject:sub,themes:[]};v.books.push(b)}b.themes.push({id:uid(),title,number:String(b.themes.length+1)})});$('#modal').close();await show()})});
