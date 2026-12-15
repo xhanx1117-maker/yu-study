@@ -1,6 +1,13 @@
 // Binary analysis runs on a bounded preview. Results are normalized source-page
 // coordinates; the preview's pixel dimensions never determine the printed size.
-export const regionVersion=2;
+export const regionVersion=3;
+
+// Numbered paragraphs inside an example (e.g. an official letter) are
+// indented. Keep the normal one-digit/two-digit offset at the column edge.
+export function columnNumbers(candidates){
+  const anchor=Math.min(...candidates.map(l=>l.x));
+  return candidates.filter(l=>l.x<=anchor+(/^\s*문/u.test(l.str) ? .045 : .014));
+}
 const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
 export function examPixels({data,width,height}){
   const ink=new Uint8Array(width*height);
@@ -15,7 +22,7 @@ function longest(ink,start,stride,length){
   for(let n=0;n<length;n++,start+=stride){run=ink[start]?run+1:0;if(run>best)best=run}
   return best;
 }
-export function pageFrame(image,two,firstMarker=1,headerEnd=0,footerStart=1){
+export function pageFrame(image,two,firstMarker=1,headerEnd=0,footerStart=1,lines=[]){
   const {ink,width:w,height:h}=image;
   let top=0,bottom=h,left=0,right=w;
   for(let y=0;y<h;y++){
@@ -26,13 +33,22 @@ export function pageFrame(image,two,firstMarker=1,headerEnd=0,footerStart=1){
   }
   top=Math.max(top,Math.floor(headerEnd*h));
   bottom=Math.min(bottom,Math.ceil(footerStart*h));
+  // A tall passage border can span most of the column. A page frame
+  // must sit outside the question numbers and other body text.
+  let firstX=w*.07,lastX=w*.93;
+  for(const line of lines){
+    if(line.base*h<top||line.base*h>=bottom)continue;
+    firstX=Math.min(firstX,line.x*w);
+    lastX=Math.max(lastX,line.right*w);
+  }
   let best=0,divider=-1,edge=-1;
   for(let x=0;x<w;x++){
     if(x>w*.07&&x<w*.38 || x>w*.62&&x<w*.93)continue;
     const run=longest(ink,top*w+x,w,bottom-top);
     if(run<(bottom-top)*.52)continue;
-    if(x<w*.07)left=x+1;
-    else if(x>w*.93)right=Math.min(right,x);
+    if(x<firstX)left=x+1;
+    else if(x>lastX)right=Math.min(right,x);
+    else if(x<w*.07||x>w*.93)continue;
     else if(two && (run>best || run===best&&Math.abs(x-w/2)<Math.abs(divider-w/2))){best=run;divider=x}
   }
   if(two){

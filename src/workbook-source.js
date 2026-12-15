@@ -196,6 +196,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     const {question:q,doc}=row,t=themeFor(row), seq=i+1;
     if(!q.regions?.length)throw Error(doc.title+' '+q.number+'번의 영역을 지정하거나 미지정 문항 제외를 선택하세요.');
     const exam=position(seq);
+    const subject=exam?.subject||(filters.subjectPages?doc.subject:undefined);
     const labels=exam?[{role:'exam',text:exam.label}]:filters.blindMock?[{role:'exam',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
     if(passages?.has(i))labels.push({role:'exam',text:passages.get(i)});
     if(options.sections&&(t?.id||'none')!==lastTheme){
@@ -203,13 +204,14 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     }
     if(options.mode==='original'){
       for(const n of new Set(q.regions.map(r=>r.page))){
-        const key=JSON.stringify([doc.hash,n,row.wrongSession||row.printOccurrence||'']);
+        const key=JSON.stringify([doc.hash,n,row.wrongSession||row.printOccurrence||'',subject]);
         if(originalPages.has(key)){originalPages.get(key).labels.push(...labels);continue}
-        const item={id:key,labels:[...labels],parts:[register(doc,{page:n,...fullPage},{wholePage:true})],full:true};
+        const item={id:key,subject,labels:[...labels],parts:[register(doc,{page:n,...fullPage},{wholePage:true})],full:true};
         items.push(item);originalPages.set(key,item);
       }
     }else{
       const parts=[];
+      let firstBody=true;
       const isPassage=r=>knownShared.has(regionId(doc.hash,r));
       for(const r of [...q.regions.filter(isPassage),...q.regions.filter(r=>!isPassage(r))]){
         if(isPassage(r)){
@@ -218,9 +220,16 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
           shared.add(key);
         }
         const trim=q.reviewed===false;
-        for(const area of trim&&!isPassage(r)?withoutPassages(r,passagesByDoc.get(doc.id)||[]):[r])parts.push(register(doc,area,{trim,measured:trim&&q.regionVersion===regionVersion}));
+        for(const area of trim&&!isPassage(r)?withoutPassages(r,passagesByDoc.get(doc.id)||[]):[r]){
+          const part=register(doc,area,{trim,measured:trim&&q.regionVersion===regionVersion});
+          if(firstBody&&!isPassage(r)){
+            firstBody=false;
+            if(options.serial&&!doc.scanned)part.renumber={from:q.number,to:exam?.number||seq};
+          }
+          parts.push(part);
+        }
       }
-      items.push({id:row.printOccurrence||q.id,labels,parts,...(exam?.number===1?{newPage:true}:{})});
+      items.push({id:row.printOccurrence||q.id,subject,labels,parts,...(exam?.number===1?{newPage:true}:{})});
     }
     if(options.answers&&q.solution&&(q.solution.text||q.solution.doc)){
       const label=[doc.title,'원문 '+q.number+'번',options.serial?'문항 '+seq:''].filter(Boolean).join(' · ');

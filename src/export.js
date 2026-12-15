@@ -3,7 +3,7 @@ import {openPdf} from './pdf.js';
 import {renderArea} from './workbook-source.js';
 import {vectorCrops} from './vector-client.js';
 import {loadPrintFont,printFont} from './print-font.js';
-import {labelLineHeight} from './workbook-layout.js';
+import {labelLineHeight,pageLabel} from './workbook-layout.js';
 
 let library;
 export async function loadLibrary(){
@@ -52,6 +52,27 @@ function boundsFor(view,x,y,w,h){
   return [Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))];
 }
 
+// When the number and stem share one PDF text object, remove just the ink
+// inside the verified glyph bounds on the disposable 300 dpi crop. A rule,
+// background or touching letter on the perimeter vetoes the replacement.
+function clearMarker(canvas,box,[left,bottom,right,top]){
+  const sx=canvas.width/(right-left),sy=canvas.height/(top-bottom);
+  const x=Math.floor((box.l-left)*sx)-2,y=Math.floor((top-box.t)*sy)-2;
+  const w=Math.ceil((box.r-left)*sx)+2-x,h=Math.ceil((top-box.b)*sy)+2-y;
+  if(x<0||y<0||x+w>canvas.width||y+h>canvas.height)return false;
+  const ctx=canvas.getContext('2d'),data=ctx.getImageData(x,y,w,h).data;
+  let ink=0;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const k=(j*w+i)*4;
+    if(Math.min(data[k],data[k+1],data[k+2])>221)continue;
+    if(!i||!j||i===w-1||j===h-1)return false;
+    ink++;
+  }
+  if(ink<6||ink>w*h*.65)return false;
+  ctx.fillStyle='white';ctx.fillRect(x,y,w,h);
+  return true;
+}
+
 // Separate cropped forms from a CJK exam often embed the same large font program.
 // Reuse byte-identical font streams, then keep only the objects reachable from the trailer.
 async function compactResources(output,lib,signal){
@@ -94,6 +115,8 @@ async function compactResources(output,lib,signal){
 export async function writeWorkbook(prepared, title, signal, progress,readFile=key=>get('files',key)){
   const {plan,options}=prepared,lib=await loadLibrary(),output=await lib.PDFDocument.create();
   const vector=vectorCrops(signal),plain=await output.embedFont(lib.StandardFonts.Helvetica);
+  const captions=[],replaced=new Set();
+  let digits;
   output.setTitle(title);output.setCreator('Yu: study');output.setProducer('Yu: study');
   if(prepared.references)output.setSubject(prepared.references);
   await loadPrintFont('Yu: study  ·  '+title);
@@ -109,12 +132,15 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
       const line=(x1,y1,x2,y2)=>paper.drawLine({start:{x:x1,y:plan.height-y1},end:{x:x2,y:plan.height-y2},thickness:.45,color:lib.rgb(.55,.55,.55)});
       line(plan.margin,plan.top-6,plan.width-plan.margin,plan.top-6);
       for(const r of sheet.dividers)line(plan.width/2,r.start,plan.width/2,r.end);
-      const footer=(i+1)+' / '+plan.pages.length;
+      const footer=sheet.footerText||pageLabel(i+1,plan.pages.length);
       const footerWidth=plain.widthOfTextAtSize(footer,plan.footer.size);
       paper.drawText(footer,{x:(plan.width-footerWidth)/2,y:plan.height-plan.footer.baseline,size:plan.footer.size,font:plain,color:lib.rgb(.2,.2,.2)});
       for(const item of sheet.placements){
         signal.throwIfAborted();
         if(item.kind==='label'){
+          if(options.serial&&item.role==='source'&&/^문항 \d+(?: · |$)/u.test(item.text)){
+            captions.push({paper,item});continue;
+          }
           await labelImage(output,paper,item.text,item.x,item.y,item.size,item.width,plan.height,item.role==='section'||item.role==='exam',labelCanvas);continue;
         }
         const p=item.part;
@@ -127,14 +153,17 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
         const original=await source.getPage(p.region.page),view=original.getViewport({scale:1});
         const left=p.x+item.sourceX,top=p.y+item.sourceY,w=item.sourceW,h=item.sourceH;
         const [l,b,r,t]=boundsFor(view,left,top,w,h);
-        let vectorPage;
+        let vectorPage,marker;
         if(p.wholePage){
           originalPdf ||= await lib.PDFDocument.load(await blob.arrayBuffer(),{updateMetadata:false});
           vectorPage=originalPdf.getPage(p.region.page-1);
           // PDF page embedding omits annotations. Paint them with the page when present.
           if((await original.getAnnotations({intent:'display'})).length)vectorPage=null;
         }else{
-          const bytes=await vector.clip(key,blob,p.region.page,[l,b,r,t]);
+          const prefix=p.renumber&&!item.sourceX&&!item.sourceY&&!view.rotation&&original.userUnit===1;
+          const result=await vector.clip(key,blob,p.region.page,[l,b,r,t],prefix?p.renumber.from:undefined);
+          const bytes=result?.bytes;
+          marker=result?.marker;
           if(bytes){
             const clipped=await lib.PDFDocument.load(bytes,{updateMetadata:false});
             const candidate=clipped.getPage(0),resources=candidate.node.Resources();
@@ -171,19 +200,37 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
           const region={x:left/view.width,y:top/view.height,w:w/view.width,h:h/view.height};
           const canvas=await renderArea(original,region,300/72*Math.max(1,item.scale),signal);
           try{
+            if(marker&&!clearMarker(canvas,marker,[l,b,r,t]))marker=null;
             const image=await output.embedPng(await png(canvas));await image.embed();
             paper.drawImage(image,{x:item.x,y,width:item.w,height:item.h});
           }finally{canvas.width=canvas.height=1}
           formats.raster++;
         }
+        if(marker){
+          digits??=await output.embedFont(lib.StandardFonts.HelveticaBold);
+          const text=p.renumber.to+'.',width=digits.widthOfTextAtSize(text,1);
+          const size=Math.min(marker.size,(marker.limit-l)/width,(t-marker.base)/.73);
+          const x=Math.min(marker.l,marker.limit-size*width);
+          paper.drawText(text,{x:item.x+(x-l)*item.scale,y:y+(marker.base-b)*item.scale,
+            size:size*item.scale,font:digits,color:lib.rgb(.1,.1,.1)});
+          replaced.add(item.item);
+        }
         original.cleanup();
         await new Promise(resolve=>setTimeout(resolve,0));
       }
+    }
+    const separateNumbers=[];
+    for(const {paper,item} of captions){
+      signal.throwIfAborted();
+      const inline=replaced.has(item.item);
+      const text=inline?item.text.replace(/^문항 \d+(?: · |$)/u,''):item.text;
+      if(!inline&&options.mode!=='original')separateNumbers.push(Number(item.text.match(/\d+/)[0]));
+      if(text)await labelImage(output,paper,text,item.x,item.y,item.size,item.width,plan.height,!inline,labelCanvas);
     }
     signal.throwIfAborted();progress('파일 마무리',1,1);
     await compactResources(output,lib,signal);
     const bytes=await output.save({objectsPerTick:20});
     signal.throwIfAborted();
-    return {file:new File([bytes],'Yu-study_오답문제집_'+new Date().toISOString().slice(0,10)+'.pdf',{type:'application/pdf'}),formats};
+    return {file:new File([bytes],'Yu-study_오답문제집_'+new Date().toISOString().slice(0,10)+'.pdf',{type:'application/pdf'}),formats,separateNumbers};
   }finally{vector.close();await source?.destroy()}
 }

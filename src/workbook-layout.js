@@ -3,6 +3,7 @@ export const MM = 72 / 25.4;
 export const A4 = {width:210*MM,height:297*MM};
 export const sheetSize=orientation=>orientation==='landscape'?{width:A4.height,height:A4.width}:A4;
 export const labelLineHeight=size=>size+4;
+export const pageLabel=(number,total)=>number+' / '+total;
 const captionBodyGap=5;
 export const layouts = {auto:'원본 기반 자동',two:'시험지형 2단',one:'시험지형 1단',original:'원본 페이지',individual:'문항별 개별 페이지'};
 export const defaults = {mode:'two',orientation:'portrait',scale:100,margin:5,gap:3,divider:true,balance:false,source:true,number:true,serial:false,
@@ -77,9 +78,9 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
   const sheet=sheetSize(options.orientation),footer={baseline:sheet.height-margin,size:8};
   const top=margin+22,bottom=footer.baseline-footer.size-8,full=sheet.width-2*margin,colWidth=(full-gutter)/2;
   const requested=options.scale/100, pages=[];
-  let page, band, ends, column;
+  let page, band, ends, column, subject;
   function newPage(){
-    page={placements:[],dividers:[],notes:[]};pages.push(page);band=top;ends=[top,top];column=0;
+    page={placements:[],dividers:[],notes:[],subject};pages.push(page);band=top;ends=[top,top];column=0;
   }
   function nextSlot(wide){if(!wide&&column===0){column=1}else newPage()}
   function position(wide){return wide?Math.max(...ends):ends[column]}
@@ -115,7 +116,8 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
     return lines;
   }
   for(const item of items){
-    if(!page || ((options.mode==='individual'||options.mode==='original'||item.newPage)&&page.placements.length))newPage();
+    subject=item.subject;
+    if(!page || subject!==page.subject || ((options.mode==='individual'||options.mode==='original'||item.newPage)&&page.placements.length))newPage();
     // Scale the source sheet to the target paper first. A B4 half-column is
     // consequently still a half-column on A4. View zoom and raster DPI never enter here.
     const paperScale=p=>p.pageWidth && p.pageHeight
@@ -183,9 +185,15 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
     advance(wide,gap);
   }
   if(options.balance&&options.mode==='two')balanceLastColumns(pages,top,bottom,margin,margin+colWidth+gutter,gap+2);
-  for(const sheet of pages){
+  const printed=pages.filter(p=>p.placements.length),bySubject=new Map();
+  for(const sheet of printed){
     const rule=sheet.dividers.at(-1),last=sheet.placements.at(-1);
     if(rule && last && rule.end>=last.y-.01 && !last.wide)rule.end=bottom;
+    if(!bySubject.has(sheet.subject))bySubject.set(sheet.subject,[]);
+    bySubject.get(sheet.subject).push(sheet);
   }
-  return {pages:pages.filter(p=>p.placements.length),margin,top,bottom,gutter,footer,width:sheet.width,height:sheet.height};
+  // Count physical pages only after continuation pages and empty bands settle.
+  // Untagged workbooks keep one continuous sequence, as do any appendices.
+  for(const group of bySubject.values())group.forEach((p,i)=>{p.footerText=pageLabel(i+1,group.length)});
+  return {pages:printed,margin,top,bottom,gutter,footer,width:sheet.width,height:sheet.height};
 }

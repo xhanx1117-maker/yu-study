@@ -1,5 +1,6 @@
 import {openPdf,textContent} from './pdf.js';
 import {loadLibrary} from './export.js';
+import {A4,MM,pageLabel} from './workbook-layout.js';
 
 // A regular worksheet may use crops and a completely different layout. Only
 // complete papers, in their original order, have the declared header box.
@@ -13,6 +14,17 @@ export function roundPapers(sheet,docs){
     papers.push(doc);
   }
   return papers;
+}
+
+async function printStrip(page,canvas,scale,x,y,signal){
+  signal?.throwIfAborted();
+  const ctx=canvas.getContext('2d');
+  const job=page.render({canvasContext:ctx,viewport:page.getViewport({scale}),intent:'print',
+    transform:[1,0,0,1,-x*scale,-y*scale]});
+  const abort=()=>job.cancel();
+  signal?.addEventListener('abort',abort,{once:true});
+  try{await job.promise}finally{signal?.removeEventListener('abort',abort)}
+  return ctx;
 }
 
 // Coordinates are in points, measured from the top of the authored A4 form.
@@ -34,14 +46,8 @@ async function label(pdf,number,doc,signal){
       if(x>490&&x<529)round+=str;
     }
     if(!title.replace(/\s/g,'').includes('동형모의고사')||round.replace(/\s/g,'')!=='제'+doc.practicePaper.round+'회')return;
-    signal?.throwIfAborted();
     strip.width=510*scale;strip.height=12*scale;
-    const ctx=strip.getContext('2d');
-    const job=page.render({canvasContext:ctx,viewport:page.getViewport({scale}),intent:'print',
-      transform:[1,0,0,1,-17*scale,-15.5*scale]});
-    const abort=()=>job.cancel();
-    signal?.addEventListener('abort',abort,{once:true});
-    try{await job.promise}finally{signal?.removeEventListener('abort',abort)}
+    const ctx=await printStrip(page,strip,scale,17,15.5,signal);
     const pixels=ctx.getImageData(0,0,35*scale,strip.height).data;
     if(pixels.some(v=>v<248))return;
     badge.width=32*scale;badge.height=strip.height;
@@ -52,20 +58,64 @@ async function label(pdf,number,doc,signal){
   }finally{page.cleanup();strip.width=strip.height=badge.width=badge.height=1}
 }
 
+// Check the actual print pixels, including paths and embedded images. Some
+// two-column originals run their divider just into the footer. Only shorten
+// an uninterrupted center hairline with no other ink in the destination.
+async function footerSpace(pdf,number,signal){
+  const page=await pdf.getPage(number),canvas=document.createElement('canvas'),scale=4;
+  try{
+    const vp=page.getViewport({scale:1});
+    if(vp.rotation||page.userUnit!==1||Math.abs(vp.width-A4.width)>2||Math.abs(vp.height-A4.height)>2)return;
+    // Reprints with a custom margin can carry a centered counter higher
+    // than the default footer band. Do not add a second one lower down.
+    const {items}=await textContent(page);
+    if(items.some(t=>{
+      if(!t.transform||!/\d+\s*\/\s*\d+\s*$/u.test(t.str))return false;
+      const [x,y]=vp.convertToViewportPoint(t.transform[4],t.transform[5]);
+      return y>=vp.height-25*MM&&Math.abs(x+t.width/2-vp.width/2)<25;
+    }))return;
+    const width=canvas.width=60*scale,height=canvas.height=36*scale;
+    const ctx=await printStrip(page,canvas,scale,vp.width/2-30,vp.height-36,signal);
+    const data=ctx.getImageData(0,0,width,height).data;
+    let connected=true,trim=false;
+    for(let row=0;row<height;row++){
+      let ink=false;
+      for(let col=0;col<width;col++){
+        const offset=(row*width+col)*4;
+        if(data[offset]>=248&&data[offset+1]>=248&&data[offset+2]>=248)continue;
+        if(Math.abs(col+.5-width/2)>scale){
+          if(row>=12*scale)return;
+          continue;
+        }
+        ink=true;
+      }
+      if(!ink)connected=false;
+      if(row>=12*scale&&ink){
+        if(!connected)return;
+        trim=true;
+      }
+    }
+    const [x,y]=vp.convertToPdfPoint(vp.width/2,vp.height);
+    return {x,y,trim};
+  }finally{page.cleanup();canvas.width=canvas.height=1}
+}
+
 // Always return a temporary export. Never replace a source blob, change a
 // worksheet identity, or rasterize the text and vector artwork of the exam.
 export async function roundPrintCopy(file,papers,signal){
-  if(!papers.some(d=>d.practiceLessons?.header==='round-in-left-box'))return file;
+  if(!papers.length)return file;
   const pdf=await openPdf(file,undefined,signal);
-  const labels=[];
+  const labels=[],footers=[];
   try{
     let first=1;
     for(const doc of papers){
       const {pages}=doc.practicePaper;
       if(first+pages-1>pdf.numPages)return file;
-      if(doc.practiceLessons?.header==='round-in-left-box'){
-        for(let n=0;n<pages;n++){
-          signal?.throwIfAborted();
+      for(let n=0;n<pages;n++){
+        signal?.throwIfAborted();
+        const space=await footerSpace(pdf,first+n,signal);
+        if(space)footers.push({...space,index:first+n-1,text:pageLabel(n+1,pages)});
+        if(doc.practiceLessons?.header==='round-in-left-box'){
           const badge=await label(pdf,first+n,doc,signal);
           if(badge)labels.push({index:first+n-1,badge});
         }
@@ -73,8 +123,17 @@ export async function roundPrintCopy(file,papers,signal){
       first+=pages;
     }
   }finally{await pdf.destroy()}
-  if(!labels.length)return file;
-  const {PDFDocument}=await loadLibrary(),copy=await PDFDocument.load(await file.arrayBuffer(),{updateMetadata:false});
+  if(!labels.length&&!footers.length)return file;
+  const {PDFDocument,StandardFonts,rgb}=await loadLibrary(),copy=await PDFDocument.load(await file.arrayBuffer(),{updateMetadata:false});
+  if(footers.length){
+    const font=await copy.embedFont(StandardFonts.Helvetica),size=8;
+    for(const {index,text,x,y,trim} of footers){
+      signal?.throwIfAborted();
+      const page=copy.getPage(index);
+      if(trim)page.drawRectangle({x:x-1,y,width:2,height:24,color:rgb(1,1,1)});
+      page.drawText(text,{x:x-font.widthOfTextAtSize(text,size)/2,y:y+5*MM,size,font,color:rgb(.2,.2,.2)});
+    }
+  }
   const images=new Map();
   for(const {index,badge} of labels){
     signal?.throwIfAborted();

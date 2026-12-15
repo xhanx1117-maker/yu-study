@@ -4,7 +4,7 @@ import {logOutput} from './output-log.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
 
 export async function printOriginal(doc,blob,signal,worksheet,originalSession){
-  if(doc.practiceLessons?.header){
+  if(doc.practicePaper){
     const {roundPrintCopy}=await import('./round-header.js');
     blob=await roundPrintCopy(blob,[doc],signal);
     if(signal?.aborted)return;

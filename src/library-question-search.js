@@ -1,5 +1,8 @@
 import {searchKey} from './search.js';
 import {cropProblem,regionRecord} from './region-records.js';
+import {readingBookletRows} from './reading-booklet.js';
+import {questionSignature} from './library-question-duplicates.js';
+export {splitLocalChoices} from './library-question-duplicates.js';
 
 const noRows=[];
 const batchSize=6;
@@ -7,6 +10,7 @@ const textOf=record=>typeof record==='string'?record:record?.text||'';
 
 export async function searchLibraryQuestions(documents,archive,resources,query,{active,loadBook,loadRegions,files,regionKeys,scope,selected=[]}){
   const needle=searchKey(query.trim()),hits=new Map(),byId=new Map(),unindexed=new Map(),byDoc=new Map();
+  const firstByText=new Map();
   const selectedKeys=new Set(selected.map(ref=>ref.key)),selectedOwners=new Set(selected.map(ref=>ref.owner));
   for(const q of archive.questions||[]){
     if(!byDoc.has(q.doc))byDoc.set(q.doc,new Map());
@@ -47,7 +51,7 @@ export async function searchLibraryQuestions(documents,archive,resources,query,{
   }
   function collect({owner,p,sourceId,inScope,local,official}){
     if(!official){unindexed.set(owner.id,1);official=noRows}
-    const bank=new Map(official.map(q=>[q.number,q]));
+    const bank=new Map(readingBookletRows(official).map(q=>[q.number,q]));
     const numbers=new Set(bank.keys());
     for(const {d,known} of local){
       for(const n of known.keys())numbers.add(n);
@@ -84,6 +88,15 @@ export async function searchLibraryQuestions(documents,archive,resources,query,{
       const hit={key,owner:sourceId,doc:best.doc,detailDoc:officialText?owner:texts.get(text)||owner,paper:p,number:n,parts:officialText?q.parts:null,
         text,visual:!!q?.visual||/\[\[IMG:|[\uE000-\uF8FF]|(?:그림|도표|공통\s*지문|다음\s*표)/u.test(text)||best.doc.scanned,
         ready,crop,cropHash:localCrop?best.doc.hash:p?.pdfHash,localFile:best.original,officialCrop,titleDoc:owner};
+      // Never infer equality from a partial local fallback or a damaged item.
+      if((officialText||!q&&texts.size===1)&&!q?.warnings?.length){
+        const signature=questionSignature(hit,crop||best.record);
+        if(signature){
+          const first=firstByText.get(signature);
+          if(first)hit.sameAs=first;
+          else firstByText.set(signature,key);
+        }
+      }
       byId.set(key,hit);
       if(inScope&&match)found.push(hit);
     }
@@ -91,10 +104,4 @@ export async function searchLibraryQuestions(documents,archive,resources,query,{
     if(unknown)unindexed.set(owner.id,unknown);
     if(found.length)hits.set(owner.id,found);
   }
-}
-
-export function splitLocalChoices(text){
-  const marks=[...text.matchAll(/[①②③④⑤]/g)];
-  if(marks.length<2||marks.some((m,i)=>m[0]!=='①②③④⑤'[i]))return {body:text,choices:[]};
-  return {body:text.slice(0,marks[0].index),choices:marks.map((m,i)=>text.slice(m.index+1,marks[i+1]?.index).trim())};
 }

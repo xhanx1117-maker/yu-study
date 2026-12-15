@@ -9,7 +9,7 @@ export function vectorCrops(signal){
   function send(data,transfer=[]){
     return new Promise((resolve,reject)=>{pending={resolve,reject};worker.postMessage(data,transfer)});
   }
-  return {close,async clip(hash,blob,page,bounds){
+  return {close,async clip(hash,blob,page,bounds,number){
     signal.throwIfAborted();
     if(disabled)return null;
     try{
@@ -23,7 +23,7 @@ export function vectorCrops(signal){
         const base=new URL('vendor/',document.baseURI);
         await send({type:'open',key:hash,bytes,module:new URL('pdfium.js',base).href,wasm:new URL('pdfium.wasm',base).href},[bytes]);key=hash;
       }
-      return (await send({type:'crop',page,bounds})).bytes;
+      return await send({type:'crop',page,bounds,number});
     }catch(error){
       signal.throwIfAborted();
       disabled=true;close();return null;

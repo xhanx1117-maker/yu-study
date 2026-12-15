@@ -104,3 +104,34 @@ test('a continuation, an oversized item and mixed-width pages are never rebalanc
     [block('a',420,90),block('b',220,35),block('c',220,35)]
   ])assert.deepEqual(planWorkbook(items,{balance:true}),planWorkbook(items,{}));
 });
+
+test('per-subject footers include continuation pages and never mix subjects or cover content',()=>{
+  const exam=(subject,id,height)=>({...block(id,225,height),subject});
+  const items=[exam('국어','k',1850),exam('영어','e',100),exam('행정법','l',150),exam('행정학','a',170)];
+  for(const orientation of ['portrait','landscape']){
+    for(const mode of ['one','two','auto','individual']){
+      const plan=planWorkbook(items,{orientation,mode,balance:true});
+      const count=plan.pages.length-3;
+      assert.ok(count>=2);
+      assert.deepEqual(plan.pages.map(p=>p.footerText),[
+        ...Array.from({length:count},(_,i)=>(i+1)+' / '+count),'1 / 1','1 / 1','1 / 1'
+      ]);
+      for(const page of plan.pages){
+        assert.ok(page.placements.every(p=>items.find(row=>row.id===p.item).subject===page.subject));
+        assert.ok(page.placements.every(p=>p.y+p.h<=plan.footer.baseline-plan.footer.size-7.99));
+      }
+      const long=crops(plan).filter(p=>p.item==='k');
+      assert.equal(long[0].sourceY,0);
+      assert.equal(long.at(-1).sourceY+long.at(-1).sourceH,1850);
+    }
+  }
+});
+
+test('page counts follow subject identities without changing worksheet order',()=>{
+  const items=['행정학','행정법','행정학'].map((subject,i)=>({...block(String(i)),subject}));
+  const plan=planWorkbook(items,{mode:'original'});
+  assert.deepEqual(plan.pages.map(page=>page.footerText),['1 / 2','1 / 1','2 / 2']);
+  assert.deepEqual(crops(plan).map(p=>p.item),['0','1','2']);
+  const plain=planWorkbook(items.map(({subject,...item})=>item),{mode:'individual'});
+  assert.deepEqual(plain.pages.map(page=>page.footerText),['1 / 3','2 / 3','3 / 3']);
+});

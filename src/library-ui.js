@@ -6,6 +6,7 @@ import {coverage} from './material-ui.js';
 import {subjects} from './model.js';
 import {gradeOf,bookletLabel} from './exam-identity.js';
 import {searchLibraryQuestions} from './library-question-search.js';
+import {representativeQuestions} from './library-question-duplicates.js';
 import {searchView} from './library-search-view.js';
 import {paperCard,cardDetails,paperCardStatus,linkedCardGroup} from './library-card.js';
 import {paperDisplayTitle,examSuggestions,libraryExamCategory,libraryPsatLabel,isCourtExam} from './library-labels.js';
@@ -131,9 +132,9 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     '<div class="search-print-dock" hidden><button id="print-search-selection" class="primary"></button><small data-print-progress role="status"></small></div></div></div>';
   const at=id=>app.querySelector('#'+id),results=at('library-results'),pages=at('library-pages'),tools=at('library-batch');
   let current=[],page=f.page,editing=false,selected=new Set(),drawId=0,expandCopies=false,copyCount=0;
-  let questionHits=null,request=0,searchPending=false,searchError='',missingText=0;
+  let questionHits=null,displayHits=null,request=0,searchPending=false,searchError='',missingText=0;
   const questions=searchView({controls:at('question-search-tools'),dock:app.querySelector('.search-print-dock'),results,pages,count:at('library-result-count'),filters:f,open,
-    detail:(doc,n)=>showResource(doc,'notes',open,n),redraw:()=>paint(),pageTo:value=>{page=value;paint()}});
+    detail:(doc,n)=>showResource(doc,'notes',open,n),redraw:(reset=false)=>draw(reset),pageTo:value=>{page=value;paint()}});
   let searchKeys;
   const matchesScope=({d,year,grade,category,psat,exam})=>yearMatches(f.year,year,f.files||f.trash)&&
     (!f.category||f.category===category)&&(!f.exam||f.exam===exam)&&(!f.grade||f.grade===grade)&&
@@ -141,7 +142,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   async function findQuestions(reset){
     const token=++request;
     const active=()=>results.isConnected&&token===request;
-    searchPending=!!f.question&&!f.trash&&!f.files;searchError='';questionHits=null;questions.hide();
+    searchPending=!!f.question&&!f.trash&&!f.files;searchError='';questionHits=displayHits=null;questions.hide();
     if(!searchPending){draw(reset);return}
     tabs();
     if(reset)page=0;
@@ -263,15 +264,15 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     for(const id of owners)completed+=rounds.get(id)||0;
     const card=paperCard(d,groupFor(d.id),f.trash,resources,counts,label,{grade,category,completed});
     if(selectable)return '<div class="library-pick"><input type="checkbox" aria-label="'+esc(d.title)+' 선택" data-select="'+esc(d.id)+'" '+(selected.has(d.id)?'checked':'')+'>'+card+'</div>';
-    if(!questionHits)return card;
+    if(!displayHits)return card;
     const owner=(d.resourceOwner||d).id;
-    const hits=questionHits.hits.get(owner).map(({number:n})=>'<button data-hit-doc="'+esc(owner)+'" data-hit-number="'+n+'">'+n+'번</button>').join('');
+    const hits=displayHits.hits.get(owner).map(({number:n})=>'<button data-hit-doc="'+esc(owner)+'" data-hit-number="'+n+'">'+n+'번</button>').join('');
     return '<div>'+card+'<div class="row lib-question-hits" aria-label="일치한 문항">'+hits+'</div></div>';
   }
   function paint(){
     let searchLabel='';
-    if(questionHits&&!editing&&!searchError){
-      const display=questions.render(questionHits,current,page,value=>{page=f.page=value},missingText);searchLabel=display.prefix;
+    if(displayHits){
+      const display=questions.render(displayHits,current,page,value=>{page=f.page=value},missingText);searchLabel=display.prefix;
       at('clear-quick-library').hidden=false;
       if(!display.papers){drawId++;editBar();trashBar();return}
     }else questions.hide();
@@ -329,6 +330,11 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
       if(!editing||!expandCopies)current=shown;
     }
     if(f.category==='국가직'&&!f.files&&!f.trash)current.sort((a,b)=>nationalGradeRank(a.grade)-nationalGradeRank(b.grade));
+    displayHits=null;
+    if(questionHits&&!editing&&!searchError){
+      displayHits=representativeQuestions(questionHits,current,f.questionSelected);
+      if(displayHits.duplicates)current=current.filter(row=>displayHits.hits.has(row.d.id));
+    }
     if(reset)page=0;selected.clear();paint();
   }
   const search=bindSearch(at('query'),value=>{if(!f.query&&value)checkpoint();f.query=value;draw()});
@@ -393,7 +399,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   results.onclick=guard(async e=>{
     const b=e.target.closest('button'),card=e.target.closest('[data-card]');
     if(b?.dataset.searchDetail||b?.dataset.searchOriginal||b?.dataset.searchCrop)return questions.click(b);
-    if(b?.dataset.hitDoc){const n=Number(b.dataset.hitNumber),hit=questionHits?.hits.get(b.dataset.hitDoc)?.find(h=>h.number===n);if(hit)return showResource(hit.detailDoc,'notes',open,n)}
+    if(b?.dataset.hitDoc){const n=Number(b.dataset.hitNumber),hit=displayHits?.hits.get(b.dataset.hitDoc)?.find(h=>h.number===n);if(hit)return showResource(hit.detailDoc,'notes',open,n)}
     if(!card||e.target.closest('input,a'))return;
     const id=card.dataset.card,d=byId.get(id),g=groupFor(id);
     function openLinked(target,owner=g?.paper?.id){

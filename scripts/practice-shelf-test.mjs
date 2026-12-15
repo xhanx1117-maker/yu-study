@@ -30,9 +30,26 @@ try{
       .filter(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+2).map(n=>[n.className,n.clientWidth,n.scrollWidth]));
     assert.deepEqual(overflow,[],name+' has horizontal overflow');
   }
-  const exported=async selector=>{
+  const checkFooters=async (subjects,bytes)=>{
+    const footers=await page.evaluate(async values=>{
+      const {openPdf,textContent}=await import('/proof-src/pdf.js');
+      const pdf=await openPdf(values?new Uint8Array(values):window.sharedFile),result=[];
+      try{
+        for(let i=1;i<=pdf.numPages;i++){
+          const p=await pdf.getPage(i),width=p.getViewport({scale:1}).width;
+          const items=(await textContent(p)).items.filter(t=>t.str.trim()&&t.transform[5]<30);
+          result.push(items.map(t=>[t.str,Math.abs(t.transform[4]+t.width/2-width/2)<.5]));
+          p.cleanup();
+        }
+        return result;
+      }finally{await pdf.destroy()}
+    },bytes?[...bytes]:null);
+    assert.deepEqual(footers,Array.from({length:subjects*5},(_,i)=>[[(i%5+1)+' / 5',true]]));
+  };
+  const exported=async (selector,subjects)=>{
     const done=page.waitForEvent('download');await click(selector);
-    const pdf=await PDFDocument.load(await readFile(await (await done).path()));
+    const bytes=await readFile(await (await done).path()),pdf=await PDFDocument.load(bytes);
+    if(subjects)await checkFooters(subjects,bytes);
     assert.ok(pdf.getPages().every(p=>Math.abs(p.getWidth()-595)<2&&Math.abs(p.getHeight()-842)<2));
     return pdf;
   };
@@ -73,7 +90,7 @@ try{
   assert.equal((await current()).worksheets?.length||0,0);
   phase='batch and answer key';
   await click('[data-batch-build]');await el('[data-batch-grade="1"]').waitFor();
-  const batch=await exported('[data-batch-print]');
+  const batch=await exported('[data-batch-print]',3);
   assert.equal(batch.getPageCount(),15);
   const labels=batch.getSubject().split('\n');
   assert.equal(labels.length,75);
@@ -102,6 +119,8 @@ try{
   const saved=await current(),sheet=saved.worksheets.find(w=>w.refs.length===50);validate(saved);
   assert.deepEqual(sheet.attempts[0].wrong,[1]);assert.deepEqual(sheet.attempts[0].uncertain,[26]);
   assert.equal(sheet.refs[0].doc,original.documents[0].id);assert.equal(sheet.refs[25].doc,original.documents[1].id);
+  await exported('#sheet-pdf',2);
+  assert.deepEqual((await current()).worksheets,saved.worksheets);
   await capture('graded');
   phase='filtered review';
   await click('[data-sheet-review]');await see('.review-problem h3','국어 1번');await see('.review-solution','예시 해설 0-1');
@@ -218,6 +237,7 @@ try{
     window.shareChecks=[];
     Object.defineProperty(navigator,'canShare',{configurable:true,value:({files})=>files.length===1&&files[0].type==='application/pdf'});
     Object.defineProperty(navigator,'share',{configurable:true,value:async({files:[file]})=>{
+      window.sharedFile=file;
       window.shareChecks.push([file.name,file.size,await file.slice(0,5).text()]);
       if(window.shareChecks.length===1)throw new DOMException('cancelled','AbortError');
     }});
@@ -242,7 +262,11 @@ try{
   },beforeShare);
   const calls=await page.evaluate(()=>window.shareChecks);
   assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);
-  assert.equal(calls[0][1],Buffer.from(data.papers[2].pdf,'base64').length);
+  await checkFooters(1);
+  assert.equal(await page.evaluate(async key=>{
+    const {get,hash}=await import('/proof-src/db.js');
+    return hash(await get('files',key));
+  },data.papers[2].pdfHash),data.papers[2].pdfHash);
   assert.equal(calls[0][2],'%PDF-');assert.match(calls[0][0],/제2회.*국어.*pdf$/);
   assert.deepEqual((await current()).worksheets,restored.worksheets);
   assert.deepEqual(errors,[]);

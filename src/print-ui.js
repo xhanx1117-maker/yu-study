@@ -16,7 +16,7 @@ import {wrongPeriods as periodChoices,wrongDateRange,datedNotebookRows,workbookR
 import {studyDay} from './study-events.js';
 import {lifetime} from './practice-dialog.js';
 
-const toggles={divider:'중앙 구분선',balance:'마지막 쪽 두 단 높이 맞추기',source:'원본 시험 출처',number:'원래 문항 번호',serial:'연속 번호',theme:'교재 테마',bookPage:'교재 페이지',
+const toggles={divider:'중앙 구분선',balance:'마지막 쪽 두 단 높이 맞추기',source:'원본 시험 출처',number:'출처에 원문 번호 표시',serial:'출력 순서로 번호 매기기',theme:'교재 테마',bookPage:'교재 페이지',
   sections:'테마별로 묶고 제목 표시',count:'누적 오답 횟수',memo:'개인 메모',answers:'연결된 정답·해설을 부록에 포함'};
 function select(id,values,current){
   return '<select id="'+id+'">'+Object.entries(values).map(([key,name])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+name+'</option>').join('')+'</select>';
@@ -35,7 +35,8 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   const originals=originalPapers(rows,numbering),allOriginal=originals.length>0&&originals.length*25===rows.length;
   const fixed=blindMock||Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
   const hiddenHints=blindMock?{theme:false,bookPage:false,memo:false,count:false,source:false,number:false}:{};
-  if(fixed)Object.assign(opts,{mode:'two',orientation:'portrait',order:'current',divider:true,number:true,source:true,memo:false,serial:true,sections:false,answers:false});
+  if(archive.printSettings?.settingsVersion!==3)Object.assign(opts,{serial:true,number:false});
+  if(fixed)Object.assign(opts,{mode:'two',orientation:'portrait',order:'current',divider:true,number:false,source:true,memo:false,serial:true,sections:false,answers:false});
   const tags=new Map((archive.bankTags||[]).map(t=>[t.id,t]));
   const crops=new Map(rows.map(row=>{
     const record=regionRecord(row.doc,row.question);
@@ -177,7 +178,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     if(!$('#print-layout',section).hidden&&fields.some(k=>!$('#print-'+k).reportValidity()||!$('#print-'+k).value))return;
     if(missing.length&&(fixed||!$('#skip-missing').checked)){$('#print-status').textContent=fixed?'확정한 문항을 모두 출력하려면 원본 영역을 먼저 지정하세요.':'미지정 문항을 제외하거나 원본에서 영역을 지정하세요.';return}
     if(!targets.length){$('#print-status').textContent='출력 가능한 문항 영역이 없습니다.';return}
-    const selected={settingsVersion:2,mode:$('#print-mode').value,orientation:$('#print-orientation').value,order:$('#print-order').value};
+    const selected={settingsVersion:3,mode:$('#print-mode').value,orientation:$('#print-orientation').value,order:$('#print-order').value};
     for(const key of fields)selected[key]=Number($('#print-'+key).value);
     section.querySelectorAll('[data-option]').forEach(el=>{selected[el.dataset.option]=el.checked});
     if(fixed)Object.assign(selected,{order:'current',serial:true,sections:false,answers:false},hiddenHints);
@@ -189,7 +190,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         options:selected,signal,progress,readFile,title,size:batchSize}):
         await prepareWorkbook(archive,targets,config,selected,signal,progress,readFile);
       if(fixed&&(book.questionOrder.length!==rows.length||book.questionOrder.some((r,i)=>r.doc!==rows[i].doc.id||r.number!==rows[i].question.number)))throw Error('확정한 문항 순서와 조판 결과가 일치하지 않습니다.');
-      let {file}=book.file?book:await writeWorkbook(book,title,signal,progress,readFile);signal.throwIfAborted();
+      let {file,separateNumbers}=book.file?book:await writeWorkbook(book,title,signal,progress,readFile);signal.throwIfAborted();
       if(fixed&&!batchSize)file=new File([file],title.replace(/[\\/:*?"<>|]/g,'_')+'.pdf',{type:'application/pdf'});
       let sheetIds;
       if(origin){
@@ -204,6 +205,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       proof=await openPdf(file);if(signal.aborted){discard();return}
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result',section).innerHTML='<div class="row proof-output"><button id="pdfshare" class="primary">공유</button><button id="pdfsave">PDF 파일 저장</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>'+
+        (separateNumbers?.length?'<p class="sub">'+(separateNumbers.length>5?separateNumbers.length+'개 문항':separateNumbers.join('·')+'번')+'은 원본을 유지했어요. 문제 위의 굵은 번호로 채점하세요.</p>':'')+
         '<p id="pdf-print-status" class="sub" role="status"></p><div class="proof-store"></div>'+
         '<div class="row proof-companions"></div>'+
         '<div class="proof-paging"><button id="proof-prev">이전 쪽</button><span id="proof-page" aria-live="polite"></span><button id="proof-next">다음 쪽</button></div>'+

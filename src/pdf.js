@@ -1,7 +1,7 @@
 import {passagePrefix} from './passage-range.js';
 import {questionSampler} from './question-sketch.js';
 import {explanationMarkers} from './exam-catalog.js';
-import {examPixels,pageFrame,beforeLine,tightBand,regionVersion,repeatedPageEdges} from './exam-regions.js';
+import {examPixels,pageFrame,beforeLine,tightBand,columnNumbers,regionVersion,repeatedPageEdges} from './exam-regions.js';
 const base=new URL('vendor/',document.baseURI);
 let engine;
 async function pdfEngine(){
@@ -152,13 +152,12 @@ export async function detect(pdf,count,{signal,progress=()=>{}}={}){
       const wideText=info.lines.some(l=>l.y>.1&&l.bottom<.93&&l.x<.34&&l.right>.69);
       const two=info.candidates.some(right)&&(twoInBook||info.candidates.some(left)) || twoInBook&&!wideText;
       const first=Math.min(1,...info.candidates.filter(l=>l.n>previous).map(l=>l.y));
-      const frame=pageFrame(bitmap,two,first,Math.min(edge[index][0],first),edge[index][1]);
+      const frame=pageFrame(bitmap,two,first,Math.min(edge[index][0],first),edge[index][1],info.lines);
       const padding=Math.ceil(4.5*scale);
       for(const [col,lane] of frame.lanes.entries()){
         const inLane=l=>l.x*bitmap.width>=lane[0]-2 && l.x*bitmap.width<lane[1];
         const candidates=info.candidates.filter(l=>inLane(l)&&(col?right(l):left(l)));
-        const anchor=Math.min(...candidates.map(l=>l.x));
-        const entries=candidates.filter(l=>l.x<=anchor+.045).map(l=>({...l,kind:'number'}));
+        const entries=columnNumbers(candidates).map(l=>({...l,kind:'number'}));
         for(const line of info.lines.filter(inLane)){
           const m=passagePrefix.exec(line.str);
           if(m && +m[1]>previous && +m[2]>=+m[1] && +m[2]<=count)entries.push({...line,kind:'passage',from:+m[1],to:+m[2]});

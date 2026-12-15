@@ -17,6 +17,13 @@ test('a page frame is excluded while a case box and last line below 96.5% surviv
   assert.ok(beforeLine(image,frame,1,{y:40/height,h:6/height,base:45/height})<40);
   assert.equal(tightBand(image,frame,1,100,300,1),null);
 });
+test('long passage rules inside the page cannot crop off question numbers or choices',()=>{
+  const width=400,height=600,ink=new Uint8Array(width*height);
+  for(let y=0;y<height;y++)for(const x of [3,21,199,379,396])ink[y*width+x]=1;
+  const text=[{x:.023,right:.045,base:.08},{x:.6,right:.96,base:.7}];
+  const frame=pageFrame({ink,width,height},true,.07,0,1,text);
+  assert.deepEqual(frame.lanes,[[4,199],[200,396]]);
+});
 test('region proposals preserve study data, confirmed legacy crops and concurrent edits',()=>{
   const old=[{page:1,x:.1,y:.1,w:.3,h:.2}],q={id:'q',number:1,doc:'d',regions:old,reviewed:false,memo:'memo',theme:'theme'};
   const d={id:'d',hash:'hash',detected:{}},s={documents:[d],questions:[q],reviews:[{q:'q'}],events:[{q:'q'}]};
