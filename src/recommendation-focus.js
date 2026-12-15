@@ -6,11 +6,13 @@ import {compact,gradeOf} from './exam-identity.js';
 
 // Share a read-only analysis only during one visit to the recommendations page.
 export function recommendationData(s,index){
-  const data=diagnosisIndex(s,notebookIndex(s),index);
+  const notebook=notebookIndex(s),data=diagnosisIndex(s,notebook,index);
   return (subject,now,range)=>{
-    if(range)return data.select(subject,...range).plan;
     const day=studyDay(now);
-    return data.select(subject,...rangeFor('90일',day),rangeFor('30일',day)[0]).plan;
+    const result=range?data.select(subject,...range):
+      data.select(subject,...rangeFor('90일',day),rangeFor('30일',day)[0]);
+    let records;
+    return {...result.plan,themeMap:notebook.themeMap,observations:()=>records??=data.observations(subject,result.to)};
   };
 }
 
@@ -83,6 +85,7 @@ export function examPriority(target,now){
     const basic=(preferred||category==='서울시')&&scope.grade==='9급';
     if(!basic&&(!expanded||!['국가직','지방직','서울시','군무원','국회','소방'].includes(category)))return null;
     const i=goals.findIndex(({name})=>compact(name).includes(category)&&(!gradeOf(name)||scope.grade===gradeOf(name)));
-    return {basic,goal:goals[i]?.name||'',target:ordered[i],bonus:(basic&&preferred?4:0)+(i===0?6:i>0?3:0)};
+    return {basic,category,goal:goals[i]?.name||'',goalDay:goals[i]?.day||'',target:ordered[i],
+      bonus:(basic&&preferred?4:0)+(i===0?6:i>0?3:0)};
   };
 }

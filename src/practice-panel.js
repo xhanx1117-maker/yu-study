@@ -40,14 +40,3 @@ export function reviewPanel(result,topic,task){
     (topic.rows.length?'<button data-practice-print>오답 '+count(topic.rows.length)+' 출력</button>':'')+
     '</div>'+basis;
 }
-
-export function paperEvidence(item){
-  if(!item.links.length)return '';
-  return '<details class="practice-details"><summary>관련 문항 번호와 추천 근거</summary>'+
-    '<ul>'+item.links.map(link=>'<li><b>'+link.number+'번</b><span'+(link.urgent?' class="urgent-topic"':'')+'>'+esc(link.label)+'</span>'+
-      '<small>'+(link.urgent?'집중 보완 · ':'')+esc(link.kind)+(link.pending?' · 복습 대상 '+count(link.pending):'')+'</small></li>').join('')+'</ul>'+
-    (item.priorityTotal?'<p>집중 보완은 반복해서 틀렸거나 다시 풀 문제가 두 개 이상인 주제입니다. 주 테마나 세부 개념이 직접 일치할 때만 주제별로 한 번씩 셉니다. 같은 조건이면 최근 기출에 가점을 줍니다.</p>':'')+
-    (item.links.some(t=>t.kind==='발문 단서')?'<p>발문 단서는 문제에 나온 공통 표현을 바탕으로 찾은 후보입니다.</p>':'')+
-    (item.previouslySeen?'<p>이미 풀었거나 중복된 '+count(item.previouslySeen)+'은 관련 문항 수에서 제외했습니다. 원본 PDF는 그대로 출력됩니다.</p>':'')+
-    '</details>';
-}

@@ -599,10 +599,7 @@
 }
 
 @media screen {
-  .paper-facts{display:flex;gap:.35rem 1rem;flex-wrap:wrap;align-items:center;margin:.65rem 0 .3rem;font-size:var(--type-control);color:var(--muted)}
-  .paper-facts b{font-size:var(--type-body);font-weight:var(--weight-heading);color:light-dark(#006554,#66ebc1);font-variant-numeric:tabular-nums}
-  .practice-panel .fit-notes{border-top:0}
-  .fit-notes p,.paper-compare small{color:var(--muted);font-size:var(--type-control);line-height:1.55}
+  .paper-compare small{color:var(--muted);font-size:var(--type-control);line-height:1.55}
   .paper-compare{background:var(--surface);border:1px solid var(--edge);border-radius:var(--radius-panel);padding:.68rem var(--space-panel);margin-top:.7rem}
   .paper-compare :is(div,button){display:grid;grid-template-columns:minmax(0,1fr) 5rem 5rem 3rem;align-items:center;gap:.36rem;font-size:var(--type-control);color:var(--muted);text-align:center;padding:.3rem 0}
   .paper-compare button{width:100%;min-height:48px;white-space:normal;line-height:1.45;color:var(--ink);border:0;border-top:1px solid var(--rule);border-radius:0;background:none;font-variant-numeric:tabular-nums}

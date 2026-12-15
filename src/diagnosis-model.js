@@ -246,7 +246,12 @@ export function diagnosisIndex(s,notebook,resources){
     cache.set(cacheKey,result);if(cache.size>12)cache.delete(cache.keys().next().value);
     return result;
   }
-  return {select};
+  // Reuse the same normalized, chronological attempts for the recommendation
+  // screen. Earlier attempts are needed to distinguish a first try from a retry.
+  function observations(subject,to){
+    return events.slice(0,lower(events,to,true)).filter(e=>e.subject===subject);
+  }
+  return {select,observations};
 }
 
 export function rankedGroups(result,mode){

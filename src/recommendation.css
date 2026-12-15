@@ -1,15 +1,46 @@
 @media screen {
-  .practice-panel .review-themes{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .7rem;margin-top:.65rem}
-  .review-themes>div{display:flex;align-items:baseline;gap:.12rem .85rem;flex-wrap:wrap;min-width:0;flex:1 1 17rem}
-  .review-themes small,.practice-panel .law-reminder,.unmet-priority{font-size:var(--type-control);color:var(--muted);line-height:1.55}
-  .practice-panel .review-themes strong,.practice-panel .urgent-topic{color:light-dark(#984400,#ff9f43);font-weight:var(--weight-heading);word-break:keep-all;overflow-wrap:anywhere}
+  .practice-panel .law-reminder,.unmet-priority{font-size:var(--type-control);color:var(--muted);line-height:1.55}
+  .practice-panel .urgent-topic{color:light-dark(#984400,#ff9f43);font-weight:var(--weight-heading);word-break:keep-all;overflow-wrap:anywhere}
   .practice-panel p.law-reminder{font-size:var(--type-control);margin:.55rem 0;padding-inline-start:.7rem;border-left:2px solid var(--edge)}
   .paper-compare [data-jump] small{margin-top:.1rem;line-height:1.5;font-size:var(--type-meta)}
   .paper-compare [data-jump]:is(:hover,:focus-visible){background:var(--soft)}
-  .practice-panel .paper-facts span{white-space:nowrap}
-  .practice-panel .paper-facts b{font-variant-numeric:tabular-nums}
-  @media (max-width:530px){
-    .practice-panel .review-themes>div{flex-basis:100%}
-    .practice-panel .paper-facts{column-gap:.75rem}
+  .practice-panel.next-card {container-type:inline-size;overflow-wrap:anywhere}
+  .practice-panel.next-card h3{margin:.36rem 0 .14rem;line-height:1.45;font-size:clamp(1.06rem,1rem + .5vw,1.32rem);letter-spacing:-.025em}
+  .next-card .next-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:.55rem 0;
+    padding:.75rem 0;border-block:1px solid var(--rule);margin:.8rem 0;color:var(--muted);font-size:var(--type-control)}
+  .next-counts>div{display:flex;align-items:baseline;gap:.25rem .45rem;flex-wrap:wrap;line-height:1.45}
+  .next-counts>div+div{border-inline-start:1px solid var(--rule);padding-inline-start:clamp(.45rem,2cqi,1.25rem)}
+  .next-counts dd{margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .next-counts b{color:var(--ink);font-size:1.125rem;margin-right:.15rem;font-weight:var(--weight-heading)}
+  .next-counts>div:first-child b{color:var(--accent)}
+  .next-card .next-teaser{min-width:0;flex:1;text-align:end;color:var(--accent);margin-inline:.8rem .5rem;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  .next-card .practice-actions{margin:.85rem 0}
+  .next-card .practice-details li{grid-template-columns:2.65rem minmax(0,1fr) minmax(0,auto)}
+  .next-card p,.next-tools p{word-break:keep-all;overflow-wrap:anywhere}
+  .next-tools{display:flex;flex-wrap:wrap;gap:0 1.25rem;align-items:flex-start}
+  .next-tools details{font-size:var(--type-control);min-width:0;max-width:100%;margin:0;color:var(--muted)}
+  .next-tools details[open]{flex-basis:100%;padding-bottom:.5rem}
+  .next-tools summary{min-height:44px;display:flex;align-items:center;gap:.6rem}
+  .next-tools p,.next-progress{margin:.2rem 0 .5rem;line-height:1.6;font-size:var(--type-control);color:var(--muted)}
+  .next-reserve .row{margin:.3rem 0 .5rem}
+  .next-reserve [data-reserved]{color:var(--accent)}
+  .next-card .practice-meta{line-height:1.55}
+  .next-card summary{min-height:44px}
+  .next-tools button{min-height:44px;white-space:normal;font-size:var(--type-control)}
+  .next-progress:empty{display:none}
+  @container (max-width:36rem){
+    .next-card .next-counts{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .next-counts>div:nth-child(odd){border:0;padding:0}
+    .next-card .practice-details li{grid-template-columns:2.6rem minmax(0,1fr)}
+    .next-card .practice-details li small{grid-column:2}
+    .next-card .practice-actions button{flex:1 1 auto;white-space:normal}
+  }
+  @container (max-width:21rem){
+    .next-counts>div{flex-direction:column;gap:.1rem}
+    .next-card .next-teaser{display:none}
+  }
+  @media(prefers-reduced-motion:no-preference){
+    .next-card{animation:next-in var(--time-choice) var(--ease-settle)}
+    @keyframes next-in{from{opacity:.45;transform:translateY(4px)}to{opacity:1;transform:none}}
   }
 }

@@ -4,7 +4,7 @@ import {materialKind} from './materials.js';
 import {resourceIndex} from './study-resources.js';
 import {restoreStudy,verifyStudyRows,revisionKey} from './study-store.js';
 import {mergeEvidence} from './link-evidence.js';
-import {get,change,hash,digestBytes,transaction,exclusive,entries} from './db.js';
+import {get,change,hash,digestBytes,transaction,exclusive,entries,clearRecommendationHistory} from './db.js';
 import {validate,initial} from './model.js';
 import {attemptKey,reconcilePurged} from './notebook-model.js';
 import {openZip,makeZip} from './archive-zip.js';
@@ -282,6 +282,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         const remap=new Map(incoming.documents.map(d=>[d.id,d.id]));
         const next=merge?mergeRecords(current,incoming,choices,remap,proofs):reconcilePurged(incoming,current.purgedAttempts);
         if(!merge){
+          clearRecommendationHistory(meta);
           meta.delete('drive:sync-state');
           const keep=new Set(keys);meta.delete('library:recent');for(const d of current.documents)meta.delete('reader:'+d.id);
           for(const key of archiveHashes(current))if(!keep.has(key))files.delete(key);
