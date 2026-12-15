@@ -106,7 +106,7 @@ async function sheetPreview(round,archive){
   panel.querySelector('[data-prev]').onclick=guard(async()=>{page--;await draw()});
   panel.querySelector('[data-next]').onclick=guard(async()=>{page++;await draw()});
   panel.querySelector('[data-print]').onclick=guard(async()=>{
-    return printOriginal({title:round.title,count:round.count},blob,null,{subjects:round.subjects,refs:round.sheet.refs});
+    return printOriginal({title:round.title,count:round.count},blob,null,{id:round.sheet.id,subjects:round.subjects,refs:round.sheet.refs});
   });
   await draw();
 }

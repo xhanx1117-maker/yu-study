@@ -1,6 +1,6 @@
 import {sheetPosition} from './session-format.js';
 import {isCourtExam} from './library-labels.js';
-import {recentOutputs} from './output-log.js';
+import {outputBlocked,recentOutputs} from './output-log.js';
 
 // Filter the Home shortcuts only. Hidden records must remain in history,
 // grading, backups and the library's hidden-items view.
@@ -20,8 +20,8 @@ export function homeSources(s,views=[],clearedThrough=''){
   // Another valid copy can share the catalogue ID with a trashed PDF.
   for(const id of visiblePapers)blocked.delete(id);
   const allowedViews=(views||[]).filter(v=>!blocked.has(v.id)&&!blocked.has(v.anchor));
-  const outputs=recentOutputs((s.outputLog||[]).filter(e=>
-    !e.questions?.some(q=>blocked.has(q.replace(/(?:#|-Q)\d+$/u,'')))),clearedThrough);
+  const sheetById=new Map((s.worksheets||[]).map(w=>[w.id,w]));
+  const outputs=recentOutputs((s.outputLog||[]).filter(e=>!outputBlocked(e,blocked,sheetById)),clearedThrough);
   return {docs,views:allowedViews,outputs};
 }
 

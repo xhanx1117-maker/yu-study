@@ -39,7 +39,9 @@ export function spaceStats(s){
 }
 const pageSize=48,titleOrder=new Intl.Collator('ko',{numeric:true});
 const nationalGradeRank=grade=>grade==='9급'?0:grade==='7급'?1:2;
-const studyYear=year=>/^20\d{2}$/.test(year)&&Number(year)>=2015&&Number(year)<=2026;
+// Fixed positions let a finger find the same year even as the archive grows.
+const studyYears=Array.from({length:13},(_,i)=>String(2015+i));
+const studyYear=year=>studyYears.includes(year);
 const olderYear=year=>/^(?:19|20)\d{2}$/.test(year)&&Number(year)<2015;
 function yearLabel(value){
   if(value==='archive')return '2014년 이하 전체';
@@ -107,8 +109,10 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
   if(f.grade&&!grades.has(f.grade))f.grade='';
   const examOptions=()=>options(['전체 시험',...choices(examChoices(),f.exam)],f.exam);
   const availableYears=choices(years,'',true);
-  const yearButtons=['',...availableYears.filter(studyYear)].map(year=>{
-    return '<button data-lib-year="'+esc(year)+'" aria-label="'+esc(year?year+'년':'전체 연도')+'" aria-pressed="'+(year===f.year)+'"><span data-prefix="'+esc(year.slice(0,2))+'">'+esc(year?year.slice(2):'전체')+'</span></button>';
+  const railYears=rows.length||studyYear(f.year)?['',...studyYears]:[''];
+  const yearButtons=railYears.map(year=>{
+    const empty=year&&!years.has(year)?' data-year-empty aria-description="등록된 자료 없음"':'';
+    return '<button type="button" data-lib-year="'+year+'" aria-label="'+(year?year+'년':'전체 연도')+'" aria-pressed="'+(year===f.year)+'"'+empty+'><span>'+(year?year.slice(2):'전체')+'</span></button>';
   }).join('');
   const otherYears=availableYears.filter(y=>y&&!studyYear(y));
   const archiveValues=[...(otherYears.some(olderYear)?['archive']:[]),...otherYears,...(years.has('')?['undated']:[])];

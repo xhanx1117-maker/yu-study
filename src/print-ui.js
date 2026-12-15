@@ -191,9 +191,11 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       if(fixed&&(book.questionOrder.length!==rows.length||book.questionOrder.some((r,i)=>r.doc!==rows[i].doc.id||r.number!==rows[i].question.number)))throw Error('확정한 문항 순서와 조판 결과가 일치하지 않습니다.');
       let {file}=book.file?book:await writeWorkbook(book,title,signal,progress,readFile);signal.throwIfAborted();
       if(fixed&&!batchSize)file=new File([file],title.replace(/[\\/:*?"<>|]/g,'_')+'.pdf',{type:'application/pdf'});
+      let sheetIds;
       if(origin){
         const {storeWorksheet}=await import('./worksheet-ui.js'),{get,state}=await import('./db.js');
         const kept=await storeWorksheet(title,file,book.questionOrder,origin);
+        sheetIds=[kept];
         const saved=(await state()).worksheets.find(w=>w.id===kept);
         file=new File([await get('files',saved.hash)],file.name,{type:'application/pdf'});onStored?.(saved);signal.throwIfAborted();
       }
@@ -215,6 +217,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
           .then(ids=>{if(daily&&!daily.signal.aborted)daily.onStored?.(ids[0]);if(numbering||keepOnOutput)onStored?.(ids[0]);return ids})
           .catch(error=>{keeping=null;throw error});
         const stored=await keeping;
+        sheetIds=stored;
         const button=$('#proof-keep',section);
         if(button&&readyFile===file){
           if(directGrading){
@@ -237,7 +240,8 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         if(!saveSettings)return;
         const {resourcesFor}=await import('./resource-store.js'),r=await resourcesFor(archive),docs=new Map(archive.documents.map(d=>[d.id,d]));
         const ids=book.questionOrder.flatMap(q=>{const p=r.paperFor(docs.get(q.doc));return [q.doc+'#'+q.number,...(p?[p.id+'-Q'+q.number]:[])]});
-        await logOutput('문제지',book.questionOrder.length,book.questionOrder.map(q=>docs.get(q.doc)?.subject),ids,{method,title:file.name.replace(/\.pdf$/i,'')});
+        const label=batchSize?title+' · '+book.rounds.length+'회분':title;
+        await logOutput('문제지',book.questionOrder.length,book.questionOrder.map(q=>docs.get(q.doc)?.subject),ids,{method,title:label,sheetIds});
       };
       $('#pdfpreview').href=url;
       const actions=bindPdfPrint(file,$('#pdfshare'),$('#pdf-print-status'),log);
@@ -275,7 +279,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
               }finally{grade.disabled=false}
             });
           }
-          const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder,numbering,batchSize},new Map(archive.documents.map(d=>[d.id,d])),type)};
+          const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder,numbering,batchSize,sheetIds},new Map(archive.documents.map(d=>[d.id,d])),type)};
           on('proof-key',()=>extra('정답표'));on('proof-notes',()=>extra('문항별 해설'));
         }
         if(origin){$('#proof-keep',section).disabled=true;$('#proof-keep',section).textContent='보관됨 · 출력 번호로 채점'}

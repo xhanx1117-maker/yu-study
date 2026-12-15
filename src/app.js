@@ -28,6 +28,7 @@ import {changeDocumentSubject,notebookIndex} from './notebook-model.js';
 import {mountQueue} from './home-queue.js';
 import {mountDaily} from './daily-ui.js';
 import {homeSources} from './home-recent.js';
+import {mountOutputs} from './home-outputs.js';
 import {studyDay} from './study-events.js';
 import {queryStudy} from './study-query.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
@@ -251,16 +252,33 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  if(turn!==revision)return;
  const recent=recentGroups(docs,views).slice(0,5);
  const recentWrong=recentHomeWrong(s,docs);
- const outputList='<ul class="recent-outputs">'+output.map(e=>'<li><strong>'+esc(e.title||[...(e.subjects||[]),e.type].filter(Boolean).join(' · '))+'</strong><small>'+esc(e.method==='print-request'?'인쇄 요청':'PDF 생성·내보내기')+' · '+esc(studyDay(e.at))+'</small></li>').join('')+'</ul>';
- const recentOutput=output.length?'<div class="recent-heading"><h2>최근 인쇄·생성</h2>'+action('clear-output-recent','인쇄·생성 기록 지우기')+'</div>'+outputList:'';
+ let entries=output;
+ const recentOutput='<section class="home-output" hidden><div class="recent-heading"><h2>최근 인쇄·생성 PDF</h2>'+
+   '<button id="clear-output-recent" aria-label="인쇄·생성 기록 지우기">기록 지우기</button></div><ul class="recent-outputs"></ul></section>';
  const latest=recentMistakes(recentWrong);
- const lastRead=recent.length?'<div class="recent-heading"><h2>최근 열람한 PDF</h2>'+action('clear-recent','열람 기록 지우기')+'</div>'+recentList(docs,recent):'';
+ const lastRead=recent.length?'<div class="recent-heading"><h2>최근 열람한 PDF</h2><button id="clear-recent" aria-label="열람 기록 지우기">기록 지우기</button></div>'+recentList(docs,recent):'';
+ const papers='<div class="home-lower home-papers"><section id="home-queue" hidden></section>'+recentOutput+'</div>';
  const history=lastRead||latest?'<div class="home-lower">'+[lastRead,latest].filter(Boolean).map(group=>'<div>'+group+'</div>').join('')+'</div>':'';
  app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+homeOverview(log)+'<div class="home-shelf"><h2>과목별 서재</h2><div class="subject-shelf">'+
    subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+
-   '</div></div>'+homeActions()+'<section id="home-queue" hidden></section>'+(docs.length?history:firstSteps())+recentOutput+action('home-daily-log','오늘 오답 복사·내보내기');
+   '</div></div>'+homeActions()+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
  const latestView=recent[0];
  const refreshHome=()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈');
+ const outputHost=$('.home-output',app);
+ function renderOutputs(archive,visible,list){
+   entries=list;
+   outputHost.hidden=!list.length;
+   mountOutputs($('.recent-outputs',outputHost),archive,visible,list,{
+     open:openReader,refresh:refreshHome,active:()=>turn===revision
+   });
+ }
+ renderOutputs(s,docs,output);
+ const updateOutputs=guard(async()=>{
+   const next=await state();
+   if(turn!==revision)return;
+   const visible=homeSources(next,[],clearedThrough);
+   renderOutputs(next,visible.docs,visible.outputs);
+ });
  const editions=practiceEditions(s),upcoming=nextPractice(editions);
  if(upcoming.length){
    const practiceButton=document.createElement('button');
@@ -297,10 +315,11 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    }
  });
  const stopClock=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}),refreshDay);
- cleanup=()=>{stopClock();daily.stop()};
+ window.addEventListener('yu-output-saved',updateOutputs);
+ cleanup=()=>{stopClock();daily.stop();window.removeEventListener('yu-output-saved',updateOutputs)};
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
  $('#home-search').onsubmit=guard(e=>{e.preventDefault();return enterLibrary('',$('#home-query').value.trim())});
- on('clear-output-recent',async()=>{await putMeta('home:outputs-cleared-through',output[0].at);await show('홈')});
+ on('clear-output-recent',async()=>{if(entries.length){await putMeta('home:outputs-cleared-through',entries[0].at);await show('홈')}});
  on('clear-recent',async()=>{await clearRecent();await show('홈')});
  app.querySelectorAll('[data-sub]').forEach(b=>b.onclick=guard(()=>enterLibrary(subjects[b.dataset.sub])));
  }else if(name==='다음 시험지 추천'){

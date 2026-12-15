@@ -127,7 +127,9 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   }
   const qmap=new Map(incoming.questions.map(q=>[q.id,map.get(q.doc)+'#'+q.number]));
   const remapQ=id=>{const i=id.lastIndexOf('#');return qmap.get(id)||(i>0&&map.has(id.slice(0,i))?map.get(id.slice(0,i))+id.slice(i):id)};
-  if(incoming.outputLog)existing.outputLog=mergeOutputs(existing.outputLog,incoming.outputLog.map(e=>e.questions?{...e,questions:e.questions.map(remapQ)}:e),choices);
+  if(incoming.outputLog)existing.outputLog=mergeOutputs(existing.outputLog,incoming.outputLog.map(e=>({
+    ...e,...(e.questions?{questions:e.questions.map(remapQ)}:{}),...(e.sourceKeys?{sourceKeys:e.sourceKeys.map(remapQ)}:{})
+  })),choices);
   mergeCollections(existing,incoming,map,choices);
   if(incoming.worksheets)existing.worksheets=mergeWorksheets(existing.worksheets||[],incoming.worksheets,map,choices);
   if(incoming.studyNotes){

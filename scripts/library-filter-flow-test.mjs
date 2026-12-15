@@ -51,7 +51,9 @@ try{
       local('old-year',{year:'2023',date:'2023-05-01',exam:'지방직'});local('other-exam',{exam:'지방직'});document('supplement',{type:'기타 자료'});
       local('archive-2014',{year:'2014',date:'2014-05-01'});
       local('archive-2012',{year:'2012',date:'2012-05-01'});
+      local('first-paper',{year:'2015',date:'2015-05-01'});
       local('later-paper',{year:'2027',date:'2027-05-01'});
+      local('outside-range',{year:'2028',date:'2028-05-01'});
       local('next-recruitment',{year:'2027',recruitmentYear:'2027',date:'2026-08-01',subject:'국어',exam:'경찰간부'});
       local('wrong-grade',{grade:'7급'});local('too-early',{date:'2026-03-31'});local('too-late',{date:'2026-06-01'});
       local('no-date',{date:''});local('wrong-subject',{subject:'국어'});local('wrong-theme',{},'other');
@@ -70,12 +72,21 @@ try{
   assert.equal(legacy.year,'2026');for(const key of ['status','extra','order','review','themeIds'])assert.ok(!(key in legacy));
   await nav(1);
   const rail=page.locator('.library-years');
+  await rail.waitFor();
+  const yearLabels=['전체',...Array.from({length:13},(_,i)=>String(15+i))];
+  assert.deepEqual(await rail.locator('[data-lib-year]').allTextContents(),yearLabels);
+  assert.deepEqual(await rail.locator('[data-lib-year]').evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label'))),
+    ['전체 연도',...yearLabels.slice(1).map(y=>'20'+y+'년')]);
+  assert.equal(await page.locator('[data-card]').first().getAttribute('data-card'),'later-paper');
   // Native touch sequence on Chromium. WebKit's automation supports a native
   // tap; use its mouse pointer for the captured drag through the same handlers.
   const session=engine===chromium?await context.newCDPSession(page):null;
-  for(const size of [{width:390,height:844},{width:820,height:1180}]){
+  for(const size of [{width:390,height:844},{width:820,height:1180},{width:1180,height:820}]){
     await page.setViewportSize(size);
     await rail.locator('[data-lib-year=""]').tap();
+    // Catch CSS that renders "20" before each two-digit label on tablets.
+    assert.equal(await rail.locator('[data-lib-year="2026"] span').evaluate(el=>getComputedStyle(el,'::before').content.includes('20')),false);
+    assert.ok(await rail.locator('.library-year-scroll').evaluate(el=>el.scrollHeight<=el.clientHeight+1));
     const center=async year=>{
       const b=await rail.locator('[data-lib-year="'+year+'"]').boundingBox();
       return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)};
@@ -125,7 +136,15 @@ try{
   await archive.selectOption('2012');
   assert.equal(await page.locator('[data-card]').count(),1);
   assert.equal(await rail.locator('[aria-pressed=true]').count(),0);
-  await archive.selectOption('2027');
+  assert.equal(await archive.locator('option[value="2027"]').count(),0);
+  await archive.selectOption('2028');
+  assert.deepEqual(await page.locator('[data-card]').evaluateAll(nodes=>nodes.map(n=>n.dataset.card)),['outside-range']);
+  await rail.locator('[data-lib-year="2015"]').tap();
+  assert.equal(await archive.inputValue(),'');
+  assert.deepEqual(await page.locator('[data-card]').evaluateAll(nodes=>nodes.map(n=>n.dataset.card)),['first-paper']);
+  await rail.locator('[data-lib-year="2016"]').tap();
+  assert.match(await page.locator('#library-result-count').innerText(),/2016년.*시험지 0개/);
+  await rail.locator('[data-lib-year="2027"]').tap();
   assert.deepEqual(await page.locator('[data-card]').evaluateAll(nodes=>nodes.map(n=>n.dataset.card)),['later-paper']);
   await rail.locator('[data-lib-year="2026"]').click();
   await page.locator('[data-card="next-recruitment"]').waitFor();
@@ -143,7 +162,7 @@ try{
   await page.locator('.library-filters>summary').click();
   assert.equal(await page.locator('#subject,#lib-from,#lib-until,#study-filter,#review-filter,#lib-extra,#lib-order,#lib-theme-panel').count(),0);
   assert.equal(await page.locator('.library-filters>summary').textContent(),'검색 조건');
-  assert.deepEqual(await page.locator('[data-lib-year]').allTextContents(),['전체','26','23']);
+  assert.deepEqual(await page.locator('[data-lib-year]').allTextContents(),yearLabels);
   await page.locator('[data-lib-year="2026"]').click();await page.locator('#lib-category').selectOption('국가직');await page.locator('#exam').selectOption('국가직');
   await page.locator('#lib-grade').selectOption('9급');
   await page.locator('#lib-question').fill('가상 조건');
@@ -242,8 +261,8 @@ try{
   assert.equal(await page.locator('#lib-category').evaluate(el=>el.selectedIndex),0);
   await page.locator('#list-next').click();
   const lastPage=await cards();
-  assert.equal(lastPage.at(-1),'old-year','newest exam year first');
-  assert.equal(lastPage.at(-2),'other-exam','same year ordered by exam before title');
+  assert.deepEqual(lastPage.slice(-2),['old-year','first-paper'],'newest exam year first');
+  assert.equal(lastPage.at(-3),'other-exam','same year ordered by exam before title');
   await page.locator('#lib-question').fill('외부 저장');
   await page.locator('#library-question-form button[type="submit"]').click();await count('시험지 1개 · 일치 문항 1개');
   assert.equal(await page.locator('.question-copy mark').textContent(),'외부 저장');
