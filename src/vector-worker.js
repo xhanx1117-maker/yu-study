@@ -31,9 +31,11 @@ function numberOnPage(page,bounds,number,ptr){
     if(count>30000)return;
     for(let i=0;i<count;i++){
       const code=api.FPDFText_GetUnicode(text,i);
-      if(!code||code>0x10ffff)continue;
-      const char=String.fromCodePoint(code);
-      if(!char.trim()||!api.FPDFText_GetCharBox(text,i,ptr,ptr+8,ptr+16,ptr+24))continue;
+      // Glyphs without a Unicode mapping can still be visible. Keep their
+      // geometry so a mixed object cannot be mistaken for a bare number.
+      const char=code>0&&code<=0x10ffff?String.fromCodePoint(code):'\uFFFD';
+      if(!char.trim())continue;
+      if(!api.FPDFText_GetCharBox(text,i,ptr,ptr+8,ptr+16,ptr+24))return;
       const [l,r,b,t]=new Float64Array(memory.HEAPU8.buffer,ptr,4);
       if(!api.FPDFText_GetCharOrigin(text,i,ptr,ptr+8))return;
       const base=new Float64Array(memory.HEAPU8.buffer,ptr,2)[1];
@@ -68,11 +70,19 @@ function clip(pageNo,[left,bottom,right,top],number,result){
       if(!api.FPDFPageObj_GetBounds(obj,ptr,ptr+4,ptr+8,ptr+12))return null;
       const vals=new Float32Array(memory.HEAPU8.buffer,ptr,4),[l,b,r,t]=vals;
       if(![l,b,r,t].every(Number.isFinite))return null;
-      if(mark?.objects.delete(obj)||r<=left||l>=right||t<=bottom||b>=top){
-        if(!api.FPDFPage_RemoveObject(page,obj))return null;
-        api.FPDFPageObj_Destroy(obj);
-      }else if((type===1||type===2)&&l>=left&&r<=right&&b>=bottom&&t<=top)kept++;
-      else return null;
+      // PDFium may omit characters from the text stream. Never remove a
+      // complete object if it extends beyond the measured marker glyphs.
+      if(mark?.objects.has(obj)){
+        const box=mark.box;
+        if(type!==1||l<box.l-1||b<box.b-1||r>box.r+1||t>box.t+1)return null;
+        mark.objects.delete(obj);
+      }else if(r>left&&l<right&&t>bottom&&b<top){
+        if((type!==1&&type!==2)||l<left||r>right||b<bottom||t>top)return null;
+        kept++;
+        continue;
+      }
+      if(!api.FPDFPage_RemoveObject(page,obj))return null;
+      api.FPDFPageObj_Destroy(obj);
     }
     if(mark?.objects.size||!kept || !api.FPDFPage_GenerateContent(page))return null;
     writer=api.PDFiumExt_OpenFileWriter();

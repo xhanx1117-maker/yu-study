@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,webkit} from 'playwright';
-import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
+import {PDFDocument,PDFName,StandardFonts,rgb} from 'pdf-lib';
 import {testServer} from './test-server.mjs';
 
 async function fixture(id,subject,height){
   const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica);
+  const partial=await pdf.embedFont(StandardFonts.Helvetica);
   const width=595,H=842,size=12,perPage=height>120?5:8;
   const regions=[],starts=[];
   let page;
@@ -19,7 +20,12 @@ async function fixture(id,subject,height){
     const offset=font.widthOfTextAtSize(prefix,size);
     // Both separate prefix and merged prefix+stem occur in actual PDF text.
     // The decimal is the start of a sentence and must never be replaced.
-    if(n===10){
+    if(n===1){
+      // A visible B shares the marker object, but has no Unicode value.
+      // The next extractable text starts in an entirely different object.
+      page.drawText(prefix+'B',{x,y,font:partial,size,color:ink});
+      page.drawText('egin with this statement.',{x:x+font.widthOfTextAtSize(prefix+'B',size),y,font,size,color:ink});
+    }else if(n===10){
       page.drawText(prefix.trim(),{x,y,font,size,color:ink});
       page.drawText(stem,{x:x+offset,y,font,size,color:ink});
     }else page.drawText(prefix+stem,{x,y,font,size,color:ink});
@@ -28,6 +34,15 @@ async function fixture(id,subject,height){
     regions.push({page:pdf.getPageCount(),x:20/width,y:top/H,w:260/width,h:height/H});
     starts.push(4+offset);
   }
+  await pdf.flush();
+  const cmap=`/CIDInit /ProcSet findresource begin
+12 dict begin begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def /CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+3 beginbfchar <31> <0031> <2E> <002E> <42> <0000> endbfchar
+endcmap CMapName currentdict /CMap defineresource pop end end`;
+  pdf.context.lookup(partial.ref).set(PDFName.of('ToUnicode'),pdf.context.register(pdf.context.flateStream(cmap)));
   return {id,subject,regions,starts,encoded:Buffer.from(await pdf.save()).toString('base64')};
 }
 
@@ -60,7 +75,7 @@ try{
     const results=[];
     for(const [mode,filters] of [['search',{preserveSources:true}],['wrong',{}],
       ['mock',{numbering:'admin-pair-v1',preserveSources:true,blindMock:true}]]){
-      const mock=mode==='mock',items=mock?rows:rows.slice(0,3);
+      const mock=mode==='mock',items=mock?rows:[...rows.slice(0,3),rows[9]];
       const book=await prepareWorkbook(archive,items,{themeIds:[],...filters},options,signal,noop,read);
       const {file}=await writeWorkbook(book,'연습 · '+mode,signal,noop,read);
       const pdf=await openPdf(file),pages=[],samples=[];
@@ -120,12 +135,14 @@ try{
         assert.ok(Math.abs(footers[0].offset)<1,'centered subject page number');
       }
     }else{
-      assert.deepEqual(order,['law#10','law#9','law#8']);
-      assert.equal(samples.length,3);
+      assert.deepEqual(order,['law#10','law#9','law#8','law#1']);
+      assert.equal(samples.length,4);
       for(const s of samples){
         const message=mode+' '+JSON.stringify(s);
-        assert.ok(s.firstLetter>20&&s.answer>20,'stem and option must survive '+message);
+        assert.ok(s.firstLetter>20,(s.number===1?'unmapped B':'first letter')+' must survive '+message);
+        assert.ok(s.answer>20,'answer must survive '+message);
         if(s.number===8)assert.ok(s.original>30,'preserve leading decimal '+message);
+        else if(s.number===1)assert.ok(s.original>30||s.printed?.startsWith('4.'),'preserve or renumber safely '+message);
         else{
           assert.ok(s.original<5&&s.replacement>10,'replace only the printed prefix '+message);
           assert.ok(s.printed?.startsWith((11-s.number)+'.'),'serial follows the output order '+message);
@@ -133,5 +150,5 @@ try{
       }
     }
   }
-  console.log(engine.name()+': search and notebook renumbering, safe decimal fallback, original IDs and per-subject page numbers passed');
+  console.log(engine.name()+': search and notebook renumbering, unmapped glyph, decimal fallback, original IDs and per-subject page numbers passed');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}
