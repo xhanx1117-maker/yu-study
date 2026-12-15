@@ -242,7 +242,7 @@ try{
     const key=reader.locator('#mock-answers');
     assert.equal(await key.getAttribute('aria-label'),subject+' 정답표');
     await key.locator('b').filter({hasText:'…'}).first().waitFor({state:'hidden'});
-    assert.deepEqual(await key.locator('b').allTextContents(),answers.slice(idx*25,idx*25+25).map(n=>'①②③④⑤'[n-1]));
+    assert.deepEqual(await key.locator('b').allTextContents(),answers.slice(idx*25,idx*25+25));
   }
   for(const i of [0,1,24,25,26,49,50,74,75,99]){
     await reader.locator('[data-read-subject="'+subjects[Math.floor(i/25)]+'"]').click();
@@ -269,6 +269,11 @@ try{
   assert.equal(await page.locator('.sheet-key').count(),0);
   await show.click();await page.locator('#sheet-key-toggle[aria-pressed=true]').waitFor();
   assert.deepEqual(await page.locator('.sheet-key').allTextContents(),answers);
+  assert.ok(await page.locator('.sheet-key').first().evaluate(el=>{
+    const style=getComputedStyle(el);
+    return parseFloat(style.fontSize)>=20&&Number(style.fontWeight)>=650&&style.borderRadius==='0px'&&
+      parseFloat(style.fontSize)>parseFloat(getComputedStyle(el.previousElementSibling).fontSize);
+  }));
   await page.locator('[data-serial="1"]').click();
   assert.equal(await page.locator('[data-serial="26"]').getAttribute('aria-pressed'),'false');
   await page.locator('[data-grade-mode="uncertain"]').click();
@@ -354,8 +359,7 @@ try{
     sample.questions=sample.questions.filter(q=>sample.documents.some(d=>d.id===q.doc));
     sample.sessions=indices.map(i=>s.sessions[i]);
     sample.officialPapers=indices.map(i=>s.officialPapers[i]);
-    // One valid public key has multiple answers. The quick key must
-    // preserve its position, direct the reader to the appendix and not guess.
+    // The PDF retains its appendix. The on-screen key shows both verified choices.
     const multiple=format==='public-admin-v1';
     if(multiple){
       const paper=structuredClone(sample.officialPapers[0]);
@@ -444,11 +448,17 @@ try{
     assert.equal(await page.locator('[data-mark-group]').count(),names.length);
     assert.deepEqual(await fields.evaluateAll(nodes=>nodes.map(b=>b.getAttribute('aria-label').split(' · ')[0])),titles);
     await show.click();await page.locator('#sheet-key-toggle[aria-pressed=true]').waitFor();
-    assert.deepEqual(await page.locator('.sheet-key').allTextContents(),digits);
+    assert.deepEqual(await page.locator('.sheet-key').allTextContents(),digits.map(d=>d==='*'?'1·3':d));
     if(multiple){
       const n=digits.indexOf('*')+1;
-      assert.match(await page.locator('[data-serial="'+n+'"]').getAttribute('aria-label'),/정답 확인 필요/);
-      assert.match(await page.locator('#sheet-score').innerText(),/정답표 PDF/);
+      assert.match(await page.locator('[data-serial="'+n+'"]').getAttribute('aria-label'),/정답 1번, 3번/);
+      assert.doesNotMatch(await page.locator('#sheet-score').innerText(),/PDF/);
+      await page.locator('#sheet-reading').click();
+      const pair=page.locator('#mock-answers [data-to="'+n+'"] b');
+      await pair.filter({hasText:'1·3'}).waitFor();
+      await pair.click();
+      assert.deepEqual(await page.locator('.mock-reading .correct-number').allTextContents(),['1','3']);
+      await page.locator('.mock-reading [data-review-back]').click();
     }
     const miss=indices.length===1?1:26;
     await page.locator('[data-serial="'+miss+'"]').click();

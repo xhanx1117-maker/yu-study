@@ -36,7 +36,7 @@
   .read-subjects{gap:3px;padding:3px;border-radius:13px;background:var(--soft);flex-wrap:wrap}
   .read-subjects button{flex:auto;min-width:4.25rem;background:transparent;color:var(--muted);border:1px solid transparent}
   .mock-tools .read-subjects button[aria-pressed=true]{
-    color:var(--accent);background:var(--surface);border-color:var(--divider);box-shadow:0 1px 3px #1006240d
+    color:var(--accent);background:var(--lift);border-color:transparent;box-shadow:var(--selected-shadow);font-weight:650
   }
   .read-track{background:var(--divider);border-radius:4px;overflow:hidden}
   .read-track i{display:block;height:100%;background:var(--accent);transform-origin:left;border-radius:4px}

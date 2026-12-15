@@ -26,13 +26,26 @@ const icons={
 };
 export const icon=(name,size=20)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[name]+'"/></svg>';
 const key='yu-study:appearance';
-export function appearance(){try{return localStorage.getItem(key)||'dark'}catch{return 'dark'}}
+export function appearance(){
+  try{
+    const saved=localStorage.getItem(key);
+    return ['light','dark','system'].includes(saved)?saved:'dark';
+  }catch{return 'dark'}
+}
+export function appearancePicker(){
+  const current=appearance();
+  const modes=[['light','라이트'],['dark','다크'],['system','시스템']];
+  return '<fieldset id="appearance" class="appearance-setting"><legend class="sr-only">화면 모드</legend>'+
+    modes.map(([mode,label])=>'<label><input type="radio" name="appearance" value="'+mode+'"'+
+      (current===mode?' checked':'')+'><span class="appearance-sample" aria-hidden="true"></span><span>'+label+'</span></label>').join('')+
+    '</fieldset>';
+}
 export function useAppearance(mode,persist=true){
   if(!['light','dark','system'].includes(mode))mode='system';
   if(persist)try{localStorage.setItem(key,mode)}catch{}
   document.documentElement.dataset.appearance=mode;
   const dark=mode==='dark'||mode==='system'&&matchMedia('(prefers-color-scheme:dark)').matches;
-  document.querySelector('meta[name="theme-color"]').content=dark?'#101014':'#f6f6fa';
+  document.querySelector('meta[name="theme-color"]').content=dark?'#090909':'#f5f5f5';
 }
 export function startAppearance(){
   useAppearance(appearance(),false);

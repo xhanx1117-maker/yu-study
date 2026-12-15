@@ -1,6 +1,6 @@
 import {sheetPosition} from './session-format.js';
 import {uncertainNumbers} from './paper-grading.js';
-import {displayedAnswer,answerWarnings} from './explanation-presentation.js';
+import {displayedAnswer,answerWarnings,compactMultiple} from './explanation-presentation.js';
 
 // Only the viewport is filtered. Serial numbers still point to the printed
 // worksheet, even when all the visible subjects start again at question 1.
@@ -80,7 +80,8 @@ export function keyDisplay(row){
   const {answer,notes,warning}=row;
   const {numbers,label,value}=displayedAnswer(answer,notes);
   const check=Boolean(warning||label==='검토 필요'||answerWarnings(answer,notes,{screen:true}).length);
-  const symbol=numbers.length>1?'복수':check?'확인':numbers.length===1?'①②③④⑤⑥⑦⑧⑨'[Number(numbers[0])-1]:value?'참고':'–';
+  const final=['공개 정답','공식 최종 정답'].includes(label);
+  const symbol=check?'확인':numbers.length>1?(final?compactMultiple(numbers):'복수'):numbers[0]||(value?'참고':'–');
   const description=label+(value?' '+value:'')+(check?' · 확인 필요':'');
   return {symbol,description,check};
 }

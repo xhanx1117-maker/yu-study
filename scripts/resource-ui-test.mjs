@@ -127,7 +127,7 @@ try{
     assert.deepEqual(entry.explanationNumbers,[2]);assert.deepEqual(entry.reviewNumbers,[4,5]);await close();
     await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();
     const keyButtons=page.locator('.answer-grid.resource-key button');
-    assert.deepEqual(await keyButtons.allTextContents(),['1번①','2번①','3번①','4번①','5번①']);
+    assert.deepEqual(await keyButtons.allTextContents(),['1번1','2번1','3번1','4번1','5번1']);
     assert.match(await keyButtons.nth(3).getAttribute('aria-label'),/4번 · 가답안/);
     assert.match(await keyButtons.nth(4).getAttribute('aria-label'),/5번 · 검토 필요/);
     const keySources=page.locator('.resource-originals');
@@ -136,10 +136,13 @@ try{
     assert.match(await keySources.textContent(),/5번 · 검토 필요/);
     assert.doesNotMatch(await keySources.textContent(),/가상 정답표|https?:\/\//);
     assert.equal(await page.locator('.answer-grid [data-key-grade="final"]').count(),3);
-    assert.deepEqual(await page.locator('.answer-grid button strong').allTextContents(),['①','①','①','①','①']);
-    const mint=await page.locator('.answer-grid button strong').evaluateAll(keys=>keys.every(key=>
-      getComputedStyle(key).color==='rgb(46, 211, 183)'&&getComputedStyle(key.previousElementSibling).color!=='rgb(46, 211, 183)'));
-    assert.ok(mint,'mint is reserved for the answer number');
+    assert.deepEqual(await page.locator('.answer-grid button strong').allTextContents(),['1','1','1','1','1']);
+    const legible=await page.locator('.answer-grid button strong').evaluateAll((keys,ink)=>keys.every(key=>{
+      const style=getComputedStyle(key);
+      return style.color===ink&&getComputedStyle(key.previousElementSibling).color!==ink&&
+        parseFloat(style.fontSize)>=20&&Number(style.fontWeight)>=650;
+    }),scheme==='dark'?'rgb(46, 211, 183)':'rgb(8, 117, 100)');
+    assert.ok(legible,'bold answer numbers use a distinct color in both themes');
     await shot('answers');
     if(width===820&&scheme==='dark'){
       await page.locator('.resource-originals > summary').click();
@@ -153,7 +156,7 @@ try{
       const style=getComputedStyle(el),parent=getComputedStyle(el.parentElement);
       return [el.textContent,style.color,style.fontSize===parent.fontSize,style.fontWeight===parent.fontWeight,style.opacity];
     });
-    assert.deepEqual(themeStyle,['01 정책평가','rgb(255, 159, 67)',true,true,'1']);
+    assert.deepEqual(themeStyle,['01 정책평가',scheme==='dark'?'rgb(255, 159, 67)':'rgb(152, 68, 0)',true,true,'1']);
     assert.deepEqual(await page.locator('.resource-question > h3').allTextContents(),['1번','2번','3번','4번','5번']);
     assert.equal(await page.locator('#res-number').inputValue(),'2');
     assert.equal(await original.evaluate(el=>el.open),false);

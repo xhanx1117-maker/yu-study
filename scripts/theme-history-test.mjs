@@ -114,7 +114,10 @@ try{
   await fits(820,1180);
   await subject('행정학');await admin.waitFor();
   assert.equal(await law.isVisible(),false);
+  const metrics=el('#history-stats .diag-metrics');
+  assert.equal(await metrics.evaluate(node=>node.style.getPropertyValue('--accuracy')),'80%');
   await subject('영어');assert.equal(await root.isVisible(),false);
+  assert.equal(await metrics.getAttribute('data-graded'),null,'no accuracy ring for an ungraded subject');
   await subject('행정법');await law.waitFor();assert.equal(await admin.isVisible(),false);
   await level('theme');await period('30일');
   assert.match((await names(law)).join(' '),/이전 심사/);

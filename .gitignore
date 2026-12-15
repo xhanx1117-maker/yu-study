@@ -37,6 +37,8 @@
 !public/apple-touch-icon.png
 !public/brand-v11-96.png
 !public/brand-v11-48.png
+!public/brand-v32-96.png
+!public/brand-v32-48.png
 !.github/workflows/pages.yml
 node_modules/
 dist/

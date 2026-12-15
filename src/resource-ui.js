@@ -11,7 +11,7 @@ import {themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
 import {resourcesFor,summaries,fillSummaries,verifyOrders} from './resource-store.js';
 import {materialIndex,materialKind} from './materials.js';
-import {explanationBlocks,screenText} from './explanation-presentation.js';
+import {explanationBlocks,screenText,answerNumbers} from './explanation-presentation.js';
 import {readingBookletRows} from './reading-booklet.js';
 import {bindReadingPosition} from './reading-position.js';
 import {linkedCardGroup} from './library-card.js';
@@ -112,7 +112,7 @@ export async function showResource(d,mode,open,initial=0){
     esc(printed.status+' · '+printed.first+'~'+printed.last+'번 · '+printed.numbers.size+'문항')+
     (printedSolution?' · 문항을 누르면 해당 해설을 엽니다.':'')+
     '</p><div class="answer-grid printed-key">'+Array.from(printed.numbers).sort((a,b)=>a[0]-b[0]).map(([n,value])=>{
-      const cell='<small>'+n+'번</small><strong>'+esc(value.split(',').map(v=>'①②③④⑤'[Number(v)-1]).join('·'))+'</strong>';
+      const cell='<small>'+n+'번</small><strong>'+esc(answerNumbers(value).join('·')||value)+'</strong>';
       const page=printedSolution?.pages.get(n);
       return page?'<button data-printed-number="'+n+'" aria-label="'+esc(n+'번 정답 '+value+' · 해설 PDF '+page+'쪽 열기')+'">'+cell+'</button>':'<div>'+cell+'</div>';
     }).join('')+

@@ -51,7 +51,8 @@ export async function mountHistory(app,s,hooks,prepared){
     const result=selectCounts(subject,...range),m=result.total,inside=v=>v.day>=range[0]&&v.day<=range[1]&&(!subject||v.subjects.includes(subject));
     const list=attempts.filter(inside),outputs=logs.filter(inside);
     $('#history-stats').hidden=!attempts.length&&!logs.length&&!focus.length&&!m.wrong&&!m.tested;
-    $('#history-stats').innerHTML='<dl class="diag-metrics">'+metric(result.accuracy===null?'—':result.accuracy+'%','정답률')+
+    const rate=result.accuracy===null?'':' data-graded style="--accuracy:'+result.accuracy+'%"';
+    $('#history-stats').innerHTML='<dl class="diag-metrics"'+rate+'>'+metric(result.accuracy===null?'—':result.accuracy+'%','정답률')+
       metric(m.tested?(m.tested-m.correct)+' / '+m.tested:'—','오답 / 전체 채점')+metric(list.length+'회','풀이 회차')+'</dl>';
     panel.show(range,changed);
     mountFocus($('#history-focus'),focus,docs,subject,range,m,hooks.openReader);

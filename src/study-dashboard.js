@@ -27,12 +27,15 @@ export function homeMetrics(log,today=studyDay(new Date())){
   }
   return metric(wrong,'기록한 오답')+metric(solved,'풀이 완료');
 }
-export function homeOverview(log){
+export function homeOverview(log,subjects){
   const day=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'}).format(new Date());
-  return '<section class="home-overview"><div class="overview-caption"><span>'+icon('calendar',16)+'<span data-home-date>'+esc(day)+'</span></span><button id="home-target" class="exam-banner" aria-label="목표시험 날짜 설정"></button></div><div class="overview-content"><div><button id="home-history">오늘의 학습'+icon('arrow',14)+'</button>'+
-    '</div><dl class="metrics today-metrics">'+
+  return '<section class="home-overview"><div class="overview-caption"><span>'+icon('calendar',16)+'<span data-home-date>'+esc(day)+'</span></span><button id="home-target" class="exam-banner" aria-label="목표시험 날짜 설정"></button></div><div class="overview-content">'+
+    '<button id="home-history">오늘의 학습'+icon('chevron',15)+'</button><dl class="metrics today-metrics">'+
     homeMetrics(log)+'</dl></div><div id="home-daily"></div></section>'+
-    '<form id="home-search" class="home-search">'+icon('search')+'<input type="search" id="home-query" aria-label="기출문제 검색" enterkeyhint="search" placeholder="시험명, 연도, 과목 검색"><button type="submit">검색</button></form>';
+    '<div class="home-lookup"><form id="home-search" class="home-search" role="search">'+icon('search')+
+    '<input type="search" id="home-query" aria-label="기출문제 검색" enterkeyhint="search" placeholder="시험명, 연도, 과목 검색"><button type="submit">검색</button></form>'+
+    '<section class="home-shelf"><h2 class="sr-only">과목별 서재</h2><div class="subject-shelf">'+
+    subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+'</div></section></div>';
 }
 export function homeActions(){
   return '<div class="home-actions">'+[['bank','library','문제은행'],['weak','weak','AI 약점 진단'],['next','layers','다음 시험지 추천'],['mock','mock','실전 동형 모의고사']].map(([id,symbol,label])=>'<button id="home-'+id+'">'+icon(symbol)+'<span>'+label+'</span></button>').join('')+'</div>';

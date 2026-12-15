@@ -27,12 +27,15 @@
     max-height:34dvh;overflow-y:auto;overscroll-behavior:contain
   }
   #mock-answers button{
-    position:relative;display:grid;grid-template-rows:1fr 1fr;place-items:center;
+    position:relative;display:grid;grid-template-rows:auto auto;place-items:center;align-content:center;gap:2px;
     min-width:0;min-height:52px;padding:4px 0;font-variant-numeric:tabular-nums;
     background:transparent;border:1px solid transparent;border-radius:9px;box-shadow:none;line-height:1.25
   }
   #mock-answers button>span{color:var(--muted);font-size:.75rem;font-weight:450}
   #mock-answers button>b{font-size:1rem;font-weight:500}
+  #mock-answers button[data-numeric-key]>b{font-size:1.375rem;font-weight:700;line-height:1.05}
+  #mock-answers button[data-key-pair]>b{font-size:1.0625rem;line-height:1.1;font-weight:700}
+  .mock-reading.larger #mock-answers button[data-numeric-key]>b{font-size:1.625rem}
   #mock-answers button:nth-child(5n+6)::before{
     content:"";position:absolute;top:24%;height:52%;left:-1px;width:1px;background:var(--divider)
   }
@@ -42,9 +45,11 @@
   #mock-answers button[data-mark="오답"]>span,#mock-answers button[data-check]>b{color:var(--lesson-warm);font-weight:650}
   #mock-answers button[data-mark="△"]>span{color:var(--accent);font-weight:650}
   #mock-answers button[data-outside]>b{color:var(--muted)}
-  #mock-answers button[aria-current]{border-color:var(--accent);background:var(--wash);color:var(--accent)}
+  #mock-answers button[aria-current]{border-color:var(--accent);background:var(--accent);color:var(--on)}
+  #mock-answers button[aria-current]:focus-visible{outline-color:var(--on)}
   #mock-answers button[aria-current]>span{color:inherit;font-weight:650}
-  #mock-answers button[aria-current][data-mark="오답"] i{color:var(--lesson-warm)}
+  #mock-answers button[aria-current][data-mark="오답"] i,
+  #mock-answers button[aria-current][data-check]>b{color:light-dark(#ffbf80,#8d3b00)}
   #mock-answers button[aria-current]::before,#mock-answers button[aria-current]+button::before{display:none}
   #mock-answers button:focus-visible{outline-offset:-3px}
   .lesson-source{
@@ -187,7 +192,7 @@
   .lesson-source-note a{font-weight:600;color:var(--accent);text-underline-offset:.18em}
   @media(min-width:870px){
     #modal .mock-reading .read-subjects{position:absolute;top:0;left:50%;transform:translateX(-50%);flex-wrap:nowrap}
-    #modal .mock-reading .read-subjects button{min-width:5rem;min-height:40px}
+    #modal .mock-reading .read-subjects button{min-width:5rem;min-height:44px}
     #modal .mock-reading .mock-head{padding-bottom:6px;border-bottom:1px solid var(--divider)}
     .mock-reading .mock-tools{gap:12px}
   }
@@ -224,7 +229,7 @@
       padding:9px clamp(12px,1.45vw,20px) max(12px,env(safe-area-inset-bottom))
     }
     #modal .mock-reading{gap:8px}
-    #mock-answers button{grid-template-rows:20px 21px;align-content:center;padding:2px 0;min-height:49px}
+    #mock-answers button{padding:2px 0;min-height:49px}
     #mock-answers button[data-mark="오답"] i{vertical-align:middle}
     #modal .lesson-content .lesson-link{min-height:42px}
     .lesson-content{padding-block:.92em .72em}
@@ -254,7 +259,9 @@
     #modal .lesson-tabs button:hover{color:var(--accent)}
   }
   @media(prefers-reduced-motion:no-preference){
-    #mock-answers button,#modal .lesson-tabs button,.review-original button[data-analyze]{
+    /* Switch the reversed foreground and background together without a low-contrast midpoint. */
+    #mock-answers button{transition:transform .14s ease-out}
+    #modal .lesson-tabs button,.review-original button[data-analyze]{
       transition:background-color .16s,color .16s,border-color .16s
     }
     .mock-tools [data-key-toggle] svg,#modal .lesson-tabs button::after{

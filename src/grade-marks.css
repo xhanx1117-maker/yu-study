@@ -95,8 +95,8 @@
   .reader-header .reader-actions{margin-bottom:12px}
   .reader-header .reader-actions [aria-pressed=true]{color:var(--accent);font-weight:600}
   .workspace .sheet{line-height:0;border-radius:12px}
-  .paper .rect{border:2px solid #694abb;background:#8460de0c;border-radius:3px}
-  .paper.edit .rect{border-style:dashed;background:#8460de16}
+  .paper .rect{border:2px solid #242424;background:#0000000a;border-radius:3px}
+  .paper.edit .rect{border-style:dashed;background:#00000014}
   .workspace details.box{border-radius:14px}
   .workspace details.box+details.box{margin-top:10px}
   .reader-header,.paper-grading{scroll-margin-top:calc(62px + env(safe-area-inset-top))}
@@ -153,7 +153,7 @@
     .workspace.paper-only #reader-panel{display:none}
     .workspace .sheet{max-height:calc(100vh - 226px);max-height:max(270px,calc(100dvh - 226px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))}
     @media(min-height:640px){
-      .workspace>div:first-child{position:sticky;top:calc(54px + env(safe-area-inset-top))}
+      .workspace>div:first-child{position:sticky;top:calc(65px + env(safe-area-inset-top))}
     }
     @media(prefers-reduced-motion:no-preference){
       .workspace.paper-only .sheet{animation:reader-spread var(--time-choice) var(--ease-settle)}

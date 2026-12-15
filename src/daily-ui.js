@@ -24,12 +24,14 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
     const size=pending?.refs.length;
     const title=pending?'복습지 채점하기':resume?'채점 이어서 하기':count?'오늘의 복습 '+count+'문항':
       recent?'이어서 보기':docs.length?'다음 시험지 고르기':'시험지 가져오기';
+    const review=count&&!pending&&!resume?shortSet(due):[];
     const hint=pending?size+'문항 · '+pending.title:resume?(draft?'저장 전 · ':'')+paperDisplayTitle(paper):
-      count?describe(shortSet(due)):recent?paperDisplayTitle(recent.doc):
+      recent?paperDisplayTitle(recent.doc):
       docs.length?'내 기록에 맞춰 추천받기':'PDF 또는 ZIP 파일 선택';
     const extra=(pending||resume||!count)&&plan.all.length;
-    const content='<span class="daily-icon">'+icon(pending||resume?'review':count?'print':recent?'book':'layers',24)+'</span>'+
-      '<span><strong>'+esc(title)+'</strong><small>'+esc(hint)+'</small></span>'+icon('arrow',19);
+    const symbol=pending||resume?'review':count?'print':recent?'book':docs.length?'layers':'plus';
+    const content=dailyIcon(symbol,review)+'<span class="daily-label"><strong>'+esc(title)+'</strong><small>'+
+      (review.length?reviewLegend(review):esc(hint))+'</small></span>'+icon('arrow',20);
     if(!docs.length&&!pending){
       // Keep the native picker mounted across midnight so its change handler survives.
       if(!host.querySelector('#import'))host.innerHTML=pdfPicker(content);
@@ -73,7 +75,22 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
   return {update,reload(next){archive=next;update(day)},stop:()=>life.abort()};
 }
 
-export function describe(rows){
+// The ring shows the mix in this review set, never an estimated accuracy.
+function dailyIcon(symbol,rows){
+  if(!rows.length)return '<span class="daily-icon">'+icon(symbol,24)+'</span>';
+  const wrong=rows.filter(row=>row.kind!=='uncertain').length;
+  return '<span aria-hidden="true" class="daily-icon daily-mix" style="--wrong-share:'+100*wrong/rows.length+'%">'+icon(symbol,24)+'</span>';
+}
+
+function reviewParts(rows){
   const n=rows.filter(x=>x.kind==='uncertain').length;
-  return [rows.length>n?'오답 '+(rows.length-n):'',n?'△ 헷갈린 정답 '+n:''].filter(Boolean).join(' · ');
+  return [rows.length>n?'오답 '+(rows.length-n):'',n?'△ 헷갈린 정답 '+n:''];
+}
+
+function reviewLegend(rows){
+  return reviewParts(rows).map((text,i)=>text?'<span class="'+(i?'uncertain':'wrong')+'">'+text+'</span>':'').filter(Boolean).join(' ');
+}
+
+export function describe(rows){
+  return reviewParts(rows).filter(Boolean).join(' · ');
 }

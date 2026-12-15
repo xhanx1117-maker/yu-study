@@ -84,7 +84,7 @@ try{
       document.querySelector('link[rel="apple-touch-icon"]').href,
       document.querySelector('link[rel="icon"]').href,document.querySelector('#brand-home img').src];
   });
-  const sources=['icon-192.png','icon-512.png','apple-touch-icon.png','brand-v14-48.png','brand-v14-96.png'];
+  const sources=['icon-192.png','icon-512.png','apple-touch-icon.png','brand-v32-48.png','brand-v32-96.png'];
   assert.equal(iconUrls.length,sources.length);
   await Promise.all(sources.map(async(source,i)=>{
     assert.ok(iconUrls[i].startsWith(url),'Icon must resolve within the installed app');

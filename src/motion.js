@@ -356,7 +356,7 @@ export function markFeedback(button){
   marks.set(button,animation);
 }
 
-const segments='.daily-tabs,.subject-tabs,.diag-subjects,.collection-modes,.resource-tabs,.workspace-tabs,.period-strip';
+const segments='.daily-tabs,.subject-tabs,.diag-subjects,.collection-modes,.resource-tabs,.workspace-tabs,.period-strip,.th-levels,.search-view-switch';
 function trackSelection(event){
   if(media.matches)return;
   const button=event.target.closest?.('button'),group=button?.parentElement;

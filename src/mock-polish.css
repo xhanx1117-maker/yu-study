@@ -24,7 +24,12 @@
   }
   .subject-picker i::before{content:"";box-sizing:content-box;height:7px;width:4px;border:solid var(--on);border-width:0 1.9px 1.9px 0;
     transform:translateY(-1px) rotate(45deg) scale(.72);opacity:0}
-  .subject-picker button[aria-pressed=true]{background:var(--wash);border-color:var(--accent);color:var(--accent)}
+  .subject-picker button[aria-pressed=true]{
+    background:var(--wash);border-color:color-mix(in srgb,var(--ink) 45%,var(--surface));color:var(--ink)
+  }
+  .subject-picker:has([data-pick-all][aria-pressed=true]) button[aria-pressed=true]:not([data-pick-all]){
+    border-color:transparent
+  }
   .subject-picker button[aria-pressed=true] i{background:var(--accent);border-color:var(--accent)}
   .subject-picker button[aria-pressed=true] i::before{opacity:1;transform:translateY(-1px) rotate(45deg)}
   .subject-picker button[data-pick-all]{background:transparent;color:var(--accent);border-color:color-mix(in srgb,var(--accent) 31%,var(--edge))}
@@ -51,7 +56,7 @@
     .subject-picker[data-size="4"] [data-pick-all]{grid-column:1/-1}
   }
   .exam-planner [data-session-intro]{margin:8px 0 18px}
-  #mock-draft-pick{background:transparent;border-color:transparent;color:var(--accent);padding-inline:5px;font-size:var(--type-control)}
+  #mock-draft-pick{background:var(--wash);border:0;border-radius:999px;color:var(--accent);padding-inline:14px;font-size:var(--type-control)}
   .exam-planner .exam-heading h2{font-size:var(--type-section);margin:0}
   .exam-planner .exam-heading strong{font-weight:650;font-variant-numeric:tabular-nums}
   .exam-planner form button[type=submit]{gap:6px;font-weight:600;min-height:46px;border-radius:11px}
@@ -62,11 +67,11 @@
   .exam-planner .exam-evidence h3{font-size:1rem;margin:.8rem 0 .3rem}
   .exam-evidence p{margin:.25rem 0 .8rem}
   .collection-modes.round-modes button {flex:1 1 auto;min-height:44px;white-space:normal;word-break:keep-all}
-  .exam-planner {margin-top:1rem;padding:clamp(14px,3vw,24px);border:1px solid var(--edge);border-radius:16px;background:var(--surface)}
+  .exam-planner {margin-top:1rem;padding:clamp(14px,3vw,26px);border:1px solid var(--hairline);border-radius:21px;background:var(--surface);box-shadow:var(--shadow)}
   .exam-planner .sub,.exam-report .sub {font-size:var(--type-control);color:var(--muted);line-height:1.65;word-break:keep-all;overflow-wrap:anywhere}
   .exam-heading {display:flex;align-items:baseline;justify-content:space-between;gap:.35rem .75rem;flex-wrap:wrap}
   .exam-heading :is(h2,h3) {margin:0}
-  .exam-heading strong,.exam-results b {color:light-dark(#006358,#70ebca);font-variant-numeric:tabular-nums}
+  .exam-heading strong,.exam-results b {color:var(--chart-green);font-variant-numeric:tabular-nums}
   .exam-planner .exam-fields {display:grid;grid-template-columns:1fr 1fr minmax(0,1.6fr);gap:.65rem}
   .exam-fields label {display:grid;min-width:0;gap:.3rem;font-size:var(--type-control);color:var(--muted)}
   .exam-fields select {min-width:0;width:100%;color:var(--ink);min-height:44px}
@@ -145,9 +150,10 @@
   #sheet-key-toggle{min-width:6.7em;padding:5px 8px;font-size:var(--type-control);color:var(--accent);border-radius:11px;min-height:44px}
   #sheet-key-toggle[aria-pressed=true]{background:var(--wash);border-color:color-mix(in srgb,var(--accent) 45%,var(--edge))}
   .session-grading .sheet-marks button{position:relative;flex-direction:column;gap:2px;border-radius:10px}
-  .sheet-key{display:grid;place-items:center;font-size:.78rem;font-weight:650;line-height:1;
-    width:1.5em;height:1.5em;border-radius:50%;background:var(--ink);color:var(--surface);font-variant-numeric:tabular-nums}
-  .session-grading .sheet-marks button[aria-pressed=true] .sheet-key{color:inherit;background:none;border:1px solid currentColor}
+  .show-sheet-key .sheet-marks button b{font-size:.78rem;font-weight:500}
+  .show-sheet-key .sheet-marks button[aria-pressed=false] b{color:var(--muted)}
+  .sheet-key{font-size:1.375rem;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+  .sheet-key[data-wide]{font-size:1.0625rem}
   @media(min-width:650px){
     #modal .modal-panel:has(.session-grading){width:min(790px,100% - 40px);max-height:calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
     .modal-panel>section.session-grading{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:9px 16px}
@@ -158,7 +164,6 @@
     .session-grading .sheet-sections{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
     .session-grading .sheet-mode-bar{margin-top:0;top:calc(-1 * var(--space-4));padding-top:8px}
     .session-grading .sheet-marks button{min-height:50px;gap:3px;font-size:.9rem}
-    .session-grading .sheet-key{font-size:.81rem}
     .session-grading .sheet-group-title small{font-size:var(--type-control)}
     .session-grading .sheet-save .row{flex:initial;margin-left:auto}
     .session-grading .sheet-save button{padding-inline:22px}
