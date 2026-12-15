@@ -7,6 +7,8 @@ import {reviewQueue} from './review-plan.js';
 import {change} from './db.js';
 import {subjects,record} from './model.js';
 import {metric,historyView} from './study-dashboard.js';
+import {themeHistory} from './theme-history.js';
+import {mountThemeHistory} from './theme-history-ui.js';
 
 export async function mountHistory(app,s,hooks,prepared){
   const [{historyCounts,rangeFor},{bindRange,rangeControls,trendChart},{resourcesFor}]=await Promise.all([
@@ -14,7 +16,8 @@ export async function mountHistory(app,s,hooks,prepared){
   const resources=prepared||await resourcesFor(s);if(!hooks.active())return;
   const docs=new Map(s.documents.map(d=>[d.id,d])),attempts=[];
   const focus=[];
-  const selectCounts=historyCounts(s,docs,resources,row=>focus.push(row)),today=studyDay(new Date());
+  const themes=themeHistory(s,docs,resources);
+  const selectCounts=historyCounts(s,docs,resources,row=>focus.push(row),themes.add),today=studyDay(new Date());
   const [{mountFocus,mountRetests},{retestHistory,timeHistory}]=await Promise.all([import('./history-focus.js'),import('./retest-history.js')]);
   const retests=retestHistory(s,docs,resources);
   if(!hooks.active())return;
@@ -35,22 +38,27 @@ export async function mountHistory(app,s,hooks,prepared){
   let {subject,period,limit}=historyView;
   let range=rangeFor(period,today,historyView.custom);
   app.innerHTML='<div class="toolbar"><h1>학습 기록</h1><div class="row"><button id="history-coach">AI 학습 코치</button><button id="history-export">기간별 기록 추출</button></div></div>'+
-    rangeControls('history',period)+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+v+'" aria-pressed="'+(v===subject)+'">'+(v||'전체')+'</button>').join('')+'</div><div id="history-stats"></div><div id="history-focus"></div><div id="history-retests"></div>'+
+    rangeControls('history',period)+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+esc(v)+'" aria-pressed="'+(v===subject)+'">'+esc(v||'전체')+'</button>').join('')+'</div><div id="history-stats"></div>'+
+    '<section id="history-themes" aria-label="교재 테마 분석"></section><div id="history-focus"></div><div id="history-retests"></div>'+
     '<div class="home-paths"><button id="history-weak">'+icon('weak')+'AI 약점 진단</button><button id="history-mock">'+icon('mock')+'실전 동형 모의고사</button><button id="history-review">'+icon('review')+'오답 복습</button><button id="history-workbook">'+icon('layers')+'보관한 맞춤 문제지</button></div>'+
-    '<details id="history-trend" class="analysis-section"><summary>'+icon('weak',17)+'기간별 오답 변화</summary><div id="history-chart"></div></details><h2>풀이 회차</h2><div id="history-attempts" class="study-rows"></div><button id="history-more">회차 더 보기</button>';
+    '<details id="history-trend" class="analysis-section"><summary>'+icon('weak',17)+'채점 추이와 활동 기록</summary><div id="history-chart"></div></details><h2>풀이 회차</h2><div id="history-attempts" class="study-rows"></div><button id="history-more">회차 더 보기</button>';
+  const panel=mountThemeHistory($('#history-themes'),themes,resources,hooks,historyView);
   const trend=$('#history-trend');
-  trend.open=historyView.trend??matchMedia('(min-width:760px)').matches;
+  trend.open=historyView.trend??false;
   trend.ontoggle=()=>{if(trend.isConnected)historyView.trend=trend.open};
-  function draw(){
+  function draw(changed=false){
     Object.assign(historyView,{subject,period,limit,custom:period==='직접 지정'?range:[]});
     const result=selectCounts(subject,...range),m=result.total,inside=v=>v.day>=range[0]&&v.day<=range[1]&&(!subject||v.subjects.includes(subject));
     const list=attempts.filter(inside),outputs=logs.filter(inside);
     $('#history-stats').hidden=!attempts.length&&!logs.length&&!focus.length&&!m.wrong&&!m.tested;
-    $('#history-stats').innerHTML='<dl class="diag-metrics">'+metric(list.length,'풀이 회차')+metric(m.wrong+'회','기록한 오답')+metric(outputs.length+'회','PDF 내보내기')+'</dl><p class="denominator">전체 채점 '+m.tested+'건 · 정답 '+m.correct+'건 · 정답률 '+(result.accuracy===null?'—':result.accuracy+'%')+'</p>';
+    $('#history-stats').innerHTML='<dl class="diag-metrics">'+metric(result.accuracy===null?'—':result.accuracy+'%','정답률')+
+      metric(m.tested?(m.tested-m.correct)+' / '+m.tested:'—','오답 / 전체 채점')+metric(list.length+'회','풀이 회차')+'</dl>';
+    panel.show(range,changed);
     mountFocus($('#history-focus'),focus,docs,subject,range,m,hooks.openReader);
     mountRetests($('#history-retests'),retests(subject,range),timeHistory(list,subject),docs,hooks.openReader);
-    trend.hidden=!m.wrong&&!m.tested;
-    $('#history-chart').innerHTML=trend.hidden?'':trendChart(result.days,...range);
+    trend.hidden=!m.wrong&&!m.tested&&!outputs.length;
+    $('#history-chart').innerHTML=trend.hidden?'':'<p class="denominator">오답노트 '+m.wrong+'회 · PDF 내보내기 '+outputs.length+'회</p>'+
+      (m.wrong||m.tested?trendChart(result.days,...range):'');
     const attemptsHost=$('#history-attempts');
     const displayed=list.slice(0,limit);
     attemptsHost.innerHTML=displayed.map((a,i)=>{
@@ -80,12 +88,13 @@ export async function mountHistory(app,s,hooks,prepared){
     });
     $('#history-more').hidden=limit>=list.length;
   }
-  bindRange(app,'history',period,(p,r)=>{period=p;range=r;limit=30;draw()},historyView.custom);
-  app.querySelectorAll('[data-h-sub]').forEach(b=>b.onclick=()=>{subject=b.dataset.hSub;app.querySelectorAll('[data-h-sub]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));limit=30;draw()});
+  bindRange(app,'history',period,(p,r)=>{period=p;range=r;limit=30;draw(true)},historyView.custom);
+  app.querySelectorAll('[data-h-sub]').forEach(b=>b.onclick=()=>{subject=b.dataset.hSub;app.querySelectorAll('[data-h-sub]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));limit=30;draw(true)});
   $('#history-weak').onclick=()=>hooks.go('취약 영역');$('#history-mock').onclick=()=>hooks.go('실전 모의고사');
   $('#history-review').onclick=()=>hooks.go('오늘의 복습');$('#history-workbook').onclick=()=>hooks.go('맞춤 문제지');
   $('#history-coach').onclick=guard(async()=>{const {openStudyCoach}=await import('./study-coach-ui.js');return openStudyCoach({subject,range},hooks)});
   $('#history-export').onclick=guard(async()=>{const m=await import('./study-ui.js');if(hooks.active())return m.openStudyLog(hooks.refresh,s,{subject,period,range})});$('#history-more').onclick=()=>{limit+=30;draw()};draw();
+  return panel.cancel;
 }
 
 export function mountReview(app,s,index,hooks,mode){

@@ -38,6 +38,7 @@ export function homeActions(){
   return '<div class="home-actions">'+[['bank','library','문제은행'],['weak','weak','AI 약점 진단'],['next','layers','다음 시험지 추천'],['mock','mock','실전 동형 모의고사']].map(([id,symbol,label])=>'<button id="home-'+id+'">'+icon(symbol)+'<span>'+label+'</span></button>').join('')+'</div>';
 }
 
-export const historyView={subject:'',period:'7일',custom:[],limit:30,trend:null};
+export const historyView={subject:'',period:'7일',custom:[],limit:30,trend:false,
+  themeSort:'rate',themeLevel:'theme',themeMore:'',themeOpen:null,sourceLimit:5};
 export const historySnapshot=()=>({...historyView,custom:[...historyView.custom]});
 export function restoreHistory(saved){if(saved)Object.assign(historyView,saved)}

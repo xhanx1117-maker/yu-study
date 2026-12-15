@@ -20,7 +20,14 @@ export function mountCollection(root,archive,seed,onMode,openReader){
   let s=archive,index=emptyIndex(),result,sorted=[],byId=new Map(),page=!seed&&draft?.page||0,reviewPage=0,selectedOnly=Boolean(!seed&&draft?.selectedOnly),tab='matches',building,printing,stamp=0,loaded=false;
   const fallback=collectionFilters(subjects.includes('행정법')?'행정법':subjects[0]),f=Object.assign(fallback,!seed&&draft?.filters),
     catalog=themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled),themeMap=new Map(catalog.map(t=>[t.id,t]));
-  if(seed){Object.assign(f,collectionFilters(seed.subject));const theme=themeMap.get(seed.theme);if(theme?.subject===seed.subject){f.book=theme.book;f.themeIds=[theme.id]}}
+  if(seed){
+    Object.assign(f,collectionFilters(seed.subject));
+    const chosen=(seed.themeIds||[seed.theme]).map(id=>themeMap.get(id)).filter(t=>t?.subject===seed.subject);
+    if(chosen.length){
+      f.book=chosen[0].book;
+      f.themeIds=chosen.filter(t=>t.book===f.book).map(t=>t.id);
+    }
+  }
   let chosen=new Set(!seed&&draft?.chosen||[]),planId=!seed&&draft?.planId,savedSheets=new Map();
   root.innerHTML='<div class="collect-filters"><div class="collect-fields"><label>과목<select id="collect-sub">'+subjects.map(v=>option(v,v)).join('')+'</select></label><label>교재<select id="collect-book"></select></label></div>'+
     '<fieldset class="collect-years"><legend>기출 출제연도</legend><input type="number" aria-label="시작 연도" id="collect-from" placeholder="전체" min="1900" max="2200"><span>–</span><input type="number" aria-label="끝 연도" id="collect-to" placeholder="전체" min="1900" max="2200"><small id="year-caption"></small></fieldset>'+

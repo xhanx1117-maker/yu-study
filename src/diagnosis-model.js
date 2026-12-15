@@ -30,6 +30,25 @@ function lower(rows,day,after=false){
   while(lo<hi){const mid=Math.floor((lo+hi)/2);if(rows[mid].day<day||after&&rows[mid].day===day)lo=mid+1;else hi=mid}
   return lo;
 }
+// Equal-length Korean calendar windows. “전체” has no comparable predecessor.
+export function previousRange(from,to){
+  if(!from)return null;
+  const begin=new Date(at(from)-(at(to)-at(from)+dayMs));
+  if(!Number.isFinite(+begin)||begin.getUTCFullYear()<1)return null;
+  return [iso(begin),iso(new Date(at(from)-dayMs))];
+}
+
+// A local edit, including clearing the primary theme, wins over bank defaults.
+export function topicFor(subject,id,paper,n,q,tags,themeMap){
+  const official=paper&&paper+'-Q'+n,tag=tags.get(official);
+  const t=tag?.subject===subject?tag:null;
+  const local=themeMap.get(q?.theme)?.subject===subject?q.theme:'';
+  const override=Boolean(q?.editVersions?.theme||local&&local!==t?.theme);
+  const primary=q?.classificationNeedsReview?'':local||(!override&&t?.theme)||'';
+  const theme=themeMap.get(primary)?.subject===subject?primary:'';
+  const concept=q?.classificationNeedsReview?'':q?.concept?.trim()||(!override&&t?.concept?.trim())||'';
+  return {theme,concept,key:t?.group?subject+'|'+t.group:official||id};
+}
 const increment=(map,key)=>map.set(key,(map.get(key)||0)+1);
 const ratio=(correct,total)=>total?Math.round(100*correct/total):null;
 function metrics(){return {wrong:0,tested:0,correct:0,partial:0,reviewed:0,reviewCorrect:0,ids:new Set(),repeated:new Set(),answered:new Set(),reasons:new Map(),last:'',marked:new Set()}}
@@ -42,7 +61,7 @@ function count(m,e){
   if(e.kind==='partial')m.partial++;
   if(e.kind==='review'){m.reviewed++;if(e.correct)m.reviewCorrect++}
 }
-function visitStudyEvents(s,questions,visit){
+function visitStudyEvents(s,questions,visit,{byPosition=false}={}){
   const sessions=new Map(s.sessions.map(a=>[a.id,a]));
   for(const e of s.events){
     const a=sessions.get(e.session),q=questions.get(e.q);
@@ -59,12 +78,14 @@ function visitStudyEvents(s,questions,visit){
       visit(a.doc,Number(n),g.updated,'partial',true,'',null,a.id,undefined,value.uncertain===true);
   }
   for(const w of s.worksheets||[])for(const a of w.attempts||[])if(a.confirmed){
-    const wrong=new Set(a.wrong),first=new Map(),doubts=worksheetDoubts(w,a);
+    // History counts each △ once. Recovery requires confidence in the original
+    // question, including any other occurrence on the same sheet.
+    const wrong=new Set(a.wrong),first=new Map(),doubts=byPosition?new Set(a.uncertain):worksheetDoubts(w,a);
     w.refs.forEach((r,i)=>{
       // markWorksheet creates one source session for every document.
       if(!first.has(r.doc))first.set(r.doc,i);
       visit(r.doc,r.number,a.confirmedAt||a.updated,'grade',!wrong.has(i+1),'',null,a.id+'/source-'+first.get(r.doc),undefined,
-        doubts.size>0&&doubts.has(r.doc+'#'+r.number)&&!wrong.has(i+1));
+        !wrong.has(i+1)&&doubts.size>0&&doubts.has(byPosition?i+1:r.doc+'#'+r.number));
     });
   }
   for(const v of s.reviews||[]){
@@ -72,9 +93,9 @@ function visitStudyEvents(s,questions,visit){
   }
 }
 
-// History draws counts by subject and day. Leave concept attribution, evidence
-// rows and per-question ranking sets to the diagnosis screen.
-export function historyCounts(s,docs,resources,onFocus){
+// The history screen can collect theme observations during the same scan.
+// It doesn't build the heavier concept/learning-plan index.
+export function historyCounts(s,docs,resources,onFocus,onRecord){
   const byDay=new Map(), dates=new Map(), subjects=new Map();
   const official=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const counts=()=>({wrong:0,tested:0,correct:0});
@@ -99,7 +120,8 @@ export function historyCounts(s,docs,resources,onFocus){
       onFocus?.({id,number,day,subject,reason:kind==='wrong'?reason:''});
     if(kind==='wrong')row.wrong++;
     if(kind==='grade'){row.tested++;if(correct)row.correct++}
-  });
+    if(onRecord&&(kind==='grade'||kind==='wrong'))onRecord(id,number,day,subject,kind,correct);
+  },{byPosition:true});
   const ordered=[...byDay].sort(([a],[b])=>a.localeCompare(b));
   return function select(subject,from,to){
     const total=counts(), days=new Map();
@@ -148,13 +170,8 @@ export function diagnosisIndex(s,notebook,resources){
     if(!paperByDoc.has(doc))paperByDoc.set(doc,resources?.paperFor(d)?.id||d.officialPaperId||'');
     const paper=paperByDoc.get(doc);
     if(isPsatVerbal(d)||isPsatVerbal(papers.get(paper))){references.set(id,null);return null}
-    const official=paper&&paper+'-Q'+n,q=questions.get(id),tag=tags.get(official);
-    const t=tag?.subject===d.subject?tag:null;
-    const local=validTheme(q?.theme,d.subject);
-    const override=Boolean(q?.editVersions?.theme||local&&local!==t?.theme);
-    const theme=q?.classificationNeedsReview?'':local||(!override&&t?.theme)||'';
-    const concept=q?.classificationNeedsReview?'':q?.concept?.trim()||(!override&&t?.concept?.trim())||'';
-    const key=t?.group?d.subject+'|'+t.group:official||id,groups=levels(d.subject,theme,concept);
+    const {key,theme,concept}=topicFor(d.subject,id,paper,n,questions.get(id),tags,themeMap);
+    const groups=levels(d.subject,theme,concept);
     for(const g of groups)g.linked.add(key);
     const value={id,key,subject:d.subject,groups};references.set(id,value);return value;
   }
@@ -179,17 +196,16 @@ export function diagnosisIndex(s,notebook,resources){
   // Use exactly the same number of Korean calendar days immediately before
   // this window. Read full grades only, without building another topic index.
   function previousGrades(subject,from,to,start){
-    if(!from)return null;
-    const begin=new Date(at(from)-(at(to)-at(from)+dayMs));
-    if(!Number.isFinite(+begin)||begin.getUTCFullYear()<1)return null;
-    const since=iso(begin),subjects=new Map();
+    const previous=previousRange(from,to);
+    if(!previous)return null;
+    const [since,end]=previous,subjects=new Map();
     for(let i=lower(events,since);i<start;i++){
       const e=events[i];if(e.kind!=='grade'||subject&&e.subject!==subject)continue;
       if(!subjects.has(e.subject))subjects.set(e.subject,{tested:0,correct:0,marked:new Set()});
       const m=subjects.get(e.subject);
       m.tested++;if(e.correct)m.correct++;m.marked.add(e.key);
     }
-    return {from:since,to:iso(new Date(at(from)-dayMs)),subjects};
+    return {from:since,to:end,subjects};
   }
   function select(subject='',from='',to=studyDay(new Date()),recentFrom=''){
     const cacheKey=JSON.stringify([subject,from,to,recentFrom]);if(cache.has(cacheKey))return cache.get(cacheKey);

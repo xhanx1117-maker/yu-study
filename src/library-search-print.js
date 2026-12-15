@@ -46,7 +46,7 @@ export async function printSearchQuestions(hits,query,signal,progress,open,optio
     // Daily sets start from grades, not search hits. Recover reviewed bank
     // coordinates only when the PDF bytes match and no local crop is present.
     const paper=items[0].paper;
-    if(options.daily&&paper?.pdfHash===hash&&items.some(h=>!source.detected[h.number]?.regions?.length)){
+    if((options.daily||options.onGraded)&&paper?.pdfHash===hash&&items.some(h=>!source.detected[h.number]?.regions?.length)){
       let official=[];
       try{official=await bankQuestions(paper)}catch{signal.throwIfAborted()}
       signal.throwIfAborted();
@@ -85,7 +85,7 @@ export async function printSearchQuestions(hits,query,signal,progress,open,optio
     if(signal.aborted)return;
     const docs=archive.documents.map(d=>sources.get(d.id)||d);
     openPrint({...archive,documents:docs},ready.map(v=>v.row),{themeIds:[],preserveSources:true},
-      {title,keepOnOutput:true,daily:options.daily,blindMock:Boolean(options.daily),searchArchive:options.daily?null:archive});
+      {title,keepOnOutput:true,daily:options.daily,onGraded:options.onGraded,blindMock:Boolean(options.daily),searchArchive:options.daily?null:archive});
   }
   if(!issues.length){if(ready.length)printReady();return}
   const panel=modal('<h2>선택 문항 인쇄 확인</h2><p>선택 '+hits.length+'문항 · 인쇄 가능 '+ready.length+'문항 · 확인 필요 '+issues.length+'문항</p>'+
