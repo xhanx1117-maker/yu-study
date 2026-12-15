@@ -1,3 +1,5 @@
+@import './theme-history.css';
+
 @media screen {
   #app[data-section="홈"]{--quiet-border:color-mix(in srgb,var(--edge) 78%,transparent)}
   .toolbar #import{color:var(--accent);background:var(--wash);border-color:transparent;padding:6px 13px;border-radius:12px}

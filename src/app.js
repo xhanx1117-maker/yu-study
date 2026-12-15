@@ -322,8 +322,10 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    const {mountBank}=await import('./bank-ui.js');if(turn!==revision)return;
    cleanup=mountBank(app,s,{openReader,refresh:()=>show(name),back:()=>router.back()||root('홈')});
  }else if(name==='학습 기록'){
-   await prepared[0].mountHistory(app,s,{go:root,enterLibrary,openReader,openRound:(doc,attempt)=>openReader(doc,null,undefined,undefined,attempt),
+   const leave=await prepared[0].mountHistory(app,s,{go:root,enterLibrary,openReader,openRound:(doc,attempt)=>openReader(doc,null,undefined,undefined,attempt),
+     collect:(subject,themeIds)=>{collectionSeed={subject,themeIds};return root('실전 모의고사')},
      refresh:()=>section===name&&show(name,undefined,undefined,{},null,{y:window.scrollY}),active:()=>turn===revision},prepared[1]);
+   if(turn===revision)cleanup=leave;else leave?.();
 
  }else if(name==='실전 모의고사'){
    const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader,landing?.workspace);collectionSeed=null}
