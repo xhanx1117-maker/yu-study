@@ -187,6 +187,30 @@ try{
   await session.locator('button[type=submit]').click();
   await session.locator('[data-print-session]').click();
   await waitForPreview(page);
+  async function checkFooters(subjectCount,authored=[]){
+    const footers=await page.locator('#pdfpreview').evaluate(async link=>{
+      const {openPdf,textContent}=await import('/proof-src/pdf.js');
+      const pdf=await openPdf(await (await fetch(link.href)).blob()),out=[];
+      try{
+        for(let i=1;i<=pdf.numPages;i++){
+          const sheet=await pdf.getPage(i),width=sheet.getViewport({scale:1}).width;
+          const {items}=await textContent(sheet);
+          out.push(items.filter(t=>t.str?.trim()&&t.transform[5]>0&&t.transform[5]<28&&
+            Math.abs(t.transform[4]+t.width/2-width/2)<1).map(t=>t.str.trim()));
+          sheet.cleanup();
+        }
+      }finally{await pdf.destroy()}
+      return out;
+    });
+    let index=0;
+    for(let i=0;i<subjectCount;i++){
+      const count=Number(footers[index]?.[0]?.split('/')[1]);
+      assert.ok(Number.isInteger(count)&&count>0&&index+count<=footers.length,JSON.stringify(footers));
+      if(i<authored.length)assert.equal(count,authored[i]);
+      for(let n=1;n<=count;n++)assert.deepEqual(footers[index++],[n+' / '+count]);
+    }
+    assert.equal(index,footers.length);
+  }
   async function pdfFrom(button){
     const more=page.locator('.mock-exports:not([open])').filter({has:page.locator(button)});
     if(await more.count())await more.locator('summary').click();
@@ -198,6 +222,7 @@ try{
     return pdf;
   }
   const paper=await pdfFrom('#pdfsave');
+  await checkFooters(subjects.length);
   const labels=subjects.flatMap(sub=>Array.from({length:25},(_,i)=>sub+' '+(i+1)+'번'));
   assert.deepEqual(paper.getSubject().split('\n').map(line=>line.split(' = ')[0]),labels);
   await page.locator('#proof-keep[data-grade-sheet]').waitFor();
@@ -387,6 +412,7 @@ try{
       }
     }
     const output=await pdfFrom('#pdfsave');
+    await checkFooters(names.length);
     await page.locator('#proof-keep[data-grade-sheet]').waitFor();
     assert.equal((await current()).worksheets.length,1);
     const source=(await current()).worksheets[0];
@@ -471,6 +497,7 @@ try{
     await session.locator('button[type=submit]').click();
     await session.locator('[data-print-session]').click();await waitForPreview(page);
     const mixed=await pdfFrom('#pdfsave'),sourceLabels=selectedSubjects.flatMap(name=>Array.from({length:25},(_,n)=>name+' '+(n+1)+'번'));
+    await checkFooters(selectedSubjects.length,privatePapers.papers.filter(({paper})=>selectedSubjects.includes(paper.subject)).map(({paper})=>paper.pages));
     assert.deepEqual(mixed.getSubject().split('\n').map(v=>v.split(' = ')[0]),sourceLabels);
     await page.locator('#proof-keep[data-grade-sheet]').waitFor();
     const now=await current();validate(now);

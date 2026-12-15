@@ -1,6 +1,6 @@
 import {esc,guard,notice,modal} from './ui.js';
 import {sourceHtml} from './question-markup.js';
-import {splitLocalChoices} from './library-question-search.js';
+import {selectionByQuestion,splitLocalChoices} from './library-question-duplicates.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {bookletLabel} from './exam-identity.js';
 
@@ -38,7 +38,7 @@ function highlight(root,needle){
 function card(h,selected,needle){
   const d=h.titleDoc,key=esc(h.key),title=paperDisplayTitle(d),meta=[d.year&&!title.includes(d.year)?d.year+'년':'',d.subject&&!title.includes(d.subject)?d.subject:'',bookletLabel(d.form||h.paper?.form)].filter(Boolean).join(' · ');
   return '<article class="search-question item" data-question-key="'+key+'"><header><div><small>'+esc(title)+(meta?' · '+esc(meta):'')+'</small><h2>원문 '+h.number+'번</h2></div>'+
-    '<label class="search-question-check"><input type="checkbox" data-search-check="'+key+'" '+(selected?'checked':'')+' aria-label="'+esc(title+' '+h.number+'번 선택')+'">선택</label></header>'+
+    '<label class="search-question-check"><input type="checkbox" data-search-check="'+key+'" '+(selected?'checked':'')+' aria-label="'+esc(title+' '+h.number+'번 선택')+'"><span>'+(selected&&selected.key!==h.key?'다른 원본에서 선택됨':'선택')+'</span></label></header>'+
     '<div class="question-copy">'+copyHtml(h,needle)+'</div><footer><small>'+esc(readyLabels[h.ready])+'</small><div class="row"><button data-search-detail="'+key+'">문항 상세</button><button data-search-original="'+key+'" '+(h.ready==='missing'?'disabled':'')+'>'+
     (h.visual?'원본 그림·PDF':'원본 PDF')+'</button></div></footer>'+
     (h.visual&&h.crop?'<button class="search-crop-button" data-search-crop="'+key+'" aria-expanded="false">문항 원본 영역 펼치기</button><div class="search-crops" hidden></div>':'')+'</article>';
@@ -51,7 +51,10 @@ export function searchView({controls,dock,results,pages,count,filters,open,detai
   function releaseCrops(){for(const request of crops.values())request.abort();crops.clear()}
   const ref=h=>({key:h.key,owner:h.owner,number:h.number});
   const selectedHits=()=>filters.questionSelected.map(r=>model.byId.get(r.key)).filter(Boolean);
-  function remember(refs){filters.questionSelected=refs;selected=new Set(refs.map(r=>r.key))}
+  function remember(refs){
+    selected=selectionByQuestion(model,refs);
+    filters.questionSelected=[...selected.values()];
+  }
   function sync(){
     if(!model)return;
     const n=selected.size;
@@ -72,10 +75,10 @@ export function searchView({controls,dock,results,pages,count,filters,open,detai
     if(filters.questionView!=='papers'){controls.querySelector('#select-search-results').disabled=!visible.length;sync()}else dock.hidden=true;
   }
   function render(found,papers,page,resetPage,missingText){
-    releaseCrops();model=found;selected=new Set(filters.questionSelected.map(r=>r.key));
+    releaseCrops();model=found;remember(filters.questionSelected);
     visible=papers.flatMap(r=>found.hits.get(r.d.id)||[]);
     renderControls(missingText);
-    const prefix='시험지 '+papers.length+'개 · 일치 문항 '+visible.length+'개';
+    const prefix='시험지 '+papers.length+'개 · 일치 문항 '+visible.length+'개'+(found.duplicates?' · 중복 '+found.duplicates+'개 제외':'');
     if(filters.questionView==='papers')return {papers:true,prefix};
     const displayed=filters.questionOnly?selectedHits():visible,max=Math.max(1,Math.ceil(displayed.length/pageSize));
     page=Math.min(page,max-1);resetPage(page);
@@ -83,7 +86,7 @@ export function searchView({controls,dock,results,pages,count,filters,open,detai
     const lost=filters.questionOnly?filters.questionSelected.length-displayed.length:0;
     const slice=displayed.slice(page*pageSize,(page+1)*pageSize);
     results.innerHTML=(lost?'<p class="sub">선택한 '+lost+'문항의 원본을 현재 자료에서 찾을 수 없습니다. 선택을 해제하거나 자료를 복원하세요.</p>':'')+
-      (slice.map(h=>card(h,selected.has(h.key),filters.question)).join('')||
+      (slice.map(h=>card(h,selected.get(h.sameAs||h.key),filters.question)).join('')||
         '<p class="empty">'+(filters.questionOnly?'선택한 문항이 없습니다.':missingText?'검색어와 일치하는 문항이 없습니다. 본문 텍스트가 없는 시험지는 원본에서 확인하세요.':'검색어와 일치하는 문항이 없습니다. 본문이나 선택지의 다른 표현으로 검색해 보세요.')+'</p>');
     highlight(results,filters.question);
     pages.innerHTML=(max>1?'<span class="sub">'+(page+1)+' / '+max+'쪽</span>':'')+
@@ -95,10 +98,9 @@ export function searchView({controls,dock,results,pages,count,filters,open,detai
     if(button.dataset.searchView){if(filters.questionView!==button.dataset.searchView){filters.questionView=button.dataset.searchView;pageTo(0)}return}
     if(button.id==='search-selected-only'){filters.questionOnly=!filters.questionOnly;pageTo(0);return}
     if(button.id==='select-search-results'){
-      const choices=new Map(filters.questionSelected.map(r=>[r.key,r]));for(const h of visible)choices.set(h.key,ref(h));
-      remember([...choices.values()]);redraw();return;
+      remember([...filters.questionSelected,...visible.map(ref)]);redraw();return;
     }
-    if(button.id==='clear-search-selection'){remember([]);filters.questionOnly=false;pageTo(0);return}
+    if(button.id==='clear-search-selection'){remember([]);filters.questionOnly=false;redraw(true);return}
   });
   printButton.onclick=guard(async()=>{
     if(!model||task||!selected.size)return;
@@ -118,8 +120,15 @@ export function searchView({controls,dock,results,pages,count,filters,open,detai
   function checked(input){
     if(!input.hasAttribute('data-search-check'))return false;
     const hit=model.byId.get(input.dataset.searchCheck);
-    remember(input.checked?[...filters.questionSelected.filter(r=>r.key!==hit.key),ref(hit)]:filters.questionSelected.filter(r=>r.key!==hit.key));
-    if(filters.questionOnly)redraw();else sync();return true;
+    if(input.checked)remember([...filters.questionSelected,ref(hit)]);
+    else{
+      selected.delete(hit.sameAs||hit.key);
+      filters.questionSelected=[...selected.values()];
+      input.nextElementSibling.textContent='선택';
+    }
+    if(filters.questionOnly||!input.checked&&model.duplicates&&hit.ready!=='ready')redraw();
+    else sync();
+    return true;
   }
   async function click(button){
     const key=button?.dataset.searchOriginal||button?.dataset.searchDetail||button?.dataset.searchCrop;if(!key)return;

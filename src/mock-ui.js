@@ -72,7 +72,7 @@ export async function printable(questions,active,status,customTitle,options={}){
       ...(item.occurrence?{printOccurrence:item.occurrence,wrongDay:item.wrongDay,wrongSession:item.wrongSession}:{})};
   });
   const type=generated.length===questions.length?'검토한 신규·변형':generated.length?'기출·신규 혼합':'기출 재구성';
-  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources,numbering:options.numbering},{origin,onStored,onGraded:options.onGraded,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
+  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources,numbering:options.numbering,subjectPages:options.subjectPages},{origin,onStored,onGraded:options.onGraded,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
 }
 
 export async function storedRegions(doc){
@@ -273,7 +273,7 @@ function mountLegacy(app,s){
       const button=e.currentTarget,job=new AbortController();preparation=job;
       button.disabled=true;stop.hidden=false;status.textContent=summary+' · 원본 준비 중…';
       try{
-        await printable(selected,()=>active()&&token===epoch,status,undefined,{signal:job.signal,preserveSources:true});
+        await printable(selected,()=>active()&&token===epoch,status,undefined,{signal:job.signal,preserveSources:true,subjectPages:true});
         if(token===epoch)status.textContent=summary;
       }catch(error){
         if(token===epoch)status.textContent=summary+' · '+(job.signal.aborted?'미리보기 준비를 취소했습니다.':error.message);
