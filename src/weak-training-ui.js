@@ -1,5 +1,5 @@
 import {esc,guard,notice} from './ui.js';
-import {candidateBank,selectTraining} from './weak-training.js';
+import {candidateBank,selectTraining,completeDrills} from './weak-training.js';
 import {loadCollection,fileKeys} from './collection-store.js';
 import {scopedMastery,examKinds} from './performance.js';
 import {drillTopics,drillRequest} from './drill-pack.js';
@@ -21,10 +21,14 @@ export function show(body,{index,s,hooks,subject,from,to,focus,signal,resources}
     if(!subjects.includes(selected))selected=subjects[0];
     const offered=topics.filter(t=>t.subject===selected),single=focus?.subject===selected?focus.theme:'';
     const hasPack=offered.some(t=>t.supply),weak=offered.some(t=>t.priority>0);
+    const complete=hasPack?completeDrills(candidateBank(s,resources,index,selected,{rows:[]},new Set())):[];
     body.innerHTML='<div class="loop-controls"><label>과목<select data-train-subject>'+subjects.map(sub=>
       '<option '+(sub===selected?'selected':'')+'>'+esc(sub)+'</option>').join('')+'</select></label>'+
       '<label>문항 수 (최대 25)<input type="number" min="1" max="25" inputmode="numeric" data-train-count value="'+requested+'"></label></div>'+
       ((!subject||guideSubject(subject))?'<div data-supply></div>':'')+
+      (complete.length?'<div class="training-whole">'+complete.map((file,i)=>
+        '<button data-whole-pack="'+i+'">'+esc(file.title)+' · '+file.hits.length+'문항 순서대로</button>').join('')+
+        '<p class="loop-note" data-whole-state role="status">파일 순서대로 한 묶음을 바로 열어요. 아래 유형 선택과 문항 수는 적용하지 않아요.</p></div>':'')+
       '<p class="loop-note">선택 기간의 오답과 △를 기준으로 정리했어요. 보유한 자료에서 같은 주 유형의 미풀이 문항을 찾아요.</p>'+
       '<div class="training-topics">'+offered.map((t,i)=>'<label><input type="checkbox" data-weak="'+i+'" '+
         ((single?t.theme===single:weak?i<6&&t.priority>0:!!t.supply)?'checked':'')+'><span>'+esc(t.title)+'</span><small>오답 '+t.wrong+' · △ '+t.flags+(t.supply?' · 파일 '+t.supply:'')+'</small></label>').join('')+'</div>'+
@@ -33,9 +37,9 @@ export function show(body,{index,s,hooks,subject,from,to,focus,signal,resources}
         '<p class="loop-note">훈련 파일의 미풀이 문항을 먼저 찾아요. 동형을 포함하면 다음에 풀 동형의 일부 문항을 먼저 보게 돼요. 기존 오답과 지문이 겹치는 후보는 제외해요.</p>':
         '<p class="loop-note">검토 보류 표시는 제외하고, 검토를 마친 문항과 최근 기출을 우선해요. 법령·제도는 출제 당시 기준이에요.</p>')+
       '<div class="row"><button data-train-build>미풀이 문항 찾기</button><button class="primary" data-train-print hidden>문제지 만들기</button></div>'+
-      '<p class="loop-note" role="status"></p><div class="training-plan"></div>';
+      '<p class="loop-note" data-train-status role="status"></p><div class="training-plan"></div>';
     const el=selector=>body.querySelector(selector);
-    const build=el('[data-train-build]'),print=el('[data-train-print]'),status=el('[role="status"]'),plan=el('.training-plan'),n=el('[data-train-count]');
+    const build=el('[data-train-build]'),print=el('[data-train-print]'),status=el('[data-train-status]'),plan=el('.training-plan'),n=el('[data-train-count]');
     let picked;
     const checked=()=>Array.from(body.querySelectorAll('[data-weak]:checked'),b=>offered[+b.dataset.weak]);
     renderSupply(el('[data-supply]'),s,subject,signal,changed,guideSubject(selected)?()=>{
@@ -86,20 +90,29 @@ export function show(body,{index,s,hooks,subject,from,to,focus,signal,resources}
           (picked.hits.length?'<p class="loop-note">저장하거나 공유한 뒤 보관한 맞춤 문제지에서 채점할 수 있어요.</p>':'');
       }catch(e){if(!job.aborted)throw e}finally{if(!job.aborted)build.disabled=false}
     });
-    print.onclick=guard(async()=>{
-      if(!picked?.hits.length||signal.aborted)return;
+    print.onclick=guard(()=>preview(picked,status));
+    const buttons=Array.from(body.querySelectorAll('[data-whole-pack]'));
+    for(const b of buttons)b.onclick=guard(async()=>{
+      if(signal.aborted||build.disabled)return;
+      reset();batch=new AbortController();
+      const file=complete[+b.dataset.wholePack],label=el('[data-whole-state]');
+      try{await preview(file,label,b)}finally{if(!signal.aborted&&!b.hidden)label.textContent='파일 순서대로 한 묶음을 바로 열어요.'}
+    });
+    async function preview(selection,progress,button){
+      if(!selection?.hits.length||signal.aborted||!batch)return;
       const job=batch.signal;
+      const report=t=>{if(!job.aborted)progress.textContent=t};
       const {printSearchQuestions}=await import('./library-search-print.js');
       if(job.aborted)return;
-      print.disabled=build.disabled=true;
+      print.disabled=build.disabled=true;for(const b of buttons)b.disabled=true;
       try{
-        const hits=picked.hits.some(h=>h.note)?await (await import('./generated-source.js')).prepareDrills(picked.hits,job,t=>{status.textContent=t}):picked.hits;
-        await printSearchQuestions(hits,'',job,t=>{status.textContent=t},hooks.openReader,{
+        const hits=selection.hits.some(h=>h.note)?await (await import('./generated-source.js')).prepareDrills(selection.hits,job,report):selection.hits;
+        await printSearchQuestions(hits,'',job,report,hooks.openReader,{
           title:selected+' · '+examKinds.drill,daily:{training:selected,signal:job,refresh:hooks.refresh,
-            onStored:()=>{print.hidden=true;notice('약점 훈련으로 보관했어요.')} }
+            onStored:()=>{print.hidden=true;if(button){button.hidden=true;report('보관한 맞춤 문제지에서 이어서 채점할 수 있어요.')}notice('약점 훈련으로 보관했어요.')} }
         });
-      }catch(e){if(!job.aborted)throw e}finally{print.disabled=build.disabled=false}
-    });
+      }catch(e){if(!job.aborted)throw e}finally{print.disabled=build.disabled=false;for(const b of buttons)b.disabled=false}
+    }
   }
   signal.addEventListener('abort',()=>{batch?.abort();body.onchange=null},{once:true});
   render();

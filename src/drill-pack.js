@@ -14,7 +14,8 @@ export function checkDrill(note,source=false){
   if(note.kind!=='mockQuestion'||!/^drill-[a-f0-9]{64}$/u.test(note.id)||!text(note.revision,100)||
      !guideSubject(subject)||!Array.isArray(note.subjects)||note.subjects.length!==1||
      !source&&(!text(note.drill?.title,60)||!/^pack-[a-f0-9]{64}$/u.test(note.drill.id)||!Number.isInteger(note.drill.number)||
-     note.drill.number<1||note.drill.number>80)||!text(note.body,5000)||!list(note.choices,700)||
+     note.drill.number<1||note.drill.number>80||note.drill.size!==undefined&&(!Number.isInteger(note.drill.size)||
+     note.drill.size<note.drill.number||note.drill.size>80))||!text(note.body,5000)||!list(note.choices,700)||
      !/^[1-4]$/u.test(note.answer)||!text(note.solution,3000)||!list(note.optionReasons,1500)||reviewGenerated(note))
     throw Error('약점 훈련 문항과 네 선지, 정답 및 선지별 풀이를 확인하세요.');
   validateB5({subject,b5Version:1,questions:[note]});
@@ -41,7 +42,7 @@ export async function readDrillPack(raw,now=new Date().toISOString()){
       if(seen.has(key))throw Error('한 파일에 같은 문제가 두 번 있어요.');
       seen.add(key);
       const note={kind:'mockQuestion',id:'drill-'+await digest(subject+'|'+key),title:title+' · '+number+'번',
-        drill:{title,id:batch,number},variant:label,subjects:[subject],b5:[...q.b5],body:clean(q.body),
+        drill:{title,id:batch,number,size:pack.questions.length},variant:label,subjects:[subject],b5:[...q.b5],body:clean(q.body),
         choices:q.choices.map(clean),answer:String(q.answer),solution:clean(q.solution),optionReasons:q.optionReasons.map(clean),
         questionIds:[],sources:[],asOf:'',created:now,updated:now,parents:[]};
       note.revision=await digest(JSON.stringify([note.id,note.choices,note.answer,note.solution,note.optionReasons,note.b5,batch]));

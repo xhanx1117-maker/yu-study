@@ -77,6 +77,30 @@ export function candidateBank(s,resources,index,subject,collection,files){
   return pool.filter(r=>!r.keys.some(k=>used.has(k)));
 }
 
+// Offer a numbered file as a whole only if every position is still new.
+// A partial import, a previously selected item or a shared passage must not
+// silently shift a printed answer key.
+export function completeDrills(pool){
+  const groups=new Map(),result=[];
+  for(const row of pool){
+    const d=row.note?.drill;
+    if(!d?.size||d.size>25)continue;
+    if(!groups.has(d.id))groups.set(d.id,[]);
+    groups.get(d.id).push(row);
+  }
+  for(const rows of groups.values()){
+    rows.sort((a,b)=>a.note.drill.number-b.note.drill.number);
+    const seen=new Set();
+    if(!rows.every(({note,keys},i)=>{
+      if(note.drill.number!==i+1||note.drill.size!==rows.length||keys.some(k=>seen.has(k)))return false;
+      for(const key of keys)seen.add(key);
+      return true;
+    }))continue;
+    result.push({title:rows[0].note.drill.title,hits:rows.map(r=>({key:r.id,note:r.note}))});
+  }
+  return result;
+}
+
 // Weighted round robin: redistribute missing slots only to other requested
 // topics. Never fill a shortage with seen questions or an unrelated theme.
 export function selectTraining(pool,topics,count,{practice=false,random=Math.random}={}){
@@ -93,6 +117,9 @@ export function selectTraining(pool,topics,count,{practice=false,random=Math.ran
     g.selected++;items.push(item);
     for(const k of item.keys)chosen.add(k);
   }
+  // A complete single file also retains its order via the regular picker.
+  if(items.length&&items.every(r=>r.note?.drill?.id&&r.note.drill.id===items[0].note.drill.id&&r.note.drill.size===items.length))
+    items.sort((a,b)=>a.note.drill.number-b.note.drill.number);
   const hits=items.map(r=>r.note?{note:r.note,key:r.id}:({doc:r.doc,titleDoc:r.doc,paper:r.paper,number:r.number,key:r.id}));
   return {hits,plan:groups.map(({title,theme,selected})=>({title,theme,selected})),remaining:count-hits.length};
 }

@@ -72,6 +72,19 @@ test('a saved official link, a proven local copy and direct changes share one no
   validate(s);
 });
 
+import {completeDrills} from '../src/weak-training.js';
+test('a single numbered training pack preserves the supplied key order and never renumbers a partial import',async()=>{
+  const notes=await readDrillPack(privateFile([one,{...one,body:'두 번째 조건과 근거',answer:4}]));
+  const rows=notes.map((note,i)=>({id:note.id,note,theme:'b5-L06',rank:4,year:0,keys:[note.id,'distinct '+i]})).reverse();
+  const [all]=completeDrills(rows);
+  assert.deepEqual(all.hits.map(h=>h.note.answer),['2','4']);
+  const chosen=selectTraining(rows,[{theme:'b5-L06',priority:1}],2,{random:()=>0});
+  assert.deepEqual(chosen.hits.map(h=>h.note.drill.number),[1,2]);
+  assert.deepEqual(completeDrills(rows.slice(1)),[]);
+  assert.deepEqual(completeDrills(rows.map(r=>({...r,keys:['same text']}))),[]);
+  assert.deepEqual(completeDrills([rows[0],rows[0]]),[]);
+});
+
 import {drillLines} from '../src/workbook-layout.js';
 test('drill printing preserves English words, paragraph breaks and all long unspaced text',()=>{
   const width=t=>Array.from(t).length;

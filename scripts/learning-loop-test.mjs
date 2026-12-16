@@ -189,7 +189,8 @@ try{
   await el('[data-drill-only]').check();await el('[data-train-count]').fill(String(number));
   await click('[data-train-build]');await waitText('[data-train-print]',number+'문항');
   for(const width of [320,390,1194,834])await widthCheck(width);
-  await screen('pack');await click('[data-train-print]');await click('#make-proof');
+  await screen('pack');await waitText('[data-whole-pack]',number+'문항 순서대로');
+  await click('[data-whole-pack]');await click('#make-proof');
   await el('#proof-canvas canvas').waitFor();await page.waitForFunction(()=>document.querySelector('#modal section')?.getAttribute('aria-busy')==='false');
   const draft=await download('#pdfsave');
   if(prefix)await (await import('node:fs/promises')).writeFile(prefix+'pack.pdf',draft);
@@ -200,6 +201,8 @@ try{
   for(const [i,ref] of ws.refs.entries()){
     const d=packState.documents.find(d=>d.id===ref.doc);
     assert.ok(d.generatedItem.drill);
+    assert.equal(d.generatedItem.prompt,JSON.parse(supply).questions[i].body);
+    assert.equal(+d.generatedItem.answer,+JSON.parse(supply).questions[i].answer);
     const key=await el('.sheet-key').nth(i).innerText(),correct=+d.generatedItem.answer;
     assert.ok(key.includes(String(correct))||key.includes('①②③④'[correct-1]),key);
   }

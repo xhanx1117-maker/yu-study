@@ -97,3 +97,7 @@
 .training-file span{flex:1;min-width:0;overflow-wrap:anywhere}
 .training-files button{font-size:.85rem;min-height:42px}
 .training-files .row{flex-wrap:wrap}
+
+.training-whole{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:10px 0}
+.training-whole button{width:100%;min-height:46px;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.training-whole button[hidden]{display:none}
