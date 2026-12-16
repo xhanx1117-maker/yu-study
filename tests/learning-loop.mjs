@@ -72,6 +72,15 @@ test('a saved official link, a proven local copy and direct changes share one no
   validate(s);
 });
 
+import {drillLines} from '../src/workbook-layout.js';
+test('drill printing preserves English words, paragraph breaks and all long unspaced text',()=>{
+  const width=t=>Array.from(t).length;
+  assert.deepEqual(drillLines('1) Fill the missing word.\nNext line.',12,width,10),['1) Fill the','missing','word.','Next line.']);
+  const long='____abcdef가나다라___';
+  const split=drillLines(long,7,width,10);
+  assert.ok(split.every(line=>width(line)<=7));assert.equal(split.join(''),long);
+});
+
 import {dailyPlan} from '../src/daily-plan.js';
 test('dashboard and queue give no streak credit for an uncertain retest between two successes',()=>{
   const d=doc(),s=archive(d);

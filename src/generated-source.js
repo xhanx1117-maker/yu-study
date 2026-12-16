@@ -1,5 +1,5 @@
 import {state,get,change,hash} from './db.js';
-import {A4,wrapLines} from './workbook-layout.js';
+import {A4,wrapLines,drillLines} from './workbook-layout.js';
 import {loadLibrary,labelImage} from './export.js';
 import {loadPrintFont,printFont} from './print-font.js';
 import {reviewGenerated} from './generated-model.js';
@@ -21,8 +21,9 @@ async function renderGenerated(n){
   const advance=()=>{page=pdf.addPage([A4.width,A4.height]);y=top};
   const close=()=>regions.push({page:pdf.getPageCount(),x:x/A4.width,y:top/A4.height,w:width/A4.width,h:(y-top)/A4.height});
   advance();
+  const split=n.drill?drillLines:wrapLines;
   for(const block of blocks){
-    for(const line of wrapLines(block,width,measure,size)){
+    for(const line of split(block,width,measure,size)){
       if(y+step>A4.height-30){close();advance()}
       await labelImage(pdf,page,line,x,y,size,width,A4.height);y+=step;
     }

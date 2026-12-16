@@ -29,6 +29,26 @@ export function printSettings(input={}) {
   return result;
 }
 
+// Keep ordinary words, blanks and answer labels together on new training
+// sheets. Split a single oversized word only when it cannot fit even alone.
+export function drillLines(text,width,measure,size) {
+  const lines=[];
+  for(const paragraph of String(text||'').split(/\r?\n/)){
+    let line='';
+    for(const word of paragraph.trim().split(/\s+/u)){
+      if(!word)continue;
+      const next=line?line+' '+word:word;
+      if(measure(next,size)<=width){line=next;continue}
+      if(line)lines.push(line);
+      const pieces=measure(word,size)>width?wrapLines(word,width,measure,size):[word];
+      line=pieces.pop()||'';
+      lines.push(...pieces);
+    }
+    if(line)lines.push(line);
+  }
+  return lines;
+}
+
 export function wrapLines(text,width,measure,size) {
   const lines=[];
   for(const paragraph of String(text||'').split(/\r?\n/)){
