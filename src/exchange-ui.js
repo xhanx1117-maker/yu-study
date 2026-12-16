@@ -27,7 +27,7 @@ export async function notebookSources(s,rows){
     result.push({...source,id:q.id,exam:row.doc.title,subject:row.doc.subject,number:q.number,form:source?.form||row.doc.form||'',
       ...(source?{}:{text:regionRecord(row.doc,q).text||q.text||'',answerStatus:'공식 정답 미확인'}),
       themes:row.linked.map(t=>[t.number,t.title].filter(Boolean).join(' ')),memo:q.memo||'',
-      ...(row.doc.generatedItem?{origin:'ChatGPT '+row.doc.generatedItem.variant,answer:row.doc.generatedItem.answer,answerStatus:'사용자 검토 완료',sources:row.doc.generatedItem.sources}:{}),
+      ...(row.doc.generatedItem?{origin:'ChatGPT '+row.doc.generatedItem.variant,answer:row.doc.generatedItem.answer,answerStatus:row.doc.generatedItem.drill?'약점 훈련 정답':'사용자 검토 완료',sources:row.doc.generatedItem.sources}:{}),
       mistakes:row.events.map(e=>({day:e.date,mark:attempts.get(e.session)?.grading?.details?.[q.number]||null}))});
   }
   return result;

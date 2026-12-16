@@ -21,7 +21,7 @@ export function selectGenerated(s,{subjects,per,unseen,excludePrinted,query='',d
   const papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const topics=new Map((s.bankTags||[]).map(t=>[t.id,t])),qs=new Map(s.questions.map(q=>[q.id,q])),pool=new Map();
   for(const n of s.studyNotes||[]){
-    if(n.hiddenAt||!n.verified||reviewGenerated(n)||known.get(n.id)?.deleted||unseen&&attempted.has(n.id)||excludePrinted&&recent.has(n.id))continue;
+    if(n.drill||n.hiddenAt||!n.verified||reviewGenerated(n)||known.get(n.id)?.deleted||unseen&&attempted.has(n.id)||excludePrinted&&recent.has(n.id))continue;
     const subject=n.subjects[0];if(!subjects.includes(subject))continue;
     const refs=[...(n.officialIds||[]),...n.questionIds],tags=refs.map(id=>topics.get(id)).filter(Boolean);
     const psatSources=refs.map(id=>{

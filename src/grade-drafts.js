@@ -1,3 +1,4 @@
+import {validAnnotations,visibleAnnotations,sameAnnotations,validDuration} from './mark-details.js';
 import {validMinutes} from './session-format.js';
 import {projectId} from './project-context.js';
 
@@ -14,7 +15,7 @@ export function mergeDraft(current,draft){
   return values;
 }
 const patches=draft=>[draft.add,draft.remove,draft.flags.add,draft.flags.remove];
-const hasMarks=draft=>patches(draft).some(list=>list.length)||draft.minutes!==undefined;
+const hasMarks=draft=>patches(draft).some(list=>list.length)||draft.minutes!==undefined||draft.duration!==undefined||Object.keys(draft.details||{}).length>0;
 const limit=16;
 
 export function gradeDrafts(storage,project){
@@ -44,6 +45,7 @@ export function gradeDrafts(storage,project){
     if(!entries.size||!attempt||attempt.doc!==doc.id||attempt.kind==='worksheet')return;
     const draft=entries.get(keyOf(doc,attempt));
     if(!draft||draft.hash!==doc.hash||draft.revision!==(attempt.grading?.revision||''))return;
+    if(!validAnnotations(draft.details,doc.count)||(draft.duration!==null&&!validDuration(draft.duration)))return;
     if(patches(draft).every(list=>list.every(n=>Number.isSafeInteger(n)&&n>0&&n<=doc.count)))return draft;
   }
   function latest(doc,sessions){
@@ -53,10 +55,11 @@ export function gradeDrafts(storage,project){
       if(read(doc,attempt))return attempt;
     }
   }
-  function remember(doc,attempt,wrong,baseline,flags,original,minutes){
+  function remember(doc,attempt,wrong,baseline,flags,original,minutes,extra={}){
     if(!attempt)return;
     const id=keyOf(doc,attempt);
-    const draft={hash:doc.hash,revision:attempt.grading?.revision||'',...delta(wrong,baseline),flags:delta(flags,original),...(minutes?{minutes:{...minutes}}:{})};
+    const draft={hash:doc.hash,revision:attempt.grading?.revision||'',...delta(wrong,baseline),flags:delta(flags,original),...(minutes?{minutes:{...minutes}}:{}),...extra};
+    if(extra.details)draft.details={...extra.details};
     entries.delete(id);
     if(hasMarks(draft))entries.set(id,draft);
     if(entries.size>limit)entries.delete(entries.keys().next().value);
@@ -73,6 +76,7 @@ export function gradeDrafts(storage,project){
         patch.add=patch.add.filter(n=>n!==number);
         patch.remove=patch.remove.filter(n=>n!==number);
       }
+      if(draft.details)delete draft.details[number];
       draft.revision=revision||'';
       if(hasMarks(draft)){flush();return}
     }
@@ -100,14 +104,17 @@ export function worksheetDraft(sheet,selectedId,cache=paperDrafts){
   const wrong=mergeDraft(baseline,draft),uncertain=mergeDraft(priorDoubt,draft?.flags);
   const changed=(a,b)=>a.size!==b.size||[...a].some(n=>!b.has(n));
   let priorMinutes=previous?.minutes||{};
-  const minutes={...(validMinutes(sheet.numbering,draft?.minutes)?draft?.minutes||priorMinutes:priorMinutes)};
+  const minutes={...(validMinutes(sheet.numbering,draft?.minutes,sheet.training)?draft?.minutes||priorMinutes:priorMinutes)};
   const timingChanged=()=>Object.keys(minutes).length!==Object.keys(priorMinutes).length||
     Object.keys(minutes).some(name=>minutes[name]!==priorMinutes[name]);
-  const dirty=()=>changed(wrong,baseline)||changed(uncertain,priorDoubt)||timingChanged();
+  let original=previous?.details||{};
+  const details={...original,...draft?.details};
+  const detailChanges=()=>!sameAnnotations(visibleAnnotations(details,wrong,uncertain),original);
+  const dirty=()=>changed(wrong,baseline)||changed(uncertain,priorDoubt)||timingChanged()||detailChanges();
   const forget=()=>cache.forget(ref,current);
-  const remember=()=>cache.remember(ref,current,wrong,baseline,uncertain,priorDoubt,timingChanged()?minutes:undefined);
+  const remember=()=>cache.remember(ref,current,wrong,baseline,uncertain,priorDoubt,timingChanged()?minutes:undefined,detailChanges()?{details}:{});
   const saved=()=>{
-    priorMinutes={...minutes};forget();
+    priorMinutes={...minutes};original=visibleAnnotations(details,wrong,uncertain);forget();
     baseline.clear();for(const n of wrong)baseline.add(n);
     priorDoubt.clear();for(const n of uncertain)priorDoubt.add(n);
   };
@@ -115,7 +122,7 @@ export function worksheetDraft(sheet,selectedId,cache=paperDrafts){
   if(draft&&[...wrong].some(n=>uncertain.has(n))){
     forget();return worksheetDraft(sheet,current.id,cache);
   }
-  return {previous,wrong,uncertain,minutes,dirty,forget,remember,saved};
+  return {previous,wrong,uncertain,minutes,details,dirty,forget,remember,saved};
 }
 
 let store;

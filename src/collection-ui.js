@@ -19,7 +19,8 @@ function countInput(value,label,zero=false){const n=Number(value);if(!Number.isS
 export function mountCollection(root,archive,seed,onMode,openReader){
   let s=archive,index=emptyIndex(),result,sorted=[],byId=new Map(),page=!seed&&draft?.page||0,reviewPage=0,selectedOnly=Boolean(!seed&&draft?.selectedOnly),tab='matches',building,printing,stamp=0,loaded=false;
   const fallback=collectionFilters(subjects.includes('행정법')?'행정법':subjects[0]),f=Object.assign(fallback,!seed&&draft?.filters),
-    catalog=themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled),themeMap=new Map(catalog.map(t=>[t.id,t]));
+    catalog=themes({schemaVersion:1,books:s.books,guide:true}).filter(t=>t.enabled),themeMap=new Map(catalog.map(t=>[t.id,t]));
+  const books=[...s.books,...['국어','영어'].map(subject=>({id:'b5-'+subject,subject,title:subject+' B5 실전풀이법'}))];
   if(seed){
     Object.assign(f,collectionFilters(seed.subject));
     const chosen=(seed.themeIds||[seed.theme]).map(id=>themeMap.get(id)).filter(t=>t?.subject===seed.subject);
@@ -51,7 +52,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
   function checklistBox(){el('collect-exams').innerHTML=index.examNames.map(name=>'<label class="tick"><input type="checkbox" data-exam="'+esc(name)+'" '+(f.exams.includes(name)?'checked':'')+'>'+esc(name)+'</label>').join('')||'<span class="quiet">등록된 시험 없음</span>'}
   function syncFields(){
     el('collect-sub').value=f.subject;
-    el('collect-book').innerHTML=option('','전체 교재')+s.books.filter(b=>b.subject===f.subject).map(b=>option(b.id,b.title)).join('');el('collect-book').value=f.book;
+    el('collect-book').innerHTML=option('','전체 교재')+books.filter(b=>b.subject===f.subject).map(b=>option(b.id,b.title)).join('');el('collect-book').value=f.book;
     for(const k of ['from','to','yearBasis','source','sort','count','draw','volume'])el('collect-'+k).value=f[k];
     for(const k of ['collapse','unseen','unprinted'])el('collect-'+k).checked=f[k];
     search.reset(f.query);picker.reset();checklistBox();modeButtons();
@@ -62,7 +63,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
     const labels={examYear:'시행연도 우선 · 미확인 시 자료 표기',held:'확인된 시행연도',listed:'자료 표기 연도',recruitment:'선발연도'};
     el('year-caption').textContent=labels[f.yearBasis];
     const years=f.from||f.to?(f.from||'이전')+' – '+(f.to||'현재'):'전체 연도';
-    return [f.subject,s.books.find(b=>b.id===f.book)?.title,years,f.exams.join('·')||'출제 범위 전체',f.themeIds.length?'테마 '+f.themeIds.length+'개':'전체 테마',
+    return [f.subject,books.find(b=>b.id===f.book)?.title,years,f.exams.join('·')||'출제 범위 전체',f.themeIds.length?'테마 '+f.themeIds.length+'개':'전체 테마',
       f.source==='bank'?'공식 문제은행':f.source==='library'?'등록 PDF':'',f.query?'본문 «'+f.query+'»':'',
       f.collapse?'같은 내용 합침':'다른 시험 반복 출제 포함',f.unseen?'풀이 문항 제외':'',f.unprinted?'최근 출력 제외':''].filter(Boolean).join(' · ');
   }

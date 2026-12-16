@@ -1,3 +1,4 @@
+import {validAnnotations,visibleAnnotations,sameAnnotations} from './mark-details.js';
 import {validQueue} from './grading-queue.js';
 import {validNumbering,validMinutes} from './session-format.js';
 import {record} from './model.js';
@@ -10,7 +11,7 @@ const inRange=(n,max)=>Number.isInteger(n)&&n>0&&n<=max;
 // Before the search origin was stored, these were the two titles assigned
 // by library-search-print. No conversion or rewrite of old worksheets.
 export function isSearchWorksheet(sheet){
-  if(sheet.daily||sheet.numbering||sheet.planId)return false;
+  if(sheet.training||sheet.daily||sheet.numbering||sheet.planId)return false;
   return sheet.fromSearch===true||sheet.title==='검색 선택 문항'||sheet.title.startsWith('문항 검색 · ');
 }
 function validMarks(wrong,uncertain,total){
@@ -31,11 +32,12 @@ export function checkWorksheets(sheets,docs) {
     if(!sheet||!digest.test(sheet.hash)||!digest.test(sheet.id)||ids.has(sheet.id)||
       typeof sheet.title!=='string'||!sheet.title||!Array.isArray(sheet.refs)||!sheet.refs.length||
       !validNumbering(sheet.numbering,sheet.refs.length)||!Array.isArray(sheet.attempts)||!Number.isFinite(Date.parse(sheet.created)))invalid();
+    if(sheet.training!==undefined&&(!['국어','영어','행정법','행정학'].includes(sheet.training)||sheet.daily||sheet.numbering||sheet.planId))invalid();
     if(!validQueue(sheet.queue))invalid();
     ids.add(sheet.id);
     const keys=new Map(),attempts=new Set();
     for(const r of sheet.refs){
-      if(!r||!inRange(r.number,docs.get(r.doc)?.count))invalid();
+      if(!r||!inRange(r.number,docs.get(r.doc)?.count)||sheet.training&&docs.get(r.doc)?.subject!==sheet.training)invalid();
       if(r.occurrence!==undefined&&(typeof r.occurrence!=='string'||!r.occurrence||
         (r.wrongDay&&!validDay(r.wrongDay))||(r.wrongSession!==undefined&&typeof r.wrongSession!=='string')))invalid();
       const k=JSON.stringify([r.doc,r.number]),occurrence=r.occurrence||'';
@@ -47,7 +49,7 @@ export function checkWorksheets(sheets,docs) {
     for(const a of sheet.attempts){
       if(!a||typeof a.id!=='string'||attempts.has(a.id)||!a.revision||typeof a.confirmed!=='boolean'||
         a.confirmedAt!==undefined&&(typeof a.confirmedAt!=='string'||!Number.isFinite(Date.parse(a.confirmedAt)))||
-        !validMinutes(sheet.numbering,a.minutes)||!validMarks(a.wrong,a.uncertain===undefined?[]:a.uncertain,sheet.refs.length))invalid();
+        !validAnnotations(a.details,sheet.refs.length)||!validMinutes(sheet.numbering,a.minutes,sheet.training)||!validMarks(a.wrong,a.uncertain===undefined?[]:a.uncertain,sheet.refs.length))invalid();
       attempts.add(a.id);
     }
   }
@@ -58,7 +60,7 @@ export function mergeWorksheets(existing,incoming,docs,choices){
   for(const source of incoming){
     const refs=source.refs.map(r=>({...r,doc:docs.get(r.doc)||r.doc})),sheet=byId.get(source.id);
     if(!sheet){byId.set(source.id,{...source,refs});continue}
-    if(sheet.hash!==source.hash||sheet.numbering!==source.numbering||refsKey(sheet.refs)!==refsKey(refs))invalid();
+    if(sheet.hash!==source.hash||sheet.numbering!==source.numbering||sheet.training!==source.training||refsKey(sheet.refs)!==refsKey(refs))invalid();
     if(source.queue)sheet.queue=versioned(sheet.queue,source.queue,'채점 대기 '+sheet.title,choices);
     const tries=new Map(sheet.attempts.map(a=>[a.id,a]));
     for(const attempt of source.attempts){
@@ -78,14 +80,16 @@ export function keepWorksheet(s,item){
   sheets.push(item);return item;
 }
 
-export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,minutes){
+export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,minutes,annotations){
   const sheet=s.worksheets?.find(w=>w.id===id);if(!sheet)invalid();
   const old=sheet.attempts.find(a=>a.id===attemptId);
   if((old?.revision||'')!==expected)throw Error('다른 창에서 이 문제지의 채점 기록이 바뀌었습니다. 다시 여세요.');
   uncertain??=(old?.uncertain||[]).filter(n=>!wrong.includes(n));
   if(minutes===undefined)minutes=old?.minutes;
-  if(!validMinutes(sheet.numbering,minutes)||!validMarks(wrong,uncertain,sheet.refs.length))invalid();
+  if(!validMinutes(sheet.numbering,minutes,sheet.training)||!validMarks(wrong,uncertain,sheet.refs.length))invalid();
   const chosen=new Set(wrong),doubt=new Set(uncertain);
+  if(!validAnnotations(annotations,sheet.refs.length))throw Error('문항별 원인과 선지를 확인하세요.');
+  const details=visibleAnnotations(annotations??old?.details,chosen,doubt);
   const time=new Date().toISOString(),docs=new Map(s.documents.map(d=>[d.id,d])),groups=new Map();
   sheet.refs.forEach((r,i)=>{
     const d=docs.get(r.doc);if(!d||d.deleted||!inRange(r.number,d.count))throw Error('원본 시험지를 복구한 뒤 다시 채점하세요.');
@@ -97,9 +101,11 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,min
   const confirmed=Boolean(finish||old?.confirmed&&sameWrong);
   if(old&&sameWrong&&old.confirmed===confirmed&&priorDoubt.length===doubt.size&&priorDoubt.every(n=>doubt.has(n))){
     const before=old.minutes||{},after=minutes||{};
-    if(Object.keys(before).length!==Object.keys(after).length||Object.keys(after).some(k=>after[k]!==before[k])){
+    if(!sameAnnotations(old.details||{},details)||Object.keys(before).length!==Object.keys(after).length||Object.keys(after).some(k=>after[k]!==before[k])){
       // A timing correction must not recreate deleted errors or shift the study day.
-      old.minutes={...after};old.parents=[...new Set([...(old.parents||[]),old.revision])];
+      if(minutes||old.minutes)old.minutes={...after};
+      if(old.details||Object.keys(details).length)old.details=details;
+      old.parents=[...new Set([...(old.parents||[]),old.revision])];
       old.revision=crypto.randomUUID();
     }
     return old;
@@ -120,7 +126,7 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,min
     record(s,docs.get(doc),session,grades,confirmedAt);
   }
   const value={id:attemptId,created:old?.created||time,updated:time,confirmed,wrong:[...chosen].sort((a,b)=>a-b),
-    ...(confirmedAt?{confirmedAt}:{}),...(minutes?{minutes:{...minutes}}:{}),
+    ...(Object.keys(details).length||old?.details?{details}:{}),...(confirmedAt?{confirmedAt}:{}),...(minutes?{minutes:{...minutes}}:{}),
     ...(doubt.size||old?.uncertain?{uncertain:[...doubt].sort((a,b)=>a-b)}:{}),
     revision:crypto.randomUUID(),parents:old?[...new Set([...(old.parents||[]),old.revision])]:[]};
   const previousReviews=new Map(s.reviews.filter(r=>r.worksheetAttempt===attemptId).map(r=>[r.q,r]));

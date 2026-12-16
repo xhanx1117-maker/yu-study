@@ -92,7 +92,7 @@ export function mountMock(app,s,seed,openReader,workspace){
   function drawDrafts(notes){
     guard(()=>showDraftBatches(batchBox,notes,printable))();
     reviewSlot.replaceChildren();
-    const drafts=(notes||[]).filter(note=>note.kind==='mockQuestion'&&!note.hiddenAt);
+    const drafts=(notes||[]).filter(note=>note.kind==='mockQuestion'&&!note.drill&&!note.hiddenAt);
     if(!drafts.length)return;
     const review=document.createElement('details');
     review.className='box';
@@ -134,6 +134,7 @@ export function mountMock(app,s,seed,openReader,workspace){
     if(!pick.isConnected||imported?.cancelled)return;
     if(imported){
       const current=await state();if(!pick.isConnected)return;
+      shelf.reset();
       if(imported.editions.length>1||imported.revised){
         await loadEdition(current,null);
         notice([imported.editions.length+'회분',imported.added?'보관 '+imported.added+'개':'이미 보관한 회차예요.',
@@ -163,7 +164,7 @@ export function mountMock(app,s,seed,openReader,workspace){
   async function loadEdition(archive,edition){
     s=archive;
     cancelSession?.();cancelSession=null;quick.replaceChildren();
-    shelf.reset();await select(edition?'session':'shelf',edition);
+    await select(edition?'session':'shelf',edition);
   }
   function activate(mode){
     primary.hidden=mode!=='all'&&mode!=='mock';legacy.hidden=mode!=='legacy';panel.hidden=mode!=='shelf';
@@ -204,7 +205,7 @@ function mountLegacy(app,s){
     '<label>과목당 문항 수<input id="mock-n" type="number" min="1" max="50" value="25"></label><label>구성<select id="mock-kind"><option value="official">공식 기출 재구성</option><option value="local">등록한 PDF 재구성</option><option value="generated">검토한 신규·변형</option><option value="mixed">기출·신규 혼합</option></select></label><label id="mock-mix-label" hidden>과목당 신규·변형 수<input id="mock-mix" type="number" min="1" max="49" value="5"></label><label>기출 시험<select id="mock-exam"><option value="">출제 범위 전체</option>'+exams.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label></div>'+
     '<details class="box"><summary>선별 조건</summary><div class="bank-filters"><label>시작 연도<select id="mock-from">'+opts(years.find(y=>Number(y)<=Number(max)-4)||years.at(-1))+'</select></label><label>끝 연도<select id="mock-to">'+opts(max)+'</select></label>'+
     '<label>문항·선지·세부 개념<input type="search" id="mock-query" placeholder="예: 공정력"></label><label>교재 테마<select id="mock-theme"><option value="">전체</option>'+
-    themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.subject+' · '+t.number+' '+t.title)+'</option>').join('')+
+    themes({schemaVersion:1,books:s.books,guide:true}).filter(t=>t.enabled).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.subject+' · '+t.number+' '+t.title)+'</option>').join('')+
     '</select></label><label>내가 평가한 난이도<select id="mock-level"><option value="">전체</option>'+topicLevels.map(v=>'<option>'+v+'</option>').join('')+'</select></label></div>'+
     '<label class="tick"><input type="checkbox" id="mock-weight" checked>선택 기간의 테마별 기출 비중 반영</label><label class="tick"><input type="checkbox" id="mock-unseen" checked>풀이 기록이 없는 문항</label><label class="tick"><input type="checkbox" id="mock-recent" checked>최근 30일 보관한 문제지 제외</label></details>'+
     '<p id="custom-scope" class="sub" hidden></p><button class="primary mock-submit">문항 선별 '+icon('arrow',15)+'</button></form><p id="mock-status" role="status">'+(years.length?'':'문제은행의 기출과 검토한 신규 문항으로 구성할 수 있습니다.')+'</p><div id="mock-list"></div>';
@@ -262,7 +263,7 @@ function mountLegacy(app,s){
     list.innerHTML='<button id="mock-print" class="primary">선별한 '+selected.length+'문항 A4 미리보기</button> <button id="mock-cancel" hidden>준비 취소</button><details class="box"><summary>문항과 선정 근거</summary><p>'+(kind==='local'?'등록한 PDF에서 인쇄할 영역을 확인한 문항입니다. 정답·해설 보유 여부는 원본별로 다릅니다.':'기출은 원본과 공개 정답이 있는 책형, 신규·변형은 선지별 근거를 검토한 문항에서 선별했습니다.')+'</p>'+
       selected.map((r,i)=>'<p>'+(i+1)+'. '+esc(r.p.title)+' · '+(r.note?'ChatGPT '+esc(r.note.variant||'신규')+' · 사용자 검토':(r.p.form?esc(bookletLabel(r.p.form))+' ':'')+r.number+'번')+'</p>').join('')+'</details>';
     if(official.trend?.length){
-      const labels=new Map(themes({schemaVersion:1,books:s.books}).map(t=>[t.id,t.title]));
+      const labels=new Map(themes({schemaVersion:1,books:s.books,guide:true}).map(t=>[t.id,t.title]));
       list.insertAdjacentHTML('beforeend','<details class="box"><summary>선택 기간의 기출 경향</summary><p class="sub">원본 PDF가 있는 책형에서 중복 문항을 합산했습니다. 분류 비중은 직접 연결한 테마·개념을 기준으로 합니다.</p>'+
         official.trend.map(g=>'<h3>'+esc(g.subject)+'</h3><p>고유 '+g.total+'문항 · 테마·개념 분류 '+g.classified+' / '+g.total+'문항</p><p>지문 평균 '+(g.withStem?Math.round(g.stemLength/g.withStem)+'자 ('+g.withStem+'문항)':'자료 없음')+
           ' · 선지 평균 '+(g.withChoices?(g.choiceCount/g.withChoices).toFixed(1)+'개 ('+g.withChoices+'문항)':'자료 없음')+'</p>'+

@@ -28,8 +28,9 @@ export function completeSession(s,session,when){
   if(session&&!session.solvedAt){session.solvedAt=when;queue(s,{completion:session})}
 }
 export function takeChanges(s){const ops=pending.get(s)||[];pending.delete(s);return ops}
+import {b5Catalog,topicLabel} from './b5-types.js';
 function themeMap(books){
-  const labels=new Map();
+  const labels=new Map(b5Catalog.map(t=>[t.id,topicLabel(t)]));
   for(const book of books){
     const add=rows=>{for(const row of rows||[])labels.set(row.id,[row.number,row.title].filter(Boolean).join(' '))};
     add(book.themes);add(book.referenceSections);

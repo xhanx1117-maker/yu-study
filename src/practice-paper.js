@@ -1,4 +1,5 @@
 import {usableRegion} from './region-records.js';
+import {validateB5} from './b5-types.js';
 import {editionKey,latestPractice,paperKey,validateVersion} from './practice-versions.js';
 export {editionKey,paperKey};
 
@@ -32,6 +33,7 @@ export function validatePractice(p){
     !languages.includes(p.subject)||!Number.isInteger(p.pages)||p.pages<1||p.pages>50||
     !Array.isArray(p.questions)||p.questions.length!==25)throw Error('창작 모의고사는 과목별로 25문항과 회차 정보가 필요합니다.');
   validateVersion(p);
+  validateB5(p);
   const common=new Map(),bodies=new Set(),stems=new Set();
   for(const [i,q] of p.questions.entries()){
     const invalid=()=>{throw Error(p.subject+' '+(i+1)+'번의 문항·선지·정답·해설 또는 인쇄 영역을 확인하세요.')};

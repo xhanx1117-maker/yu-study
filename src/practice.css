@@ -15,36 +15,48 @@
   #home-practice span{margin-left:auto;font-size:.875rem;font-weight:500}
   #home-practice b:last-child,.shelf-next button span{font:400 1.25rem/1 system-ui}
   .practice-shelf {
-    display:grid;gap:10px;padding:12px clamp(14px,2vw,22px) 14px;margin:0 0 18px;
-    background:var(--surface);border:1px solid var(--edge);border-radius:16px;
+    display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:0 16px;
+    padding:2px 0 6px;margin:0 0 6px;border-bottom:1px solid var(--rule)
   }
   .practice-shelf :is(button,select),.practice-dialog :is(button,input,select,.btn),[data-sheet-review],[data-round-review],[data-more-rounds]{
     min-height:44px;border-radius:10px;overflow-wrap:anywhere;
   }
-  .practice-shelf select{padding:6px 12px;width:100%;min-width:0;font-size:1rem;text-overflow:ellipsis}
-  .shelf-heading,.shelf-line,.shelf-next,.shelf-line [data-edition-status],.batch-tools,.review-top,.weak-actions,.batch-grades button {
+  .practice-shelf h3{margin:0;font-size:1rem;font-weight:var(--weight-heading)}
+  .practice-shelf h3 span{margin-left:3px;font-size:.78rem;font-weight:450;color:var(--muted)}
+  .practice-shelf select{
+    width:100%;min-width:0;font-size:.91rem;padding:2px 28px 2px 12px;text-overflow:ellipsis;
+    appearance:none;-webkit-appearance:none;
+    background-image:linear-gradient(45deg,transparent 48%,var(--muted) 51%),linear-gradient(135deg,var(--muted) 48%,transparent 51%);
+    background-size:5px 5px;background-position:right 15px center,right 10px center;background-repeat:no-repeat
+  }
+  .shelf-tools,.shelf-line,.shelf-next,.shelf-line [data-edition-status],.batch-tools,.review-top,.weak-actions,.batch-grades button {
     display:flex;align-items:center;gap:8px;flex-wrap:wrap;
   }
-  .shelf-heading h3,.review-top h2{font-size:var(--type-section);margin:0 auto 0 0;font-weight:var(--weight-heading)}
-  .shelf-heading h3 span,.weak-types h3 span{font-size:.875rem;margin-left:4px;font-weight:500;color:var(--muted)}
-  .shelf-heading button,.shelf-line button,.review-top [data-review-back] {
-    background:none;border-color:transparent;padding:5px 9px;font-weight:550;color:var(--accent);
+  .review-top h2{font-size:var(--type-section);margin:0 auto 0 0;font-weight:var(--weight-heading)}
+  .weak-types h3 span{font-size:.875rem;margin-left:4px;font-weight:500;color:var(--muted)}
+  .review-top [data-review-back]{background:none;border-color:transparent;padding:5px 9px;font-weight:550;color:var(--accent)}
+  .review-top [data-review-pdf]{background:var(--wash);color:var(--accent);border-color:transparent}
+  .shelf-tools{gap:6px}
+  .shelf-tools button,.shelf-line button{border:0;background:transparent;box-shadow:none;padding:0 7px;font-size:.845rem;font-weight:500;color:var(--ink)}
+  .shelf-tools button[data-use-edition]{padding-inline:12px;background:var(--accent);color:var(--on)}
+  .shelf-tools button[data-edition-reading],.practice-shelf select{background-color:var(--wash)}
+  .practice-shelf select,.shelf-tools button:is([data-use-edition],[data-edition-reading]){
+    background-clip:padding-box;border:solid transparent;border-width:5px 0;border-radius:9px / 13px
   }
-  .shelf-heading [data-print-batch],.review-top [data-review-pdf]{background:var(--wash);color:var(--accent);border-color:transparent}
-  .shelf-pick{display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,auto);gap:10px}
-  .shelf-line{justify-content:space-between;gap:2px 10px;color:var(--muted);font-size:.875rem}
-  .shelf-line [data-edition-status]{gap:0 16px;min-height:34px}
-  .shelf-line [data-edition-status] button{padding:5px 0;border:0;font-size:inherit}
+  .shelf-line{grid-column:1/-1;justify-content:space-between;gap:0 8px;color:var(--muted);font-size:.8rem}
+  .shelf-line [data-edition-status]{gap:0 14px;min-height:32px}
+  .shelf-line [data-edition-status] button{min-width:44px;padding:0;border:0;font-size:inherit}
   .shelf-line [data-errata]{text-decoration:underline;text-underline-offset:3px}
   .shelf-next{gap:4px}
-  .shelf-next button{display:flex;align-items:center;gap:6px}
+  .shelf-next small{font-size:inherit}
+  .shelf-next button{display:flex;align-items:center;gap:5px;font-size:inherit}
   [data-round-review],[data-sheet-review],[data-revision-alert]{color:var(--accent);font-weight:550}
   [data-more-rounds]{display:block;margin:14px auto}
   [data-revision-alert]{flex:1 1 100%;font-size:.875rem}
   [data-revision-alert] summary{min-height:44px;align-content:center}
   [data-revision-alert] .revision-block{color:var(--ink);font-weight:400}
   #wrong-explanations [data-reader-review]{width:100%;margin:8px 0;min-height:44px;color:var(--accent)}
-  .round-book>strong{word-break:keep-all}
+  .batch-row:has(>:nth-child(2):last-child){grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
   .revision-block{border-top:1px solid var(--edge);padding:12px 0}
   .revision-block :is(h3,p){margin:0 0 8px}
   .revision-block p{display:grid;grid-template-columns:44px 1fr;gap:8px;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -141,12 +153,25 @@
   @media(max-width:739px),(orientation:portrait){
     .review-page{max-height:59dvh;overflow:auto;overscroll-behavior:contain}
   }
+  @media(max-width:739px){
+    .practice-shelf{grid-template-columns:minmax(0,1fr) auto auto;gap:0 6px}
+    .shelf-tools{display:contents}
+    .shelf-tools button{font-size:.81rem;padding-inline:6px}
+    .shelf-tools [data-weak]{grid-column:2;grid-row:1}
+    .shelf-tools [data-print-batch]{grid-column:3;grid-row:1}
+    .practice-shelf select{grid-column:1;grid-row:2}
+    .practice-shelf [data-edition-reading],.practice-shelf [data-use-edition]{grid-row:2}
+  }
+  @media(max-width:540px){
+    .practice-shelf{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .practice-shelf h3{grid-column:1/3;font-size:.92rem}
+    .practice-shelf select{grid-column:1/-1}
+    .shelf-tools [data-weak]{grid-column:3;padding:0}
+    .shelf-tools [data-print-batch]{grid-column:4;padding:0}
+    .practice-shelf [data-edition-reading]{grid-column:1/3;grid-row:3}
+    .practice-shelf [data-use-edition]{grid-column:3/5;grid-row:3}
+  }
   @media(max-width:620px){
-    .shelf-heading{gap:3px}
-    .shelf-heading :is(h3,button){font-size:.88rem}
-    .shelf-heading button{padding:4px 7px}
-    .shelf-heading h3 span{font-size:.78rem}
-    .shelf-pick{grid-template-columns:minmax(0,1fr) auto}
     .shelf-line{gap:0}
     .shelf-next{flex:1 1 100%;justify-content:flex-end;border-top:1px solid var(--divider)}
     .shelf-next small{margin-right:auto}

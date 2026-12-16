@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {isSearchWorksheet} from '../src/worksheet-model.js';
+import {readingNavigation} from '../src/reading-navigation.js';
 
 // Exercise the actual paper and note resolvers with a read-only stand-in for
 // the two IndexedDB lookups (ordered-paper proofs and individual blobs).
@@ -40,6 +41,24 @@ test('labels retain printed serials, batch numbering and per-subject numbering',
   assert.equal(sheetLabel({...sheet,batchSize:25},51),'제3회 1번');
   const numbered={...sheet,numbering:'four-subject-v1'};
   assert.deepEqual([1,26,51,100].map(n=>sheetLabel(numbered,n)),['국어 1번','영어 1번','행정법 1번','행정학 25번']);
+});
+
+test('a combined review reuses printed numbers without mixing the marks, sources or partial last round',()=>{
+  const sheet={batchSize:20,refs:Array.from({length:58},(_,i)=>ref(i%2?'a':'b',i+1))};
+  const nav=readingNavigation(sheet,{wrong:[2,21,58],uncertain:[1,42]},41);
+  assert.deepEqual(nav.subjects,['제1회','제2회','제3회']);
+  assert.equal(nav.view().item.label,'제3회 1번');
+  assert.equal(nav.view().items.length,18);
+  nav.scope('오답');
+  assert.equal(nav.view().item.number,18);
+  assert.equal(nav.view().item.ref,sheet.refs[57]);
+  nav.subject('제1회');nav.scope('△');
+  assert.equal(nav.view().item.serial,1);
+  nav.subject('제2회');nav.scope('오답');
+  assert.equal(nav.view().item.serial,21);
+  nav.subject('제3회');nav.select(1);
+  assert.equal(nav.view().item.serial,58);
+  assert.ok(nav.all.every(item=>item.label===sheetLabel(sheet,item.serial)));
 });
 
 test('interleaved documents and repeat occurrences keep printed order, private and manual explanations',async()=>{
@@ -152,4 +171,17 @@ test('a timed-out source keeps its private note and cannot replace a resolved ro
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(seen,[2,1]);
   assert.equal(rows[0].notes[0].body,'보관 해설');
+});
+
+test('reader uses the same local B5 overrides as grading, including cleared topics',async()=>{
+  const {officialPins}=await import('../src/b5-data.js');
+  const local=doc('k',{subject:'국어',officialPaperId:[...officialPins.keys()][0]});
+  const s={documents:[local],questions:[
+    {...ref('k',2),id:'k#2',theme:'b5-L06',secondary:['b5-A03']},
+    {...ref('k',3),id:'k#3',theme:null,secondary:[],guideOverride:true}
+  ]};
+  const rows=await sheetReadings(s,{refs:[1,2,3].map(n=>ref('k',n))});
+  assert.equal(rows[0].topics[0].code,'W01');
+  assert.deepEqual(rows[1].topics.map(t=>t.code),['L06','A03']);
+  assert.deepEqual(rows[2].topics,[]);
 });

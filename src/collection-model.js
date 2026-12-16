@@ -1,3 +1,4 @@
+import {b5Types} from './b5-types.js';
 import {policySubject,reviewInfo} from './source-review.js';
 import {isPsatVerbal} from './psat-scope.js';
 import {identity,conflict,labeledExamYears} from './exam-identity.js';
@@ -48,7 +49,7 @@ function contentSignature(q,text,subject){
 }
 const fileUsable=(keys,d)=>Boolean(d?.hash&&(keys?keys.has(d.hash):!d.fileMissing));
 export async function collectionIndex(s,subject,{resources,files,readBank,readRegions,links,catalog,progress=()=>{},signal,session=false}){
-  const knownThemes=new Set((catalog||themes({schemaVersion:1,books:s.books})).filter(t=>t.subject===subject&&t.enabled!==false).map(t=>t.id));
+  const knownThemes=new Set((catalog||themes({schemaVersion:1,books:s.books,guide:true})).filter(t=>t.subject===subject&&t.enabled!==false).map(t=>t.id));
   const docs=s.documents.filter(d=>!d.deleted&&!d.generatedItem&&d.subject===subject&&materialKind(d)==='문제지'&&d.type!=='모의고사');
   const sets=new Map(),questions=new Map(s.questions.map(q=>[q.id,q]));
   const topics=new Map((s.bankTags||[]).map(t=>[t.id,t]));
@@ -117,6 +118,9 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
         if(weight>best){best=weight;chosen=d;chosenQ=local;chosenRecord=record;problem=issue}
       }
       for(const t of [tag?.theme,...(tag?.secondary||[])])if(knownThemes.has(t))themeIds.add(t);else if(t)review=true;
+      if(!themeIds.size&&!review&&!chosenQ?.guideOverride&&!chosenQ?.editVersions?.theme){
+        for(const t of b5Types(chosen||p,number,p?.id))if(knownThemes.has(t.id))themeIds.add(t.id);
+      }
       const bankPdf=Boolean(p?.pdfHash&&(!files||files.has(p.pdfHash))),localPdf=fileUsable(files,chosen);
       const crop=localPdf&&!problem;
       const body=q?.parts.some(Boolean)?q.parts.join(' '):text;
@@ -137,7 +141,7 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
         if(row.themeIds.length){
           if(!classified.has(proof))classified.set(proof,new Map());
           classified.get(proof).set(JSON.stringify([...row.themeIds].sort()),row.themeIds);
-        }else toInherit.push([row,proof]);
+        }else if(!chosenQ?.guideOverride&&!chosenQ?.editVersions?.theme)toInherit.push([row,proof]);
       }
       rows.push(row);
     }

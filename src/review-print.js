@@ -31,14 +31,22 @@ export async function reviewBook({archive,targets,filters,options,signal,progres
 
 // Reserve sources and store the PDFs in one write. A second tab must not
 // silently reserve the same questions while the print preview is open.
-export async function storeReviews(rounds,includeHeld){
+export async function storeReviews(rounds,includeHeld,training){
   const now=new Date().toISOString(),writes=[],sheets=[];
   for(const {title,file,refs} of rounds){
-    const key=await hash(file),id=await hash(new Blob([JSON.stringify([key,refs,'daily',studyDay(now)])]));
-    sheets.push({title,id,hash:key,refs,created:now,daily:true,attempts:[]});
+    const key=await hash(file),id=await hash(new Blob([JSON.stringify([key,refs,training?'training:'+training:'daily',studyDay(now)])]));
+    sheets.push({title,id,hash:key,refs,created:now,...(training?{training}:{daily:true}),attempts:[]});
     writes.push([key,file]);
   }
   await change(s=>{
+    if(training){
+      const docs=new Map(s.documents.map(d=>[d.id,d]));
+      const fresh=new Set(sheets.flatMap(w=>w.refs.map(r=>r.doc+'#'+r.number)));
+      if(sheets.some(w=>w.refs.some(r=>docs.get(r.doc)?.subject!==training)))throw Error('훈련 과목이 바뀌었어요. 다시 선택하세요.');
+      if((s.worksheets||[]).some(w=>!sheets.some(next=>w.id===next.id)&&w.refs.some(r=>fresh.has(r.doc+'#'+r.number)))||
+        s.events.some(e=>fresh.has(e.q))||s.sessions.some(a=>a.kind!=='worksheet'&&(a.grading?.confirmed||a.solvedAt)&&sheets.some(w=>w.refs.some(r=>r.doc===a.doc))))
+        throw Error('다른 문제지에 보관하거나 이미 푼 문항이 있어요. 학습 기록을 다시 열어 문항을 골라 주세요.');
+    }
     if(!includeHeld){
       const incoming=new Set(sheets.map(w=>w.id)),visible=new Set(s.documents.filter(d=>!d.deleted&&!d.libraryHidden).map(d=>d.id));
       const held=new Set();

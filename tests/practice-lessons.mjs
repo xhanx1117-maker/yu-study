@@ -2,11 +2,24 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {practiceFixture,withLessons} from '../scripts/practice-fixture.mjs';
 import {addLessons,validateLessons} from '../src/practice-lessons.js';
-import {optionHtml} from '../src/lesson-text.js';
+import {lessonCaption,optionHtml} from '../src/lesson-text.js';
 import {validate,initial} from '../src/model.js';
 import {practiceId} from '../src/practice-versions.js';
 import {readingNavigation,shelfMarks,keyDisplay} from '../src/reading-navigation.js';
 import {selectedFormat,sessionSubjects,sessionSizes} from '../src/session-format.js';
+
+test('only a standalone final goal line in new captions moves to the footer',()=>{
+  const note='후보 비교　두 선지를 대조한다.';
+  for(const goal of ['1분 5초','1분','45초']){
+    assert.deepEqual(lessonCaption(note+'\n목표 '+goal),{note,goal});
+    assert.deepEqual(lessonCaption(note+'\r\n목표 '+goal),{note,goal});
+  }
+  assert.deepEqual(lessonCaption('목표 30초'),{note:'',goal:'30초'});
+  assert.deepEqual(lessonCaption(),{note:'',goal:''});
+  for(const caption of [note,'공문서 수정 · 기본 · 목표 1분 5초','목표 1분\n추가 설명','목표 수량']){
+    assert.deepEqual(lessonCaption(caption),{note:caption,goal:''});
+  }
+});
 
 test('inline explanations distinguish a position from text and preserve only its own underlines',()=>{
   const q={inline:true,passage:'앞 ①글',prompt:'①  <봄> 한 번\n다시 봄\n② 마지막 봄'};

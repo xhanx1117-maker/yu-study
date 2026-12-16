@@ -147,6 +147,12 @@
   .lesson-trap{border-top:1px solid var(--divider);padding-top:.76em}
   .lesson-trap b{color:var(--lesson-warm);white-space:nowrap;margin-right:.18em;font-weight:600}
   #modal .lesson-content .lesson-link{display:flex;align-items:center;gap:.36em;font-size:.95em}
+  :is(.review-solution,.lesson-content,.lesson-section):has(.lesson-footer){
+    display:flex;flex-direction:column;flex:1 0 auto
+  }
+  .lesson-footer{display:flex;align-items:center;flex-wrap:wrap;gap:.3em 1em;margin-top:auto}
+  .lesson-goal{margin-inline-start:auto;white-space:nowrap;color:var(--muted);font-size:.94em;line-height:1.5}
+  .lesson-goal b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600;margin-inline-start:.15em}
   .lesson-figure{
     padding:.52em .8em;margin:.8em 0;border-radius:11px;font-size:.94em;background:var(--lesson-faint)
   }
@@ -239,6 +245,7 @@
     #modal .mock-reading{gap:6px}
     #modal .mock-reading .mock-head{padding-bottom:4px}
     #modal .mock-reading:not(.larger) .review-solution:has(.lesson-tabs){font-size:.89rem;line-height:1.51}
+    #modal .mock-reading.larger .lesson-section:has(>.lesson-footer){line-height:1.51}
     #modal .mock-reading .lesson-content{padding:.8em 1em .52em}
     #modal .mock-reading .lesson-steps li{margin-bottom:.32em}
     #modal .mock-reading .lesson-figure{margin-block:.64em;padding-block:.38em}

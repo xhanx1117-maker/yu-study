@@ -1,7 +1,7 @@
 import {esc} from './ui.js';
 import {icon} from './interface.js';
 import {practicePrompt} from './practice-paper.js';
-import {optionHtml} from './lesson-text.js';
+import {lessonCaption,optionHtml} from './lesson-text.js';
 import {changePage} from './practice-dialog.js';
 
 const digits='①②③④';
@@ -41,11 +41,14 @@ function evidence(anchor,index){
     esc(anchor.quote)+'</span>'+icon('arrow',16)+'</button>';
 }
 function core(q,c){
-  const other=digits[c.rival-1];
-  return title(q,c.title)+'<ol class="lesson-steps">'+c.steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+
+  const other=digits[c.rival-1],{note,goal}=lessonCaption(c.caption);
+  const body=title(q,c.title)+'<ol class="lesson-steps">'+c.steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+
     picture(c.diagram)+evidence(c.focus,0)+
     '<div class="lesson-trap"><b>'+other+' 비교</b> '+esc(c.why.replace(new RegExp('^'+other+'(?:은|는)? '),''))+'</div>'+
-    (c.caption?'<p class="lesson-muted">'+esc(c.caption)+'</p>':'')+compareLink;
+    (note?'<p class="lesson-muted">'+esc(note)+'</p>':'');
+  if(!goal)return body+compareLink;
+  return '<div>'+body+'</div><div class="lesson-footer">'+compareLink+
+    '<span class="lesson-goal">목표 <b>'+esc(goal)+'</b></span></div>';
 }
 function choices(q,c){
   return q.choices.map((s,i)=>{

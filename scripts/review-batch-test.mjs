@@ -22,6 +22,9 @@ for(const [index,subject] of ['행정법','행정학'].entries()){
   const data=await pdf.save();
   doc.hash=createHash('sha256').update(data).digest('hex');files.push({hash:doc.hash,bytes:[...data]});
   s.documents.push(doc);s.sessions.push({id:doc.session,doc:id,date});record(s,doc,doc.session,numbers);
+  for(const q of s.questions.filter(q=>q.doc===id)){
+    if(q.number!==7)q.solution={answer:String((q.number+index)%4+1),text:subject+' 원문 '+q.number+'번 해설'};
+  }
 }
 for(const e of s.events)e.date=date;
 const server=testServer({sourceModules:true});
@@ -59,12 +62,40 @@ try{
   await click('#daily-batch');assert.match(await el('#daily-status').innerText(),/20 \+ 20 \+ 18문항/);
   await click('#daily-print');await click('#make-proof');
   await el('#modal section[aria-busy="false"] #pdfsave').waitFor();
+  assert.deepEqual(await el('.proof-companions button').allTextContents(),['정답표','문항 해설']);
+  const readKeys=async()=>{
+    await el('#mock-answers').waitFor();
+    await el('#mock-answers b').filter({hasText:'…'}).first().waitFor({state:'detached'});
+    return el('#mock-answers b').allTextContents();
+  };
+  await click('#proof-next');
+  await el('#proof-page').filter({hasText:/^2 \/ /}).waitFor();
+  const proofPage=await el('#proof-page').innerText(),urlBefore=await el('#pdfpreview').getAttribute('href');
+  await click('#proof-answers');
+  const keys=[await readKeys()];
+  assert.equal(await el('[data-read-round]').inputValue(),'제1회');
+  for(const round of ['제2회','제3회']){
+    await el('[data-read-round]').selectOption(round);
+    keys.push(await readKeys());
+  }
+  assert.deepEqual(keys.map(k=>k.length),[20,20,18]);
+  assert.equal(await el('#mock-answers [data-to="41"] span').innerText(),'1');
+  await click('#mock-answers [data-to="58"]');
+  await el('.mock-source').waitFor();
+  assert.equal(await el('[data-review-number]').inputValue(),'58');
+  assert.equal(await el('[data-review-number] option:checked').innerText(),'제3회 18번');
+  assert.equal(await el('[data-review-next]').isDisabled(),true);
+  await click('[data-review-back]');assert.equal(await el('[data-read-round]').inputValue(),'제3회');
+  await click('[data-review-back]');
+  assert.equal(await el('#proof-page').innerText(),proofPage);assert.equal(await el('#pdfpreview').getAttribute('href'),urlBefore);
   assert.equal((await current()).worksheets?.length||0,0);
   const download=page.waitForEvent('download');await click('#pdfsave');
   const file=await download,pdf=await PDFDocument.load(await readFile(await file.path()));
   await el('#proof-round').waitFor();
   const before=await current(),sheets=before.worksheets;
   assert.deepEqual(sheets.map(w=>w.refs.length),[20,20,18]);assert.equal(before.sessions.length,2);
+  for(const [i,w] of sheets.entries())assert.deepEqual(keys[i],w.refs.map(r=>
+    s.questions.find(q=>q.id===r.doc+'#'+r.number).solution?.answer||'–'));
   assert.equal(new Set(sheets.flatMap(w=>w.refs.map(r=>r.doc+'#'+r.number))).size,58);
   for(const d of s.documents){
     const numbers=sheets.flatMap(w=>w.refs.filter(r=>r.doc===d.id).map(r=>r.number));
@@ -75,6 +106,13 @@ try{
   assert.ok(refs[0].startsWith('제1회 1 ='));assert.ok(refs[20].startsWith('제2회 1 ='));assert.ok(refs[57].startsWith('제3회 18 ='));
   assert.ok(pdf.getPageCount()>=3);
   await el('#proof-round').selectOption(sheets[2].id);assert.ok(await el('#pdfsave').isVisible());
+  await click('#proof-reading');
+  assert.equal(await el('[data-read-round]').inputValue(),'제3회');
+  assert.equal(await el('[data-review-number]').inputValue(),'41');
+  await el('[data-read-round]').selectOption('제1회');
+  assert.deepEqual(await readKeys(),keys[0]);
+  await click('[data-review-back]');
+  assert.equal(await el('#proof-round').inputValue(),sheets[2].id);
   await click('#proof-keep');await el('[data-serial="18"]').waitFor();
   assert.equal(await el('[data-serial]').count(),18);
   await page.reload();await el('#home-queue [data-queue-more]').waitFor();

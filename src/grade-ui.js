@@ -1,4 +1,5 @@
 import {$,esc,options,modal,guard} from './ui.js';
+import {reasonsFor} from './mark-details.js';
 import {answerStates,errorReasons} from './paper-grading.js';
 
 export function gradeModeButtons(){
@@ -42,13 +43,14 @@ export function bindGradeHold(grid,open,signal){
 }
 
 const unsureLabel='△ 헷갈린 정답';
-export function editMark(n,current,save){
+export function editMark(n,current,save,subject){
+  const reasons=[...new Set([...reasonsFor(subject,true),...errorReasons])];
   const initial=current||{state:'미채점',reason:'',choice:0,note:''};
   const panel=modal('<h2>'+n+'번 채점 기록</h2><div class="filter-grid"><label>채점 상태<select id="mark-state">'+options([...answerStates,unsureLabel],initial.uncertain&&initial.state==='정답'?unsureLabel:initial.state)+
     '</select></label><label>내가 고른 선지<select id="mark-choice"><option value="0">기록 안 함</option>'+
     Array.from({length:5},(_,i)=>'<option value="'+(i+1)+'" '+(initial.choice===i+1?'selected':'')+'>'+(i+1)+'번</option>').join('')+
     '</select></label></div><label>오답 원인<select id="mark-reason"><option value="">기록 안 함</option>'+
-    options(errorReasons,initial.reason)+'</select></label><label>메모<textarea maxlength="2000" id="mark-note">'+esc(initial.note)+
+    options(reasons,initial.reason)+'</select></label><label>메모<textarea maxlength="2000" id="mark-note">'+esc(initial.note)+
     '</textarea></label><button class="primary" id="mark-apply">이 문항 저장</button>',{protectEdits:true,swipeClose:true});
   const apply=$('#mark-apply',panel);
   apply.onclick=guard(async()=>{

@@ -1,3 +1,7 @@
+import {practiceQuestion} from './practice-paper.js';
+import {queryStudy} from './study-query.js';
+import {sourceAnnotations} from './mark-details.js';
+import {compareLog,auditNote,learningReport} from './learning-report.js';
 import {esc,guard,modal,pick,mayLeaveModal} from './ui.js';
 import {state,change,hash,get,transaction} from './db.js';
 import {download} from './backup.js';
@@ -27,7 +31,8 @@ function availablePapers(s,resources){
   return new Map([...byRef].filter(([,doc])=>doc));
 }
 
-async function coachExport(s,resources,papers,rows,subject,range){
+async function coachExport(s,resources,papers,rows,subject,range,audit){
+  const annotations=sourceAnnotations(s);
   const keys=new Map(),officialRows=new Map(),issues=new Map(),regions=new Map(),archive=new Map(s.sessions.map(a=>[a.id,a]));
   const links=materialIndex(s.documents),questions=[];
   for(const row of rows){
@@ -38,14 +43,17 @@ async function coachExport(s,resources,papers,rows,subject,range){
       catch(error){officialRows.set(p.id,new Map());issues.set(p.id,error.message)}
     }
     const entry=officialRows.get(p?.id)?.get(n);
-    if(!entry?.answer&&!keys.has(doc.id)){
+    const created=practiceQuestion(doc,n);
+    if(!created&&!entry?.answer&&!keys.has(doc.id)){
       try{keys.set(doc.id,await localAnswers(doc,links.groupFor(doc.id)))}
       catch(error){keys.set(doc.id,new Map());issues.set(doc.id,error.message)}
     }
-    const answer=questionAnswer(entry,keys.get(doc.id)?.get(n),new Set(q.solution?.answer?[String(q.solution.answer)]:[]),doc.generatedItem,notes);
+    const answer=questionAnswer(entry,keys.get(doc.id)?.get(n),new Set(q.solution?.answer?[String(q.solution.answer)]:[]),created,notes);
     if(!entry&&doc.externalRegions&&!regions.has(doc.id))regions.set(doc.id,await get('meta','auto-regions:'+doc.id+':'+doc.hash));
-    const source=entry?{...officialSource(p,entry),officialId:entry.id}:{text:regionRecord(doc,q).text||regions.get(doc.id)?.[n]?.text||''};
-    const item=coachQuestion(row,source,archive,notes,answer);
+    const source=entry?{...officialSource(p,entry),officialId:entry.id}:created?.practice?
+      {parts:[created.passage||'',created.prompt,'',...created.choices]}:{text:regionRecord(doc,q).text||regions.get(doc.id)?.[n]?.text||''};
+    const item=coachQuestion(row,source,archive,notes,answer,annotations);
+    if(created?.practice)item.practiceExplanation={solution:created.solution,optionReasons:created.optionReasons,round:doc.practicePaper.round};
     const warnings=[issues.get(p?.id),issues.get(doc.id)].filter(Boolean);
     if(warnings.length)item.sourceIssues=warnings;
     if(q.solution?.doc)item.linkedExplanation={documentId:q.solution.doc,page:q.solution.page??null};
@@ -54,24 +62,32 @@ async function coachExport(s,resources,papers,rows,subject,range){
   }
   const permitted=new Map(s.documents.filter(d=>!d.deleted&&(!subject||d.subject===subject)).map(d=>[d.id,d]));
   const attempts=s.sessions.flatMap(a=>{
-    const doc=permitted.get(a.doc),time=a.grading?.updated||a.solvedAt,day=studyDay(time);
-    if(!doc||!day||day<range[0]||day>range[1])return [];
+    const doc=permitted.get(a.doc),time=a.solvedAt||a.grading?.updated,day=studyDay(time);
+    if(a.kind==='worksheet'||!doc||!day||day<range[0]||day>range[1])return [];
     return [{id:a.id,paperId:a.doc,title:doc.title,form:doc.form||'',subject:doc.subject,date:time,kind:a.kind||'paper',
-      ...(a.grading?{confirmed:a.grading.confirmed,wrongNumbers:a.grading.wrong,score:gradeSummary(a)?.score??null}:{})}];
+      ...(a.grading?{confirmed:a.grading.confirmed,minutes:a.grading.minutes??null,wrongNumbers:a.grading.wrong,score:gradeSummary(a)?.score??null}:{})}];
   });
   const [{personalStudy},files]=await Promise.all([import('./study-brief.js'),
     transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done))]);
   return {format:'yu-study-coach-record',version:1,today:studyDay(new Date()),personalStudy:personalStudy(s,resources,papers,new Set(files),subject,range),subject:subject||'전체',period:{from:range[0]||null,to:range[1],timezone:'Asia/Seoul'},
-    questions,attempts,availablePapers:[...papers].filter(([,d])=>!subject||d.subject===subject).map(([ref,d])=>({ref,title:d.title,heldYear:d.heldYear,subject:d.subject,form:d.form||'',count:d.count})),
+    questions,attempts,audit,learning:learningReport(s,resources,subject,range,s.paceTargets),availablePapers:[...papers].filter(([,d])=>!subject||d.subject===subject).map(([ref,d])=>({ref,title:d.title,heldYear:d.heldYear,subject:d.subject,form:d.form||'',count:d.count})),
     responseFormat:{format:'yu-study-coach-plan',version:1,taskFields:['day','type','title','instruction','questionIds'],types:coachKinds,
       guidance:'기록된 근거만 사용하세요. review와 weakness는 questions의 id를, paper는 personalStudy.nextCandidates의 ref만 paperRef로 사용합니다. 날짜는 YYYY-MM-DD입니다.'}};
 }
 
 export async function openStudyCoach({subject,range},hooks){
-  const s=await state(),resources=await resourcesFor(s),index=notebookIndex(s);
+  const s=await state(),resources=await resourcesFor(s),index=notebookIndex(s,{resources});
   const papers=availablePapers(s,resources),rows=scopedWrongRows(index.rows,subject,range);
+  const log=await queryStudy(range[0]||'0001-01-01',range[1],subject||'');
+  const audit=compareLog(s,log,rows);
+  const mismatches=[...audit.logOnly,...audit.notebookOnly];
   if(!hooks.active())return;
   const panel=modal('<h2>AI 학습 코치</h2><p class="sub">'+esc((subject||'전체 과목')+' · '+(range[0]||'처음')+' ~ '+range[1]+' · 오답 '+rows.length+'문항')+'</p>'+
+    (audit.matched?'<p class="sub" data-audit>'+esc(auditNote(audit))+'</p>':
+      '<details class="record-audit" data-audit open><summary>'+esc(auditNote(audit))+'</summary>'+
+      '<p class="sub">차이가 나는 문항은 자동으로 복원하지 않아요. 현재 오답만 코치에게 전달하고 과거 건수는 따로 표시해요.</p>'+
+      mismatches.slice(0,12).map(r=>'<p>'+esc((r.exam||r.subject)+' '+r.number+'번 · '+r.reason)+'</p>').join('')+
+      (mismatches.length>12?'<small>나머지 '+(mismatches.length-12)+'건은 내보내기 자료에 포함돼요.</small>':'')+'</details>')+
     '<p class="sub">요청문에는 해당 기간의 오답 원문, 선택 기록과 목표 시험이 포함됩니다. 직접 저장해 ChatGPT에 전달하면 받은 계획을 아래에서 가져올 수 있습니다.</p>'+
     '<div class="row"><button data-export="json">학습 자료 JSON</button><button data-export="txt">ChatGPT 요청문 TXT</button></div>'+
     '<label>복습 계획 JSON<textarea data-plan placeholder="ChatGPT가 작성한 계획을 붙여넣으세요"></textarea></label>'+
@@ -107,7 +123,7 @@ export async function openStudyCoach({subject,range},hooks){
   for(const b of panel.querySelectorAll('[data-export]'))b.onclick=guard(async()=>{
     b.disabled=true;
     try{
-      report??=await coachExport(s,resources,papers,rows,subject,range);
+      report??=await coachExport(s,resources,papers,rows,subject,range,audit);
       if(!panel.isConnected)return;
       const json=b.dataset.export==='json';
       download(new Blob([json?JSON.stringify(report,null,2):coachPrompt(report)],{type:json?'application/json':'text/plain;charset=utf-8'}),'Yu-study-coach-'+range[1]+'.'+b.dataset.export);

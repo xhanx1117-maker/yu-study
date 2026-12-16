@@ -63,7 +63,7 @@ function libraryCatalogue(s,resources,f){
   const byId=new Map(docs.map(d=>[d.id,d]));
   const groupFor=id=>hasCompanions?linkedCardGroup(byId.get(id),resources,linkIndex()):null;
   const kindCounts=new Map(),optionalSubjects=new Set(),years=new Set(),exams=new Set(),grades=new Set();
-  const rows=docs.filter(d=>!!d.deleted===f.trash&&(f.trash||(f.files?!d.bankOnly:materialKind(d)==='문제지'))&&
+  const rows=docs.filter(d=>(f.trash||f.files||!d.generatedItem?.drill)&&!!d.deleted===f.trash&&(f.trash||(f.files?!d.bankOnly:materialKind(d)==='문제지'))&&
     (f.trash||f.files||Boolean(d.libraryHidden)===f.hiddenOnly&&!isCourtExam(d,resources.paperFor(d)))).map(d=>{
     const paper=resources.paperFor(d),family=libraryExamCategory(d,paper);
     const title=paperDisplayTitle(d,paper),psat=libraryPsatLabel(d,paper);

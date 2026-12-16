@@ -1,3 +1,4 @@
+import {checkScreenKey} from './screen-key.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -66,6 +67,26 @@ try{
   const original=await current();validate(original);assert.equal(original.documents.length,6);
   assert.equal(await el('[data-edition] option').count(),3);
   await capture('shelf');
+  phase='subject folders before any sheet is printed';
+  assert.deepEqual(await el('[data-folder] small').allTextContents(),['3','3','3']);
+  await click('[data-folder="영어"]');
+  assert.equal(await el('[data-edition-status]').textContent(),'영어 · 사용 전');
+  await el('[data-edition]').selectOption('2');
+  await click('[data-edition-reading]');
+  await see('[data-review-number]','영어 1번');
+  assert.equal(await el('[data-review-number] option').count(),25);
+  assert.equal(await el('[data-read-subject]').count(),0);
+  await click('[data-review-back]');
+  await click('[data-print-batch]');await see('.batch-end','25문항');
+  await click('[data-upcoming]');await see('.batch-end','75문항');
+  assert.equal(await el('.batch-row [data-paper-id]').count(),3);
+  assert.equal(await el('.batch-row').filter({hasText:'국어'}).count(),0);
+  await close();
+  await click('[data-folder="국어"]');await see('[data-edition-status]','국어 · 사용 전');
+  await click('[data-folder="영어"]');assert.equal(await el('[data-edition]').inputValue(),'2');
+  await click('[data-folder=""]');
+  assert.equal(await el('[data-edition]').inputValue(),'0');
+  assert.deepEqual((await current()).worksheets,original.worksheets);
   await click('[data-next-practice="1"]');await see('#session-workspace [data-total]','총 25문항');
   assert.deepEqual(await el('[data-pick][aria-pressed=true]').allTextContents(),['영어']);
   await click('#brand-home');await see('#home-practice','국어 1회 · 영어 1회');await capture('home');
@@ -95,9 +116,12 @@ try{
   const labels=batch.getSubject().split('\n');
   assert.equal(labels.length,75);
   assert.deepEqual([0,25,50].map(i=>labels[i].split(' =')[0]),['국어 1번','영어 1번','국어 1번']);
-  const key=await exported('[data-batch-key]'),answers=key.getSubject().split('\n');
-  assert.equal(answers.length,75);assert.match(answers[0],/제1회.*국어 1번 = 1$/);
-  assert.match(answers[25],/제1회.*영어 1번 = 2$/);assert.match(answers[50],/제2회.*국어 1번 = 1$/);
+  assert.equal(await el('[data-batch-key]').count(),2);
+  for(const [i,subjects] of [['국어','영어'],['국어']].entries()){
+    const answers=subjects.flatMap(subject=>data.papers.find(({paper})=>paper.subject===subject&&paper.round===i+1)
+      .paper.questions.map(q=>q.answer));
+    await checkScreenKey(page,'[data-batch-key="'+i+'"]',subjects,answers);
+  }
   assert.equal((await current()).worksheets.length,2);
   await capture('batch-ready');
   await click('[data-batch-reading="1"]');
@@ -169,6 +193,22 @@ try{
   await click('#home-mock');await el('[data-edition]').selectOption('1');await see('[data-edition-status]','채점 전');
   await el('[data-edition]').selectOption('0');await see('[data-edition-status]','국어 · 96점');
   await click('[data-progress=영어]');await see('#sheet-score','98점');await close();
+  for(const [width,height] of [[320,765],[390,844],[680,900],[768,1024],[834,1194],[1194,834]]){
+    await page.setViewportSize({width,height});
+    await capture('shelf-graded-'+width);
+    const controls=await page.evaluate(()=>Array.from(document.querySelectorAll('#round-workspace :is(button,select)'))
+      .filter(el=>el.offsetWidth&&(el.offsetWidth<44||el.offsetHeight<44||el.tagName==='BUTTON'&&el.scrollWidth>el.clientWidth+2))
+      .map(el=>[el.outerHTML.slice(0,70),el.offsetWidth,el.offsetHeight]));
+    assert.deepEqual(controls,[],'shelf touch targets at '+width);
+  }
+  await click('[data-folder="국어"]');await click('[data-weak]');
+  await see('.weak-types section','국어');
+  assert.equal(await el('.weak-types section').count(),1);
+  await see('.weak-actions','1문항');
+  await click('[data-weak-review]');await see('.review-problem h3','국어 1번');await click('[data-review-back]');
+  await see('.weak-actions','1문항');
+  assert.equal(await el('.weak-types section').count(),1);
+  await close();await click('[data-folder=""]');
   await click('[data-weak]');await see('.weak-actions','2문항');await capture('weak');
   await see('.weak-types section','정답률 96%');await see('.weak-types section','정답률 100%');
   for(const [width,height] of [[834,1194],[680,900],[390,844]]){

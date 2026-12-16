@@ -1,4 +1,5 @@
 @import './diagnosis-insights.css';
+@import './learning-loop.css';
 @import './recommendation.css';
 @import './mock-polish.css';
 @import './practice.css';
@@ -669,57 +670,68 @@
   }
 }
 
-/* Keep the print preview / pending grades underneath the worksheet reader. */
+/* Keep the preview, grading draft and page position underneath the reader. */
 @media screen {
-  #modal :is(#proof-reading,#sheet-reading){
-    background:var(--wash);color:var(--accent);border-color:transparent;
-    font-weight:var(--weight-heading);min-height:46px
+  #proof-result .proof-companions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0}
+  #proof-result .proof-companions:has(#proof-grade){grid-template-columns:repeat(3,minmax(0,1fr))}
+  #proof-result .proof-companions:empty{display:none}
+  #modal :is(.proof-companions,.sheet-files) button{
+    min-width:0;min-height:46px;padding-inline:4px;font-size:var(--type-control);font-weight:var(--weight-heading)
   }
-  .sheet-grading .sheet-files:has(#sheet-reading) button{flex:1}
-  #modal #proof-reading{flex:1 1 100%}
-  #modal[data-presentation=document] .modal-panel:has(>.sheet-reader){
-    padding-block-start:0;width:min(800px,100% - 24px);
-    max-height:calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom))
+  #modal :is(#proof-answers,#proof-reading,#sheet-answer-table,#sheet-reading){
+    background:var(--wash);color:var(--accent);border-color:transparent
   }
-  .modal-panel:has(>.sheet-reader)>section[hidden]{display:none!important}
-  .modal-panel:has(>.sheet-reader)>form{top:9px}
-  .sheet-reader{max-width:44rem;margin:auto;min-width:0;overflow-wrap:anywhere}
-  .sheet-reader .sheet-reader-nav{
-    display:grid;align-items:center;grid-template-columns:auto 1fr 44px minmax(80px,7rem) 44px;
-    gap:6px;padding:9px 46px 9px 0;margin:0
+  .sheet-grading .sheet-files button{flex:1}
+  #modal[open][data-presentation=document] .modal-panel:has(>.mock-reading[data-overview]){
+    width:min(704px,100% - 24px);height:auto;max-height:calc(100dvh - 24px);
+    padding:12px clamp(12px,2vw,22px) max(16px,env(safe-area-inset-bottom));overflow-y:auto
   }
-  .sheet-reader-nav :is(button,select){display:flex;align-items:center;justify-content:center;min-width:0;
-    width:100%;height:44px;padding:0;font-size:var(--type-control);gap:3px}
-  .sheet-reader-nav select{padding-inline:10px 18px;text-align:center;font-variant-numeric:tabular-nums}
-  .sheet-reader-nav :is([data-sheet-back],[data-sheet-top]){width:auto;padding:0 12px;justify-self:start}
-  .sheet-reader-nav [data-sheet-back]{color:var(--accent);border:0;background:var(--wash)}
-  .sheet-reader h2{margin:1.15rem 0 .2rem;font-size:var(--type-section);outline:none}
-  .sheet-reader :is(.sub,.section-meta){margin:.25rem 0;color:var(--muted);font-size:var(--type-control)}
-  .sheet-reader .resource-key.answer-grid{grid-template-columns:repeat(10,minmax(0,1fr));margin-block:1rem .5rem;gap:6px}
-  .sheet-reader .resource-key.answer-grid button{display:grid;justify-items:center;gap:2px;padding:6px 1px;min-width:0}
-  .sheet-reader .resource-key.answer-grid small{font-size:var(--type-meta);font-variant-numeric:tabular-nums;white-space:nowrap}
-  .sheet-reader .resource-key.answer-grid [data-check] strong::after{content:" *";color:var(--muted)}
-  .sheet-reader .resource-key.answer-grid [data-numeric-key] strong{color:var(--accent)}
-  .sheet-reader [data-sheet-hint]{margin-bottom:1.25rem;font-size:var(--type-meta)}
-  .sheet-reader .resource-question{padding-block:1rem 1.35rem}
-  .sheet-reader .resource-question .explanation-note{
-    --reading-body:1rem;--reading-title:1.075rem;--reading-option-reason:.975rem;line-height:1.7;inline-size:100%
+  #modal .mock-reading[data-overview]{height:auto;grid-template-rows:auto auto auto auto;gap:12px}
+  #modal .mock-reading[data-overview] .mock-head{
+    display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);border:0;padding:0
   }
-  .sheet-reader .resource-question .explanation-note .reading-options li{line-height:1.65;padding-block:.65rem}
-  .sheet-reader .reading-original{overflow-x:auto}
-  .sheet-reader .reading-original summary{min-height:44px;align-content:center}
-  .sheet-reader .question-read{line-height:1.75}
-  .sheet-reader .resource-question>.section-meta{font-size:var(--type-meta);margin-inline-start:.7rem}
-}
-@media screen and (max-width:600px){
-  #modal[data-presentation=document] .modal-panel:has(>.sheet-reader){width:calc(100% - 12px)}
-  .sheet-reader .resource-key.answer-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
-  .sheet-reader .sheet-reader-nav{grid-template-columns:auto 1fr 44px minmax(70px,1fr) 44px;gap:3px}
-  .sheet-reader-nav :is([data-sheet-back],[data-sheet-top]){padding:0 6px;white-space:nowrap}
-  .sheet-reader-nav select{padding-inline:2px 12px}
-  .sheet-reader-nav [data-sheet-back] svg{display:none}
-}
-@media screen and (max-width:380px){
-  .sheet-reader .sheet-reader-nav{grid-template-columns:auto auto 1fr;padding-inline-end:44px}
-  .sheet-reader-nav :is([data-sheet-prev],[data-sheet-next]){display:none}
+  .mock-reading[data-overview] [data-review-back]{justify-self:start}
+  #modal .mock-reading[data-overview] .read-subjects{position:static;transform:none;flex-wrap:wrap}
+  #modal .mock-reading[data-overview] .mock-tools{gap:8px 12px}
+  .mock-reading[data-overview] :is(.read-navigation,[data-read-filter],[data-read-jump],[data-key-toggle]){display:none}
+  .key-caption,.key-help{display:flex;gap:4px 10px;color:var(--muted);line-height:1.45;font-size:var(--type-control)}
+  .key-caption{align-items:baseline;flex:1 1 13rem;min-width:0}
+  .key-caption span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .key-caption [data-key-count]{white-space:nowrap;font-variant-numeric:tabular-nums;margin-left:auto}
+  .key-help{flex-wrap:wrap;justify-content:space-between;font-size:var(--type-meta)}
+  .key-help [data-key-legend]:empty{display:none}
+  .mock-reading[data-overview] #mock-answers{
+    --key-row:64px;--key-limit:clamp(130px,100dvh - 270px,62dvh);
+    grid-template-columns:repeat(min(var(--key-count),10),minmax(0,1fr));
+    max-height:var(--key-limit);scroll-padding-block:5px;scroll-snap-type:y proximity;
+    padding:5px;row-gap:4px;background:var(--soft);border-color:transparent
+  }
+  /* End on a whole row so the last scroll position never shows orphan answers. */
+  @supports(height:round(down,9px,4px)){
+    .mock-reading[data-overview] #mock-answers{
+      max-height:calc(round(down,var(--key-limit) - 8px,var(--key-row) + 4px) + 8px)
+    }
+  }
+  .mock-reading[data-overview] #mock-answers button{min-height:var(--key-row);gap:5px}
+  .mock-reading[data-overview] #mock-answers button:nth-child(5n+1){scroll-snap-align:start}
+  .mock-reading[data-overview] #mock-answers button>span{font-weight:500;font-size:.8125rem}
+  .mock-reading[data-overview] #mock-answers [data-numeric-key]>b{font-size:1.5rem}
+  .mock-reading[data-overview] #mock-answers button:nth-child(10n+1)::before{display:none}
+  .mock-reading[data-overview] #mock-answers button[data-outside]>b{color:inherit}
+  .mock-source b{color:var(--ink);font-weight:650}
+  @media(max-width:640px),(max-height:580px){
+    .mock-reading[data-from-key] [data-key-toggle]{display:none}
+  }
+  @media(max-width:580px){
+    .mock-reading[data-overview] #mock-answers{grid-template-columns:repeat(min(var(--key-count),5),minmax(0,1fr))}
+    .mock-reading[data-overview] #mock-answers button::before{display:none}
+    #modal .mock-reading[data-overview] .read-subjects{flex:1 1 100%}
+    #modal .mock-reading[data-overview] .read-subjects button{flex:1}
+    #modal .mock-reading[data-overview]{gap:9px}
+  }
+  @media(max-height:520px){
+    #modal .mock-reading[data-overview]{gap:6px}
+    .mock-reading[data-overview] #mock-answers{--key-row:52px}
+    .mock-reading[data-overview] #mock-answers button{gap:2px}
+  }
 }

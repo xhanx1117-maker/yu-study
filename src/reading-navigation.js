@@ -1,4 +1,4 @@
-import {sheetPosition} from './session-format.js';
+import {readingPosition} from './session-format.js';
 import {uncertainNumbers} from './paper-grading.js';
 import {displayedAnswer,answerWarnings,compactMultiple} from './explanation-presentation.js';
 
@@ -8,10 +8,8 @@ export function readingNavigation(sheet,attempt,start=1){
   const wrong=new Set(attempt?.wrong),flags=new Set(attempt?.uncertain);
   const groups=new Map();
   const all=sheet.refs.map((ref,index)=>{
-    const serial=index+1,pos=sheetPosition(sheet,serial),subject=pos?.subject||'';
-    const label=sheet.batchSize?'제'+(Math.floor(index/sheet.batchSize)+1)+'회 '+(index%sheet.batchSize+1)+'번':
-      pos?.label||serial+'번';
-    const item={serial,subject,number:pos?.number||serial,label,mark:wrong.has(serial)?'오답':flags.has(serial)?'△':'',ref};
+    const serial=index+1,{subject,number,label}=readingPosition(sheet,serial);
+    const item={serial,subject,number,label,mark:wrong.has(serial)?'오답':flags.has(serial)?'△':'',ref};
     if(!groups.has(subject))groups.set(subject,{subject,serial,filter:'',items:[]});
     groups.get(subject).items.push(item);
     return item;

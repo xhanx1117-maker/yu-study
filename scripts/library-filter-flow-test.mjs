@@ -209,12 +209,17 @@ try{
   // Only the printable subset gets slots. Viewing explanations before
   // exporting must keep both the rendered proof and the search selection.
   assert.equal(await page.locator('#proof-key,#proof-notes').count(),0);
-  await page.locator('#proof-reading').click();
-  await page.locator('[data-sheet-jump="3"]').waitFor();
-  assert.equal(await page.locator('[data-sheet-item]').count(),3);
-  await page.locator('[data-sheet-jump="3"]').click();
-  assert.equal(await page.locator('.sheet-reader select').inputValue(),'3');
-  await page.locator('[data-sheet-back]').click();
+  await page.locator('#proof-answers').click();
+  const grid=page.locator('#mock-answers'),back=page.locator('[data-review-back]');
+  await grid.getByRole('button').last().waitFor();assert.equal(await grid.getByRole('button').count(),3);
+  await grid.locator('[data-to="3"]').click();
+  assert.equal(await page.locator('[data-review-number]').inputValue(),'3');
+  await page.locator('.review-solution .reading-answer').waitFor();
+  await back.click();await page.locator('.mock-reading[data-overview]').waitFor();
+  await back.click();await page.locator('#proof-reading').click();
+  await page.locator('.review-solution .reading-answer').waitFor();
+  assert.equal(await page.locator('[data-review-number] option').count(),3);
+  await back.click();
   await page.locator('#proof-canvas canvas').waitFor();
   const downloading=page.waitForEvent('download');await page.locator('#pdfsave').click();
   const {PDFDocument}=createRequire(import.meta.url)('pdf-lib'),written=await PDFDocument.load(await readFile(await (await downloading).path()));
@@ -289,9 +294,15 @@ try{
   assert.equal(await page.locator('#sheet-answers,#sheet-notes').count(),0);
   await page.locator('[data-serial="2"]').click();
   await page.locator('#sheet-reading').click();
-  await page.waitForFunction(()=>document.querySelectorAll('[data-sheet-item] .reading-answer').length===3);
-  assert.deepEqual(await page.locator('[data-sheet-item] > .section-meta').evaluateAll(list=>list.map(el=>el.textContent.split('원문 ').at(-1))),
-    refs.map(ref=>ref.number+'번'));
+  await page.locator('.mock-reading .reading-answer').waitFor();
+  assert.equal(await grid.locator('[data-to="2"]').getAttribute('data-mark'),'오답');
+  for(const [i,ref] of refs.entries()){
+    await page.locator('[data-review-number]').selectOption(String(i+1));
+    await page.locator('.review-solution .reading-answer').waitFor();
+    const source=await page.locator('.mock-source').innerText();
+    assert.equal(source.split('원문 ').at(-1),ref.number+'번');
+    assert.equal(source.split(' · ')[0],(i+1)+'번');
+  }
   await page.locator('dialog form button').click();
   assert.equal(await page.locator('[data-serial="2"]').getAttribute('aria-pressed'),'true');
   assert.match(await page.locator('#sheet-checked').innerText(),/저장 전/);

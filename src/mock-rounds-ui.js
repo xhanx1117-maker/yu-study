@@ -1,6 +1,6 @@
 import {practiceShelf,revisionNotice} from './practice-shelf.js';
 import {practiceQuestion,practiceEditions,practicePrompt} from './practice-paper.js';
-import {sheetPosition} from './session-format.js';
+import {sessionNumbering,sheetPosition} from './session-format.js';
 import {printOriginal} from './original-print.js';
 import {storedPrintCopy} from './round-header.js';
 import {markedPrompt} from './lesson-text.js';
@@ -10,14 +10,34 @@ import {esc,guard,modal} from './ui.js';
 import {resourcesFor} from './resource-store.js';
 import {materialIndex,lawFlags} from './materials.js';
 import {roundOutcome} from './mock-session.js';
-import {storedRounds} from './mock-rounds.js';
+import {roundFolders,storedRounds} from './mock-rounds.js';
+import {icon} from './interface.js';
 import {subjects,themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
 import {answerHeading,explanationView} from './explanation-presentation.js';
 import {localAnswers,questionAnswer} from './reading-answers.js';
 import {studyDay} from './study-events.js';
 
-const palette={'행정법':'law','행정학':'admin','국어':'korean','영어':'english'};
+function folderBar(folders,selected){
+  if(folders.size<2)return '';
+  return '<div class="round-folders" role="group" aria-label="모의고사 과목 폴더">'+
+    [...folders].map(([name,{rounds,editions}])=>'<button data-folder="'+esc(name)+'" aria-pressed="'+(name===selected)+'">'+
+      '<span>'+esc(name||'전체')+'</span><small>'+(rounds.length+editions.length)+'</small></button>').join('')+'</div>';
+}
+
+function roundButton(r,i){
+  const last=r.sheet?.attempts.at(-1);
+  const status=!r.sheet?.numbering?'':last?.confirmed?Math.round(1000*(1-last.wrong.length/r.count))/10+'점':last?'채점 중':'채점 전';
+  const subject=r.sheet?.numbering===sessionNumbering?'네 과목':r.subjects.join('·')||'과목 미분류';
+  // Compact generated labels here only. The saved and printed title stays unchanged.
+  const dated=r.sheet?.numbering&&r.title.match(/^(\d{4}-\d\d-\d\d) · (.+)$/u);
+  const name=dated?dated[2].replace(' '+r.count+'문항 · ',' · ').replace(/ · 기출 재구성$/u,''):r.title;
+  const info=[subject,r.round,r.kind,r.volume?r.volume+'권':'',...r.grades,
+    r.count===null?'문항 수 미확인':r.count+'문항',r.level,dated?dated[1]:studyDay(r.created)].filter(v=>v&&!name.includes(v));
+  return '<button class="round-book" data-round="'+i+'">'+
+    '<span><strong>'+esc(name)+'</strong><small>'+esc(info.join(' · '))+'</small></span>'+
+    (status?'<b'+(last?.confirmed?' class="scored"':'')+'>'+status+'</b>':'')+icon('chevron',14)+'</button>';
+}
 const option=value=>'<option>'+esc(value)+'</option>';
 
 export async function importMockDrafts(file){
@@ -79,13 +99,14 @@ async function sheetPreview(round,archive){
   const pdf=await openPdf(blob);
   const panel=modal('<h2>'+esc(round.title)+'</h2><div class="row"><button data-prev>이전 쪽</button><span data-page></span><button data-next>다음 쪽</button><button data-print>인쇄</button></div><canvas class="round-pdf" aria-label="저장한 시험지"></canvas>');
   const dialog=panel.closest('dialog'),abort=new AbortController();
-  if(round.sheet.numbering){
+  for(const answersOnly of [true,false]){
     const opener=document.createElement('button');
-    opener.dataset.storedReading='';opener.textContent='문항 해설';
+    opener.dataset[answersOnly?'storedKey':'storedReading']='';
+    opener.textContent=answersOnly?'정답표':'문항 해설';
     panel.querySelector('[data-print]').before(opener);
     opener.onclick=guard(async()=>{
       const {openMockReading}=await import('./mock-reading.js');
-      openMockReading(archive,round.sheet,{owner:panel,opener});
+      if(!abort.signal.aborted)openMockReading(archive,round.sheet,{owner:panel,opener,answersOnly});
     });
   }
   const watcher=new MutationObserver(()=>{if(!panel.isConnected)close()});
@@ -113,48 +134,59 @@ async function sheetPreview(round,archive){
 
 export function roundShelf(box,openReader,openPractice){
   let selectedSubject='',selectedLevel='',activeId='',generation=0;
-  let archive,resources,materials,rounds=[],themeMap;
-  const remembered={};
+  let archive,resources,materials,folders,themeMap,limit=24;
+  const remembered=new Map();
   const available=()=>box.isConnected&&!box.hidden;
   async function refresh(){
     const turn=++generation,s=await state(),index=await resourcesFor(s);
     if(turn!==generation||!available())return;
     archive=s;resources=index;materials=materialIndex(s.documents);
-    themeMap=new Map(themes({schemaVersion:1,books:s.books}).map(t=>[t.id,t]));
-    rounds=storedRounds(s,index);
+    themeMap=new Map(themes({schemaVersion:1,books:s.books,guide:true}).map(t=>[t.id,t]));
+    const rounds=storedRounds(s,index);
+    folders=roundFolders(subjects,rounds,openPractice?practiceEditions(s):[]);
     const selected=rounds.find(r=>r.id===activeId);
     if(selected)detail(selected);else list();
   }
-  function list(limit=24){
+  function list(returnTo){
     activeId='';generation++;
-    const filters=subjects.filter(sub=>rounds.some(r=>r.subjects.includes(sub)));
+    if(!folders.has(selectedSubject))selectedSubject='';
+    const {rounds,editions}=folders.get(selectedSubject);
     const levels=[...new Set(rounds.map(r=>r.level).filter(Boolean))];
-    if(!filters.includes(selectedSubject))selectedSubject='';
     if(!levels.includes(selectedLevel))selectedLevel='';
-    const visible=rounds.filter(r=>(!selectedSubject||r.subjects.includes(selectedSubject))&&(!selectedLevel||r.level===selectedLevel));
-    const editions=openPractice?practiceEditions(archive):[];
-    const shelf=editions.length?'<section class="practice-shelf"></section>':'';
-    box.innerHTML=shelf+'<div class="round-filters"'+(!rounds.length&&shelf?' hidden':'')+'><label>과목<select data-subject><option value="">전체 과목 ('+rounds.length+')</option>'+
-      filters.map(sub=>'<option value="'+esc(sub)+'">'+esc(sub)+' ('+rounds.filter(r=>r.subjects.includes(sub)).length+')</option>').join('')+
-      '</select></label><label>문항별 평가 난도<select data-level><option value="">전체 난도</option>'+levels.map(option).join('')+'</select></label></div>'+
-      '<div class="round-shelf">'+visible.slice(0,limit).map((r,i)=>{
-        const sub=r.subjects.join('·')||'과목 미분류',tone=palette[r.subjects[0]]||'other';
-        const last=r.sheet?.attempts.at(-1);
-        const status=!r.sheet?.numbering?'':last?.confirmed?Math.round(1000*(1-last.wrong.length/r.count))/10+'점':last?'채점 중':'채점 전';
-        return '<button class="round-book '+tone+'" data-round="'+i+'"><span class="round-cover"><small>'+esc(sub)+'</small><strong>'+esc(r.round||r.kind)+'</strong>'+(r.grades.length?'<span>'+esc(r.grades.join('·'))+'</span>':'')+'</span>'+
-          '<strong>'+esc(r.title)+'</strong><small>'+esc([r.count===null?'문항 수 미확인':r.count+'문항',status,r.level,r.volume?r.volume+'권':''].filter(Boolean).join(' · '))+'</small></button>';
-      }).join('')+'</div>'+(!visible.length&&(!shelf||rounds.length)?'<p class="quiet">'+(rounds.length?'해당 조건으로 보관한 회차가 없습니다.':'보관한 문제지가 없습니다. 위에서 기출을 구성하고 A4 미리보기에서 보관할 수 있습니다.')+'</p>':'');
+    const visible=selectedLevel?rounds.filter(r=>r.level===selectedLevel):rounds;
+    const levelMenu=levels.length?'<select data-level aria-label="문항별 평가 난도"><option value="">전체 난도</option>'+levels.map(option).join('')+'</select>':'';
+    box.innerHTML=folderBar(folders,selectedSubject)+
+      (editions.length?'<section class="practice-shelf"></section>':'')+
+      (rounds.length?'<div class="round-filters"><h3>보관한 문제지 <span>'+visible.length+'개</span></h3>'+levelMenu+'</div>'+
+        '<div class="round-shelf">'+visible.slice(0,limit).map(roundButton).join('')+'</div>':
+        editions.length?'':'<p class="quiet">보관한 문제지가 없습니다. 기출을 구성하고 A4 미리보기에서 보관할 수 있습니다.</p>');
     if(visible.length>limit){
       const more=document.createElement('button');
       more.dataset.moreRounds='';more.textContent='회차 더 보기 · '+(visible.length-limit)+'회';
-      more.onclick=()=>{list(limit+24);box.querySelector('[data-round="'+limit+'"]')?.focus({preventScroll:true})};
+      more.onclick=()=>{
+        const next=limit;limit+=24;list();
+        box.querySelector('[data-round="'+next+'"]')?.focus({preventScroll:true});
+      };
       box.append(more);
     }
-    if(shelf)practiceShelf(box.querySelector('.practice-shelf'),archive,editions,openPractice,refresh,openReader,remembered);
-    box.querySelector('[data-subject]').value=selectedSubject;box.querySelector('[data-level]').value=selectedLevel;
-    box.onchange=e=>{if(e.target.matches('[data-subject]'))selectedSubject=e.target.value;
-      else if(e.target.matches('[data-level]'))selectedLevel=e.target.value;else return;list()};
-    box.onclick=guard(e=>{const b=e.target.closest('[data-round]');if(b)detail(visible[Number(b.dataset.round)])});
+    if(editions.length){
+      if(!remembered.has(selectedSubject))remembered.set(selectedSubject,{});
+      practiceShelf(box.querySelector('.practice-shelf'),archive,editions,openPractice,refresh,openReader,remembered.get(selectedSubject),selectedSubject);
+    }
+    const level=box.querySelector('[data-level]');
+    if(level){
+      level.value=selectedLevel;
+      level.onchange=()=>{selectedLevel=level.value;limit=24;list();box.querySelector('[data-level]').focus({preventScroll:true})};
+    }
+    box.onchange=null;
+    box.onclick=guard(e=>{
+      const b=e.target.closest('button');
+      if(b?.hasAttribute('data-folder')&&b.dataset.folder!==selectedSubject){
+        selectedSubject=b.dataset.folder;selectedLevel='';limit=24;list();
+        box.querySelector('[data-folder][aria-pressed=true]').focus({preventScroll:true});
+      }else if(b?.hasAttribute('data-round'))detail(visible[Number(b.dataset.round)]);
+    });
+    if(returnTo)box.querySelector('[data-round="'+visible.indexOf(returnTo)+'"]')?.focus();
   }
   const labelFor=(round,serial)=>sheetPosition(round.sheet,serial)?.label||serial+'번';
   function report(round){
@@ -233,7 +265,7 @@ export function roundShelf(box,openReader,openPractice){
     box.onchange=guard(e=>{if(e.target===number)return showNumber()});
     box.onclick=guard(async e=>{
       const b=e.target.closest('button');if(!b)return;
-      if(b.hasAttribute('data-list'))return list();
+      if(b.hasAttribute('data-list'))return list(round);
       if((b.hasAttribute('data-miss')||b.hasAttribute('data-doubt'))&&number){
         number.value=String(Number(b.dataset.miss||b.dataset.doubt)-1);
         await showNumber();
@@ -265,5 +297,5 @@ export function roundShelf(box,openReader,openPractice){
     });
     if(slice)guard(showNumber)();
   }
-  return {refresh,reset(){remembered.key='';selectedSubject='';selectedLevel='';activeId=''},hide(){generation++}};
+  return {refresh,reset(){remembered.clear();selectedSubject='';selectedLevel='';activeId='';limit=24},hide(){generation++}};
 }

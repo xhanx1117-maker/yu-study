@@ -3,6 +3,19 @@ import {gradeOf} from './exam-identity.js';
 import {topicLevels} from './topic-model.js';
 
 const unique=values=>[...new Set(values.filter(Boolean))];
+// Printed papers stay whole. A shelf edition can be opened per subject.
+export function roundFolders(subjects,rounds,editions){
+  const folders=new Map([['',{rounds,editions}]]);
+  for(const name of subjects){
+    const saved=rounds.filter(r=>r.subjects.includes(name));
+    const books=editions.filter(e=>e.papers.has(name)).map(e=>({
+      ...e,papers:new Map([[name,e.papers.get(name)]])
+    }));
+    if(saved.length||books.length)folders.set(name,{rounds:saved,editions:books});
+  }
+  return folders;
+}
+
 export function storedRounds(s,index){
   const docs=new Map(s.documents.map(d=>[d.id,d]));
   const questions=new Map((s.questions||[]).map(q=>[q.doc+'#'+q.number,q]));
@@ -22,7 +35,7 @@ export function storedRounds(s,index){
     const kinds=rows.map(r=>r.source?.generatedItem?.variant||'');
     const anyGenerated=kinds.some(Boolean),allGenerated=kinds.length&&kinds.every(Boolean);
     const personal=rows.filter(r=>r.source?.practicePaper).length;
-    const kind=personal?personal===rows.length?'창작 모의고사':'창작·기출 혼합':doc?'등록 모의고사':allGenerated?kinds.every(k=>k==='신규')?'AI 신규 문항':'신규·변형 문항':
+    const kind=item.training?'취약 유형 집중':personal?personal===rows.length?'창작 모의고사':'창작·기출 혼합':doc?'등록 모의고사':allGenerated?kinds.every(k=>k==='신규')?'AI 신규 문항':'신규·변형 문항':
       anyGenerated?'기출·신규 혼합':item.numbering||plan?.mode==='mock'||item.title.includes('기출 재구성 모의고사')?'기출 재구성':
       plan?.mode==='all'?'테마별 기출':'맞춤 문제지';
     const rated=rows.filter(r=>r.level),levels=unique(rated.map(r=>r.level));

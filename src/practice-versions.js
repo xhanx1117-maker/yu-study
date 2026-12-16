@@ -25,7 +25,7 @@ export function validateVersion(p){
 
 // Ignore crop movements caused by repagination, not changes to what is asked.
 const printed=q=>JSON.stringify([q.passage,q.prompt,q.choices,q.inline,q.underlines]);
-const semantic=q=>JSON.stringify([printed(q),q.answer,q.solution,q.optionReasons,q.kind,q.area]);
+const semantic=q=>JSON.stringify([printed(q),q.answer,q.solution,q.optionReasons,q.kind,q.area,q.b5]);
 function checkLink(old,next){
   const a=old.practicePaper,b=next.practicePaper;
   if(old.practiceHash!==b.replaces)throw Error('정오표가 가리키는 이전 판본이 다릅니다. 원래 회차와 채점 기록을 유지했어요.');

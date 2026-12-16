@@ -62,6 +62,16 @@ export function sheetPosition(sheet,serial){
   return sheet?.numbering===undefined?null:sessionPosition(sheet.numbering,sheet.refs.length,serial);
 }
 
+// A combined review PDF restarts numbering at each round. Ordinary reviews
+// keep one continuous sequence even if the source subject changes.
+export function readingPosition(sheet,serial){
+  if(sheet.batchSize){
+    const subject='제'+(Math.floor((serial-1)/sheet.batchSize)+1)+'회',number=(serial-1)%sheet.batchSize+1;
+    return {subject,number,label:subject+' '+number+'번'};
+  }
+  return sheetPosition(sheet,serial)||{subject:'',number:serial,label:serial+'번'};
+}
+
 export function checkSessionOrder(numbering,subjects){
   if(!validNumbering(numbering,subjects.length)||numbering&&subjects.some((name,i)=>
     name!==sessionPosition(numbering,subjects.length,i+1).subject))
@@ -80,9 +90,9 @@ export function keyRows(sheet,entries){
   });
 }
 
-export function validMinutes(numbering,minutes){
+export function validMinutes(numbering,minutes,training){
   if(minutes===undefined)return true;
-  const format=byNumbering(numbering);
+  const format=training?{subjects:[training]}:byNumbering(numbering);
   return Boolean(format&&minutes&&typeof minutes==='object'&&!Array.isArray(minutes)&&
     Object.entries(minutes).every(([name,n])=>format.subjects.includes(name)&&Number.isInteger(n)&&n>0&&n<=999));
 }

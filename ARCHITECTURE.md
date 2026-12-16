@@ -4,13 +4,19 @@
 
 | 구성 | 담당 |
 | --- | --- |
+| b5-types.js, b5-data.js, b5-recall.js | 국어·영어 88유형과 과목별 쪽수, 확인한 판본별 번호표와 복습 단서. 기존 파일을 다시 서명하거나 내용을 재작성하지 않고 수동 분류를 먼저 적용한다. |
+| performance.js, history-loop.js | 확정한 원본 회차와 인쇄 회차의 과목별 시간·성적을 계산한다. 인쇄 회차에서 파생한 세션은 제외하고, 전체 이력에서 처음 본 문항을 식별한 다음 기간 필터를 적용한다. |
+| mark-details.js, quick-marks.js, review-plan.js | 채점 상태와 선택 메모를 분리한다. 홈·오답 복습·요약 자료가 같은 재풀이 근거와 일자 규칙을 사용한다. |
+| weak-training.js, drill-pack.js, generated-source.js | 이미 푼 문항과 인쇄한 문항, 확인 가능한 공통 지문을 제외한다. 별도 문항 묶음은 로컬 검증 후 선택한 문항만 출력 원본으로 만든다. |
+| learning-report.js, final-review.js, final-review-pdf.js | 기록과 현재 오답을 문항·발생 이력별로 대조하고 통계와 복습 목록을 만든다. 줄노트용 PDF는 머리칸과 줄을 다시 그리지 않는다. |
 | scripts/build-official-bank.py | 사용자가 내려받은 공식 ZIP의 CSV를 한 줄씩 읽고 SQLite 임시 테이블로 책형별 문항을 조립한다. 원본 폴더의 시험명·과목·책형·파일 역할이 일치하는 PDF만 담는다. |
 | official-model.js, official-bank.js | ZIP 구조, 문항 ID, 파일 SHA-256과 CRC를 검증한다. 여섯 책형 단위로 메타데이터와 원본을 함께 등록하며 같은 파일 및 판본은 재사용한다. |
 | bank-ui.js | 과목·연도·시험·본문 검색, 문항별 정답 펼침, 원본 PDF, 기존 채점 화면 연결을 담당한다. |
 | subject-picker.js, grading-queue.js, review-print.js | 복수 과목 선택, 출력 후 채점 대기, 복습 회차별 PDF 보관과 한 파일로 묶기를 처리한다. |
 | practice-import.js, practice-paper.js, practice-print.js | 개인 파일 전체의 문항·정답·공통 지문·PDF를 검사하고 보관한 원본 페이지를 실전지 앞에 조합한다. |
 | mock-session.js, session-format.js, session-passages.js | 선택 과목만 조회하고 지문 묶음을 분리하지 않는 문항 수를 계산한다. 새 실전지의 과목과 출력 번호를 결정한다. |
-| worksheet-model.js, worksheet-ui.js, session-key.js | 고정된 원문 참조 순서를 바탕으로 정답표 PDF, 채점 번호, 오답 이벤트를 연결한다. |
+| worksheet-model.js, worksheet-ui.js | 출력한 문항의 원문 참조 순서에 맞춰 채점 번호와 오답 이벤트를 연결한다. |
+| sheet-readings.js, reading-navigation.js, mock-reading.js | 미리보기와 채점 화면에서 정답표와 문항 해설을 연다. 화면에는 과목별·회차별 번호를 표시하고 원문과 채점 표시는 출력 순서로 찾는다. |
 | grade-drafts.js | 같은 탭의 저장 전 표시 차이만 보관한다. 파일 해시, 회차 또는 저장 버전이 바뀐 표시는 복구하지 않는다. |
 | reader-pdf.js | 연결 자료를 이동하는 동안 작업자와 직전 화면을 관리하고 열람 종료 시 해제한다. |
 | reader.js, paper-grading.js | 회차별 부분 기록과 전체 채점 확인을 처리한다. 기존 오답 이벤트와 학습 로그가 한 트랜잭션에 기록된다. |

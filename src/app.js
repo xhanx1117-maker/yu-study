@@ -132,7 +132,7 @@ function openReader(id,anchor,number,page,attempt){
 }
 nav.onclick=guard(e=>{const b=e.target.closest('button');if(b)return root(menus[b.dataset.menu])});
 $('#brand-home').onclick=guard(()=>root('홈'));
-const uid=()=>crypto.randomUUID(),allThemes=s=>themes({schemaVersion:1,books:s.books});
+const uid=()=>crypto.randomUUID(),allThemes=s=>themes({schemaVersion:1,books:s.books,guide:true});
 const header=(name,buttons='')=>'<div class="toolbar"><h1>'+name+'</h1><div class="row">'+buttons+'</div></div>';
 function empty(msg){return '<p class="empty">'+msg+'</p>'}
 let collectionSeed;
@@ -197,8 +197,11 @@ async function show(name=section,id,number,position={},direction='forward',landi
 // small synchronous mount and the destination scroll belong in the paint swap.
 async function prepareView(name,id,snapshot,active){
  if(id)return import('./reader.js');
- if(name==='오답노트')return import('./notebook.js');
- if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name))return import('./dashboard-detail.js');
+ if(name==='오답노트'||['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
+   const module=name==='오답노트'?import('./notebook.js'):import('./dashboard-detail.js');
+   const catalog=snapshot.then(async s=>s.officialPapers?.length&&active()?(await import('./resource-store.js')).resourcesFor(s):undefined);
+   return Promise.all([module,catalog]);
+ }
  if(name==='홈'){
    const today=studyDay(new Date());
    return Promise.all([recentViews(),queryStudy(today,today),get('meta','home:outputs-cleared-through'),today]);
@@ -348,7 +351,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  }else if(name==='실전 모의고사'){
    const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader,landing?.workspace);collectionSeed=null}
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
-   await prepared.mountReview(app,s,notebookIndex(s),{enterLibrary,refresh:()=>show(name),active:()=>turn===revision,openReader,
+   await prepared[0].mountReview(app,s,notebookIndex(s,{resources:prepared[1]}),{enterLibrary,refresh:()=>show(name),active:()=>turn===revision,openReader,
      restore:position.practice,remember:snapshot=>{practiceSnapshot=snapshot},
      recommend:(nextSubject,focus)=>{
        router.step();
@@ -361,7 +364,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  }else{
    app.ondrop=app.ondragover=null;
    const detail=restoreDetail;restoreDetail=null;
-   notebookModule=prepared;cleanup=notebookModule.mountNotebook(app,s,{detail,enterLibrary,checkpoint:router.step,back:()=>{if(!router.back())return root('오답노트')},refresh:()=>show('오답노트'),openOriginal:(doc,n,anchor,page)=>openReader(doc,anchor,n,page)});
+   notebookModule=prepared[0];cleanup=notebookModule.mountNotebook(app,s,{resources:prepared[1],detail,enterLibrary,checkpoint:router.step,back:()=>{if(!router.back())return root('오답노트')},refresh:()=>show('오답노트'),openOriginal:(doc,n,anchor,page)=>openReader(doc,anchor,n,page)});
    return;
  }
  if(turn!==revision)return;
@@ -599,7 +602,7 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
  }
  study.querySelector('#appearance').onchange=e=>useAppearance(e.target.value);
  bindTargetFields(app.querySelector('[data-settings-panel="target"]'),async target=>{await change(v=>{v.targetExam=target});await show('설정');const panel=app.querySelector('[data-settings-panel="target"]');if(panel)panel.open=true});
- on('seed',async()=>{const [f]=await pick('.json');if(!f)return;const seed=JSON.parse(await f.text());themes(seed);await change(v=>{const books=[...v.books];for(const b of seed.books){const i=books.findIndex(x=>x.id===b.id);if(i<0)books.push(b);else books[i]=b}const rows=themes({schemaVersion:1,books});for(const q of v.questions)if([q.theme,...q.secondary].filter(Boolean).some(id=>!rows.some(t=>t.id===id&&t.enabled&&t.subject===v.documents.find(d=>d.id===q.doc)?.subject)))throw Error('기존 오답 테마 연결을 유지해야 합니다.');v.books=books});await show();notice('목차를 가져왔습니다.')});
+ on('seed',async()=>{const [f]=await pick('.json');if(!f)return;const seed=JSON.parse(await f.text());themes(seed);await change(v=>{const books=[...v.books];for(const b of seed.books){const i=books.findIndex(x=>x.id===b.id);if(i<0)books.push(b);else books[i]=b}const rows=themes({schemaVersion:1,books,guide:true});for(const q of v.questions)if([q.theme,...q.secondary].filter(Boolean).some(id=>!rows.some(t=>t.id===id&&t.enabled&&t.subject===v.documents.find(d=>d.id===q.doc)?.subject)))throw Error('기존 오답 테마 연결을 유지해야 합니다.');v.books=books});await show();notice('목차를 가져왔습니다.')});
  on('custom',()=>{modal('<h2>개인 테마 추가</h2><label>과목<select id="cs">'+options(subjects)+'</select></label><label>테마명<input id="ct"></label>'+action('csave','추가'),{protectEdits:true});on('csave',async()=>{const title=$('#ct').value.trim(),sub=$('#cs').value;if(!title)return;await change(v=>{let b=v.books.find(x=>x.id==='custom-'+sub);if(!b){b={id:'custom-'+sub,title:'개인 목차',subject:sub,themes:[]};v.books.push(b)}b.themes.push({id:uid(),title,number:String(b.themes.length+1)})});$('#modal').close();await show()})});
  on('backup',async()=>{
    const panel=modal('<h2>전체 백업</h2><p role="status">원본 PDF와 학습 기록을 ZIP에 담고 있습니다.</p>');

@@ -106,21 +106,3 @@ export async function storePracticeBatch(batch,signal){
   },writes);
   return ids;
 }
-
-export async function batchKey(batch,signal){
-  const {sessionKey}=await import('./session-key.js');
-  const {PDFDocument}=await loadLibrary(),out=await PDFDocument.create(),labels=[];
-  const title=batch.title+' · 정답표';
-  for(const round of batch.rounds){
-    signal.throwIfAborted();
-    const entries=round.papers.flatMap(d=>d.practicePaper.questions.map(q=>({digit:q.answer})));
-    const file=await sessionKey(round,round.title+' · 정답표',entries);
-    const source=await PDFDocument.load(await file.arrayBuffer());
-    await append(out,source);
-    labels.push(...source.getSubject().split('\n').map(line=>round.title+' · '+line));
-    await tick();
-  }
-  out.setTitle(title);out.setCreator('Yu: study');out.setSubject(labels.join('\n'));
-  signal.throwIfAborted();
-  return pdfFile(await out.save(saveOptions),title);
-}

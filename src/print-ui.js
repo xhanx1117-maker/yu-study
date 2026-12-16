@@ -213,7 +213,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       let keeping;
       async function keepForGrading(){
         keeping??=(daily?import('./review-print.js').then(({storeReviews})=>
-          storeReviews(book.rounds||[{title,file,refs:book.questionOrder}],daily.includeHeld)):
+          storeReviews(book.rounds||[{title,file,refs:book.questionOrder}],daily.includeHeld,daily.training)):
           import('./worksheet-ui.js').then(async({storeWorksheet})=>
             [await storeWorksheet(title,archiveFile,book.questionOrder,undefined,false,numbering,Boolean(searchArchive))]))
           .then(ids=>{if(daily&&!daily.signal.aborted)daily.onStored?.(ids[0]);if(numbering||keepOnOutput)onStored?.(ids[0]);return ids})
@@ -255,35 +255,24 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       if(saveSettings){
         $('.proof-store',section).innerHTML='<button id="proof-keep">재출력·채점용으로 보관</button>';
         const companions=$('.proof-companions',section);
-        if(searchArchive){
-          companions.innerHTML='<button id="proof-reading">문항 해설</button>';
-          on('proof-reading',async()=>{
-            const {openSheetReader}=await import('./sheet-reader.js');
-            if(dialog.open&&section.isConnected&&readyFile===file&&section.dataset.step==='preview')
-              openSheetReader(section,$('#proof-reading',section),searchArchive,{title,refs:book.questionOrder});
-          });
-        }else{
-          const downloads='<button id="proof-key">정답표 PDF</button><button id="proof-notes">문항·선지 해설 PDF</button>';
-          companions.innerHTML=numbering?'<button id="proof-reading">문항 해설</button><button id="proof-grade">채점하기</button>'+
-            '<details class="mock-exports"><summary>PDF 더보기</summary><div class="row">'+downloads+'</div></details>':downloads;
-          if(numbering){
-            const current=()=>dialog.open&&section.isConnected&&readyFile===file&&section.dataset.step==='preview';
-            on('proof-reading',async()=>{
-              const {openMockReading}=await import('./mock-reading.js');
-              if(current())openMockReading(archive,{title,refs:book.questionOrder,numbering},{owner:section,opener:$('#proof-reading',section)});
-            });
-            on('proof-grade',async()=>{
-              const grade=$('#proof-grade',section);
-              grade.disabled=true;
-              try{
-                await keepForGrading();
-                if(current()&&!section.hidden)$('#proof-keep[data-grade-sheet]',section)?.click();
-              }finally{grade.disabled=false}
-            });
-          }
-          const extra=async type=>{const {companion}=await import('./worksheet-ui.js');return companion(archive,{title,refs:book.questionOrder,numbering,batchSize,sheetIds},new Map(archive.documents.map(d=>[d.id,d])),type)};
-          on('proof-key',()=>extra('정답표'));on('proof-notes',()=>extra('문항별 해설'));
-        }
+        companions.innerHTML='<button id="proof-answers">정답표</button><button id="proof-reading">문항 해설</button>'+
+          (numbering?'<button id="proof-grade">채점하기</button>':'');
+        const current=()=>dialog.open&&section.isConnected&&!section.hidden&&readyFile===file&&section.dataset.step==='preview';
+        for(const id of ['proof-answers','proof-reading'])on(id,async()=>{
+          const {openMockReading}=await import('./mock-reading.js');
+          if(!current())return;
+          const start=1+($('#proof-round',section)?.selectedIndex||0)*batchSize;
+          openMockReading(searchArchive||archive,{title,refs:book.questionOrder,numbering,batchSize},
+            {owner:section,opener:$('#'+id,section),start,answersOnly:id==='proof-answers'});
+        });
+        if(numbering)on('proof-grade',async()=>{
+          const grade=$('#proof-grade',section);
+          grade.disabled=true;
+          try{
+            await keepForGrading();
+            if(current())$('#proof-keep[data-grade-sheet]',section)?.click();
+          }finally{grade.disabled=false}
+        });
         if(origin){$('#proof-keep',section).disabled=true;$('#proof-keep',section).textContent='보관됨 · 출력 번호로 채점'}
         on('proof-keep',async()=>{
           const button=$('#proof-keep',section);
