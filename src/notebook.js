@@ -45,7 +45,7 @@ function questionCard({question:q,doc,linked,count,matchedEvents}){
 }
 
 export function mountNotebook(app,archive,hooks){
-  const index=notebookIndex(archive),globalCounts=groupCounts(index.rows);
+  const index=notebookIndex(archive,{resources:hooks.resources}),globalCounts=groupCounts(index.rows);
   const scopes=new Map([['',{rows:index.rows,counts:globalCounts,catalog:index.catalog}]]);
   let scope, candidates=[],list=[],themeChoices=[],themeQuery='';
   function selected(){return list.filter(row=>chosen.has(row.id))}
@@ -133,7 +133,7 @@ export function mountNotebook(app,archive,hooks){
     const clear=$('#clear-facet'),facet=filters.facet;
     clear.hidden=!facet;
     if(facet){
-      const label=facet.type==='kind'?kinds[facet.value]:archive.books.find(b=>b.id===facet.value)?.title;
+      const label=facet.type==='kind'?kinds[facet.value]:index.catalog.find(t=>t.book===facet.value)?.path.split(' › ')[0];
       clear.textContent=(label||facet.value)+' · 조건 해제';
     }
     drawList();

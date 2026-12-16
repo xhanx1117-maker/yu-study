@@ -1,3 +1,4 @@
+import {checkDrill} from './drill-pack.js';
 import {validDay} from './study-events.js';
 import {validCoachTask} from './study-coach.js';
 export const resultTypes={explanation:'문항 해설',diagnosis:'약점 진단',conceptCard:'개념카드',reviewPlan:'복습 계획',
@@ -77,6 +78,7 @@ export function parseResponse(raw,sources){
 export function checkNotes(notes){
   if(!Array.isArray(notes)||new Set(notes.map(n=>n?.id)).size!==notes.length)reject('저장 자료 ID 오류');
   for(const n of notes){
+    if(n?.drill!==undefined)checkDrill(n);
     if(n?.coach&&(n.kind!=='reviewPlan'||!validCoachTask(n.coach)))reject('복습 계획 항목의 형식 오류');
     if(n?.law)lawContext(n.law);
     if(!n||!required(n.id,120)||!Object.hasOwn(resultTypes,n.kind)||!required(n.title,250)||!required(n.body,30000)||

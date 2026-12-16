@@ -1,3 +1,6 @@
+import {quickMarks} from './quick-marks.js';
+import {paperEdits} from './mark-details.js';
+import {guideLookup} from './b5-types.js';
 import {markFeedback} from './motion.js';
 import {icon} from './interface.js';
 import {canDiscoverCount,expandedScanCount} from './scan-count.js';
@@ -26,6 +29,7 @@ function gradingControls(count){
    gradeModeButtons()+'<div class="numbers" role="group" aria-label="채점할 문항"></div>'+
    '<div class="grade-editor"><label for="mark-number">문항</label><input id="mark-number" type="number" inputmode="numeric" min="1" max="'+count+'" value="1">'+
    action('edit-mark','선지·오답 원인')+'</div>'+
+   '<label class="paper-duration">풀이 시간 <input id="paper-minutes" type="text" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="선택">분</label>'+
    '<div class="grade-save">'+action('partial-grade','표시만 저장')+action('finish-grade','전체 채점 완료','primary')+'</div><div class="grade-status"><p id="paper-score" class="sub" role="status"></p><button id="cancel-marks" hidden>변경 취소</button></div>'+
    '<button id="jump-paper">'+icon('file',16)+'<span>시험지로 돌아가기</span></button><div id="wrong-explanations"></div><div id="next-after-grade"></div></details>';
 }
@@ -177,6 +181,13 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }
  async function saveDoc(fn){await change(v=>{fn(v.documents.find(x=>x.id===id),v)})}
  let shownAttempt,recommendationKey,summary,mode='wrong',flagBaseline=new Set(),uncertain=new Set();
+ let annotations={},duration,drawDetails;
+ function rememberPaper(){
+   const extra={};
+   if(duration!==(shownAttempt?.grading?.minutes??null))extra.duration=duration;
+   if(Object.keys(annotations).length)extra.details=annotations;
+   paperDrafts.remember(d,shownAttempt,selected,baseline,uncertain,flagBaseline,undefined,extra);
+ }
  function refreshGrades(){
    updateGradeMode(column,mode,selected.size,uncertain.size);
    const dirty=!!paperDrafts.read(d,shownAttempt),tag=uncertain.size?' · △ 정답 '+uncertain.size:'';
@@ -191,7 +202,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    score.classList.toggle('completed',completed);
    if(completed){
      score.innerHTML='<span>'+icon('check',16)+'채점 완료</span><strong>'+summary.score+'점</strong>'+
-       '<small>'+summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+tag+'</small>';
+       '<small>'+summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+tag+(duration?' · '+duration+'분':'')+'</small>';
    }else{
      score.textContent=dirty?(partial.hidden?'저장 전 · 이번 회차만 수정해요.':'저장 전 · 전체 채점은 점수까지 기록해요.'):
        summary?'문항 수가 달라졌어요. 채점을 다시 확인하세요.':
@@ -219,6 +230,10 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    const draft=paperDrafts.read(d,shownAttempt);
    selected=mergeDraft(baseline,draft);uncertain=mergeDraft(flagBaseline,draft?.flags);
    for(const n of selected)uncertain.delete(n);
+   annotations={...draft?.details};
+   duration=draft?.duration!==undefined?draft.duration:shownAttempt?.grading?.minutes??null;
+   $('#paper-minutes').value=duration||'';
+   drawDetails?.();
    const stamp=session+'|'+(shownAttempt?.grading?.revision||'');
    if(recommendationKey!==stamp){
      recommendationKey=stamp;
@@ -383,7 +398,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }
  function editNumber(n){
    if(!Number.isInteger(n)||n<1||n>d.count)throw Error('문항 번호를 확인하세요.');
-   const current=shownAttempt?.grading?.details?.[n];
+   const current={...shownAttempt?.grading?.details?.[n],...annotations[n]};
    const state=selected.has(n)?'오답':uncertain.has(n)||baseline.has(n)||shownAttempt?.grading?.confirmed?'정답':current?.state||'미채점';
    editMark(n,{reason:'',choice:0,note:'',...current,state,uncertain:uncertain.has(n)},value=>gradeAction(async()=>{
      const complete=summary?.total===d.count,graded=value.state==='정답'||value.state==='오답';
@@ -395,10 +410,28 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      }
      await saveMarks(complete&&graded,n,value);
      if(alive()&&paperDrafts.read(d,shownAttempt))notice(n+'번을 저장했어요. 다른 표시는 아직 저장 전이에요.');
-   }));
+   }),d.subject);
  }
  if(isPaper){
    const grid=$('.numbers');
+   $('#paper-minutes').oninput=e=>{
+     const input=e.target;
+     input.value=input.value.normalize('NFKC').replace(/[^0-9]/g,'').replace(/^0+/,'').slice(0,3);
+     duration=Number(input.value)||null;
+     rememberPaper();refreshGrades();
+   };
+   const guide=guideLookup(s,resources);
+   drawDetails=quickMarks($('.paper-duration',column),{
+     marked:()=>({wrong:selected,doubts:uncertain}),
+     describe:n=>({label:n+'번',subject:d.subject,count:d.practicePaper||d.generatedItem?.drill?4:5,topic:guide(d,n)[0]}),
+     get:n=>annotations[n]||shownAttempt?.grading?.details?.[n],
+     set:(n,v)=>{
+       const prior=shownAttempt?.grading?.details?.[n];
+       if(v.reason===(prior?.reason||'')&&v.choice===(prior?.choice||0))delete annotations[n];
+       else annotations[n]=v;
+       rememberPaper();refreshGrades();
+     }
+   });
    for(const b of column.querySelectorAll('[data-grade-mode]'))b.onclick=()=>{
      mode=b.dataset.gradeMode;
      updateGradeMode(column,mode,selected.size,uncertain.size);
@@ -409,7 +442,9 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      const marks=flag?uncertain:selected;
      (flag?selected:uncertain).delete(n);
      if(marks.has(n))marks.delete(n);else marks.add(n);
-     paperDrafts.remember(d,shownAttempt,selected,baseline,uncertain,flagBaseline);
+     if(!marks.has(n))delete annotations[n];
+     if(selected.has(n)&&annotations[n]?.reason==='추측 정답')annotations[n]={...annotations[n],reason:''};
+     rememberPaper();drawDetails(n);
      paintNumber(b);markFeedback(b);refreshGrades();focusMark(n);
    };
    bindGradeHold(grid,guard(n=>{focusMark(n);editNumber(n)}),lifetime.signal);
@@ -423,11 +458,11 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  async function saveMarks(finish=false,number,value){
    const target=session,source=shownAttempt,draft=number==null?paperDrafts.read(d,source):null,revision=source?.grading?.revision||'';
    let saved;
-   const edits=number==null?{}:{[number]:value};
+   const edits=number==null?paperEdits(draft?.details,source?.grading?.details,selected,uncertain):{[number]:value};
    await saveDoc((x,v)=>{
      const attempt=v.sessions.find(a=>a.id===target),current=sessionWrongNumbers(attempt,v.events);
      const flags=mergeDraft(uncertainNumbers(attempt),draft?.flags);
-     saved=saveGrade(v,x,target,mergeDraft(current,draft),{finish,edits,expected:revision,uncertain:flags});
+     saved=saveGrade(v,x,target,mergeDraft(current,draft),{finish,edits,expected:revision,uncertain:flags,minutes:draft?.duration});
      for(const q of v.questions.filter(q=>q.doc===id)){const crop=regionRecord(baseDoc(x),q);if(crop!==q)Object.assign(q,crop)}
    });
    paperDrafts.forget(d,source,number,saved?.revision);if(alive())await panel();

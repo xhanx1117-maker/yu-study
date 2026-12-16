@@ -1,6 +1,7 @@
 import {practiceDocuments,practiceName} from './practice-paper.js';
 import {uncertainNumbers} from './paper-grading.js';
 import {sheetPosition} from './session-format.js';
+import {effectiveQuestion,b5ById,topicLabel} from './b5-types.js';
 
 export const languages=['국어','영어'];
 export function untried(entry,d){
@@ -73,6 +74,7 @@ export function practiceArea(subject,q){
 // the same type. A draft, notebook deletion or the clock of a later edit
 // cannot silently erase a confirmed result.
 export function practiceWeakness(s){
+  const local=new Map((s.questions||[]).map(q=>[q.id,q]));
   const docs=new Map(practiceDocuments(s.documents).map(d=>[d.id,d]));
   const latest=new Map();
   const remember=(doc,number,date,mark)=>{
@@ -96,7 +98,9 @@ export function practiceWeakness(s){
   }
   const groups=new Map();
   for(const {doc,number,mark,date} of latest.values()){
-    const d=docs.get(doc),p=d.practicePaper,q=p.questions[number-1],area=practiceArea(d.subject,q);
+    const d=docs.get(doc),p=d.practicePaper,q=p.questions[number-1];
+    const type=b5ById.get(effectiveQuestion(d,number,local.get(doc+'#'+number))?.theme);
+    const area=type?topicLabel(type):practiceArea(d.subject,q);
     const key=JSON.stringify([d.subject,area]);
     if(!groups.has(key))groups.set(key,{key,subject:d.subject,area,total:0,wrong:0,flags:0,items:[],kinds:new Set()});
     const part=groups.get(key);

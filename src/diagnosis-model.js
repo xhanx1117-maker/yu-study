@@ -38,12 +38,14 @@ export function previousRange(from,to){
   return [iso(begin),iso(new Date(at(from)-dayMs))];
 }
 
+import {sourceAnnotations} from './mark-details.js';
+import {effectiveQuestion} from './b5-types.js';
 // A local edit, including clearing the primary theme, wins over bank defaults.
 export function topicFor(subject,id,paper,n,q,tags,themeMap){
   const official=paper&&paper+'-Q'+n,tag=tags.get(official);
   const t=tag?.subject===subject?tag:null;
   const local=themeMap.get(q?.theme)?.subject===subject?q.theme:'';
-  const override=Boolean(q?.editVersions?.theme||local&&local!==t?.theme);
+  const override=Boolean(q?.guideOverride||q?.editVersions?.theme||local&&local!==t?.theme);
   const primary=q?.classificationNeedsReview?'':local||(!override&&t?.theme)||'';
   const theme=themeMap.get(primary)?.subject===subject?primary:'';
   const concept=q?.classificationNeedsReview?'':q?.concept?.trim()||(!override&&t?.concept?.trim())||'';
@@ -62,10 +64,11 @@ function count(m,e){
   if(e.kind==='review'){m.reviewed++;if(e.correct)m.reviewCorrect++}
 }
 function visitStudyEvents(s,questions,visit,{byPosition=false}={}){
+  const annotations=sourceAnnotations(s);
   const sessions=new Map(s.sessions.map(a=>[a.id,a]));
   for(const e of s.events){
     const a=sessions.get(e.session),q=questions.get(e.q);
-    if(q)visit(q.doc,e.number,e.date,'wrong',false,a?.grading?.details?.[e.number]?.reason||'',e,e.session,
+    if(q)visit(q.doc,e.number,e.date,'wrong',false,a?.grading?.details?.[e.number]?.reason||annotations.get(e.session+'#'+e.number)?.reason||'',e,e.session,
       a?.kind==='worksheet'?'sheet':a?.grading?.confirmed?'graded':a?.grading?'partial':'individual');
   }
   for(const a of s.sessions){
@@ -151,7 +154,7 @@ export function diagnosisIndex(s,notebook,resources){
     }
     return units.get(key);
   }
-  for(const t of notebook.catalog)unit(t.subject,t.id);
+  for(const t of notebook.catalog)if(!t.guide)unit(t.subject,t.id);
   const validTheme=(id,subject)=>themeMap.get(id)?.subject===subject?id:'';
   function levels(subject,id,concept){
     const theme=validTheme(id,subject),main=unit(subject,theme);
@@ -170,7 +173,8 @@ export function diagnosisIndex(s,notebook,resources){
     if(!paperByDoc.has(doc))paperByDoc.set(doc,resources?.paperFor(d)?.id||d.officialPaperId||'');
     const paper=paperByDoc.get(doc);
     if(isPsatVerbal(d)||isPsatVerbal(papers.get(paper))){references.set(id,null);return null}
-    const {key,theme,concept}=topicFor(d.subject,id,paper,n,questions.get(id),tags,themeMap);
+    const local=effectiveQuestion(d,n,questions.get(id),paper,tags.get(paper+'-Q'+n));
+    const {key,theme,concept}=topicFor(d.subject,id,paper,n,local,tags,themeMap);
     const groups=levels(d.subject,theme,concept);
     for(const g of groups)g.linked.add(key);
     const value={id,key,subject:d.subject,groups};references.set(id,value);return value;

@@ -19,6 +19,7 @@
 !vite.config.mjs
 !src/*.js
 !src/style.css
+!src/learning-loop.css
 !src/study.css
 !src/interface.css
 !src/collection.css

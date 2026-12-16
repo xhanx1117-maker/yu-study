@@ -3,8 +3,8 @@ import {practiceWeakness,languages,weakItems} from './practice-learning.js';
 import {lifetime} from './practice-dialog.js';
 import {updateTotal} from './subject-picker.js';
 
-export function weakReview(archive,refresh,previous){
-  const groups=practiceWeakness(archive);
+export function weakReview(archive,refresh,folder,previous){
+  const groups=practiceWeakness(archive).filter(g=>!folder||g.subject===folder);
   const choices=groups.filter(g=>g.items.length);
   const selected=new Set(previous?.keys??choices.map(g=>g.key));
   const rate=(total,wrong)=>Math.round((total-wrong)*1000/total)/10+'%';
@@ -58,7 +58,7 @@ export function weakReview(archive,refresh,previous){
     const attempt={wrong:[],uncertain:[]};
     items.forEach((i,n)=>attempt[i.mark==='wrong'?'wrong':'uncertain'].push(n+1));
     const sheet={title:'창작 유형별 복습',refs:items.map(i=>({doc:i.docId,number:i.number})),reviewHeadings:items.map(i=>i.label)};
-    return reviewSheet(archive,sheet,attempt,()=>weakReview(archive,refresh,{keys:selected,mode:mode.value,limit:limit.value}));
+    return reviewSheet(archive,sheet,attempt,()=>weakReview(archive,refresh,folder,{keys:selected,mode:mode.value,limit:limit.value}));
   });
   paper.onclick=guard(async()=>{
     if(!items.length||busy)return;

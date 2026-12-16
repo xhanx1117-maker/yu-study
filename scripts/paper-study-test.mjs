@@ -73,7 +73,11 @@ try{
   await page.getByRole('button',{name:'학습 기록',exact:true}).click();await page.locator('#history-workbook').click();await page.locator('[data-sheet]').click();
   await page.locator('[data-serial="2"]').click();page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
   await page.locator('#sheet-score').getByText(/50점/).waitFor();
-  const keyout=page.waitForEvent('download');await page.locator('#sheet-answers').click();assert.match((await keyout).suggestedFilename(),/정답표/);
+  await page.locator('#sheet-answer-table').click();
+  const keys=page.locator('.mock-reading[data-overview] #mock-answers button');
+  await keys.last().waitFor();assert.equal(await keys.count(),2);
+  assert.equal(await keys.last().getAttribute('data-mark'),'오답');
+  await page.locator('[data-review-back]').click();
   await page.getByRole('button',{name:'닫기',exact:true}).click();
   await page.getByRole('button',{name:'설정',exact:true}).click();
   const pending=page.waitForEvent('download');await page.locator('#backup').click();const backup=await (await pending).path();

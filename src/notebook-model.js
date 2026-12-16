@@ -1,9 +1,10 @@
 import {subjects, themes} from './model.js';
+import {effectiveMap,guideSubject,guideCatalog,topicLabel} from './b5-types.js';
 
 import {searchKey} from './search.js';
 import {wrongPeriods,wrongEventTime} from './workbook-selection.js';
 
-export const statuses = ['미복습', '복습 필요', '부분 이해', '숙지 완료'];
+export const statuses = ['미복습', '복습 필요', '부분 이해', '이해 완료', '숙지 완료'];
 export const orders = {recent:'최근 오답순', oldest:'오래된 오답순', repeated:'반복 횟수순', year:'시험 연도순', theme:'교재 테마순'};
 export const emptyFilters = () => ({subject:'', year:'', exam:'', book:'', part:'', chapter:'', themeIds:[], kind:'', status:'', search:'', sort:'recent', period:'전체 기간', start:'', end:'', facet:null});
 
@@ -23,12 +24,12 @@ export function notebookFilters(saved={}){
 function rowText({question,doc,linked}) {
   const detected = doc.detected?.[question.number]?.text;
   return searchKey([question.text, detected === question.text ? '' : detected, doc.title, question.memo,
-    ...linked.map(t=>t.title)].filter(Boolean).join(' '));
+    ...linked.map(topicLabel)].filter(Boolean).join(' '));
 }
 
-export function notebookIndex(archive, {searchable=false}={}) {
+export function notebookIndex(archive, {searchable=false,resources}={}) {
   const docs = new Map(archive.documents.map(doc => [doc.id, doc]));
-  const catalog = themes({schemaVersion:1, books:archive.books}).filter(t => t.enabled);
+  const catalog = guideCatalog(themes({schemaVersion:1, books:archive.books}).filter(t=>t.enabled),new Set(archive.documents.map(d=>d.subject)));
   const themeMap = new Map(catalog.map(theme => [theme.id, theme]));
   const histories = new Map();
   for (const event of archive.events) {
@@ -36,7 +37,7 @@ export function notebookIndex(archive, {searchable=false}={}) {
     histories.get(event.q).push(event);
   }
   const rows = [];
-  for (const question of archive.questions) {
+  for (const question of effectiveMap(archive,resources).values()) {
     const events = histories.get(question.id), doc = docs.get(question.doc);
     if (!events?.length || !doc || doc.deleted) continue;
     const linked = [...new Set([question.theme, ...(question.secondary||[])])].map(id => themeMap.get(id))
@@ -132,7 +133,7 @@ export function groupCounts(rows) {
 // Keep the old subject's assignments available if a document is reclassified back.
 export function changeDocumentSubject(archive, doc, subject) {
   if(doc.subject===subject)return;
-  const catalog = themes({schemaVersion:1,books:archive.books});
+  const catalog = themes({schemaVersion:1,books:archive.books,guide:true});
   const allowed = new Set(catalog.filter(t=>t.enabled && t.subject===subject).map(t=>t.id));
   for(const q of archive.questions.filter(q=>q.doc===doc.id)){
     q.themesBySubject ||= {};
@@ -146,10 +147,11 @@ export function changeDocumentSubject(archive, doc, subject) {
 
 export function assignTheme(archive, ids, themeId) {
   const selected=new Set(ids), docs=new Map(archive.documents.map(d=>[d.id,d]));
-  const theme=themes({schemaVersion:1,books:archive.books}).find(t=>t.id===themeId&&t.enabled);
+  const theme=themes({schemaVersion:1,books:archive.books,guide:true}).find(t=>t.id===themeId&&t.enabled);
   for(const q of archive.questions.filter(q=>selected.has(q.id))){
     if(themeId && (!theme || theme.subject!==docs.get(q.doc)?.subject))throw Error('같은 과목의 문항과 테마를 선택하세요.');
     q.theme=themeId || null;
+    if(guideSubject(docs.get(q.doc)?.subject))q.guideOverride=!themeId;
     q.secondary=themeId?q.secondary.filter(id=>id!==themeId):[];
   }
 }

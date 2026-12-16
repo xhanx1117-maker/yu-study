@@ -1,5 +1,7 @@
+import {topicLabel} from './b5-types.js';
 import {esc,modal} from './ui.js';
 import {icon} from './interface.js';
+import {bookletLabel} from './exam-identity.js';
 import {practiceQuestion} from './practice-paper.js';
 import {selectedFormat} from './session-format.js';
 import {latestPractice} from './practice-versions.js';
@@ -40,8 +42,11 @@ function showRow(problem,solution,row,latest,item,sibling,prefs){
   const source=practice?'<div class="lesson-source"><b>'+esc(item.label)+'</b><span>'+esc(created.kind)+'</span>'+
     (item.mark?'<em>'+item.mark+'</em>':'')+'<span class="read-round">제'+doc.practicePaper.round+'회</span>'+
     (sibling?'<button data-to="'+sibling.serial+'">같은 지문 '+sibling.number+'번'+icon('chevron',15)+'</button>':'')+'</div>':
-    '<div class="mock-source">'+esc(doc.title)+' · 원문 '+number+'번</div>';
-  problem.innerHTML=source+(original||graphic?'':'<p>이 문항의 원문을 찾지 못했어요.</p>')+original+
+    '<div class="mock-source"><b>'+esc(item.label)+'</b> · '+
+      esc([doc.title,bookletLabel(doc.form),'원문 '+number+'번'].filter(Boolean).join(' · '))+'</div>';
+  const topics=row.topics||[];
+  const guide=topics.length?'<p class="read-guide">'+esc(topics.map(topicLabel).join('　·　'))+'</p>':'';
+  problem.innerHTML=source+guide+(original||graphic?'':'<p>이 문항의 원문을 찾지 못했어요.</p>')+original+
     (graphic&&original&&!photo?'<details class="source-picture"><summary>인쇄한 원문 보기</summary>'+graphic+'</details>':graphic);
   if(photo)void paintReadingOriginal(problem,notes);
   else if(graphic){
@@ -68,7 +73,7 @@ function showRow(problem,solution,row,latest,item,sibling,prefs){
 
 // Preserve a live grading draft or print canvas by mounting a sibling in the
 // same dialog. The reader's controls never participate in that form's values.
-export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=sheet.attempts?.at(-1)}={}){
+export function openMockReading(archive,sheet,{opener,owner,start=1,answersOnly=false,attempt=sheet.attempts?.at(-1)}={}){
   if(!sheet.refs.length||!opener?.isConnected)return;
   const standalone=!owner;
   if(standalone){
@@ -82,22 +87,28 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
   const subjects=nav.subjects;
   const view=document.createElement('div');
   view.className='mock-reading practice-dialog';
+  if(answersOnly)view.dataset.fromKey='';
   if(!standalone)view.dataset.readingLayer='';
-  const title=standalone?'돌아가기':opener.id==='sheet-reading'?'채점':opener.hasAttribute('data-batch-reading')?'회차 목록':
+  const title=standalone?'돌아가기':owner.classList.contains('sheet-grading')?'채점':opener.closest('.batch-grades')?'회차 목록':
     opener.hasAttribute('data-practice-reading')?'돌아가기':'미리보기';
-  const tabsHtml=subjects.length>1?'<div class="read-subjects" role="group" aria-label="과목 선택">'+subjects.map(s=>
+  const tabsHtml=sheet.batchSize?'<select data-read-round aria-label="복습 회차">'+subjects.map(s=>
+    '<option>'+esc(s)+'</option>').join('')+'</select>':
+    subjects.length>1?'<div class="read-subjects" role="group" aria-label="과목 선택">'+subjects.map(s=>
     '<button data-read-subject="'+esc(s)+'">'+esc(s)+'</button>').join('')+'</div>':'';
-  view.innerHTML='<div class="mock-head"><button data-review-back>'+icon('back',18)+title+'</button>'+
+  view.innerHTML='<div class="mock-head"><button data-review-back>'+icon('back',18)+'<span>'+title+'</span></button>'+
     '<h2 tabindex="-1" id="mock-read-title">문항 해설</h2>'+
     '<button data-note-size aria-pressed="false">글자 확대</button></div>'+
     '<div class="mock-tools">'+tabsHtml+
-    '<button data-key-toggle aria-controls="mock-answers">정답표'+icon('chevron',15)+'</button>'+
+    '<div class="key-caption" hidden><span>'+esc(sheet.title||'')+'</span><span data-key-count></span></div>'+
+    '<button data-key-toggle aria-controls="mock-answers"><span>정답표</span>'+icon('chevron',15)+'</button>'+
     '<span data-read-tally></span><select data-read-filter aria-label="해설 범위"></select>'+
     '<div class="read-navigation"><button data-review-prev aria-label="이전 문항">'+icon('back')+'</button>'+
     '<select data-review-number aria-label="문항 선택"></select><button data-review-next aria-label="다음 문항">'+icon('chevron')+'</button></div>'+
     '<button data-read-jump>해설로</button></div>'+
     '<div class="read-key-area"><div id="mock-answers" role="group"></div>'+
-    '<div class="read-track" aria-hidden="true"><i></i></div></div><div class="review-page">'+
+    '<div class="read-track" aria-hidden="true"><i></i></div></div>'+
+    '<div class="key-help" hidden><span>번호를 누르면 문항 해설이 열려요.</span><span data-key-legend></span></div>'+
+    '<div class="review-page">'+
     '<div class="review-problem" tabindex="0" role="region" aria-label="문제"></div>'+
     '<div class="review-solution" tabindex="0" role="region" aria-label="정답과 해설"></div></div>'+
     '<span role="status" class="visually-hidden" data-read-current></span>';
@@ -125,7 +136,16 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
     }
     if(opener.isConnected)opener.focus({preventScroll:true});
   }
-  find('[data-review-back]').onclick=leave;
+  const back=find('[data-review-back]'),heading=find('h2'),round=find('[data-read-round]');
+  let overview=answersOnly;
+  back.onclick=()=>{
+    if(!answersOnly||overview){leave();return}
+    overview=true;
+    release();problem.replaceChildren();solution.replaceChildren();
+    presentation();
+    key.querySelector('[aria-current]')?.focus({preventScroll:true});
+    keepAnswerVisible();
+  };
   lifetime(owner,signal).addEventListener('abort',leave,{once:true,signal});
   const key=find('#mock-answers'),toggle=find('[data-key-toggle]'),tally=find('[data-read-tally]');
   const small=matchMedia('(max-width: 640px), (max-height: 580px)');
@@ -140,14 +160,27 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
     else if(item.bottom>box.bottom-3)key.scrollTop+=item.bottom-box.bottom+4;
   }
   function fold(closed){
+    if(overview)closed=false;
     key.hidden=closed;
+    if(answersOnly)toggle.querySelector('span').textContent=closed?'표 펼치기':'표 접기';
     toggle.setAttribute('aria-expanded',String(!closed));
     if(!closed)keepAnswerVisible();
   }
-  fold(small.matches);
-  small.addEventListener('change',()=>{if(autoFold)fold(small.matches)},{signal});
+  function presentation(){
+    view.toggleAttribute('data-overview',overview);
+    page.hidden=overview;
+    size.hidden=overview;
+    find('.key-caption').hidden=find('.key-help').hidden=!overview;
+    heading.textContent=overview?'정답표':'문항 해설';
+    back.querySelector('span').textContent=answersOnly&&!overview?'정답표':title;
+    autoFold=true;
+    fold(small.matches);
+  }
+  presentation();
+  small.addEventListener('change',()=>{if(autoFold||answersOnly)fold(small.matches)},{signal});
   toggle.onclick=()=>{autoFold=false;fold(!key.hidden)};
   function paint(){
+    if(overview)return;
     const {item,items}=nav.view(),row=rows.get(item.serial);
     release();
     if(row){
@@ -171,7 +204,15 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
     button.toggleAttribute('data-numeric-key',/^[1-9]$/.test(symbol));
     button.toggleAttribute('data-key-pair',symbol.includes('·'));
     button.toggleAttribute('data-check',Boolean(check));
+    button.toggleAttribute('data-missing',symbol==='–');
     button.setAttribute('aria-label',[item.label,description,item.mark].filter(Boolean).join(' · '));
+  }
+  function legend(){
+    if(!answersOnly)return;
+    const lines=[];
+    if(key.querySelector('[data-check]'))lines.push('확인 · 정답 검토 필요');
+    if(key.querySelector('[data-missing]'))lines.push('– 정답 미등록');
+    find('[data-key-legend]').textContent=lines.join('　');
   }
   function keyGrid({subject,items}){
     key.setAttribute('aria-label',(subject?subject+' ':'')+'정답표');
@@ -179,11 +220,14 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
     key.innerHTML=items.map(r=>'<button data-to="'+r.serial+'" data-mark="'+r.mark+'"><span>'+
       (r.mark?'<i aria-hidden="true">'+(r.mark==='오답'?'●':'△')+'</i>':'')+r.number+'</span><b></b></button>').join('');
     for(const [i,button] of [...key.children].entries())fillButton(button,items[i]);
+    find('[data-key-count]').textContent=items.length+'문항';
+    legend();
   }
   function refresh(before){
     const state=nav.view(),{list,index,item,items,filter:mode,subject,wrong,flags}=state;
     const switched=before?.subject!==subject;
     if(switched){
+      if(round)round.value=subject;
       for(const tab of tabs)tab.setAttribute('aria-pressed',String(tab.dataset.readSubject===subject));
       const prefix=subject?subject+' ':'';
       filter.setAttribute('aria-label',prefix+'해설 범위');
@@ -204,12 +248,13 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
     prev.disabled=index===0;next.disabled=index===list.length-1;
     const active=key.querySelector('[data-to="'+item.serial+'"]');
     key.querySelector('[aria-current]')?.removeAttribute('aria-current');
-    active.setAttribute('aria-current','true');
+    if(!overview)active.setAttribute('aria-current','true');
     keepAnswerVisible();
     for(const b of key.children)b.toggleAttribute('data-outside',Boolean(mode&&b.dataset.mark!==mode));
     find('.read-track i').style.transform='scaleX('+((index+1)/list.length)+')';
-    find('[data-read-current]').textContent=[item.label,item.mark,(index+1)+' / '+list.length].filter(Boolean).join(' · ');
-    if(item.serial!==before?.item.serial){
+    find('[data-read-current]').textContent=overview?[subject,items.length+'문항'].filter(Boolean).join(' · '):
+      [item.label,item.mark,(index+1)+' / '+list.length].filter(Boolean).join(' · ');
+    if(!overview&&item.serial!==before?.item.serial){
       paint();
       if(before)changePage(page,Math.sign(item.serial-before.item.serial));
     }
@@ -218,10 +263,12 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
     const before=nav.view();
     nav.select(serial);refresh(before);
   }
-  for(const tab of tabs)tab.onclick=()=>{
+  function switchGroup(name){
     const before=nav.view();
-    nav.subject(tab.dataset.readSubject);refresh(before);
-  };
+    nav.subject(name);refresh(before);
+  }
+  for(const tab of tabs)tab.onclick=()=>switchGroup(tab.dataset.readSubject);
+  if(round)round.onchange=()=>switchGroup(round.value);
   filter.onchange=()=>{const before=nav.view();nav.scope(filter.value);refresh(before)};
   select.onchange=()=>go(Number(select.value));
   function move(by){
@@ -233,9 +280,17 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
   view.addEventListener('click',e=>{
     const link=e.target.closest('[data-to]');
     if(!link)return;
+    if(overview){
+      overview=false;
+      presentation();
+      nav.select(Number(link.dataset.to));
+      refresh();
+      heading.focus({preventScroll:true});
+      return;
+    }
     if(small.matches){fold(true);autoFold=true}
     go(Number(link.dataset.to));
-    if(!link.isConnected||key.hidden)find('h2').focus({preventScroll:true});
+    if(!link.isConnected||key.hidden)heading.focus({preventScroll:true});
   });
   size.onclick=()=>{
     const big=view.classList.toggle('larger');
@@ -260,7 +315,7 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
     page.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   };
   window.addEventListener('keydown',e=>{
-    if(!dialog.open||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.target.closest?.('select,input,textarea'))return;
+    if(overview||!dialog.open||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.target.closest?.('select,input,textarea'))return;
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
       e.preventDefault();(e.key==='ArrowLeft'?prev:next).click();
     }
@@ -271,9 +326,11 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
     const {item,items}=nav.view();
     for(const row of batch){
       rows.set(row.serial,row);
-      const idx=items.findIndex(v=>v.serial===row.serial);
-      if(idx!==-1)fillButton(key.children[idx],items[idx]);
+      // A subject or round is a contiguous block of printed serials.
+      const idx=row.serial-items[0].serial;
+      if(items[idx])fillButton(key.children[idx],items[idx]);
     }
+    legend();
     if(batch.some(r=>r.serial===item.serial))paint();
   }}).catch(()=>{
     if(signal.aborted)return;
@@ -281,6 +338,7 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,attempt=shee
     for(const item of nav.all)if(!rows.has(item.serial))rows.set(item.serial,{...item,number:sheet.refs[item.serial-1].number,doc:{title:item.label},notes:[],answer:{},emptyState:'자료를 읽지 못했어요.'});
     const {items}=nav.view();
     for(const [i,item] of items.entries())fillButton(key.children[i],item);
+    legend();
     if(missing)paint();
   });
 }

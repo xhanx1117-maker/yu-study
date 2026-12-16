@@ -1,6 +1,12 @@
 import {esc} from './ui.js';
 import {practicePrompt} from './practice-paper.js';
 
+// New lessons put the goal on a final line of the caption. Legacy titles stay intact.
+export function lessonCaption(caption=''){
+  const match=/(?:^|\r?\n)목표 (\d+분(?: \d+초)?|\d+초)$/u.exec(caption);
+  return match?{note:caption.slice(0,match.index),goal:match[1]}:{note:caption,goal:''};
+}
+
 export function markedPrompt(text,ranges=[]){
   let html='',offset=0;
   for(const [from,to] of ranges){

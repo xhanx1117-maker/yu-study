@@ -5,7 +5,7 @@ import {resourceIndex} from './study-resources.js';
 // Its contents can only fill an empty slot. An existing bank revision also protects an explicit removal.
 export function reviewedThemes(archive,pkg,apply=false){
   if(pkg?.format!=='yu-study-reviewed-themes'||pkg.version!==1||!Array.isArray(pkg.papers)||!pkg.papers.length)throw Error('검증 테마 패키지 형식을 확인하세요.');
-  const catalog=new Map(themes({schemaVersion:1,books:archive.books}).map(t=>[t.id,t]));
+  const catalog=new Map(themes({schemaVersion:1,books:archive.books,guide:true}).map(t=>[t.id,t]));
   const resources=resourceIndex(archive),tags=new Map((archive.bankTags||[]).map(t=>[t.id,t]));
   const questions=new Map(archive.questions.map(q=>[q.id,q]));
   const updates=[],localUpdates=[],seen=new Set();

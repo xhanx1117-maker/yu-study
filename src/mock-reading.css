@@ -1,17 +1,17 @@
 @media screen {
-  .practice-shelf .shelf-pick{grid-template-columns:minmax(0,1fr) auto auto}
-  #modal .proof-companions:has(.mock-exports) #proof-reading{flex:1 1 auto}
-  .batch-grades .batch-action{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:6px}
-  .batch-grades .batch-action [data-batch-reading]{background:var(--wash);color:var(--accent);border-color:transparent}
+  .batch-grades .batch-action{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:stretch;gap:6px}
+  .batch-grades .batch-action :is([data-batch-key],[data-batch-reading]){
+    background:var(--wash);color:var(--accent);border-color:transparent;white-space:nowrap;justify-content:center;
+    padding-inline:10px;font-size:var(--type-control)
+  }
   .batch-action [data-batch-grade] span{min-width:0;overflow-wrap:anywhere}
-  :is(#proof-result,.sheet-grading) .mock-exports{flex:0 0 auto}
-  :is(#proof-result,.sheet-grading) .mock-exports[open]{flex:1 0 100%}
-  .mock-exports summary,.mock-reading summary{cursor:pointer;min-height:44px;align-content:center;color:var(--accent)}
-  .mock-exports summary{font-size:var(--type-control);padding-inline:6px;white-space:nowrap}
-  .mock-exports .row{margin:0;gap:6px}
-  .mock-exports .row button{flex:1}
-  :is(.proof-companions,.sheet-files):has(.mock-exports) :is(#proof-reading,#sheet-reading),
-  [data-session-reading],[data-edition-reading],[data-round-reading],[data-stored-reading]{
+  .batch-files:has([data-batch-save]:not([hidden])) [data-batch-print]{grid-column:1/-1}
+  @media(max-width:540px){
+    .batch-grades .batch-action{grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:6px;gap:0 6px}
+    .batch-action [data-batch-grade]{grid-column:1/-1}
+  }
+  .mock-reading summary{cursor:pointer;min-height:44px;align-content:center;color:var(--accent)}
+  [data-session-reading],[data-edition-reading],[data-round-reading],[data-stored-key],[data-stored-reading]{
     background:var(--wash);border-color:transparent;color:var(--accent);white-space:nowrap;min-height:44px
   }
   #modal[open][data-presentation=document] .modal-panel:has(>.mock-reading){
@@ -80,8 +80,6 @@
     .mock-reading [data-read-jump]{display:none}
   }
   @media(max-width:640px){
-    .practice-shelf .shelf-pick{grid-template-columns:1fr 1fr;gap:6px}
-    .practice-shelf .shelf-pick select{grid-column:1/-1}
     #modal[open][data-presentation=document] .modal-panel:has(>.mock-reading){
       width:calc(100% - 8px);height:calc(100% - 14px);max-height:calc(100dvh - 14px);
       padding:8px 8px max(10px,env(safe-area-inset-bottom))

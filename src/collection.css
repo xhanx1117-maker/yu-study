@@ -1,16 +1,61 @@
 @media screen {
   .round-modes {display:flex;flex-wrap:wrap}
-  .round-filters {display:flex;gap:.7rem;flex-wrap:wrap;margin:.7rem 0}
-  .round-filters label,.round-detail label {display:grid;gap:.25rem;font-size:.86rem}
-  .round-shelf {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,9rem),1fr));gap:1rem .8rem}
-  .round-book {display:flex;flex-direction:column;align-items:stretch;gap:.35rem;text-align:left;min-width:0;padding:.45rem;border:0;background:transparent;line-height:1.4}
-  .round-book>strong {overflow-wrap:anywhere;font-size:.91rem}
-  .round-book>small {color:var(--muted)}
-  .round-cover {--ink:#424242;display:flex;flex-direction:column;justify-content:space-between;color:#fff;background:var(--ink);aspect-ratio:3/4;border-left:.36rem solid #ffffff46;border-radius:2px 6px 6px 2px;padding:.75rem;box-shadow:inset 3px 0 0 #0002}
-  .round-cover strong {font-size:clamp(1rem,2.5vw,1.4rem);line-height:1.22;word-break:keep-all}
-  .round-cover small,.round-cover>span {color:inherit;font-size:.78rem}
-  .round-book.law .round-cover {--ink:#252525}.round-book.admin .round-cover {--ink:#454545}
-  .round-book.korean .round-cover {--ink:#343434}.round-book.english .round-cover {--ink:#555}
+  .round-folders{
+    display:flex;align-items:center;flex-wrap:wrap;gap:0 clamp(12px,2vw,24px);
+    margin:0 0 .65rem;border-bottom:1px solid var(--rule)
+  }
+  .round-folders button{
+    display:flex;align-items:center;justify-content:center;position:relative;min-height:44px;min-width:44px;
+    padding:0 2px;gap:6px;background:none;border:0;box-shadow:none;border-radius:5px;line-height:1.35;
+    font-size:.875rem;color:var(--muted);font-weight:500;overflow-wrap:anywhere
+  }
+  .round-folders small,.round-filters span{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.78rem;font-weight:450}
+  .round-folders button[aria-pressed=true]{color:var(--ink);font-weight:650}
+  .round-folders button::after{
+    content:"";position:absolute;inset:auto 1px -1px;height:2px;border-radius:2px;
+    background:var(--ink);opacity:0;transform:scaleX(.6)
+  }
+  .round-folders button[aria-pressed=true]::after{opacity:1;transform:scaleX(1)}
+  .round-filters{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center;justify-content:space-between;min-height:40px;margin-top:.5rem}
+  .round-filters h3{margin:0;font-weight:var(--weight-heading);font-size:1rem}
+  .round-filters span{margin-left:3px}
+  .round-filters select{font-size:.85rem;min-height:44px;padding-block:0;background:transparent;border:0}
+  .round-detail label{display:grid;gap:.25rem;font-size:.86rem}
+  .round-book{
+    width:100%;display:flex;align-items:center;text-align:left;min-width:0;min-height:48px;gap:12px;
+    padding:.6rem 2px;line-height:1.4;background:transparent;border:0;border-radius:0;box-shadow:none
+  }
+  .round-book+.round-book{border-top:1px solid var(--rule)}
+  .round-book>span{flex:1;min-width:0;display:grid;align-items:baseline;gap:2px 1rem;overflow-wrap:anywhere;word-break:keep-all}
+  .round-book strong{font-weight:550;font-size:.92rem}
+  .round-book small{color:var(--muted);font-size:.8rem;font-weight:400;font-variant-numeric:tabular-nums}
+  .round-book b{font-size:.82rem;font-weight:450;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted)}
+  .round-book b.scored{color:var(--ink);font-weight:600}
+  .round-book svg{flex:none;color:var(--muted)}
+  .round-book:focus-visible{outline-offset:-2px}
+  @media(min-width:760px){
+    .round-book{display:grid;grid-template-columns:minmax(0,1fr) 3.5rem 14px}
+    .round-book>span{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+    .round-book b{text-align:right}
+    .round-book svg{grid-column:3}
+  }
+  @media(max-width:540px){
+    .round-folders{justify-content:space-between;gap:0 4px}
+    .round-folders button{font-size:.83rem;gap:3px;padding:0}
+    .round-book{gap:6px}
+  }
+  @media(max-width:370px){
+    .round-folders button{flex-direction:column;gap:0}
+  }
+  @media(hover:hover){
+    .round-folders button:hover{color:var(--ink)}
+    .round-book:hover{background:var(--wash)}
+  }
+  @media(prefers-reduced-motion:no-preference){
+    .round-folders button[aria-pressed=true]::after{animation:round-select .17s var(--ease-settle)}
+    .round-book{transition:background-color .16s}
+    @keyframes round-select{from{opacity:0;transform:scaleX(.6)}}
+  }
   .round-detail h2 {margin:.6rem 0}.round-detail>p {margin:.35rem 0}
   .round-detail label {width:fit-content;margin-top:.9rem}.round-detail li {margin:.3rem 0}
   .round-note,.round-stem {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}

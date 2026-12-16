@@ -36,18 +36,21 @@ export function revisionNotice(host,sheet,archive,docs){
   host.append(details);
 }
 
-export function practiceShelf(host,archive,editions,openPractice,refresh,openReader,remember){
+export function practiceShelf(host,archive,editions,openPractice,refresh,openReader,remember,subject){
   const upcoming=nextPractice(editions);
-  const start=remember.key||editions.find(e=>upcoming.some(item=>item.entry===e))?.key;
-  const hasGrades=archive.worksheets?.some(w=>w.attempts.some(a=>a.confirmed)&&w.refs.some(r=>r.doc.startsWith('practice-')))||
-    archive.sessions?.some(a=>a.grading?.confirmed&&a.doc.startsWith('practice-'));
+  const start=editions.some(e=>e.key===remember.key)?remember.key:editions.find(e=>upcoming.some(item=>item.entry===e))?.key;
+  const ids=new Set(editions.flatMap(e=>[...e.papers.values()].map(d=>d.id)));
+  const hasGrades=archive.worksheets?.some(w=>w.attempts.some(a=>a.confirmed)&&w.refs.some(r=>ids.has(r.doc)))||
+    archive.sessions?.some(a=>a.grading?.confirmed&&ids.has(a.doc));
   const nextLine=upcoming.length?'<div class="shelf-next"><small>다음 실전</small>'+
     upcoming.map(({doc,entry},i)=>'<button data-next-practice="'+i+'" aria-label="'+esc(entry.title)+' '+doc.subject+' 선택">'+doc.subject+' '+doc.practicePaper.round+'회 <span aria-hidden="true">›</span></button>').join('')+'</div>':'';
-  host.innerHTML='<div class="shelf-heading"><h3>창작 서재 <span>'+editions.length+'회</span></h3>'+
-    (hasGrades?'<button data-weak>유형별 복습</button>':'')+'<button data-print-batch>여러 회 인쇄</button></div>'+
-    '<div class="shelf-pick"><select data-edition aria-label="창작 모의고사 회차">'+editions.map((e,i)=>
-      '<option value="'+i+'" '+(e.key===start?'selected':'')+'>'+esc(e.title)+([...e.papers.values()].some(d=>versionOf(d.practicePaper)>1)?' · 수정판':'')+'</option>').join('')+
-      '</select><button data-edition-reading>문항 해설</button><button class="primary" data-use-edition>과목 선택</button></div>'+
+  host.innerHTML='<h3>창작 서재 <span>'+editions.length+'회</span></h3>'+
+    '<select data-edition aria-label="창작 모의고사 회차">'+editions.map((e,i)=>
+      '<option value="'+i+'" '+(e.key===start?'selected':'')+'>'+esc(e.title)+([...e.papers.values()].some(d=>versionOf(d.practicePaper)>1)?' · 수정판':'')+
+        (subject?' · '+esc(e.status.get(e.papers.get(subject).id).label):'')+'</option>').join('')+
+      '</select><div class="shelf-tools">'+(hasGrades?'<button data-weak>유형별 복습</button>':'')+
+      '<button data-print-batch>여러 회 인쇄</button><button data-edition-reading>문항 해설</button>'+
+      '<button class="primary" data-use-edition>과목 선택</button></div>'+
     '<div class="shelf-line"><div data-edition-status></div>'+nextLine+'</div>';
   const find=k=>host.querySelector(k),select=find('[data-edition]'),status=find('[data-edition-status]');
   const chosen=()=>editions[Number(select.value)];
@@ -95,6 +98,6 @@ export function practiceShelf(host,archive,editions,openPractice,refresh,openRea
   });
   if(hasGrades)find('[data-weak]').onclick=guard(async()=>{
     const {weakReview}=await import('./practice-weak-ui.js');
-    if(host.isConnected)weakReview(archive,refresh);
+    if(host.isConnected)weakReview(archive,refresh,subject);
   });
 }

@@ -4,6 +4,11 @@
 
 | 항목 | 식별자와 의미 |
 | --- | --- |
+| 선택형 학습 정보 | `paceTargets`는 과목별 25문항 목표 시간(1~120분)이다. `sessions[].grading.minutes`는 원본 소요 시간이고 `worksheets[].attempts[].minutes`는 과목별 소요 시간(각 1~999분)이다. 값이 없으면 속도 표본에서 제외한다. |
+| 선지와 △ | 원본은 기존 `grading.details`를 사용한다. 인쇄 회차의 `details`는 1부터 시작하는 출력 순번을 키로 하며 `reason`과 `choice`를 저장한다. 0은 선지를 입력하지 않은 상태다. 정답률과 확신 정답률을 구분한다. |
+| 국어·영어 | 새 동형의 `paper.b5Version`은 1이며 모든 `question.b5`에 같은 과목의 코드를 1~5개 중복 없이 기록한다. 첫 코드는 주 유형이다. 공통 지문에는 국어 R12 또는 영어 E17을 포함한다. 기존 파일은 서명된 판본 해시나 연결 책형 ID가 일치할 때만 번호표로 연결한다. 문항의 `guideOverride` 등 직접 지정한 정보가 우선한다. |
+| 훈련 | 전용 파일은 `format=yu-study-drill`, `version=1`, `subject`, `title`, `questions`로 구성한다. 각 문항에 `b5`, `body`, 네 `choices`, `answer`(1~4), `solution`, 네 `optionReasons`가 필요하다. 과목과 정규화한 본문으로 문항을 식별한다. `studyNotes[].drill`에서 가져온 묶음과 순번을 관리하고 `worksheets[].training`으로 훈련을 구분한다. |
+| 내보내기 | `audit`은 등록 이력과 현재 오답 문항·발생 횟수의 대조다. `learning`은 선택 범위의 확정 채점·복습·유형별 요약과 이전 기간 비교를 담는다. 지난 오답 전체의 장기 지연 수는 별도 집계한다. 대조 시 과거 이력을 복원하거나 현재 오답을 바꾸지 않는다. |
 | PDF 출력 기록 | 선택 항목 `outputLog[]`에 UUID, 시각, 종류, 과목, 문항 수 및 가능한 원문 ID를 기록한다. 보관한 문제지는 `sheetIds` 순서로, 정답표·해설 등은 필요할 때 `sourceKeys`로 연결한다. 두 필드는 선택 사항이며 출력 제외에 쓰는 `questions`와 구분한다. ZIP과 Drive 병합 시 같은 UUID는 한 번만 반영하고 로컬 문항 ID를 받는 기기에 맞춘다. |
 | 진단 집계 | DB 스키마 변경 없이 기존 확정 회차, 보관 문제지의 채점, 오답·복습 및 기출 분류를 조회한다. 기간 집계 캐시는 해당 화면의 데이터 스냅샷과 함께 폐기한다. |
 | 공식 문제은행 ZIP | `catalog.json`의 format은 `yu-study-mpm`, version은 1이다. 각 `assets/<sha256>` 항목은 책형별 JSON 또는 원본 PDF다. |

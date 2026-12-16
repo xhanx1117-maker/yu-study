@@ -54,7 +54,7 @@ export async function showPaper(p,openReader,initialNumber) {
   });
   $('#bank-classify',dialog).onclick=guard(async()=>{
     const q=rows.find(q=>q.number===Number(select.value)),s=await state(),old=s.bankTags?.find(t=>t.id===q.id);
-    const catalog=themes({schemaVersion:1,books:s.books}).filter(t=>t.enabled&&t.subject===p.subject);
+    const catalog=themes({schemaVersion:1,books:s.books,guide:true}).filter(t=>t.enabled&&t.subject===p.subject);
     const panel=modal('<h2>'+esc(p.subject)+' '+q.number+'번 분류</h2><label>교재 테마<select id="bank-theme"><option value="">미분류</option>'+
       catalog.map(t=>'<option value="'+esc(t.id)+'" '+(t.id===old?.theme?'selected':'')+'>'+esc([t.path,t.number,t.title].filter(Boolean).join(' · '))+'</option>').join('')+'</select></label>'+
       '<label>세부 개념<input maxlength="100" id="bank-concept" value="'+esc(old?.concept||'')+'" placeholder="예: 행정행위의 공정력"></label>'+

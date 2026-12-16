@@ -1,8 +1,7 @@
 import {esc,guard,modal} from './ui.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
-import {download} from './download.js';
 import {logOutput} from './output-log.js';
-import {preparePracticeBatch,storePracticeBatch,batchKey} from './practice-batch.js';
+import {preparePracticeBatch,storePracticeBatch} from './practice-batch.js';
 import {groupedPractice,languages,nextPractice,untried} from './practice-learning.js';
 import {versionOf} from './practice-versions.js';
 import {lifetime,changePage} from './practice-dialog.js';
@@ -11,6 +10,7 @@ import {updateTotal} from './subject-picker.js';
 export function openBatch(editions,refresh,{today=false,initial}={}){
   const picks=initial||nextPractice(editions).map(i=>i.doc.id);
   const checked=new Set(picks);
+  const available=languages.filter(name=>editions.some(e=>e.papers.has(name)));
   const panel=modal('<h2>'+(today?'오늘의 실전':'여러 회 인쇄')+'</h2>'+
     '<p class="sub">과목별로 눌러 선택하세요. 인쇄는 한 번에, 채점은 회차별로 할 수 있어요.</p>'+
     '<div class="practice-search"><input type="search" placeholder="회차 검색" aria-label="창작 회차 검색">'+
@@ -57,7 +57,7 @@ export function openBatch(editions,refresh,{today=false,initial}={}){
     const shown=editions.filter(e=>(/^\d+$/.test(key)?[...e.papers.values()][0].practicePaper.round===Number(key):
       e.title.toLowerCase().replace(/\s+/g,'').includes(key))&&[...e.papers.values()].some(d=>matches(e,d)));
     list.innerHTML=shown.slice(0,limit).map(e=>'<div class="batch-row"><button data-whole aria-label="'+esc(e.title)+' 표시 과목 선택">'+
-      esc(e.title)+'</button>'+languages.map(name=>{
+      esc(e.title)+'</button>'+available.map(name=>{
         const d=e.papers.get(name);
         if(!matches(e,d))return '<span></span>';
         const version=versionOf(d.practicePaper);
@@ -138,9 +138,10 @@ export function openBatch(editions,refresh,{today=false,initial}={}){
 function showBatch(batch,ids,refresh){
   const panel=modal('<h2>인쇄 준비 완료</h2><p>'+esc(batch.title)+' · 문제지만 포함</p>'+
     '<div class="batch-files"><button class="primary" data-batch-print></button><button data-batch-save>문제지 PDF 저장</button>'+
-    '<a class="btn" target="_blank" rel="noopener">미리보기</a><button data-batch-key>정답표 PDF</button></div>'+
+    '<a class="btn" target="_blank" rel="noopener">미리보기</a></div>'+
     '<p class="sub" role="status"></p><h3>회차별 채점과 해설</h3><div class="batch-grades">'+batch.rounds.map((r,i)=>
       '<div class="batch-action"><button data-batch-grade="'+i+'"><span>'+esc(r.title)+'</span><small>'+r.refs.length+'문항 채점　›</small></button>'+
+      '<button data-batch-key="'+i+'" aria-label="'+esc(r.title)+' 정답표">정답표</button>'+
       '<button data-batch-reading="'+i+'" aria-label="'+esc(r.title)+' 문항 해설">문항 해설</button></div>').join('')+'</div>');
   panel.classList.add('practice-dialog');
   changePage(panel);
@@ -151,24 +152,13 @@ function showBatch(batch,ids,refresh){
   find('[data-batch-print]').onclick=guard(actions.start);
   find('[data-batch-save]').hidden=!actions.shareable;
   find('[data-batch-save]').onclick=guard(actions.savePdf);
-  const key=find('[data-batch-key]');
-  let keyFile;
-  key.onclick=guard(async()=>{
-    key.disabled=true;key.textContent='정답표 준비 중…';
-    try{
-      keyFile??=await batchKey(batch,signal);
-      if(signal.aborted)return;
-      download(keyFile,keyFile.name);
-      await logOutput('정답표',batch.refs.length,batch.subjects,undefined,{title:batch.title+' · 정답표',sheetIds:ids});
-    }catch(error){if(!signal.aborted)throw error}
-    finally{key.disabled=false;key.textContent='정답표 PDF'}
-  });
-  for(const opener of panel.querySelectorAll('[data-batch-reading]'))opener.onclick=guard(async()=>{
+  for(const opener of panel.querySelectorAll('[data-batch-key],[data-batch-reading]'))opener.onclick=guard(async()=>{
     const [{state},{openMockReading}]=await Promise.all([import('./db.js'),import('./mock-reading.js')]);
-    const archive=await state(),sheet=archive.worksheets?.find(w=>w.id===ids[Number(opener.dataset.batchReading)]);
+    const {batchKey,batchReading}=opener.dataset;
+    const archive=await state(),sheet=archive.worksheets?.find(w=>w.id===ids[Number(batchKey??batchReading)]);
     if(signal.aborted)return;
     if(!sheet)throw Error('보관한 회차를 찾을 수 없어요.');
-    openMockReading(archive,sheet,{owner:panel,opener});
+    openMockReading(archive,sheet,{owner:panel,opener,answersOnly:batchKey!==undefined});
   });
   for(const b of panel.querySelectorAll('[data-batch-grade]'))b.onclick=guard(async()=>{
     const {openSheet}=await import('./worksheet-ui.js');

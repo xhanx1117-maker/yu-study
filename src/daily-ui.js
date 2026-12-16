@@ -40,6 +40,12 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
     host.innerHTML='<button id="'+(count&&!pending&&!resume?'daily-open':'daily-primary')+'" class="daily-main">'+
       content+'</button>'+
       (extra?'<button class="daily-extra" id="daily-open">'+(count?'오늘의 복습 '+count+'문항':plan.flags.length?'△ '+plan.flags.length+'문항 다시 보기':'복습지 만들기')+'</button>':'');
+    if(plan.intake.length||due.length>count){
+      const summary=document.createElement('button');
+      summary.className='daily-extra';summary.id='review-today';
+      summary.textContent=[plan.intake.length?'오늘 정리 '+plan.intake.length+'문항':'',due.length>count?'복습 대상 총 '+due.length+'문항':''].filter(Boolean).join(' · ');
+      summary.onclick=guard(()=>go('오늘의 복습'));host.append(summary);
+    }
     const button=$('#daily-primary',host);
     if(button)button.onclick=guard(async()=>{
       if(pending){

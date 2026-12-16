@@ -1,3 +1,4 @@
+import {checkScreenKey} from './screen-key.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -212,8 +213,6 @@ try{
     assert.equal(index,footers.length);
   }
   async function pdfFrom(button){
-    const more=page.locator('.mock-exports:not([open])').filter({has:page.locator(button)});
-    if(await more.count())await more.locator('summary').click();
     const ready=page.waitForEvent('download');await page.locator(button).click();
     const pdf=await PDFDocument.load(await readFile(await (await ready).path()));
     for(const p of pdf.getPages()){
@@ -227,12 +226,9 @@ try{
   assert.deepEqual(paper.getSubject().split('\n').map(line=>line.split(' = ')[0]),labels);
   await page.locator('#proof-keep[data-grade-sheet]').waitFor();
   assert.equal((await current()).worksheets.length,2);
-  const key=await pdfFrom('#proof-key');
-  assert.equal(key.getPageCount(),1);
   const full=(await current()).worksheets[1];
   const answers=full.refs.map(r=>answerFor(s.documents.findIndex(d=>d.id===r.doc),r.number));
-  const expectedKey=labels.map((label,i)=>label+' = '+answers[i]).join('\n');
-  assert.equal(key.getSubject(),expectedKey);
+  await checkScreenKey(page,'#proof-answers',subjects,answers);
   await page.locator('#proof-reading').click();
   const reader=page.locator('.mock-reading'),picker=reader.locator('[data-review-number]');
   await reader.locator('.reading-answer').waitFor();
@@ -261,7 +257,7 @@ try{
   await page.locator('#modal form button').first().click();await session.locator('[data-session-shelf]').click();
   await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-grade]').click();
   await page.locator('#modal[open] [data-serial="100"]').waitFor();
-  assert.equal((await pdfFrom('#sheet-answers')).getSubject(),expectedKey);
+  await checkScreenKey(page,'#sheet-answer-table',subjects,answers);
   const fields=page.locator('[data-serial]');
   assert.deepEqual(await fields.evaluateAll(nodes=>nodes.map(b=>b.getAttribute('aria-label').split(' · ')[0])),labels);
   for(const n of [1,26,51,76])assert.equal(await page.locator('[data-serial="'+n+'"] b').innerText(),'1');
@@ -359,7 +355,7 @@ try{
     sample.questions=sample.questions.filter(q=>sample.documents.some(d=>d.id===q.doc));
     sample.sessions=indices.map(i=>s.sessions[i]);
     sample.officialPapers=indices.map(i=>s.officialPapers[i]);
-    // The PDF retains its appendix. The on-screen key shows both verified choices.
+    // Show both verified choices in the preview table and on the marking grid.
     const multiple=format==='public-admin-v1';
     if(multiple){
       const paper=structuredClone(sample.officialPapers[0]);
@@ -425,9 +421,7 @@ try{
     const titles=names.flatMap(name=>Array.from({length:25},(_,i)=>name+' '+(i+1)+'번'));
     assert.deepEqual(output.getSubject().split('\n').map(line=>line.split(' = ')[0]),titles);
     const digits=source.refs.map(r=>multiple&&r.number===25?'*':answerFor(s.documents.findIndex(d=>d.id===r.doc),r.number));
-    const values=titles.map((name,i)=>name+' = '+digits[i]).join('\n');
-    const key=await pdfFrom('#proof-key');
-    assert.equal(key.getPageCount(),multiple?2:1);assert.equal(key.getSubject(),values);
+    await checkScreenKey(page,'#proof-answers',names,digits.map(d=>d==='*'?'1·3':d));
     await page.locator('#proof-keep[data-grade-sheet]').click();
     await page.locator('#modal[open] [data-serial="25"]').waitFor();
     assert.equal(await page.locator('[data-serial]').count(),total);
@@ -520,7 +514,7 @@ try{
       }
       assert.ok(!doc.practicePaper);return answerFor(subjects.indexOf(sub),ref.number);
     });
-    assert.equal((await pdfFrom('#proof-key')).getSubject(),sourceLabels.map((v,i)=>v+' = '+answerDigits[i]).join('\n'));
+    await checkScreenKey(page,'#proof-answers',selectedSubjects,answerDigits);
     await page.locator('#proof-keep').click();await page.locator('#sheet-key-toggle').click();
     await page.locator('[data-serial="'+sourceLabels.length+'"] .sheet-key').waitFor();
     assert.deepEqual(await page.locator('.sheet-key').allTextContents(),answerDigits);

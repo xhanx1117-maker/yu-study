@@ -2,7 +2,8 @@ import {record} from './model.js';
 import {completeSession} from './study-events.js';
 
 export const answerStates=['미채점','정답','오답','미풀이'];
-export const errorReasons=['개념 부족','판례 혼동','유사 개념 혼동','단순 실수','시간 부족','문제 해석 오류'];
+import {allReasons,validDuration} from './mark-details.js';
+export const errorReasons=allReasons;
 
 export function gradeSummary(attempt) {
   const marks=attempt?.grading;
@@ -36,11 +37,13 @@ export function uncertainNumbers(attempt){
   return result;
 }
 
-export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expected,uncertain}={}) {
+export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expected,uncertain,minutes}={}) {
   const attempt=s.sessions.find(a=>a.id===sessionId&&a.doc===doc.id);
   if(!attempt||attempt.kind==='worksheet')throw Error('원본 시험지의 풀이 회차를 다시 선택하세요.');
   const old=attempt.grading||{}, details={...old.details}, wrong=new Set(numbers);
   if(expected!==undefined && expected!==(old.revision||''))throw Error('다른 창에서 채점 기록이 바뀌었습니다. 회차를 다시 여세요.');
+  const duration=minutes===undefined?old.minutes:minutes===null?undefined:minutes;
+  if(!validDuration(duration))throw Error('풀이 시간은 1~999분으로 입력하세요.');
   // Apply the grid first, then explicit edits from the single-mark sheet.
   if(uncertain!==undefined){
     const flagged=new Set(uncertain);
@@ -64,6 +67,7 @@ export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expecte
   for(const [raw,value] of Object.entries(details)){
     if(wrong.has(Number(raw)))details[raw]={...value,state:'오답'};
     else if(value.state==='오답')details[raw]={...value,state:'정답'};
+    if(details[raw].reason==='추측 정답'&&(details[raw].state!=='정답'||!details[raw].uncertain))details[raw]={...details[raw],reason:''};
     if(details[raw].state!=='정답'&&details[raw].uncertain!==undefined){
       details[raw]={...details[raw]};delete details[raw].uncertain;
     }
@@ -79,11 +83,11 @@ export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expecte
   record(s,doc,sessionId,ordered.filter(n=>!priorWrong.has(n)||activeWrong.has(n)),attempt.solvedAt||undefined);
   const same=old.total===doc.count && JSON.stringify(ordered)===JSON.stringify(old.wrong);
   const complete=finish || (old.confirmed && same && !Object.values(details).some(v=>v.state==='미풀이'||v.state==='미채점'));
-  if(same && old.confirmed===Boolean(complete) && JSON.stringify(details)===JSON.stringify(old.details||{})){
+  if(same && duration===old.minutes && old.confirmed===Boolean(complete) && JSON.stringify(details)===JSON.stringify(old.details||{})){
     if(finish)completeSession(s,attempt,old.updated||new Date().toISOString());
     return old;
   }
-  attempt.grading={total:doc.count,wrong:ordered,details,confirmed:Boolean(complete),revision:crypto.randomUUID(),
+  attempt.grading={total:doc.count,wrong:ordered,details,...(duration?{minutes:duration}:{}),confirmed:Boolean(complete),revision:crypto.randomUUID(),
     parents:old.revision?[...new Set([...(old.parents||[]),old.revision])]:[],updated:new Date().toISOString()};
   if(finish)completeSession(s,attempt,attempt.grading.updated);
   return attempt.grading;

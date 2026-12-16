@@ -86,7 +86,7 @@ export async function showResource(d,mode,open,initial=0){
   }
   const available=Array.from({length:p?.count||d.count},(_,i)=>i+1);
   const readable=readableNoteNumbers(notes,available.length);
-  const themeList=new Map(themes({schemaVersion:1,books:s.books}).map(t=>[t.id,t]));
+  const themeList=new Map(themes({schemaVersion:1,books:s.books,guide:true}).map(t=>[t.id,t]));
   const tags=new Map((s.bankTags||[]).map(tag=>[tag.id,tag]));
   const questionRows=available.map(number=>{
     const items=Array.from(notes.get(number)?.values()||[]),q=byNum.get(number);

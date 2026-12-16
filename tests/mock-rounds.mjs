@@ -1,6 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {storedRounds} from '../src/mock-rounds.js';
+import {roundFolders,storedRounds} from '../src/mock-rounds.js';
+
+test('subject folders share a mixed worksheet but scope an editable edition to its subject',()=>{
+  const mixed={subjects:['행정법','행정학']},single={subjects:['행정법']},other={subjects:[]};
+  const english={id:'eng'},korean={id:'kor'};
+  const set={key:'round',papers:new Map([['국어',korean],['영어',english]]),status:new Map()};
+  const only={key:'extra',papers:new Map([['국어',{}]])};
+  const rounds=[mixed,single,other],editions=[only,set];
+  const groups=roundFolders(['국어','영어','행정법','행정학','기타'],rounds,editions);
+  assert.deepEqual([...groups.keys()],['','국어','영어','행정법','행정학']);
+  assert.deepEqual(groups.get('').rounds,rounds);
+  assert.equal(groups.get('행정학').rounds[0],mixed);
+  assert.deepEqual(groups.get('행정법').rounds,[mixed,single]);
+  assert.equal(groups.get('국어').editions.length,2);
+  assert.equal(groups.get('영어').editions.length,1);
+  const book=groups.get('영어').editions[0];
+  assert.deepEqual([...book.papers],[['영어',english]]);
+  assert.equal(book.status,set.status);
+  assert.equal(book.key,set.key);
+  assert.equal(groups.get('').editions[1].papers.size,2);
+  assert.equal(roundFolders(['국어'],[],[]).size,1);
+});
 
 const paper={id:'PRB-1111111111111111',exam:'국가직 9급'};
 const original={id:'original',title:'원본',type:'기출문제지',subject:'행정법',count:20};

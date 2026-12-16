@@ -1,6 +1,6 @@
 import {studyDay} from './study-events.js';
 import {gradeSummary,uncertainNumbers} from './paper-grading.js';
-import {reviewQueue} from './review-plan.js';
+import {reviewQueue,reviewEvidence} from './review-plan.js';
 import {isPsatVerbal} from './psat-scope.js';
 
 const key=(doc,n)=>doc+'#'+n;
@@ -66,8 +66,7 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
       }
     }
   }
-  const reviews=[...(s.reviews||[])];
-  for(const r of reviews)if(r.outcome==='정답'||r.outcome==='오답')
+  for(const r of s.reviews||[])if(r.outcome==='정답'||r.outcome==='오답')
     setLast(r.q,r.outcome==='정답'?'correct':'wrong',r.date);
   for(const {a,date,flags} of rounds){
     // A long paper may have just one mark. Iterate only the numbers ever
@@ -77,10 +76,7 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
     for(const [n,id] of numbers){
       if(n>a.grading.total)continue;
       if(misses.has(n))setLast(id,'wrong',date,time);
-      else if(!flags.has(n)){
-        setLast(id,'correct',date,time);
-        if(time>wrong.get(id)?.time)reviews.push({q:id,date,outcome:'정답'});
-      }
+      else if(!flags.has(n))setLast(id,'correct',date,time);
     }
   }
   for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed){
@@ -90,23 +86,25 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
       if(flagged.has(id))setLast(id,misses.has(i+1)?'wrong':flags.has(i+1)?'uncertain':'correct',a.confirmedAt||a.updated);
     });
   }
-  const all=[];
+  const all=[],intake=[];
   for(const [id,item] of flagged){
     const outcome=last.get(id);
     if(outcome?.kind!=='uncertain')continue;
     const due=tomorrow(studyDay(outcome.date));
     all.push({...item,id,kind:'uncertain',due,count:wrong.get(id)?.count||0});
   }
-  for(const {row,due,streak} of reviewQueue([...wrong.values()],reviews,today)){
+  const rows=[...wrong.values()];
+  for(const {row,due,streak,intake:needsReview,stage} of reviewQueue(rows,reviewEvidence(s,rows),today)){
     if(last.get(row.id)?.kind==='uncertain')continue;
-    all.push({doc:row.doc,question:row.question,number:row.question.number,id:row.id,
-      kind:'wrong',due,count:row.count,streak});
+    const entry={doc:row.doc,question:row.question,number:row.question.number,id:row.id,
+      kind:'wrong',due,count:row.count,streak,stage};
+    all.push(entry);if(needsReview)intake.push(entry);
   }
   // Choose the round before grouping for print. A text key would put #10 before #2.
   all.sort((a,b)=>(a.due>b.due)-(a.due<b.due)||b.count-a.count||
     (a.doc.id===b.doc.id?a.number-b.number:a.id.localeCompare(b.id)));
   const due=all.filter(x=>x.due<=today);
-  return {all,due,pending,held,flags:all.filter(x=>x.kind==='uncertain'),
+  return {all,due,pending,held,intake,flags:all.filter(x=>x.kind==='uncertain'),
     final:all.filter(x=>x.kind==='uncertain'||x.count>1&&!x.streak).sort((a,b)=>b.count-a.count)};
 }
 

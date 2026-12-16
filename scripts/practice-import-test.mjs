@@ -1,3 +1,4 @@
+import {checkScreenKey} from './screen-key.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium,webkit} from 'playwright';
@@ -47,8 +48,6 @@ try{
   await el('[data-adjust] button').filter({hasText:'국어·영어만'}).click();
   await el('#modal section[aria-busy="false"] #pdfsave').waitFor();
   const exported=async selector=>{
-    const more=page.locator('.mock-exports:not([open])').filter({has:page.locator(selector)});
-    if(await more.count())await more.locator('summary').click();
     const done=page.waitForEvent('download');await click(selector);
     return PDFDocument.load(await readFile(await (await done).path()));
   };
@@ -56,9 +55,19 @@ try{
   assert.equal(paper.getPageCount(),10);
   const labels=paper.getSubject().split('\n');
   assert.equal(labels.length,50);assert.ok(labels[0].startsWith('국어 1번 ='));assert.ok(labels[25].startsWith('영어 1번 ='));
-  const key=await exported('#proof-key');
-  assert.deepEqual(key.getSubject().split('\n'),data.papers.flatMap(({paper:p})=>p.questions.map(q=>p.subject+' '+q.number+'번 = '+q.answer)));
-  assert.ok((await exported('#proof-notes')).getPageCount()>=2);
+  await checkScreenKey(page,'#proof-answers',['국어','영어'],data.papers.flatMap(({paper:p})=>p.questions.map(q=>q.answer)));
+  await click('#proof-reading');
+  for(const {paper:p} of data.papers){
+    await click('[data-read-subject="'+p.subject+'"]');
+    for(const q of p.questions){
+      await el('[data-review-number]').selectOption(String((p.subject==='영어'?25:0)+q.number));
+      const solution=el('.review-solution');
+      await solution.filter({hasText:q.solution}).waitFor();
+      const text=await solution.textContent();
+      assert.ok(q.optionReasons.every(line=>text.includes(line)));
+    }
+  }
+  await click('[data-review-back]');
   await click('#proof-keep');await el('[data-serial="50"]').waitFor();
   await click('#sheet-key-toggle');await el('.sheet-key').first().waitFor();
   assert.equal(await el('[data-serial="1"] .sheet-key').innerText(),'1');

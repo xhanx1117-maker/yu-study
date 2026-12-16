@@ -33,6 +33,7 @@ try{
   const png=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
   const {archive,files}=await fixture(Buffer.from(png,'base64'));
   const doc=archive.documents.find(d=>d.id==='law');
+  archive.questions.find(q=>q.id==='law#1').solution={answer:'4',text:'반복 문항의 원문 해설'};
   archive.sessions.push({id:'third',doc:doc.id,date:'2017-01-01'});record(archive,doc,'third',[1]);
   archive.events.find(e=>e.session==='law-session'&&e.number===1).date='2026-12-01T14:59:59Z';
   archive.events.find(e=>e.session==='law-repeat').date='2026-12-01T15:00:00Z';
@@ -80,6 +81,16 @@ try{
   await page.locator('[data-option="serial"]').check();
   await click('make-proof');
   await page.waitForFunction(()=>/^2문항 · \d+쪽$/.test(document.getElementById('print-status')?.textContent),null,{timeout:75000});
+  await click('proof-answers');
+  const table=page.locator('#mock-answers');
+  await table.locator('[data-to="2"][data-numeric-key]').waitFor();
+  assert.deepEqual(await table.locator('button span').allTextContents(),['1','2']);
+  assert.deepEqual(await table.locator('button b').allTextContents(),['4','4']);
+  await table.locator('[data-to="2"]').click();
+  await page.locator('.review-solution').filter({hasText:'반복 문항의 원문 해설'}).waitFor();
+  assert.match(await page.locator('.mock-source').innerText(),/^2번 .*원문 1번/);
+  await page.locator('[data-review-back]').click();
+  await page.locator('[data-review-back]').click();
   const download=page.waitForEvent('download');await click('pdfsave');
   const pdf=await PDFDocument.load(await readFile(await (await download).path()));
   for(const p of pdf.getPages()){
