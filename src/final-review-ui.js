@@ -24,7 +24,7 @@ export function show(body,{index,s,hooks,subject,signal}){
   const el=q=>body.querySelector(q);
   const build=el('[data-final-build]'),original=el('[data-final-print]'),status=el('[role=status]'),file=el('[data-final-file]');
   const save=el('[data-final-save]'),share=el('[data-final-share]');
-  let selected,opts,task;
+  let selected,opts,task,actions;
   function render(){
     task?.abort();task=new AbortController();
     const window=Number(el('[data-final-window]').value),format=el('[data-final-format]').value;
@@ -47,11 +47,12 @@ export function show(body,{index,s,hooks,subject,signal}){
   });
   signal.addEventListener('abort',()=>{task?.abort();body.onchange=null},{once:true});
   build.onclick=guard(async()=>{
+    actions?.cancel();
     const job=task.signal;build.disabled=true;file.hidden=true;status.textContent='압축 PDF를 만들고 있어요.';
     try{
       const pdf=await makeSummary(selected,opts);
       if(job.aborted)return;
-      const actions=bindPdfPrint(pdf,share,status,async()=>{});
+      actions=bindPdfPrint(pdf,share,status,async()=>{},{signal:job});
       share.onclick=guard(actions.start);save.onclick=guard(actions.savePdf);
       share.disabled=false;save.hidden=!actions.shareable;file.hidden=false;
     }catch(e){if(!job.aborted)status.textContent=e.message}finally{if(!job.aborted)build.disabled=false}

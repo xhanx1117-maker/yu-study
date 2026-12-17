@@ -124,6 +124,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   }
   updateSelection();
   function discard(){
+    controller?.abort();
     renderController?.abort();renderController=null;
     if(proof){proof.destroy().catch(()=>{});proof=null}
     if(url){URL.revokeObjectURL(url);url=null}readyFile=null;
@@ -134,7 +135,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     const canvas=result?.querySelector('canvas');if(canvas)canvas.width=canvas.height=1;
     result?.replaceChildren();
   }
-  function abort(){revision++;controller?.abort();discard();section.removeEventListener('change',optionChanged);section.removeEventListener('input',liveInput)}
+  function abort(){revision++;discard();section.removeEventListener('change',optionChanged);section.removeEventListener('input',liveInput)}
   lifetime(section).addEventListener('abort',abort,{once:true});
   function optionChanged(e){
     if(e.target.id==='proof-round')return;
@@ -245,13 +246,14 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         const label=batchSize?title+' · '+book.rounds.length+'회분':title;
         await logOutput('문제지',book.questionOrder.length,book.questionOrder.map(q=>docs.get(q.doc)?.subject),ids,{method,title:label,sheetIds});
       };
-      $('#pdfpreview').href=url;
-      const actions=bindPdfPrint(file,$('#pdfshare'),$('#pdf-print-status'),log);
-      $('#pdfshare',section).hidden=!actions.shareable;
+      const preview=$('#pdfpreview',section),share=$('#pdfshare',section);
+      preview.href=url;
+      const actions=bindPdfPrint(file,share,$('#pdf-print-status',section),log,{preview,signal});
+      share.hidden=!actions.shareable;
       $('#pdfsave',section).classList.toggle('primary',!actions.shareable);
       on('pdfshare',actions.start);
       on('pdfsave',actions.savePdf);
-      if(keepOnOutput)$('#pdfpreview').addEventListener('click',()=>keepForGrading().catch(error=>notice(error.message,'error')));
+      if(keepOnOutput)preview.addEventListener('click',()=>keepForGrading().catch(error=>notice(error.message,'error')));
       if(saveSettings){
         $('.proof-store',section).innerHTML='<button id="proof-keep">재출력·채점용으로 보관</button>';
         const companions=$('.proof-companions',section);
@@ -299,7 +301,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         settings.hidden=Boolean(origin);
         proofStep(true);
       }
-    }catch(error){if(token===revision){discard();$('#print-status').textContent=signal.aborted?'출력을 취소했습니다.':error.message}}
+    }catch(error){if(token===revision){$('#print-status').textContent=signal.aborted?'출력을 취소했습니다.':error.message;discard()}}
     finally{if(token===revision)busy(false)}
   });
   // The session picker already fixed the order and numbering. Opening the

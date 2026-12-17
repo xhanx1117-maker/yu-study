@@ -213,6 +213,60 @@ try{
   const done=await current();validate(done);
   assert.equal(done.questions.find(q=>q.doc===ws.refs[0].doc)?.theme,'b5-'+done.documents.find(d=>d.id===ws.refs[0].doc).generatedItem.b5[0]);
   console.log('PASS local request, imported drills, duplicate, pause, PDF, answer keys, record, B5 topic');
+  // An installed tablet can advertise file sharing but never return a result.
+  await page.goto(url+'proof.html');await page.goto(url,{waitUntil:'domcontentloaded'});
+  await page.setViewportSize({width:1194,height:834});
+  await page.evaluate(()=>{
+    window.shareAttempts=[];
+    Object.defineProperty(navigator,'canShare',{configurable:true,value:({files})=>files[0]?.type==='application/pdf'});
+    Object.defineProperty(navigator,'share',{configurable:true,value:({files:[file]})=>new Promise((resolve,reject)=>{
+      window.shareAttempts.push({file,resolve,reject,active:navigator.userActivation?.isActive});
+    })});
+  });
+  await openHistory();await tab('training');await el('[data-train-subject]').selectOption({label:'영어'});
+  await el('[data-train-count]').fill('15');await el('[data-practice-ok]').check();
+  await click('[data-train-build]');await waitText('[data-train-print]','15문항');
+  await click('[data-train-print]');await click('#make-proof');
+  await waitText('#print-status','15문항');await el('#proof-canvas canvas').waitFor();
+  const before=(await current()).outputLog.length;
+  const share=el('#pdfshare'),preview=el('#pdfpreview');
+  await share.tap();await waitText('#pdfshare','여는 중');await share.tap();
+  assert.equal(await page.evaluate(()=>window.shareAttempts.length),1);
+  assert.notEqual(await page.evaluate(()=>window.shareAttempts[0].active),false);
+  await waitText('#pdfpreview.primary','PDF 열어 인쇄');await screen('share-recovery');
+  assert.ok(await share.isEnabled());assert.ok(await el('#pdfsave').isEnabled());
+  assert.equal((await current()).outputLog.length,before);
+  assert.ok(await preview.evaluate(async a=>{
+    const {file}=window.shareAttempts[0],preview=await (await fetch(a.href)).arrayBuffer();
+    const original=new Uint8Array(await file.arrayBuffer());
+    return a.target==='_blank'&&original.length===preview.byteLength&&new Uint8Array(preview).every((v,i)=>v===original[i]);
+  }));
+  await share.tap();
+  await page.evaluate(()=>window.shareAttempts[0].resolve());
+  await waitText('#pdfshare','여는 중');
+  await page.evaluate(()=>window.shareAttempts[1].reject(new DOMException('busy','InvalidStateError')));
+  await waitText('#pdfpreview.primary','PDF 열어 인쇄');
+  assert.equal((await current()).outputLog.length,before);
+  // Suppress the OS viewer in the test. Keep the same anchor click and grading path.
+  await preview.evaluate(a=>a.addEventListener('click',e=>e.preventDefault(),{once:true}));
+  await preview.tap();await el('#proof-keep[data-grade-sheet]').waitFor();
+  const kept=await el('#proof-keep').getAttribute('data-grade-sheet');
+  assert.equal((await current()).worksheets.find(w=>w.id===kept).refs.length,15);
+  await share.tap();const fallback=await download('#pdfsave');
+  await page.evaluate(()=>window.shareAttempts[2].resolve());
+  assert.equal((await PDFDocument.load(fallback)).getPageCount(),Number((await el('#proof-page').innerText()).split('/')[1]));
+  await page.waitForFunction(async n=>(await (await import('/proof-src/db.js')).state()).outputLog.length>n,before);
+  const stored=await current();
+  assert.deepEqual(stored.outputLog.slice(before).map(o=>o.method),['pdf-export']);
+  assert.deepEqual(stored.outputLog.at(-1).sheetIds,[kept]);
+  await share.tap();await waitText('#pdfpreview.primary','PDF 열어 인쇄');
+  await page.evaluate(()=>window.shareAttempts[3].resolve());
+  await waitText('#pdf-print-status','인쇄 여부');
+  await page.waitForFunction(async n=>(await (await import('/proof-src/db.js')).state()).outputLog.length>n,before+1);
+  const completed=await current();validate(completed);
+  assert.deepEqual(completed.outputLog.slice(before).map(o=>o.method),['pdf-export','pdf-share']);
+  assert.equal(completed.worksheets.length,stored.worksheets.length);
+  console.log('PASS English 15-question PDF, stalled share, retry, open, save, late completion and grading');
   assert.deepEqual(errors,[]);
   console.log('PASS',wk?'WebKit':'Chromium','graded history, final review 3 papers, log / coach agreement, notebook, review status');
 }catch(e){
