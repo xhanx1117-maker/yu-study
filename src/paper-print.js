@@ -2,7 +2,7 @@ import {openPdf} from './pdf.js';
 import {guard} from './ui.js';
 
 // Printing a PDF iframe on mobile WebKit can lose pages. Put decoded pages
-// in the top document for the duration of the print request only. No reader,
+// in the top document for the lifetime of the selected print preview. No reader,
 // grading UI, or other part of the screen belongs on the printed sheet.
 const printCSS=landscape=>'@media print {'+
   '@page{size:A4 '+(landscape?'landscape':'portrait')+';margin:0}'+
@@ -18,11 +18,11 @@ const printCSS=landscape=>'@media print {'+
 
 async function rasterize(file,signal,update){
   const pdf=await openPdf(file,undefined,signal);
-  const urls=[],pages=document.createElement('div');
+  const urls=[],pages=document.createElement('div'),style=document.createElement('style');
   pages.id='yu-print-pages';
   pages.style.display='none';
   pages.setAttribute('aria-hidden','true');
-  const dispose=()=>{pages.remove();for(const url of urls)URL.revokeObjectURL(url)};
+  const dispose=()=>{style.remove();pages.remove();for(const url of urls)URL.revokeObjectURL(url)};
   try{
     // A single reusable canvas and a bound on decoded image memory on iPad.
     // For very large packets keep the original PDF available instead of
@@ -56,7 +56,8 @@ async function rasterize(file,signal,update){
       }finally{canvas.width=canvas.height=1;page.cleanup()}
     }
     const first=pages.firstElementChild;
-    return {pages,dispose,landscape:first.naturalWidth>first.naturalHeight};
+    style.textContent=printCSS(first.naturalWidth>first.naturalHeight);
+    return {pages,style,dispose};
   }catch(e){dispose();throw e}
   finally{await pdf.destroy().catch(()=>{})}
 }
@@ -71,12 +72,9 @@ export function addPaperPrint(file,share,status,log,signal){
   share.before(direct);
   const help=()=>share.hidden||share.textContent==='PDF 저장 후 인쇄'?'PDF를 저장해 인쇄해 주세요.':'‘'+share.textContent+'’에서 프린트를 선택해 주세요.';
   status.textContent='인쇄를 누르면 프린터 옵션이 열려요.';
-  let job,cache,expiry;
-  function release(){
-    clearTimeout(expiry);cache?.dispose();cache=null;
-  }
+  let job,cache;
   function reset(){
-    job?.abort();job=null;release();confirm.remove();
+    job?.abort();job=null;cache?.dispose();cache=null;confirm.remove();
     direct.disabled=false;direct.removeAttribute('aria-busy');
   }
   signal?.addEventListener('abort',reset,{once:true});
@@ -93,7 +91,7 @@ export function addPaperPrint(file,share,status,log,signal){
   });
   async function start(){
     if(direct.disabled||signal?.aborted||!direct.isConnected)return;
-    job?.abort();clearTimeout(expiry);confirm.remove();
+    job?.abort();confirm.remove();
     const controller=job=new AbortController(),current=controller.signal;
     direct.disabled=true;direct.setAttribute('aria-busy','true');
     status.textContent='시험지를 준비하는 중…';
@@ -103,40 +101,37 @@ export function addPaperPrint(file,share,status,log,signal){
       const result=cache||await rasterize(file,current,(i,n)=>{status.textContent='인쇄 준비 중 · '+i+' / '+n+'쪽'});
       if(current.aborted||!direct.isConnected){result.dispose();return}
       cache=result;
-      const style=document.createElement('style');
-      style.textContent=printCSS(result.landscape);
-      document.head.append(style);document.body.append(cache.pages);
+      // Permission may arrive minutes later. Some native print views also
+      // take another snapshot after afterprint. Keep the exact pages, URLs
+      // and rules together until the preview closes/changes or the user
+      // explicitly chooses another output. A retry reuses this single copy.
+      if(!result.style.isConnected)document.head.append(result.style);
+      if(!result.pages.isConnected)document.body.append(result.pages);
       let seen=false,timer;
       const began=()=>{seen=true};
+      function retryReady(){
+        direct.disabled=false;direct.removeAttribute('aria-busy');
+        direct.textContent='다시 인쇄';
+      }
       function finish(){
         if(current.aborted)return;
         controller.abort();
-        direct.disabled=false;direct.removeAttribute('aria-busy');
-        direct.textContent='다시 인쇄';
-        if(seen){
-          status.textContent=log?'실제로 출력했다면 인쇄 기록을 남길 수 있어요.':'인쇄 옵션을 닫았어요.';
-          if(log)direct.after(confirm);
-          release();
-        }else{
-          status.textContent='인쇄창이 안 보이면 다시 인쇄를 누르거나 '+help();
-          expiry=setTimeout(release,60000);
-        }
+        retryReady();
+        status.textContent=log?'실제로 출력했다면 인쇄 기록을 남길 수 있어요.':'인쇄 옵션을 닫았어요.';
+        if(log)direct.after(confirm);
       }
-      current.addEventListener('abort',()=>{
-        clearTimeout(timer);style.remove();result.pages.remove();
-      },{once:true});
+      current.addEventListener('abort',()=>clearTimeout(timer),{once:true});
       window.addEventListener('beforeprint',began,{signal:current});
-      window.addEventListener('afterprint',()=>{began();finish()},{signal:current});
+      window.addEventListener('afterprint',finish,{signal:current});
       const media=matchMedia('print');
       media.addEventListener('change',e=>{if(e.matches)began();else if(seen)finish()},{signal:current});
       status.textContent='인쇄 옵션을 여는 중…';
       window.print();
       if(!current.aborted)timer=setTimeout(()=>{
-        if(!seen)finish();
-        else{
-          direct.disabled=false;direct.removeAttribute('aria-busy');
-          status.textContent='인쇄창이 안 보이나요? '+help();
-        }
+        // A slow permission dialog and a silently ignored request look
+        // identical here. Restore controls only, including late event handling.
+        retryReady();
+        status.textContent='허용 창이 뜨면 ‘허용’을 눌러 주세요. 인쇄창이 안 보이면 다시 인쇄를 누르거나 '+help();
       },1800);
     }catch(error){
       if(current.aborted)return;

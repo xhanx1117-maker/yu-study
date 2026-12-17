@@ -314,7 +314,33 @@ try{
   await el('#print-korean-drill').uncheck();assert.ok(await el('#print-layout').isVisible());
   await el('#print-korean-drill').check();
   await click('#make-proof');await el('#proof-canvas canvas').waitFor();
+  // An iPad user may take longer to accept automatic printing than the
+  // retry hint takes to appear. Verify the actual learning-history path.
+  const pages=Number((await el('#proof-page').innerText()).split('/')[1]);
+  await page.evaluate(()=>{window.print=()=>{window.printRequested=true}});
+  await el('#proof-result [data-paper-print]').tap();
+  await waitText('#pdf-print-status','인쇄창이 안 보이면');
+  assert.ok(await page.evaluate(()=>window.printRequested));
+  assert.equal(await el('[data-print-record]').count(),0);
+  await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
+  await page.emulateMedia({media:'print'});
+  assert.equal(await el('body > :visible:not(#yu-print-pages)').count(),0);
+  assert.equal(await el('#yu-print-pages img:visible').count(),pages);
+  if(!wk){
+    const printed=await page.pdf({preferCSSPageSize:true,printBackground:true});
+    assert.equal((await PDFDocument.load(printed)).getPageCount(),pages);
+    if(prefix)await (await import('node:fs/promises')).writeFile(prefix+'direct.pdf',printed);
+  }
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  assert.equal(await el('#yu-print-pages img:visible').count(),pages);
+  await page.emulateMedia({media:'screen'});
+  await el('[data-print-record]').waitFor();
+  assert.equal(await el('#yu-print-pages:visible').count(),0);
   const enPDF=await download('#pdfsave');
+  assert.equal(await el('#yu-print-pages').count(),0);
+  assert.equal(await el('[data-print-record]').count(),0);
+  assert.equal((await PDFDocument.load(enPDF)).getPageCount(),pages);
+  console.log('PASS delayed native print permission over learning history, paper pages only, save cleanup');
   if(prefix)await (await import('node:fs/promises')).writeFile(prefix+'english.pdf',enPDF);
   await click('#proof-keep[data-grade-sheet]');await el('#sheet-confirm').waitFor();
   const enState=await current(),saved=enState.worksheets.find(s=>s.training==='영어'&&s.refs.length===pack.questions.length&&

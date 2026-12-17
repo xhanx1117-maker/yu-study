@@ -93,12 +93,32 @@ try{
   await card.tap();
   await page.getByText(/인쇄창이 안 보이면/).waitFor();
   assert.equal(await page.locator('[data-print-record]').count(),0);
+  // iPad may still be waiting for permission when the retry hint is visible.
+  // A late snapshot must never print the application underneath the dialog.
+  const latePreview=async()=>{
+    await page.emulateMedia({media:'print'});
+    assert.equal(await page.locator('#app:visible').count(),0,'background cannot reach the printer');
+    assert.equal(await page.locator('body > :visible:not(#yu-print-pages)').count(),0);
+    assert.equal(await page.locator('#yu-print-pages img:visible').count(),3);
+    assert.ok(await page.locator('#yu-print-pages img').evaluateAll(imgs=>imgs.every(i=>i.complete&&i.naturalWidth>0)));
+    if(engine===chromium){
+      const bytes=await page.pdf({preferCSSPageSize:true,printBackground:true});
+      assert.equal((await PDFDocument.load(bytes)).getPageCount(),3);
+    }
+    await page.emulateMedia({media:'screen'});
+  };
+  await latePreview();
+  await done();
+  await latePreview();
+  assert.equal((await logs()).length,0);
   await page.evaluate(()=>window.nothing=false);
   await page.locator('[data-paper-print]').tap();
   await page.waitForFunction(()=>window.printCalls===3);
+  assert.equal(await page.locator('#yu-print-pages').count(),1);
   await done();
   await page.locator('[data-print-record]').tap();
   await page.getByText('인쇄 기록을 저장했어요.').waitFor();
+  assert.equal(await page.locator('#yu-print-pages').count(),0);
   const list=await logs();
   assert.equal(list.length,1);assert.equal(list[0].originalSession,'trial');
   assert.equal(list[0].method,'print-request');
@@ -106,10 +126,15 @@ try{
   await close();
   await page.evaluate(()=>window.denied=true);
   await card.tap();await page.getByText(/인쇄 옵션을 열 수 없어요/).waitFor();
+  await page.emulateMedia({media:'print'});
+  assert.equal(await page.locator('#yu-print-pages').count(),0);
+  assert.equal(await page.locator('#app:visible').count(),0,'a failed request must not expose study data');
+  await page.emulateMedia({media:'screen'});
   await page.locator('[data-print-pages]').tap();
   await page.getByText('공유가 취소되었습니다.').waitFor();
   await close();
   assert.equal(await page.evaluate(()=>window.shares),1);
+  assert.ok(await page.locator('#app').isVisible());
   await page.evaluate(()=>window.denied=false);
   // A packet exceeding the pixel budget keeps its PDF without invoking share or print.
   await page.locator('[data-next-subject="영어"]').tap();await card.tap();

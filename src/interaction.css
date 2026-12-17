@@ -535,6 +535,11 @@
 .tab-outgoing{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:1;
   contain:strict;background:var(--base)}
 @media print{.tab-outgoing{display:none}}
+/* A print dialog may be waiting for permission or a new PDF. Don't expose
+   the underlying study history even if there are no printable pages yet. */
+@media print{
+  html:root body:has(> #modal[open] [data-paper-print]) > :not(#yu-print-pages){display:none!important}
+}
 
 .answer-grid.printed-key{grid-template-columns:repeat(auto-fill,minmax(4.2rem,1fr));gap:4px}
 .printed-key>div,.printed-key>button{display:grid;align-content:center;justify-items:center;min-height:44px;
