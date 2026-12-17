@@ -148,7 +148,7 @@ function showBatch(batch,ids,refresh){
   const signal=lifetime(panel),find=k=>panel.querySelector(k),url=URL.createObjectURL(batch.file);
   find('a').href=url;signal.addEventListener('abort',()=>URL.revokeObjectURL(url),{once:true});
   const log=method=>logOutput('문제지',batch.refs.length,batch.subjects,batch.refs.map(r=>r.doc+'#'+r.number),{title:batch.title,method,sheetIds:ids});
-  const actions=bindPdfPrint(batch.file,find('[data-batch-print]'),find('[role=status]'),log);
+  const actions=bindPdfPrint(batch.file,find('[data-batch-print]'),find('[role=status]'),log,{preview:find('a'),signal});
   find('[data-batch-print]').onclick=guard(actions.start);
   find('[data-batch-save]').hidden=!actions.shareable;
   find('[data-batch-save]').onclick=guard(actions.savePdf);

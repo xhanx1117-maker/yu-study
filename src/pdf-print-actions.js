@@ -1,30 +1,74 @@
 import {download} from './download.js';
 
-// The PDF must already exist when the user taps. Web Share consumes transient activation.
-export function bindPdfPrint(file,button,status,onOutput){
+// A native sheet can stay open for minutes, or never settle. Offer a way out
+// without claiming failure or discarding a genuine late completion.
+const recoveryDelay=3000;
+export function bindPdfPrint(file,button,status,onOutput,{preview,signal}={}){
   const payload={files:[file]};
   const saveHint='저장한 PDF를 열어 인쇄하세요. iPhone·iPad에서는 공유 → 프린트를 선택하면 돼요.';
+  const openHint='‘PDF 열어 인쇄’를 누른 뒤 공유 → 프린트를 선택하세요.';
+  const originalLabel=preview?.textContent;
   let shareable=false;
   try{shareable=typeof navigator.share==='function' && navigator.canShare?.(payload)===true}catch{}
-  status.textContent=shareable?'공유 메뉴에서 프린트를 선택하세요. 보이지 않으면 PDF를 저장해 주세요.':saveHint;
-  button.textContent=shareable?'공유하여 인쇄':'PDF 저장 후 인쇄';
+  let request=0,timer;
+  function ready(recovery=false){
+    clearTimeout(timer);timer=undefined;
+    button.removeAttribute('aria-busy');
+    button.textContent=!shareable?'PDF 저장 후 인쇄':recovery?'공유 다시 시도':'공유하여 인쇄';
+    if(preview){
+      preview.textContent=recovery?'PDF 열어 인쇄':originalLabel;
+      preview.classList.toggle('primary',recovery);
+      button.classList.toggle('primary',!recovery);
+    }
+  }
+  function recover(reason){
+    ready(true);
+    status.textContent=reason+' '+(preview?openHint:'PDF를 저장한 뒤 파일 앱에서 인쇄하세요.');
+  }
+  function cancel(){
+    request++;
+    clearTimeout(timer);
+    signal?.removeEventListener('abort',cancel);
+  }
+  signal?.addEventListener('abort',cancel,{once:true});
+  preview?.addEventListener('click',()=>{
+    request++;ready();
+    status.textContent='열린 PDF에서 공유 → 프린트를 선택하세요. 열리지 않으면 PDF를 저장해 주세요.';
+  },{signal});
+  ready();
+  status.textContent=shareable?'공유 메뉴에서 프린트를 선택하세요.':saveHint;
   async function savePdf(){
+    if(signal?.aborted)return;
+    request++;ready();
     download(file,file.name);
     status.textContent=saveHint;
     await onOutput('pdf-export');
   }
   async function start(){
+    if(signal?.aborted||button.disabled||timer!==undefined)return;
     if(!shareable)return savePdf();
-    if(button.disabled)return;
-    button.disabled=true;
+    const id=++request;
     try{
-      await navigator.share(payload);
+      // Start in the tap itself, before changing the tapped control or awaiting any work.
+      const sharing=navigator.share(payload);
+      button.setAttribute('aria-busy','true');
+      button.textContent='공유 메뉴 여는 중…';
+      status.textContent='공유 메뉴가 열리면 프린트를 선택하세요.';
+      timer=setTimeout(()=>{
+        if(id===request)recover('공유 메뉴가 안 보이나요?');
+      },recoveryDelay);
+      await sharing;
     }catch(error){
-      status.textContent=error?.name==='AbortError'?'공유가 취소되었습니다.':'공유 메뉴를 열 수 없습니다. '+saveHint;
+      if(id!==request)return;
+      if(error?.name==='AbortError'){
+        ready();status.textContent='공유가 취소되었습니다.';
+      }else recover('공유 메뉴를 열 수 없습니다.');
       return;
-    }finally{button.disabled=false}
+    }
+    if(id!==request)return;
+    ready();
     status.textContent='인쇄 여부는 선택한 앱 또는 프린터에서 확인하세요.';
     await onOutput('pdf-share');
   }
-  return {start,savePdf,shareable};
+  return {start,savePdf,shareable,cancel};
 }
