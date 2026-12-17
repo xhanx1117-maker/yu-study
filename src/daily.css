@@ -44,6 +44,56 @@
   #home-daily small .uncertain::before{background:var(--chart-violet)}
   #home-daily :is(.daily-main,#import)>svg{width:35px;height:35px;padding:8px;border-radius:50%;background:var(--accent);color:var(--on);stroke-width:2}
   .daily-extra,#home-daily-log{color:var(--muted);background:none;border:none;padding-inline:4px;font-weight:550;min-height:44px}
+  #home-stopwatch{
+    background:var(--surface);border:1px solid var(--hairline);border-radius:24px;
+    margin:0 0 16px;box-shadow:var(--shadow)
+  }
+  .watch-panel{position:relative;min-width:0;padding:6px clamp(6px,1.1vw,12px)}
+  .watch-tools{display:flex;align-items:center;min-height:44px;color:var(--muted);gap:2px}
+  .watch-tools>span{display:inline-flex;align-items:center;gap:7px;font-weight:560;font-size:.9rem;margin-right:auto;padding-inline-start:clamp(8px,1.15vw,14px)}
+  .watch-tools button{
+    display:grid;place-items:center;min-width:44px;height:44px;padding:0;border:0;
+    background:transparent;color:inherit;border-radius:50%;box-shadow:none
+  }
+  @media (hover:hover){
+    .watch-tools button:hover{background:var(--wash);color:var(--ink)}
+  }
+  .watch-tools button:active{background:var(--wash)}
+  #stopwatch-fold svg{transform:rotate(-90deg)}
+  #stopwatch-fold[aria-expanded="false"] svg{transform:rotate(90deg)}
+  #watch-face{
+    display:grid;justify-items:center;gap:10px;padding:12px 0 14px;margin:-44px auto 0;
+    width:max-content;max-width:100%;outline:none;user-select:none;-webkit-user-select:none
+  }
+  [data-stopwatch-time]{
+    display:flex;align-items:baseline;justify-content:center;white-space:nowrap;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+    font-size:clamp(3rem,5.1vw,3.75rem);font-variant-numeric:tabular-nums;
+    line-height:1.04;letter-spacing:-.035em;font-weight:350;color:var(--ink)
+  }
+  [data-stopwatch-time] span+span{color:var(--muted);font-size:.55em;letter-spacing:-.015em;font-weight:400;margin-left:.04em}
+  .watch-hint{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:.8125rem;font-weight:500}
+  .watch-hint kbd{padding:2px 8px;border:1px solid var(--rule);border-radius:6px;font:inherit;font-size:.94em;line-height:1.3;letter-spacing:0}
+  .watch-panel [hidden]{display:none}
+  html:has(#stopwatch-focus[open]){overflow:hidden}
+  #stopwatch-focus{
+    position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;
+    width:100%;height:100%;max-width:none;max-height:none;background:var(--base);color:var(--ink)
+  }
+  #stopwatch-focus::backdrop{background:var(--base)}
+  #stopwatch-focus .watch-panel{display:grid;place-items:center;width:100%;height:100%;padding:0}
+  #stopwatch-focus .watch-tools{position:absolute;right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top))}
+  #stopwatch-focus :is(.watch-tools>span,#stopwatch-fold){display:none}
+  #stopwatch-focus #watch-face{padding:0;margin:0;gap:clamp(20px,4vh,44px)}
+  #stopwatch-focus [data-stopwatch-time]{font-size:min(23vw,40vh);font-weight:300}
+  #stopwatch-focus .long-time{font-size:min(17vw,40vh)}
+  #stopwatch-focus .watch-hint{font-size:clamp(.875rem,1.5vw,1.0625rem);gap:10px}
+  @media(max-width:530px){
+    #home-stopwatch{border-radius:20px}
+    #watch-face{margin-top:0;padding:0 0 13px}
+    .watch-tools>span{font-size:.85rem}
+    [data-stopwatch-time].long-time{font-size:min(13vw,3rem)}
+  }
   .home-lookup{display:grid;gap:10px;align-items:center;grid-template-columns:minmax(0,1fr)}
   .home-search{border-radius:16px;gap:10px;padding:3px 6px 3px 16px;border-color:var(--hairline);box-shadow:var(--shadow)}
   .home-search input{font-size:1rem;min-height:44px;letter-spacing:-.02em}
