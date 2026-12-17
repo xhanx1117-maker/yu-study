@@ -84,11 +84,14 @@ try{
   await click('[data-train-build]');await waitText('[data-train-print]','5문항');
   for(const width of [320,390,1194,834])await widthCheck(width);
   await screen('training');
-  await click('[data-train-print]');await click('#make-proof');
+  await click('[data-train-print]');await el('#make-proof').waitFor();
+  assert.equal(await el('#print-korean-drill').count(),0,'Korean practice excerpts keep their original crops');
+  await click('#make-proof');
   await el('#proof-canvas canvas').waitFor();await page.waitForFunction(()=>document.querySelector('#modal section')?.getAttribute('aria-busy')==='false');
   const file=await download('#pdfsave');assert.ok((await PDFDocument.load(file)).getPageCount()>0);
   await click('#proof-keep[data-grade-sheet]');
   await el('#sheet-confirm').waitFor();
+  assert.equal(await el('#sheet-korean-drill').count(),0);
   await click('#sheet-key-toggle');await el('.sheet-key').first().waitFor();
   assert.equal(await el('.sheet-key').count(),5);
   await click('[data-serial="1"]');await click('.sheet-grading .quick-marks>summary');
@@ -175,10 +178,10 @@ try{
       {b5:['L06'],body:'첫 기준에 따라 참인 기호를 찾으세요.\n첫 기준은 가입니다.',choices:['가','나','다','라'],answer:1,solution:'가가 지정됩니다.',optionReasons:['첫 기준','다른 표시','다른 기호','다른 값']},
       {b5:['W04'],body:'마지막에 오는 기호를 고르세요.\n나, 라, 가, 다.',choices:['가','나','다','라'],answer:3,solution:'다가 마지막입니다.',optionReasons:['세 번째','첫 번째','마지막','두 번째']}
     ]}));
-  const choose=async()=>{
+  const choose=async(buffer=supply)=>{
     const ready=page.waitForEvent('filechooser');
     await click('[data-drill-import]');
-    await (await ready).setFiles({name:'drill.json',mimeType:'application/json',buffer:supply});
+    await (await ready).setFiles({name:'drill.json',mimeType:'application/json',buffer});
   };
   const number=JSON.parse(supply).questions.length;
   page.once('dialog',d=>d.accept());await choose();await el('[data-drill-only]').waitFor();
@@ -190,9 +193,18 @@ try{
   await click('[data-train-build]');await waitText('[data-train-print]',number+'문항');
   for(const width of [320,390,1194,834])await widthCheck(width);
   await screen('pack');await waitText('[data-whole-pack]',number+'문항 순서대로');
-  await click('[data-whole-pack]');await click('#make-proof');
+  await click('[data-whole-pack]');await el('#make-proof').waitFor();
+  const korean=JSON.parse(supply).subject==='국어';
+  if(korean){
+    const template=el('#print-korean-drill'),layout=el('#print-layout');
+    assert.ok(await template.isChecked());assert.ok(await layout.isHidden());
+    await template.uncheck();assert.ok(await layout.isVisible());
+    await template.check();assert.ok(await layout.isHidden());
+  }else assert.equal(await el('#print-korean-drill').count(),0);
+  await click('#make-proof');
   await el('#proof-canvas canvas').waitFor();await page.waitForFunction(()=>document.querySelector('#modal section')?.getAttribute('aria-busy')==='false');
   const draft=await download('#pdfsave');
+  assert.ok((await PDFDocument.load(draft)).getPageCount()>0);
   if(prefix)await (await import('node:fs/promises')).writeFile(prefix+'pack.pdf',draft);
   await click('#proof-keep[data-grade-sheet]');await el('#sheet-confirm').waitFor();
   await click('#sheet-key-toggle');await el('.sheet-key').first().waitFor();assert.equal(await el('.sheet-key').count(),number);
@@ -212,6 +224,26 @@ try{
   await page.waitForFunction(async id=>(await (await import('/proof-src/db.js')).state()).worksheets.find(w=>w.id===id).attempts[0]?.confirmed,ws.id);
   const done=await current();validate(done);
   assert.equal(done.questions.find(q=>q.doc===ws.refs[0].doc)?.theme,'b5-'+done.documents.find(d=>d.id===ws.refs[0].doc).generatedItem.b5[0]);
+  if(korean){
+    await page.goto(url+'proof.html');await page.goto(url,{waitUntil:'domcontentloaded'});
+    await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false}));
+    await openHistory();await tab('training');await el('[data-train-subject]').selectOption({label:'국어'});
+    await click('[data-training-saved]');await el('#sheet-korean-drill').waitFor();
+    const prior=await current();
+    await click('#sheet-korean-drill');await el('#sheet-drill-preview').waitFor();
+    assert.ok(await el('#sheet-drill-share').isHidden());
+    for(const width of [320,834])await widthCheck(width);
+    const copy=await download('#sheet-drill-save');
+    assert.equal((await PDFDocument.load(copy)).getPageCount(),(await PDFDocument.load(draft)).getPageCount());
+    await page.waitForFunction(async n=>(await (await import('/proof-src/db.js')).state()).outputLog.length>n,prior.outputLog.length);
+    const after=await current();validate(after);
+    assert.deepEqual(after.outputLog.at(-1).sheetIds,[ws.id]);
+    assert.deepEqual(after.worksheets,prior.worksheets);
+    assert.deepEqual(after.sessions,prior.sessions);
+    assert.deepEqual(after.events,prior.events);
+    assert.equal(createHash('sha256').update(await download('#sheet-pdf')).digest('hex'),ws.hash);
+    console.log('PASS Korean drill layout, settings, reprint, saved PDF and grading history');
+  }
   console.log('PASS local request, imported drills, duplicate, pause, PDF, answer keys, record, B5 topic');
   // An installed tablet can advertise file sharing but never return a result.
   await page.goto(url+'proof.html');await page.goto(url,{waitUntil:'domcontentloaded'});
@@ -267,6 +299,17 @@ try{
   assert.deepEqual(completed.outputLog.slice(before).map(o=>o.method),['pdf-export','pdf-share']);
   assert.equal(completed.worksheets.length,stored.worksheets.length);
   console.log('PASS English 15-question PDF, stalled share, retry, open, save, late completion and grading');
+  await page.goto(url+'proof.html');await page.goto(url,{waitUntil:'domcontentloaded'});
+  await openHistory();await tab('training');await el('[data-train-subject]').selectOption({label:'영어'});
+  await click('.training-files>summary');page.once('dialog',d=>d.accept());
+  await choose(Buffer.from(JSON.stringify({format:'yu-study-drill',version:1,title:'영어 한 문항',subject:'영어',questions:[
+    {b5:['G01'],body:'다음 빈칸에 들어갈 말은?\nThe new desk ____ blue.',choices:['is','are','were','be'],answer:1,
+      solution:'주어가 단수입니다.',optionReasons:['단수 현재','복수 현재','복수 과거','동사 원형']}
+  ]})));
+  await el('[data-whole-pack]').filter({hasText:'영어 한 문항'}).click();await el('#make-proof').waitFor();
+  assert.equal(await el('#print-korean-drill').count(),0);assert.ok(await el('#print-layout').isVisible());
+  await click('#make-proof');await el('#proof-canvas canvas').waitFor();
+  console.log('PASS imported English drill keeps standard print layout');
   assert.deepEqual(errors,[]);
   console.log('PASS',wk?'WebKit':'Chromium','graded history, final review 3 papers, log / coach agreement, notebook, review status');
 }catch(e){

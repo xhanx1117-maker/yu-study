@@ -15,6 +15,7 @@ import {cropProblem,regionRecord,usableRegion} from './region-records.js';
 import {wrongPeriods as periodChoices,wrongDateRange,datedNotebookRows,workbookRowKey} from './workbook-selection.js';
 import {studyDay} from './study-events.js';
 import {lifetime} from './practice-dialog.js';
+import {isKoreanDrill} from './korean-drill-ui.js';
 
 const toggles={divider:'중앙 구분선',balance:'마지막 쪽 두 단 높이 맞추기',source:'원본 시험 출처',number:'출처에 원문 번호 표시',serial:'출력 순서로 번호 매기기',theme:'교재 테마',bookPage:'교재 페이지',
   sections:'테마별로 묶고 제목 표시',count:'누적 오답 횟수',memo:'개인 메모',answers:'연결된 정답·해설을 부록에 포함'};
@@ -31,6 +32,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   // selection. Only a grading flow can refresh the view after marking it.
   const directGrading=Boolean(daily||numbering||(keepOnOutput&&onGraded));
   const batchSize=daily?.batchSize>0&&daily.batchSize<rows.length?daily.batchSize:0;
+  const drillFormat=!batchSize&&isKoreanDrill(daily?.training,rows);
   if(numbering)checkSessionOrder(numbering,rows.map(row=>row.doc.subject));
   const originals=originalPapers(rows,numbering),allOriginal=originals.length>0&&originals.length*25===rows.length;
   const fixed=blindMock||Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
@@ -60,6 +62,8 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     numbering?'<p class="sub">'+(subjects.length===1?esc(subjects[0])+' ':'과목마다 ')+'1~'+rows.length/subjects.length+'번으로 표시해요. 문항 위의 굵은 과목명과 번호로 채점하세요.</p>':
     blindMock?'<p class="sub">실전용으로 출력합니다. 교재 테마, 출처, 메모와 정답은 추가하지 않습니다. 출력된 연속 번호로 채점하세요.</p>':'')+
     (excluded?'<small>정답·해설 등 다른 자료의 기존 오답 '+excluded+'문항은 본문에서 제외했습니다.</small>':'')+
+    (drillFormat?'<label class="tick"><input id="print-korean-drill" type="checkbox" checked>동형모의고사 서식</label>'+
+      '<p class="sub">A4 두 단에 지문과 선택지를 구분해 배치해요. 직접 설정하려면 체크를 해제하세요.</p>':'')+
     (originals.length?'<label class="tick"><input id="print-authored" type="checkbox" checked>'+esc(originals.map(d=>d.subject).join('·'))+' 원본 배치 유지</label>'+
       '<p id="authored-hint" class="sub">'+(allOriginal?'원본대로 인쇄해요. 배치를 바꾸려면 선택을 해제하세요.':'아래 설정은 기출로 구성한 과목에만 적용돼요.')+'</p>':'')+
     '<div id="print-layout"><div class="print-grid"><label>레이아웃'+select('print-mode',fixed?Object.fromEntries(Object.entries(layouts).filter(([key])=>key!=='original')):layouts,opts.mode)+'</label><label>용지 맞춤 기준 배율 (%)<input id="print-scale" type="number" min="50" max="150" value="'+opts.scale+'"></label></div>'+
@@ -82,9 +86,10 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     proofStep(false);
   });
   let controller,proof,url,renderController,revision=0,index=1,readyFile;
-  const authored=$('#print-authored',section);
+  const authored=$('#print-authored',section),drill=$('#print-korean-drill',section);
   function updateSelection(){
-    $('#print-layout',section).hidden=allOriginal&&authored.checked;
+    $('#print-layout',section).hidden=Boolean(drill?.checked||allOriginal&&authored.checked);
+    if(drill)drill.closest('label').nextElementSibling.hidden=!drill.checked;
     if(authored)$('#authored-hint',section).hidden=!authored.checked;
     $('[data-option="balance"]',section).closest('label').hidden=$('#print-mode',section).value!=='two';
     let selection=rows,range=null,period='',occurrences=0,unique=0;
@@ -140,7 +145,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   function optionChanged(e){
     if(e.target.id==='proof-round')return;
     if(readyFile){discard();$('#print-status').textContent='설정이 변경되었습니다. 미리보기를 다시 생성하세요.'}
-    if(['print-period','print-start','print-end','print-repeats','skip-missing','print-mode','print-authored'].includes(e.target.id))updateSelection();
+    if(['print-period','print-start','print-end','print-repeats','skip-missing','print-mode','print-authored','print-korean-drill'].includes(e.target.id))updateSelection();
   }
   function liveInput(e){
     // Engines without a native date picker expose type="date" as text.
@@ -186,7 +191,8 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     const token=++revision;controller=new AbortController();const signal=controller.signal;busy(true);
     try{
       const config=blindMock?{...filters,blindMock:true}:filters;
-      const book=authored?.checked?await practiceBook({archive,targets,filters:config,options:selected,signal,progress,readFile,title}):
+      const book=drill?.checked?await (await import('./korean-drill-print.js')).koreanDrillBook({targets,title,signal,progress}):
+        authored?.checked?await practiceBook({archive,targets,filters:config,options:selected,signal,progress,readFile,title}):
         batchSize?await (await import('./review-print.js')).reviewBook({archive,targets,filters:config,
         options:selected,signal,progress,readFile,title,size:batchSize}):
         await prepareWorkbook(archive,targets,config,selected,signal,progress,readFile);
@@ -297,7 +303,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       markModalSaved();
       if(token===revision&&section.isConnected){
         const status=$('#print-status',section);
-        status.textContent=book.questionCount+'문항 · '+proof.numPages+'쪽';
+        status.textContent=(book.questionCount??book.questionOrder.length)+'문항 · '+proof.numPages+'쪽';
         settings.hidden=Boolean(origin);
         proofStep(true);
       }
