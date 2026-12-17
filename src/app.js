@@ -29,6 +29,7 @@ import {mountQueue} from './home-queue.js';
 import {mountDaily} from './daily-ui.js';
 import {homeSources} from './home-recent.js';
 import {mountOutputs} from './home-outputs.js';
+import {mountStopwatch} from './stopwatch.js';
 import {studyDay} from './study-events.js';
 import {queryStudy} from './study-query.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
@@ -96,7 +97,7 @@ const router=navigation(()=>{
   await show(view.section,view.reader?.id,view.reader?.number,view.reader||{nextSubject:view.nextSubject,practice:view.practice},direction,view.reader?null:view);
 },canDismissForBack);
 function primaryIndex(){
-  if(app.inert||readerRoute||$('#modal').open||section==='자료실'&&app.querySelector('#trash-back'))return -1;
+  if(app.inert||readerRoute||document.querySelector('dialog[open]')||section==='자료실'&&app.querySelector('#trash-back'))return -1;
   return menus.indexOf(section);
 }
 const cancelSwipe=bindTabSwipe(app,{index:primaryIndex,count:menus.length,
@@ -130,8 +131,16 @@ async function root(name,offset=0,origin=null){
 function openReader(id,anchor,number,page,attempt){
   rememberList();router.step();return show('자료실',id,number,{anchor,page,round:attempt?{doc:id,attempt}:null});
 }
-nav.onclick=guard(e=>{const b=e.target.closest('button');if(b)return root(menus[b.dataset.menu])});
-$('#brand-home').onclick=guard(()=>root('홈'));
+function openHome(e,button){
+  // Pointer navigation should leave Space free. Preserve focus for keyboard users.
+  if(e.detail>0&&document.activeElement===button)button.blur();
+  return root('홈');
+}
+nav.onclick=guard(e=>{
+  const b=e.target.closest('button');
+  if(b)return menus[b.dataset.menu]==='홈'?openHome(e,b):root(menus[b.dataset.menu]);
+});
+$('#brand-home').onclick=guard(e=>openHome(e,e.currentTarget));
 const uid=()=>crypto.randomUUID(),allThemes=s=>themes({schemaVersion:1,books:s.books,guide:true});
 const header=(name,buttons='')=>'<div class="toolbar"><h1>'+name+'</h1><div class="row">'+buttons+'</div></div>';
 function empty(msg){return '<p class="empty">'+msg+'</p>'}
@@ -264,6 +273,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const history=lastRead||latest?'<div class="home-lower">'+[lastRead,latest].filter(Boolean).map(group=>'<div>'+group+'</div>').join('')+'</div>':'';
  app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+
    homeOverview(log,subjects)+homeActions()+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
+ const unmountStopwatch=mountStopwatch($('.home-overview',app));
  const latestView=recent[0];
  const refreshHome=()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈');
  const outputHost=$('.home-output',app);
@@ -318,7 +328,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  });
  const stopClock=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}),refreshDay);
  window.addEventListener('yu-output-saved',updateOutputs);
- cleanup=()=>{stopClock();daily.stop();window.removeEventListener('yu-output-saved',updateOutputs)};
+ cleanup=()=>{unmountStopwatch();stopClock();daily.stop();window.removeEventListener('yu-output-saved',updateOutputs)};
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
  $('#home-search').onsubmit=guard(e=>{e.preventDefault();return enterLibrary('',$('#home-query').value.trim())});
  on('clear-output-recent',async()=>{if(entries.length){await putMeta('home:outputs-cleared-through',entries[0].at);await show('홈')}});

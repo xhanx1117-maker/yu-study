@@ -14,6 +14,8 @@ const icons={
   review:'M4 5h10l4 4v4 M4 5v15h8 M8 10h5 M8 14h3 M15 18l2 2 5-6',
   weak:'M3 20V5 M3 20h18 M7 15l4-5 4 2 6-7',
   expand:'M9 4H4v5 M15 4h5v5 M20 15v5h-5 M4 15v5h5',
+  contract:'M4 9h5V4 M20 9h-5V4 M15 20v-5h5 M9 20v-5H4',
+  stopwatch:'M9 2h6 M12 2v3 M18 7l2-2 M20 13a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M12 13l3-4',
   panel:'M4 4h16v16H4z M14 4v16 M17 8v1 M17 12v1',
   print:'M7 8V3h10v5 M6 17H3V9h18v8h-3 M7 14h10v7H7z M17 11h1',
   cards:'M3 8h15v12H3z M7 4h14v12',

@@ -64,7 +64,7 @@ export function navigation(capture,restore,allowDismiss){
     touch=null;
     if(!standalone()||!at||e.touches.length!==1||e.touches[0].clientX>26||window.visualViewport?.scale>1.01)return;
     const sheet=e.target.closest('.sheet');if(sheet&&sheet.scrollWidth>sheet.clientWidth+2)return;
-    if(e.target.closest('input,textarea,select,[contenteditable],.check-list,.library-pick,.modal-panel,[data-pick]')||
+    if(e.target.closest('input,textarea,select,[contenteditable],.check-list,.library-pick,.modal-panel,#stopwatch-focus,[data-pick]')||
       !dialog.open&&document.querySelector('.paper.edit,#library-batch:not([hidden]),.pick-row')||String(getSelection()||''))return;
     const t=e.touches[0];touch={x:t.clientX,y:t.clientY,id:t.identifier};
   },{passive:true});
