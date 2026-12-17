@@ -18,6 +18,7 @@ import {localAnswers,readingAnswer} from './reading-answers.js';
 import {worksheetDraft} from './grade-drafts.js';
 import {markFeedback} from './motion.js';
 import {gradeModeButtons,updateGradeMode} from './grade-ui.js';
+import {offerKoreanDrillCopy} from './korean-drill-ui.js';
 
 export async function storeWorksheet(title,file,refs,origin,daily=false,numbering,fromSearch=false){
   const key=await hash(file),identity=origin?[key,refs,origin.planId,origin.volumeNumber]:daily?[key,refs,'daily',studyDay(new Date())]:[key,refs];
@@ -169,6 +170,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   panel.classList.add('sheet-grading');
   if(sheet.numbering||sheet.training)panel.classList.add('session-grading');
   revisionNotice(panel.querySelector('.sheet-files'),sheet,s,docs);
+  offerKoreanDrillCopy(panel,sheet,docs);
   const answerToggle=$('#sheet-key-toggle',panel),painters=[];
   let answerRows,showAnswers=false;
   const finishButton=$('#sheet-confirm',panel),partialButton=$('#sheet-partial',panel);

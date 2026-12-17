@@ -5,6 +5,7 @@ import {scopedMastery,examKinds} from './performance.js';
 import {drillTopics,drillRequest} from './drill-pack.js';
 import {renderSupply} from './drill-ui.js';
 import {guideSubject} from './b5-types.js';
+import {studyDay} from './study-events.js';
 
 export function show(body,{index,s,hooks,subject,from,to,focus,signal,resources}){
   const scored=scopedMastery(index,s,{subject,from,to}).filter(t=>t.theme&&(t.priority>0||t.theme===focus?.theme));
@@ -26,6 +27,8 @@ export function show(body,{index,s,hooks,subject,from,to,focus,signal,resources}
       '<option '+(sub===selected?'selected':'')+'>'+esc(sub)+'</option>').join('')+'</select></label>'+
       '<label>문항 수 (최대 25)<input type="number" min="1" max="25" inputmode="numeric" data-train-count value="'+requested+'"></label></div>'+
       ((!subject||guideSubject(subject))?'<div data-supply></div>':'')+
+      '<div class="training-whole" data-training-recent hidden><button data-training-saved></button>'+
+        '<p class="loop-note">저장하거나 공유한 문제지는 여기서 다시 열어 인쇄하고 채점할 수 있어요.</p></div>'+
       (complete.length?'<div class="training-whole">'+complete.map((file,i)=>
         '<button data-whole-pack="'+i+'">'+esc(file.title)+' · '+file.hits.length+'문항 순서대로</button>').join('')+
         '<p class="loop-note" data-whole-state role="status">파일 순서대로 한 묶음을 바로 열어요. 아래 유형 선택과 문항 수는 적용하지 않아요.</p></div>':'')+
@@ -39,6 +42,17 @@ export function show(body,{index,s,hooks,subject,from,to,focus,signal,resources}
       '<div class="row"><button data-train-build>미풀이 문항 찾기</button><button class="primary" data-train-print hidden>문제지 만들기</button></div>'+
       '<p class="loop-note" data-train-status role="status"></p><div class="training-plan"></div>';
     const el=selector=>body.querySelector(selector);
+    const recent=el('[data-training-recent]'),saved=el('[data-training-saved]');
+    function showRecent({id,created,count}){
+      recent.hidden=false;
+      saved.textContent='최근 훈련지 다시 열기 · '+selected+' '+count+'문항 · '+studyDay(created);
+      saved.onclick=guard(async()=>{
+        const {openSheet}=await import('./worksheet-ui.js');
+        await openSheet(id,hooks.refresh,undefined,()=>!signal.aborted&&body.contains(saved));
+      });
+    }
+    const last=(s.worksheets||[]).filter(w=>w.training===selected).sort((a,b)=>b.created.localeCompare(a.created))[0];
+    if(last)showRecent({id:last.id,created:last.created,count:last.refs.length});
     const build=el('[data-train-build]'),print=el('[data-train-print]'),status=el('[data-train-status]'),plan=el('.training-plan'),n=el('[data-train-count]');
     let picked;
     const checked=()=>Array.from(body.querySelectorAll('[data-weak]:checked'),b=>offered[+b.dataset.weak]);
@@ -109,7 +123,12 @@ export function show(body,{index,s,hooks,subject,from,to,focus,signal,resources}
         const hits=selection.hits.some(h=>h.note)?await (await import('./generated-source.js')).prepareDrills(selection.hits,job,report):selection.hits;
         await printSearchQuestions(hits,'',job,report,hooks.openReader,{
           title:selected+' · '+examKinds.drill,daily:{training:selected,signal:job,refresh:hooks.refresh,
-            onStored:()=>{print.hidden=true;if(button){button.hidden=true;report('보관한 맞춤 문제지에서 이어서 채점할 수 있어요.')}notice('약점 훈련으로 보관했어요.')} }
+            onStored:id=>{
+              print.hidden=true;
+              if(button){button.hidden=true;report('보관한 맞춤 문제지에서 이어서 채점할 수 있어요.')}
+              showRecent({id,created:new Date().toISOString(),count:selection.hits.length});
+              notice('약점 훈련으로 보관했어요.');
+            } }
         });
       }catch(e){if(!job.aborted)throw e}finally{print.disabled=build.disabled=false;for(const b of buttons)b.disabled=false}
     }
