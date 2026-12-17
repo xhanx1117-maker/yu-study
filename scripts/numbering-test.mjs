@@ -73,11 +73,11 @@ try{
     const signal=new AbortController().signal,read=key=>files.get(key),noop=()=>{};
     const options={serial:true,number:false,source:false};
     const results=[];
-    for(const [mode,filters] of [['search',{preserveSources:true}],['wrong',{}],
+    for(const [mode,filters] of [['search',{preserveSources:true}],['wrong',{}],['drill',{blindMock:true,preserveSources:true}],
       ['mock',{numbering:'admin-pair-v1',preserveSources:true,blindMock:true}]]){
       const mock=mode==='mock',items=mock?rows:[...rows.slice(0,3),rows[9]];
       const book=await prepareWorkbook(archive,items,{themeIds:[],...filters},options,signal,noop,read);
-      const {file}=await writeWorkbook(book,'연습 · '+mode,signal,noop,read);
+      const {file,separateNumbers}=await writeWorkbook(book,'연습 · '+mode,signal,noop,read);
       const pdf=await openPdf(file),pages=[],samples=[];
       try{
         for(let i=0;i<pdf.numPages;i++){
@@ -113,7 +113,7 @@ try{
       const encoded=save?await new Promise(resolve=>{
         const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.readAsDataURL(file);
       }):null;
-      results.push({mode,pages,samples,encoded,order:book.questionOrder.map(q=>q.doc+'#'+q.number)});
+      results.push({mode,pages,samples,encoded,separateNumbers,order:book.questionOrder.map(q=>q.doc+'#'+q.number)});
     }
     for(const [key,blob] of files)if(await hash(blob)!==key)throw Error('original changed');
     return results;
@@ -122,7 +122,7 @@ try{
     await mkdir(output,{recursive:true});
     for(const r of results)await writeFile(path.join(output,'numbering-'+engine.name()+'-'+r.mode+'.pdf'),Buffer.from(r.encoded,'base64'));
   }
-  for(const {mode,pages,samples,order} of results){
+  for(const {mode,pages,samples,order,separateNumbers} of results){
     if(mode==='mock'){
       assert.equal(order.length,20);
       const ids=pages.map(p=>p.subjects.join(''));
@@ -136,6 +136,7 @@ try{
       }
     }else{
       assert.deepEqual(order,['law#10','law#9','law#8','law#1']);
+      if(mode==='drill')assert.ok(separateNumbers.includes(3),'show the grading number when the source marker must stay');
       assert.equal(samples.length,4);
       for(const s of samples){
         const message=mode+' '+JSON.stringify(s);

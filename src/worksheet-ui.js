@@ -8,6 +8,7 @@ import {download} from './download.js';
 import {$,esc,modal,guard,notice,markModalSaved,mayLeaveModal} from './ui.js';
 import {bankQuestions} from './official-bank.js';
 import {keepWorksheet,markWorksheet} from './worksheet-model.js';
+import {canRemoveTraining,removeTraining} from './training-removal.js';
 import {materialIndex} from './materials.js';
 import {bookletLabel} from './exam-identity.js';
 import {resourcesFor} from './resource-store.js';
@@ -41,6 +42,8 @@ export async function storeWorksheet(title,file,refs,origin,daily=false,numberin
   return kept;
 }
 
+const savedClock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const savedAt=sheet=>studyDay(sheet.created)+(sheet.training?' '+savedClock.format(new Date(sheet.created)):'');
 export function listWorksheets(app,s,refresh){
   const list=[...(s.worksheets||[])].sort((a,b)=>b.created.localeCompare(a.created));
   const rows=list.map((w,i)=>{
@@ -49,7 +52,7 @@ export function listWorksheets(app,s,refresh){
       w.attempts.length+'회 · '+Math.round(1000*(1-last.wrong.length/w.refs.length))/10+'점':
       w.attempts.length+'회 · 이어서 채점';
     return '<button class="bank-row saved-sheet" data-sheet="'+i+'"><strong>'+esc(w.title)+'</strong><small>'+
-      studyDay(w.created)+' · '+w.refs.length+'문항</small><span>'+state+'</span></button>';
+      savedAt(w)+' · '+w.refs.length+'문항</small><span>'+state+'</span></button>';
   }).join('');
   app.insertAdjacentHTML('beforeend',rows?
     '<section class="stored-sheets"><h2>보관한 문제지</h2><div class="bank-list">'+rows+'</div></section>':
@@ -186,6 +189,25 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     set:(n,v)=>{edits.details[n]=v;edits.remember();update()}
   });
   const active=()=>panel.isConnected&&$('#modal').open;
+  let remove;
+  if(canRemoveTraining(s,sheet)){
+    const row=document.createElement('div');row.className='row';
+    remove=document.createElement('button');remove.id='sheet-delete';remove.className='danger';remove.textContent='훈련지 삭제';
+    const label=document.createElement('small');label.textContent=savedAt(sheet)+' · '+sheet.refs.length+'문항';
+    row.append(remove,label);$('.sheet-save',panel).before(row);
+    remove.onclick=guard(async()=>{
+      if(panel.inert||!active()||dirty())return;
+      if(!confirm(sheet.title+' · '+label.textContent+'\n이 훈련지와 해당 출력 기록을 삭제할까요?\n원본 문항과 다른 풀이 기록은 유지돼요. 삭제 후에는 되돌릴 수 없어요.'))return;
+      panel.inert=true;panel.setAttribute('aria-busy','true');
+      try{
+        await removeTraining(sheet);edits.forget();
+        if(!active())return;
+        $('#modal').close();
+        window.dispatchEvent(new Event('yu-output-saved'));
+        await refresh();notice('채점 전 훈련지를 삭제했어요.');
+      }finally{panel.inert=false;panel.setAttribute('aria-busy','false')}
+    });
+  }
   const groups=new Map();
   for(const group of panel.querySelectorAll('[data-mark-group]')){
     groups.set(group,{text:group.querySelector('small'),count:group.querySelectorAll('[data-serial]').length,wrong:0,flags:0});
@@ -203,6 +225,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
       $('.sheet-timing span',panel).textContent=times.length?times.join(' · ')+(times.length===subjects.length&&times.length>1?' · 총 '+sum+'분':''):'선택';
     }
     const edited=dirty();
+    if(remove)remove.disabled=edited;
     const done=complete&&!edited;
     for(const group of groups.values())groupSummary(group,done);
     finishButton.disabled=done;

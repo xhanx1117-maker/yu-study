@@ -19,24 +19,25 @@ function centered(ctx,value,x,y,w,size){
   ctx.font=display(size);ctx.textAlign='center';
   ctx.fillText(value,px(x+w/2),px(y),px(w-4));
 }
-function header(ctx,page,count){
-  for(const [x,w,label] of [[18,242,'Yu: study     │     국어 집중 훈련'],[468,104,'국　　 어'],[595,57,count+'문항'],[675,35,page+'쪽']]){
+function header(ctx,page,count,subject){
+  const first=subject[0];
+  for(const [x,w,label] of [[18,242,'Yu: study     │     '+subject+' 집중 훈련'],[468,104,first+'　　 어'],[595,57,count+'문항'],[675,35,page+'쪽']]){
     rectangle(ctx,x,2,w,17.6,.8);
     centered(ctx,label,x,11,w,8.5);
   }
   rule(ctx,18,25,710,25,.8);
   if(page===1){
-    centered(ctx,'국　  어',147,51,79,17);
+    centered(ctx,first+'　  어',147,51,79,17);
     rule(ctx,147,66,226,66,1.25);
   }
 }
-function drawPart(ctx,item,measure){
+function drawPart(ctx,item,measure,font){
   let top=0;
   if(item.continued){
     centered(ctx,item.number+'번 계속',20,9,60,9);
     top+=form.line;
   }
-  ctx.font=bodyFont;ctx.textAlign='left';
+  ctx.font=font;ctx.textAlign='left';
   for(const [i,row] of item.rows.entries()){
     const mid=top+row.height/2,bottom=top+row.height;
     if(row.box){
@@ -91,17 +92,19 @@ async function stamp(pdf,page,canvas,x,y,w,h,paint){
 }
 
 export async function koreanDrillBook({targets,title,signal,progress}){
+  const subject=targets[0].doc.subject;
+  const font=subject==='영어'?bodyFont.replace('Batang,','"Times New Roman", Times, Batang,'):bodyFont;
   const items=targets.map(({doc})=>{
     const {prompt,choices}=doc.generatedItem;
-    return {prompt,choices};
+    return {prompt,choices,subject};
   });
   const questionOrder=targets.map(r=>({doc:r.doc.id,number:r.question.number}));
   const {PDFDocument,grayscale}=await loadLibrary();
-  await loadPrintFont('국어 집중 훈련 문항 쪽 번 계속 ①②③④ 〈개요〉 0123456789'+items.flatMap(v=>[v.prompt,...v.choices]).join(''));
+  await loadPrintFont(subject+' 집중 훈련 문항 쪽 번 계속 ①②③④ 〈개요〉 0123456789'+items.flatMap(v=>[v.prompt,...v.choices]).join(''));
   signal.throwIfAborted();
   const canvas=document.createElement('canvas'),metrics=document.createElement('canvas');
   try{
-    const ctx=metrics.getContext('2d');ctx.font=bodyFont;
+    const ctx=metrics.getContext('2d');ctx.font=font;
     const measure=v=>ctx.measureText(v).width/scale;
     const columns=planKoreanDrill(items,measure),pages=Math.ceil(columns.length/2);
     const pdf=await PDFDocument.create();
@@ -109,13 +112,13 @@ export async function koreanDrillBook({targets,title,signal,progress}){
     for(let i=0;i<pages;i++){
       signal.throwIfAborted();
       const page=pdf.addPage([A4.width,A4.height]);
-      await stamp(pdf,page,canvas,0,15,728,i?31:70,c=>header(c,i+1,items.length));
+      await stamp(pdf,page,canvas,0,15,728,i?31:70,c=>header(c,i+1,items.length,subject));
       page.drawLine({start:{x:A4.width/2,y:A4.height-point(40)},end:{x:A4.width/2,y:A4.height-point(987)},thickness:.32,color:grayscale(.55)});
       for(const [j,x] of form.left.entries()){
         for(const item of columns[2*i+j]||[]){
           signal.throwIfAborted();
-          progress('국어 훈련지 조판 중',item.number,items.length);
-          await stamp(pdf,page,canvas,x,item.y,form.column,item.height,c=>drawPart(c,item,measure));
+          progress(subject+' 훈련지 조판 중',item.number,items.length);
+          await stamp(pdf,page,canvas,x,item.y,form.column,item.height,c=>drawPart(c,item,measure,font));
         }
       }
       await stamp(pdf,page,canvas,314,995,100,20,c=>centered(c,pageLabel(i+1,pages),0,10,100,10));

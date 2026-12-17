@@ -1,5 +1,6 @@
 import {esc,guard,modal} from './ui.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
+import {addPaperPrint} from './paper-print.js';
 import {logOutput} from './output-log.js';
 import {preparePracticeBatch,storePracticeBatch} from './practice-batch.js';
 import {groupedPractice,languages,nextPractice,untried} from './practice-learning.js';
@@ -152,6 +153,7 @@ function showBatch(batch,ids,refresh){
   find('[data-batch-print]').onclick=guard(actions.start);
   find('[data-batch-save]').hidden=!actions.shareable;
   find('[data-batch-save]').onclick=guard(actions.savePdf);
+  addPaperPrint(batch.file,find('[data-batch-print]'),find('[role=status]'),log,signal);
   for(const opener of panel.querySelectorAll('[data-batch-key],[data-batch-reading]'))opener.onclick=guard(async()=>{
     const [{state},{openMockReading}]=await Promise.all([import('./db.js'),import('./mock-reading.js')]);
     const {batchKey,batchReading}=opener.dataset;

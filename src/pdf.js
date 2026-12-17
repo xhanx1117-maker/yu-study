@@ -1,4 +1,4 @@
-import {passagePrefix} from './passage-range.js';
+import {joinPassageRanges,passagePrefix} from './passage-range.js';
 import {questionSampler} from './question-sketch.js';
 import {explanationMarkers} from './exam-catalog.js';
 import {examPixels,pageFrame,beforeLine,tightBand,columnNumbers,regionVersion,repeatedPageEdges} from './exam-regions.js';
@@ -116,7 +116,7 @@ export async function detect(pdf,count,{signal,progress=()=>{}}={}){
     signal?.throwIfAborted();
     const page=await pdf.getPage(n);
     try{
-      const lines=pageText(page.getViewport({scale:1}),await textContent(page));
+      const lines=joinPassageRanges(pageText(page.getViewport({scale:1}),await textContent(page)));
       const candidates=markerLines(lines,count);
       pages.push({lines,candidates});
     }finally{page.cleanup()}

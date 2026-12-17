@@ -1,7 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {pageFrame,tightBand,beforeLine,repeatedPageEdges} from '../src/exam-regions.js';
-import {regionRecord,regionStamp,applyRegionChanges} from '../src/region-records.js';
+import {regionRecord,regionStamp,applyRegionChanges,needsRepair} from '../src/region-records.js';
+import {joinPassageRanges,passagePrefix} from '../src/passage-range.js';
+
+test('a split range is one marker, not a question or part of the preceding answer',()=>{
+  const run=(str,x,base=.1)=>({str,x,right:x+.01,base,h:.01});
+  for(const pieces of [['[8','～','9]'],['[','문 8.','~','문 9.',']'],['(8–9)']]){
+    const input=pieces.map((s,i)=>run(s,.05+i*.012));
+    const stem=run('Read the passage.',input.at(-1).right+.01);
+    const joined=joinPassageRanges([...input,stem]);
+    assert.equal(joined.length,2);
+    assert.deepEqual(passagePrefix.exec(joined[0].str).slice(1),['8','9']);
+    assert.equal(joined[0].right,input.at(-1).right);
+    assert.equal(joined[1],stem);
+  }
+  for(const end of [run('9]',.55),run('9]',.074,.12)]){
+    const parts=[run('[8',.05),run('～',.062),end];
+    assert.deepEqual(joinPassageRanges(parts),parts);
+  }
+  const legacy={regions:[{page:1,x:.2,y:.5,w:.3,h:.1}],regionVersion:3};
+  assert.equal(needsRepair({...legacy,reviewed:false}),true);
+  assert.equal(needsRepair({...legacy,reviewed:true}),false);
+  assert.equal(needsRepair(legacy),false);
+});
 
 test('a page frame is excluded while a case box and last line below 96.5% survive',()=>{
   const width=400,height=600,ink=new Uint8Array(width*height);

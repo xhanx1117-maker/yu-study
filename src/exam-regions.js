@@ -1,6 +1,6 @@
 // Binary analysis runs on a bounded preview. Results are normalized source-page
 // coordinates; the preview's pixel dimensions never determine the printed size.
-export const regionVersion=3;
+export const regionVersion=4;
 
 // Numbered paragraphs inside an example (e.g. an official letter) are
 // indented. Keep the normal one-digit/two-digit offset at the column edge.

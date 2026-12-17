@@ -5,7 +5,7 @@ export const form={width:728,height:1031,left:[17,371],column:338,top:51,first:9
 const marks='①②③④',edge=21,right=336,begin=31,end=326;
 const text=(value,x,w,extra={})=>({value,x,w,...extra});
 
-export function questionRows({prompt,choices},number,measure){
+export function questionRows({prompt,choices,subject},number,measure){
   const rows=[];
   function add(parts,props={}){
     rows.push({parts,height:form.line,...props});
@@ -29,7 +29,32 @@ export function questionRows({prompt,choices},number,measure){
   const outline=/^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\./u;
   const hasOutline=body.some(s=>outline.test(s))&&stem.includes('개요');
   const focus=stem.match(/‘([^’]{1,16})’/u)?.[1];
-  for(const line of body){
+  const english=subject==='영어';
+  const speakers=english?body.map(s=>s.match(/^([^|]{1,20}?)\s*\|\s*(.+)$/u)):[];
+  const nameWidth=Math.max(0,...speakers.map(m=>m?measure(m[1])+9:0));
+  for(const [index,line] of body.entries()){
+    if(english){
+      // Keep the given sentence separate from the passage or shuffled paragraphs.
+      if(index===1&&/^주어진 (?:문장|글)/u.test(stem)){closeBox();add([],{height:4});startBox('')}
+      if(!box)startBox('');
+      const speaker=speakers[index];
+      if(speaker&&nameWidth<95){
+        paragraph(speaker[2],begin+nameWidth,end,text(speaker[1],begin,nameWidth-5),{box});continue;
+      }
+      const price=line.match(/^(.+?)\s{2,}(\$[\d.,]+|Free)$/iu);
+      if(price&&measure(price[1])<202&&measure(price[2])<72){
+        add([text(price[1],begin+5,205),text(price[2],begin+213,80,{align:'center'})],{box,table:true,height:21});continue;
+      }
+      if(index===0&&line.length<55&&/^[A-Z][A-Z\s•–-]+$/u.test(line)&&measure(line)<end-begin){
+        add([text(line,begin,end-begin,{align:'center'})],{box,height:23});continue;
+      }
+      const block=line.match(/^(\([A-Z]\))\s+(.+)$/u);
+      if(block){
+        const gap=measure(block[1])+5;
+        paragraph(block[2],begin+gap,end,text(block[1],begin,gap-3),{box});continue;
+      }
+      paragraph(line,begin,end,null,{box,focus});continue;
+    }
     const title=line.match(/^\[([^\]]{1,18})\]$/u);
     if(title){
       if(box)closeBox();

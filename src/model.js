@@ -9,6 +9,7 @@ import {checkLibraryCards} from './library-cards.js';
 import {checkCatalog} from './official-model.js';
 import {validateCollections} from './collection-archive.js';
 import {checkWorksheets} from './worksheet-model.js';
+import {checkTrainingRemovals} from './training-removal.js';
 import {checkNotes} from './study-exchange.js';
 import {validateOutputs} from './output-log.js';
 import {validateTags} from './topic-model.js';
@@ -76,6 +77,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
  const docs=new Map(s.documents.map(d=>[d.id,d])),qs=new Map(s.questions.map(q=>[q.id,q])),sessions=new Map(s.sessions.map(a=>[a.id,a.doc]));
  const doc=id=>docs.get(id),q=id=>qs.get(id);
  if(s.worksheets!==undefined)checkWorksheets(s.worksheets,docs);
+ if(s.removedTraining!==undefined)checkTrainingRemovals(s.removedTraining);
  validateCollections(s);
  for(const d of s.documents)if(d.practicePaper!==undefined){
    const p=validatePractice(d.practicePaper);

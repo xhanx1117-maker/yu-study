@@ -136,8 +136,111 @@ try{
     document.body.dispatchEvent(new KeyboardEvent('keydown',{code:'Space',key:' ',bubbles:true,isComposing:true}));
   });
   await state('stopped');assert.equal(await clock(),last);
+  const rows=el('#watch-history li'),clear=el('#watch-clear'),undo=el('.watch-note button');
+  const history=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('yu-study:stopwatch-history'))||[]);
+  const swipe=async (i,distance,dy=0)=>{
+    const {x,y,width,height}=await rows.nth(i).boundingBox();
+    const from=x+width-18,mid=y+height/2;
+    await page.mouse.move(from,mid);
+    await page.mouse.down();
+    await page.mouse.move(from-distance,mid+dy,{steps:8});
+    await page.mouse.up();
+  };
+  await expand.click();
+  assert.equal(await rows.count(),6,'Each completed measurement is recorded once, including stops at Home');
+  assert.equal((await history())[0].n,6);
+  assert.equal(await rows.first().locator('.watch-entry>span+span').textContent(),await time.textContent());
+  await space(true);await state('idle');assert.equal(await rows.count(),6);
+  await el('#watch-history-toggle').click();assert.ok(await el('#watch-history').isHidden());
+  await space(true);await space(true);await state('stopped');
+  await el('#watch-history-toggle').click();assert.equal(await rows.count(),7);
+  await space(true);
+  // Use a fixed clock for exact durations, including equal consecutive times.
+  await page.evaluate(()=>{
+    let now=0;
+    Object.defineProperty(performance,'now',{configurable:true,value:()=>now});
+    const press=()=>document.querySelector('#watch-face').dispatchEvent(new KeyboardEvent('keydown',{code:'Space',bubbles:true,cancelable:true}));
+    for(const ms of [37880,132300,78060,58910,49980,151040,101820,62350,49900,27710,97040,77170,
+      45670,79120,134770,92010,98320,36700,44600,52330,127100,99340,99340,47600,88940]){
+      press();now+=ms;press();if(ms!==88940)press();
+    }
+    delete performance.now;
+  });
+  await state('stopped');
+  const saved=await history();
+  assert.equal(saved.length,30);assert.equal(await rows.count(),30);
+  assert.deepEqual(saved[0],{n:32,ms:88940});assert.equal(saved.at(-1).n,3);
+  assert.equal(await rows.first().locator('.watch-entry>span+span').textContent(),'01:28.94');
+  for(const [w,h,scheme] of [[1280,850,'light'],[1194,834,'dark'],[834,1194,'light'],[390,780,'light'],[320,568,'dark'],[740,360,'light']]){
+    await page.emulateMedia({colorScheme:scheme});await widthCheck(w,h);
+    const fits=await page.evaluate(()=>{
+      const q=s=>document.querySelector(s);
+      const rail=q('#watch-history').getBoundingClientRect(),clock=q('[data-stopwatch-time]').getBoundingClientRect();
+      return (clock.left>=rail.right-1||clock.bottom<=rail.top)&&clock.right<=innerWidth+1&&
+        q('#watch-history').scrollWidth<=q('#watch-history').clientWidth+1&&q('#watch-history ol').clientHeight>=44;
+    });
+    assert.ok(fits,'Timer and list must fit '+w+'x'+h);
+    await snapshot('records-'+w+'-'+scheme);
+  }
+  await widthCheck(1194,834);
+  await page.reload();await home();await expand.click();
+  await state('idle');assert.deepEqual(await history(),saved);
+  await swipe(2,17,110);assert.equal(await rows.count(),30,'Vertical scroll must not delete');
+  assert.equal(await el('.watch-delete:visible').count(),0);
+  await rows.nth(1).locator('.watch-entry').tap();await page.keyboard.press('Escape');
+  assert.equal(await el('.watch-delete:visible').count(),0);assert.equal(await expand.getAttribute('aria-pressed'),'true');
+  await swipe(2,65);
+  await rows.nth(2).locator('.watch-delete').click();
+  assert.deepEqual((await history()).slice(0,3).map(r=>r.n),[32,31,29]);
+  await undo.click();assert.deepEqual(await history(),saved);
+  await space(true);await state('running');
+  await swipe(3,165);
+  assert.equal(await rows.count(),29);assert.ok(!(await history()).some(r=>r.n===29));
+  await state('running');await undo.click();assert.equal(await rows.count(),30);
+  await rows.nth(1).locator('.watch-entry').tap();await rows.nth(1).locator('.watch-delete').tap();
+  assert.equal(await rows.count(),29);await undo.tap();
+  await rows.nth(1).locator('.watch-entry').focus();await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');await page.keyboard.press('Enter');
+  assert.equal(await rows.count(),29);await undo.click();
+  if(engine===chromium){
+    const devtools=await context.newCDPSession(page);
+    const {x,y,width,height}=await rows.nth(1).boundingBox();
+    const touch=(type,dx=0,dy=0)=>devtools.send('Input.dispatchTouchEvent',{type,
+      touchPoints:['touchEnd','touchCancel'].includes(type)?[]:[{x:x+width-16-dx,y:y+height/2+dy}]});
+    await touch('touchStart');for(const d of [10,25,50,80,120,160])await touch('touchMove',d);
+    await touch('touchCancel');assert.equal(await rows.count(),30);
+    assert.equal(await el('.watch-delete:visible').count(),0);
+    await touch('touchStart',0);for(const d of [10,25,50,80,120,160])await touch('touchMove',d);
+    await touch('touchEnd',160);
+    assert.equal(await rows.count(),29);await undo.click();
+    await touch('touchStart',30,240);
+    for(const d of [230,200,150,80,20,0])await touch('touchMove',30,d);
+    await touch('touchEnd');await devtools.detach();
+    await page.waitForFunction(()=>document.querySelector('#watch-history ol').scrollTop>0);
+    assert.deepEqual(await history(),saved);assert.equal(await el('.watch-delete:visible').count(),0);
+  }
+  page.once('dialog',d=>d.dismiss());await clear.click();
+  assert.equal(await rows.count(),30);await state('running');
+  page.once('dialog',d=>d.accept());await clear.click();
+  assert.equal(await rows.count(),0);assert.deepEqual(await history(),[]);
+  await undo.click();assert.deepEqual(await history(),saved);
+  page.once('dialog',d=>d.accept());await clear.click();
+  await state('running');await space(true);await state('stopped');
+  assert.equal(await rows.count(),1);assert.ok(await undo.isHidden());
+  await space(true);await state('idle');assert.equal(await rows.count(),1);
+  await page.evaluate(()=>localStorage.setItem('yu-study:stopwatch-history','{invalid'));
+  await page.reload();await home();await expand.click();assert.equal(await rows.count(),0);
+  await page.evaluate(()=>{
+    const set=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key==='yu-study:stopwatch-history')throw new Error('no space');
+      return set.call(this,key,value);
+    };
+  });
+  await space(true);await space(true);await state('stopped');assert.equal(await rows.count(),1);
+  await space(true);await state('idle');
   assert.deepEqual(errors,[]);
-  console.log('PASS',engine.name(),'home stopwatch, repeat, focus, navigation, keyboard scope, wake lock and mobile widths');
+  console.log('PASS',engine.name(),'stopwatch, repeat, focus, navigation, keyboard scope, wake lock, responsive history, cap, swipe, undo, clear, storage');
 }catch(error){
   if(page&&!page.isClosed())await snapshot('failed').catch(()=>{});
   throw error;

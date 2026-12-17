@@ -17,6 +17,7 @@ import {download} from './backup.js';
 import {materialIndex,materialKind} from './materials.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {bookletLabel} from './exam-identity.js';
+import {printOriginal} from './original-print.js';
 
 const profileCache=new Map();
 async function loadProfiles(p,key){
@@ -123,7 +124,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     await mountNext(box,updated,source,open,updated,snapshot(),remember,undefined,onGrade);
   }
   function record(item,action,sheetId){
-    return logRecommendation(item,action,sheetId).then(async()=>{
+    return Promise.resolve(logRecommendation(item,action,sheetId)).then(async()=>{
       if(!box.isConnected)return;
       const fresh=await feedbackRecords(source.subject);
       records.splice(0,records.length,...fresh);
@@ -267,13 +268,31 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         }finally{busy=false;box.inert=false}
         return;
       }
-      const item=ranked[Number(b.dataset.open??b.dataset.pdf)];
+      const item=ranked[Number(b.dataset.open??b.dataset.pdf??b.dataset.printPaper)];
       if(!item)return;
       if(b.hasAttribute('data-open')){
         const id=item.d.bankOnly?await registerBankPaper(index.paperFor(item.d)):item.d.id;
         if(!b.isConnected)return;
         await record(item,'open');
         if(b.isConnected)return open(id);
+        return;
+      }
+      if(b.hasAttribute('data-print-paper')){
+        busy=true;b.disabled=true;
+        try{
+          const doc=item.d,paper=index.paperFor(doc);
+          const blob=await get('files',doc.hash);
+          if(!b.isConnected)return;
+          if(!blob)throw Error('원본 PDF를 찾을 수 없습니다.');
+          await printOriginal(doc,blob,undefined,undefined,doc.session,{
+            title:paperDisplayTitle(doc,paper),
+            onOutput:method=>record(item,method==='pdf-export'?'save':'print'),
+            resolve:doc.bankOnly?async()=>{
+              const id=await registerBankPaper(paper);
+              return (await state()).documents.find(d=>d.id===id);
+            }:undefined
+          });
+        }finally{busy=false;b.disabled=false}
         return;
       }
       const blob=await get('files',item.d.hash);if(!blob)throw Error('원본 PDF를 찾을 수 없습니다.');

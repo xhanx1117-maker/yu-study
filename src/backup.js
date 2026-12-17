@@ -11,6 +11,7 @@ import {openZip,makeZip} from './archive-zip.js';
 import {archiveHashes,checkQuestions,mergeCatalog} from './official-model.js';
 import {mergeCollections} from './collection-archive.js';
 import {mergeWorksheets,worksheetDoubts} from './worksheet-model.js';
+import {reconcileTrainingRemovals} from './training-removal.js';
 import {mergeOutputs} from './output-log.js';
 import {mergeTags} from './topic-model.js';
 import {projectId,currentProfile} from './project-context.js';
@@ -281,6 +282,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         if(JSON.stringify(current)!==before.archive)throw Error('복원 중 다른 창에서 자료가 바뀌었습니다. 다시 시도해 주세요.');
         const remap=new Map(incoming.documents.map(d=>[d.id,d.id]));
         const next=merge?mergeRecords(current,incoming,choices,remap,proofs):reconcilePurged(incoming,current.purgedAttempts);
+        if(merge)for(const h of reconcileTrainingRemovals(next,incoming))files.delete(h);
         if(!merge){
           clearRecommendationHistory(meta);
           meta.delete('drive:sync-state');

@@ -1,10 +1,11 @@
 import {$,guard} from './ui.js';
 import {lifetime} from './practice-dialog.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
+import {addPaperPrint} from './paper-print.js';
 import {logOutput} from './output-log.js';
 
-export function isKoreanDrill(training,targets){
-  return training==='국어'&&targets.length>0&&targets.every(({doc,question})=>
+export function isDrillPack(training,targets){
+  return ['국어','영어'].includes(training)&&targets.length>0&&targets.every(({doc,question})=>
     doc?.subject===training&&doc.generatedItem?.drill&&doc.generatedItem.prompt?.trim()&&
     doc.generatedItem.choices?.length===4&&question.number===1);
 }
@@ -12,9 +13,9 @@ export function isKoreanDrill(training,targets){
 // Rebuild only the export, from the recorded order and the question snapshots.
 // The stored PDF, worksheet ID, attempts and any edits in progress stay intact.
 export function offerKoreanDrillCopy(panel,sheet,docs){
-  if(sheet.training!=='국어')return;
+  if(!['국어','영어'].includes(sheet.training))return;
   const targets=sheet.refs.map(question=>({doc:docs.get(question.doc),question}));
-  if(!isKoreanDrill(sheet.training,targets))return;
+  if(!isDrillPack(sheet.training,targets))return;
   const signal=lifetime(panel),row=$('.sheet-files',panel),button=document.createElement('button');
   button.id='sheet-korean-drill';button.textContent='동형 서식 PDF';
   $('#sheet-pdf',panel).after(button);
@@ -50,6 +51,7 @@ export function offerKoreanDrillCopy(panel,sheet,docs){
       const print=bindPdfPrint(file,share,status,log,{preview,signal});
       share.hidden=!print.shareable;save.classList.toggle('primary',!print.shareable);
       share.onclick=guard(print.start);save.onclick=guard(print.savePdf);
+      addPaperPrint(file,share,status,log,signal);
       actions.hidden=false;
     }catch(error){
       if(!signal.aborted)status.textContent=error.message||'동형 서식 PDF를 만들지 못했어요. 문제지 PDF에서 보관본을 열 수 있어요.';

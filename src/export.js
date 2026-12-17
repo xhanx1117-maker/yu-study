@@ -138,8 +138,12 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
       for(const item of sheet.placements){
         signal.throwIfAborted();
         if(item.kind==='label'){
-          if(options.serial&&item.role==='source'&&/^문항 \d+(?: · |$)/u.test(item.text)){
-            captions.push({paper,item});continue;
+          // Blind drills use a subject label instead of a source caption.
+          // If the original number cannot be replaced safely, flag it too.
+          const serial=item.role==='source'?/^문항 (\d+)(?: · |$)/u.exec(item.text):
+            item.role==='exam'&&/ · 문항 (\d+)$/u.exec(item.text);
+          if(options.serial&&serial){
+            captions.push({paper,item,number:Number(serial[1])});continue;
           }
           await labelImage(output,paper,item.text,item.x,item.y,item.size,item.width,plan.height,item.role==='section'||item.role==='exam',labelCanvas);continue;
         }
@@ -220,12 +224,13 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
       }
     }
     const separateNumbers=[];
-    for(const {paper,item} of captions){
+    for(const {paper,item,number} of captions){
       signal.throwIfAborted();
-      const inline=replaced.has(item.item);
-      const text=inline?item.text.replace(/^문항 \d+(?: · |$)/u,''):item.text;
-      if(!inline&&options.mode!=='original')separateNumbers.push(Number(item.text.match(/\d+/)[0]));
-      if(text)await labelImage(output,paper,text,item.x,item.y,item.size,item.width,plan.height,!inline,labelCanvas);
+      const inline=replaced.has(item.item),drill=item.role==='exam';
+      const text=drill?(inline?item.text:item.text.replace(' · 문항 ',' · 채점 번호 ')):
+        inline?item.text.replace(/^문항 \d+(?: · |$)/u,''):item.text;
+      if(!inline&&options.mode!=='original')separateNumbers.push(number);
+      if(text)await labelImage(output,paper,text,item.x,item.y,item.size,item.width,plan.height,drill||!inline,labelCanvas);
     }
     signal.throwIfAborted();progress('파일 마무리',1,1);
     await compactResources(output,lib,signal);

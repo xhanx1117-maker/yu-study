@@ -302,14 +302,34 @@ try{
   await page.goto(url+'proof.html');await page.goto(url,{waitUntil:'domcontentloaded'});
   await openHistory();await tab('training');await el('[data-train-subject]').selectOption({label:'영어'});
   await click('.training-files>summary');page.once('dialog',d=>d.accept());
-  await choose(Buffer.from(JSON.stringify({format:'yu-study-drill',version:1,title:'영어 한 문항',subject:'영어',questions:[
+  const english=process.env.YU_ENGLISH_PROOF?await readFile(process.env.YU_ENGLISH_PROOF):
+    Buffer.from(JSON.stringify({format:'yu-study-drill',version:1,title:'영어 한 문항',subject:'영어',questions:[
     {b5:['G01'],body:'다음 빈칸에 들어갈 말은?\nThe new desk ____ blue.',choices:['is','are','were','be'],answer:1,
       solution:'주어가 단수입니다.',optionReasons:['단수 현재','복수 현재','복수 과거','동사 원형']}
-  ]})));
-  await el('[data-whole-pack]').filter({hasText:'영어 한 문항'}).click();await el('#make-proof').waitFor();
-  assert.equal(await el('#print-korean-drill').count(),0);assert.ok(await el('#print-layout').isVisible());
+  ]}));
+  await choose(english);
+  const pack=JSON.parse(english);
+  await el('[data-whole-pack]').filter({hasText:pack.title}).click();await el('#make-proof').waitFor();
+  assert.ok(await el('#print-korean-drill').isChecked());assert.ok(await el('#print-layout').isHidden());
+  await el('#print-korean-drill').uncheck();assert.ok(await el('#print-layout').isVisible());
+  await el('#print-korean-drill').check();
   await click('#make-proof');await el('#proof-canvas canvas').waitFor();
-  console.log('PASS imported English drill keeps standard print layout');
+  const enPDF=await download('#pdfsave');
+  if(prefix)await (await import('node:fs/promises')).writeFile(prefix+'english.pdf',enPDF);
+  await click('#proof-keep[data-grade-sheet]');await el('#sheet-confirm').waitFor();
+  const enState=await current(),saved=enState.worksheets.find(s=>s.training==='영어'&&s.refs.length===pack.questions.length&&
+    s.refs.every(r=>enState.documents.find(d=>d.id===r.doc)?.generatedItem?.drill));
+  assert.ok(saved);
+  for(const [i,r] of saved.refs.entries()){
+    const item=enState.documents.find(d=>d.id===r.doc).generatedItem,q=pack.questions[i];
+    assert.equal(item.prompt,q.body);assert.deepEqual(item.choices,q.choices);
+    assert.equal(Number(item.answer),Number(q.answer));assert.deepEqual(item.optionReasons,q.optionReasons);
+  }
+  await click('#sheet-korean-drill');await el('#sheet-drill-preview').waitFor();
+  const reprint=await download('#sheet-drill-save');
+  assert.equal((await PDFDocument.load(reprint)).getPageCount(),(await PDFDocument.load(enPDF)).getPageCount());
+  assert.deepEqual((await current()).worksheets,enState.worksheets);
+  console.log('PASS English drill in mock layout, original sequence, key, option reasons and reprint');
   assert.deepEqual(errors,[]);
   console.log('PASS',wk?'WebKit':'Chromium','graded history, final review 3 papers, log / coach agreement, notebook, review status');
 }catch(e){

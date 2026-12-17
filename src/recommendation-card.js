@@ -92,7 +92,8 @@ export function recommendationCard(item,i,challenge,fallback,plan,title,meta,can
     (caution?'<p class="law-reminder">'+esc(caution)+'</p>':'')+
     (item.coachTitle?'<p class="practice-meta">저장한 학습 계획 · '+esc(item.coachTitle)+'</p>':'')+
     '<div class="row practice-actions"><button data-open="'+i+'">시험지 열기</button>'+
-    '<button class="'+(item.selective&&quick?'':'primary')+'" data-pdf="'+i+'">원본 PDF 저장</button>'+
+    '<button class="'+(item.selective&&quick?'':'primary')+'" data-print-paper="'+i+'" title="시험지 전체 인쇄">인쇄</button>'+
+    '<button data-pdf="'+i+'">원본 PDF 저장</button>'+
     (quick?'<button class="'+(item.selective?'primary':'')+'" data-pick-print="'+i+'">추천 '+numbered(item.quick.length)+'만 출력</button>':'')+
     '</div><div class="next-progress" role="status"></div>'+basis(item,challenge)+
     '<details><summary>추천 조정</summary><div class="row"><button data-solved="'+i+'">이 시험은 이미 풀었어요</button><button data-skip="'+i+'">이번 추천에서 제외</button></div></details></article>';

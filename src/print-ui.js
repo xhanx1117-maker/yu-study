@@ -5,6 +5,7 @@ import {materialKind} from './materials.js';
 import {change} from './db.js';
 import {logOutput} from './output-log.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
+import {addPaperPrint} from './paper-print.js';
 import {$,esc,on,modal,notice,markModalSaved,mayLeaveModal} from './ui.js';
 import {orders,sortRows} from './notebook-model.js';
 import {printSettings,layouts} from './workbook-layout.js';
@@ -15,7 +16,7 @@ import {cropProblem,regionRecord,usableRegion} from './region-records.js';
 import {wrongPeriods as periodChoices,wrongDateRange,datedNotebookRows,workbookRowKey} from './workbook-selection.js';
 import {studyDay} from './study-events.js';
 import {lifetime} from './practice-dialog.js';
-import {isKoreanDrill} from './korean-drill-ui.js';
+import {isDrillPack} from './korean-drill-ui.js';
 
 const toggles={divider:'중앙 구분선',balance:'마지막 쪽 두 단 높이 맞추기',source:'원본 시험 출처',number:'출처에 원문 번호 표시',serial:'출력 순서로 번호 매기기',theme:'교재 테마',bookPage:'교재 페이지',
   sections:'테마별로 묶고 제목 표시',count:'누적 오답 횟수',memo:'개인 메모',answers:'연결된 정답·해설을 부록에 포함'};
@@ -32,7 +33,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   // selection. Only a grading flow can refresh the view after marking it.
   const directGrading=Boolean(daily||numbering||(keepOnOutput&&onGraded));
   const batchSize=daily?.batchSize>0&&daily.batchSize<rows.length?daily.batchSize:0;
-  const drillFormat=!batchSize&&isKoreanDrill(daily?.training,rows);
+  const drillFormat=!batchSize&&isDrillPack(daily?.training,rows);
   if(numbering)checkSessionOrder(numbering,rows.map(row=>row.doc.subject));
   const originals=originalPapers(rows,numbering),allOriginal=originals.length>0&&originals.length*25===rows.length;
   const fixed=blindMock||Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
@@ -259,6 +260,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       $('#pdfsave',section).classList.toggle('primary',!actions.shareable);
       on('pdfshare',actions.start);
       on('pdfsave',actions.savePdf);
+      addPaperPrint(file,share,$('#pdf-print-status',section),saveSettings?log:undefined,signal);
       if(keepOnOutput)preview.addEventListener('click',()=>keepForGrading().catch(error=>notice(error.message,'error')));
       if(saveSettings){
         $('.proof-store',section).innerHTML='<button id="proof-keep">재출력·채점용으로 보관</button>';

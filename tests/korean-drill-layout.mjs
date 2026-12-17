@@ -6,6 +6,27 @@ const measure=v=>[...v].length*10;
 const choices=['가','나','다','라'];
 const values=rows=>rows.flatMap(r=>r.parts.map(t=>t.value));
 
+test('English layouts keep dialogue, blanks, instructions and price tables in reading order',()=>{
+  const en=prompt=>({subject:'영어',prompt,choices,solution:'private'});
+  const width=v=>v.length*6;
+  const talk=questionRows(en('대화를 완성하시오.\nA  |  Can I borrow your pen?\nBo  |  _____'),3,width);
+  assert.deepEqual(values(talk).slice(0,6),['3.','대화를 완성하시오.','A','Can I borrow your pen?','Bo','_____']);
+  assert.ok(!JSON.stringify(talk).includes('private'));
+  const order=questionRows(en('주어진 글 다음은?\nBegin here.\n(A) Second.\n(B) Third.'),4,width);
+  assert.deepEqual(order.filter(r=>r.opening).map(r=>r.box),[1,2]);
+  assert.equal(order.filter(r=>r.closing).length,2);
+  assert.deepEqual(values(order.filter(r=>r.box===2)),['(A)','Second.','(B)','Third.']);
+  const prices=questionRows(en('요금은?\nADMISSION\nStudent   $4\nChild   Free'),15,width);
+  assert.deepEqual(values(prices.filter(r=>r.table)),['Student','$4','Child','Free']);
+  const items=Array.from({length:15},(_,i)=>en('일치하는 것은?\nText '+i+' '+('Study carefully. ').repeat(24)));
+  const parts=planKoreanDrill(items,width).flat();
+  assert.deepEqual(parts.map(p=>p.number),items.map((_,i)=>i+1));
+  for(const [i,p] of parts.entries()){
+    assert.ok(p.y+p.height<=form.bottom+.01);
+    assert.equal(values(p.rows.filter(r=>r.box)).join(' '),items[i].prompt.split('\n')[1].trim());
+  }
+});
+
 test('Korean form keeps the number on the stem, frames the outline and excludes scoring fields',()=>{
   const item={prompt:'개요를 완성한 것은?\nⅠ. 제목\n1. (가)\n[조건]\n○ 가나다',
     choices:choices.map(v=>'(가) '+v+'  (나) 하나'),answer:3,optionReasons:['secret'],solution:'secret'};

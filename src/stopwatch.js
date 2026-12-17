@@ -1,4 +1,5 @@
 import {icon} from './interface.js';
+import {mountStopwatchHistory} from './stopwatch-history.js';
 
 const pad=n=>String(n).padStart(2,'0');
 export function stopwatchText(ms){
@@ -44,6 +45,7 @@ export function mountStopwatch(overview){
   focus.id='stopwatch-focus';
   focus.setAttribute('aria-label','스톱워치 확대');
   const events=new AbortController(),options={signal:events.signal};
+  const history=mountStopwatchHistory(panel,face,stopwatchText,options);
   const modal=document.querySelector('#modal');
   let timer,lock,requesting=false,visible=true,paused=modal?.open;
 
@@ -100,8 +102,10 @@ export function mountStopwatch(overview){
       card.style.minHeight=card.offsetHeight+'px';
       card.append(focus);
       focus.append(panel);
+      history.open();
       focus.showModal();
     }else{
+      history.close();
       focus.close();
       focus.replaceWith(panel);
       card.style.minHeight='';
@@ -127,7 +131,9 @@ export function mountStopwatch(overview){
     if(target?.isContentEditable||target?.closest?.(interactive))return;
     e.preventDefault();
     if(e.repeat)return;
-    watch.press(performance.now());
+    const now=performance.now();
+    watch.press(now);
+    if(watch.state==='stopped')history.record(watch.read(now));
     render();
   },options);
 
