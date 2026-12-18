@@ -93,6 +93,8 @@ function returnFromReading(d){
   back.click();return true;
 }
 export function canDismissForBack(){
+  const paper=[...document.querySelectorAll('.paper-layer[open]')].at(-1);
+  if(paper){paper.close();return false}
   const d=$('#modal');if(!d.open)return true;
   if(returnFromReading(d))return false;
   return !dialogPolicy?.critical&&dialogPolicy?.section.getAttribute('aria-busy')!=='true'&&!d.querySelector('form button').disabled&&mayLeaveModal();
@@ -136,7 +138,7 @@ export function pick(accept,multiple=false){
     input.multiple=multiple;
     input.className='visually-hidden';
     // Safari must retain the input for the entire native file chooser interaction.
-    (document.querySelector('dialog[open]')||document.body).append(input);
+    ([...document.querySelectorAll('dialog[open]')].at(-1)||document.body).append(input);
     function finish(files){
       input.remove();
       resolve(files);

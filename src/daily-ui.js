@@ -22,14 +22,17 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
     const due=plan.due.filter(r=>!plan.held.has(r.id));
     const count=Math.min(10,due.length);
     const size=pending?.refs.length;
+    // Use the printable set here when "다음 시험지 추천" is already in Home actions.
+    const printFirst=!pending&&!resume&&!recent&&!count&&!plan.due.length&&docs.length&&plan.all.length;
     const title=pending?'복습지 채점하기':resume?'채점 이어서 하기':count?'오늘의 복습 '+count+'문항':
-      recent?'이어서 보기':docs.length?'다음 시험지 고르기':'시험지 가져오기';
+      printFirst?(plan.flags.length?'△ 헷갈린 정답 다시 풀기':'복습지 만들기'):recent?'이어서 보기':docs.length?'다음 시험지 고르기':'시험지 가져오기';
     const review=count&&!pending&&!resume?shortSet(due):[];
     const hint=pending?size+'문항 · '+pending.title:resume?(draft?'저장 전 · ':'')+paperDisplayTitle(paper):
+      printFirst?(plan.flags.length?plan.flags.length+'문항 중 골라 인쇄':'오답과 △ 정답에서 골라 인쇄'):
       recent?paperDisplayTitle(recent.doc):
       docs.length?'내 기록에 맞춰 추천받기':'PDF 또는 ZIP 파일 선택';
-    const extra=(pending||resume||!count)&&plan.all.length;
-    const symbol=pending||resume?'review':count?'print':recent?'book':docs.length?'layers':'plus';
+    const extra=!printFirst&&(pending||resume||!count)&&plan.all.length;
+    const symbol=pending||resume?'review':count||printFirst?'print':recent?'book':docs.length?'layers':'plus';
     const content=dailyIcon(symbol,review)+'<span class="daily-label"><strong>'+esc(title)+'</strong><small>'+
       (review.length?reviewLegend(review):esc(hint))+'</small></span>'+icon('arrow',20);
     if(!docs.length&&!pending){
@@ -37,15 +40,17 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
       if(!host.querySelector('#import'))host.innerHTML=pdfPicker(content);
       return;
     }
-    host.innerHTML='<button id="'+(count&&!pending&&!resume?'daily-open':'daily-primary')+'" class="daily-main">'+
+    host.innerHTML='<button id="'+(printFirst||count&&!pending&&!resume?'daily-open':'daily-primary')+'" class="daily-main">'+
       content+'</button>'+
       (extra?'<button class="daily-extra" id="daily-open">'+(count?'오늘의 복습 '+count+'문항':plan.flags.length?'△ '+plan.flags.length+'문항 다시 보기':'복습지 만들기')+'</button>':'');
     if(plan.intake.length||due.length>count){
       const summary=document.createElement('button');
       summary.className='daily-extra';summary.id='review-today';
-      summary.textContent=[plan.intake.length?'오늘 정리 '+plan.intake.length+'문항':'',due.length>count?'복습 대상 총 '+due.length+'문항':''].filter(Boolean).join(' · ');
+      summary.textContent=[plan.intake.length?'오늘 오답 정리':'',due.length>count?'복습 대상 총 '+due.length+'문항':''].filter(Boolean).join(' · ');
       summary.onclick=guard(()=>go('오늘의 복습'));host.append(summary);
     }
+    if(host.querySelectorAll('.daily-extra').length>1)host.classList.add('daily-pair');
+    else host.classList.remove('daily-pair');
     const button=$('#daily-primary',host);
     if(button)button.onclick=guard(async()=>{
       if(pending){

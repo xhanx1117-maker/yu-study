@@ -17,7 +17,7 @@ export function navigation(capture,restore,allowDismiss){
   }
   function back(){
     if(!at||popping)return false;
-    if(dialog.open&&!allowDismiss())return false;
+    if((dialog.open||document.querySelector('.paper-layer[open]'))&&!allowDismiss())return false;
     // The pop handler performs dismissal once, including the unsaved-work check.
     popping=true;history.back();return true;
   }
@@ -60,7 +60,7 @@ export function navigation(capture,restore,allowDismiss){
       return;
     }
     closingFrom=null;
-    if(!approved&&dialog.open&&!allowDismiss()){
+    if(!approved&&(dialog.open||document.querySelector('.paper-layer[open]'))&&!allowDismiss()){
       rebound=true;history.go(at-dest);return;
     }
     remember();const target=saved.get(dest),before=saved.get(at);

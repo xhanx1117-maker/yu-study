@@ -1,3 +1,5 @@
+import {bindReadingKeys} from './reading-keys.js';
+
 export function bindReadingPosition(panel,select,onChange){
   const scroller=panel.closest('.modal-panel'),dialog=panel.closest('dialog');
   const nav=select.closest('.resource-navigation'),sections=Array.from(panel.querySelectorAll('[data-reading-number]'));
@@ -61,5 +63,6 @@ export function bindReadingPosition(panel,select,onChange){
     settling=requestAnimationFrame(()=>{align();settling=requestAnimationFrame(()=>{align();release()})});
   }
   select.onchange=()=>goTo(Number(select.value));
+  bindReadingKeys(panel,control.signal,by=>goTo(Number(select.value)+by));
   return goTo;
 }

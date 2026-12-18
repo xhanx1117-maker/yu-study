@@ -171,7 +171,7 @@
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .diagnosis-title,.panel-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
   .diagnosis-title h1,.panel-heading h2,.analysis-section h2,.deep-panel h3{margin:0}
-  .diagnosis-title p,.quiet,.denominator,.coverage-row small,.deep-panel small,.rank-card small,.trend-chart small,.subject-rates small{color:var(--muted);font-size:13px}
+  .diagnosis-title p,.quiet,.denominator,.coverage-row small,.deep-panel small,.rank-card small,.subject-rates small{color:var(--muted);font-size:13px}
   .diagnosis-title p{margin:5px 0 0}.section-symbol{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--edge);border-radius:13px;background:var(--surface)}
   .period-strip{display:flex;align-items:center;gap:3px;flex-wrap:wrap;margin:12px 0 4px}
   .period-strip button,.period-other select{margin:0;background:transparent;border:0;color:var(--muted);font-size:13px;min-height:44px;padding:6px 13px;border-radius:22px}
@@ -184,13 +184,13 @@
   .diag-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0 3px;gap:6px}
   .diag-metrics>div{border:1px solid var(--hairline);border-radius:16px;padding:13px 15px;min-width:0}
   .diagnosis .diag-metrics>div{background:var(--surface);box-shadow:var(--shadow)}
-  .diagnosis .diag-metrics>div:last-child dd{color:var(--chart-green)}
+  .diagnosis .diag-metrics>div:first-child dd{color:var(--ink)}
   .diag-metrics dt{font-size:12px;color:var(--muted)}.diag-metrics dd{margin:2px 0 0;font-size:clamp(1.125rem,2vw,1.35rem);font-weight:var(--weight-heading);line-height:1.25}
   .denominator{margin:6px 0 12px;font-size:12px}.rank-card,.analysis-section,.deep-panel{padding:var(--space-panel);border-radius:var(--radius-panel);background:var(--surface);border:1px solid var(--edge);margin:10px 0}
   .panel-heading label,.rank-card .quiet{margin:0}.panel-heading label select{max-width:100%}
   .rank-card h2{margin:4px 0}.rank-card .quiet{margin-bottom:6px}.rank-line{display:block;width:100%;border:0;border-radius:7px;background:transparent;padding:5px 0;text-align:left}
   .rank-line>span{display:flex;align-items:center;justify-content:space-between;gap:9px}.rank-line b{font-size:14px}.rank-line small{color:var(--accent);white-space:nowrap}
-  .rank-line>i{display:block;margin-top:5px;height:6px;background:var(--soft);border-radius:8px;overflow:hidden}.rank-line em,.trend-chart i{display:block;border-radius:8px;background:var(--chart-violet);height:100%}
+  .rank-line>i{display:block;margin-top:5px;height:6px;background:var(--soft);border-radius:8px;overflow:hidden}.rank-line em{display:block;border-radius:8px;background:var(--chart-violet);height:100%}
   .deep-panel{background:var(--surface);border-color:var(--edge);padding:0 var(--space-panel)}.deep-panel>summary{display:flex;align-items:center;gap:10px;color:var(--accent);padding:9px 0}
   .deep-panel summary span{display:grid}.deep-panel summary small{font-size:12px}
   #diag-detail article{padding:12px 0 8px;border-top:1px solid var(--edge)}#diag-detail p,.analysis-section p{font-size:14px;margin:7px 0}.evidence-rows{display:grid;gap:4px}
@@ -198,8 +198,6 @@
   .action-rail{margin-top:10px}.action-rail button{font-size:13px}.analysis-section>summary h2{display:inline;font-size:17px}
   .coverage-row{border-top:1px solid var(--edge);margin-top:6px}.coverage-row summary{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 1px}
   .coverage-row summary span{display:grid}.coverage-row b{font-size:14px}.coverage-row small{font-size:11px}.coverage-row em{font-size:12px;white-space:nowrap;color:var(--accent);font-style:normal}
-  .trend-chart{display:flex;justify-content:space-around;gap:4px;margin:10px 0}.trend-chart>div{display:grid;justify-items:center;min-width:0;flex:1;font-size:13px}
-  .trend-chart span{display:flex;align-items:end;height:35px;width:min(24px,70%);border-bottom:1px solid var(--edge)}.trend-chart i{width:100%;background:var(--chart-orange);border-radius:4px 4px 0 0}.trend-chart small{font-size:10px}
   .subject-rates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--edge);padding-top:9px}.subject-rates>div{display:grid;text-align:center;font-size:12px}.subject-rates b{font-size:16px}
   .mock-styles{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0 16px}.mock-styles button{font-size:13px;border-radius:24px}
   .mock-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.mock-head h1{margin:0}.mock-head+.sub{margin:6px 0 14px}

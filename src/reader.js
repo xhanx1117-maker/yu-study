@@ -1,6 +1,7 @@
 import {quickMarks} from './quick-marks.js';
 import {paperEdits} from './mark-details.js';
-import {guideLookup} from './b5-types.js';
+import {topicResolver} from './guide-catalog.js';
+import {addReviewList} from './guide-ui.js';
 import {markFeedback} from './motion.js';
 import {icon} from './interface.js';
 import {canDiscoverCount,expandedScanCount} from './scan-count.js';
@@ -16,7 +17,7 @@ import {companionButtons,chooseVariant} from './material-ui.js';
 import {readPosition,writePosition,viewed} from './reader-memory.js';
 import {paperDrafts,mergeDraft} from './grade-drafts.js';
 import {studyStates,studyState,studyStats,setStudy} from './exam-catalog.js';
-import {stats} from './model.js';
+import {stats,themes} from './model.js';
 import {regionRecord,protectedRegion,usableRegion} from './region-records.js';
 import {paint,detect,textContent} from './pdf.js';
 import {readerSession} from './reader-pdf.js';
@@ -261,7 +262,11 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
            const refs=Array.from({length:d.count},(_,i)=>({doc:d.id,number:i+1}));
            return reviewSheet(v,{title:d.title,refs,reviewHeadings:refs.map(r=>d.subject+' '+r.number+'번')},saved);
          });
-         links.append(review);
+         const guide=topicResolver(v,resources,themes({schemaVersion:1,books:v.books}));
+         const group=document.createElement('div');group.className='grade-review-actions';
+         group.append(review);
+         addReviewList(group,v,[...saved.wrong,...saved.uncertain].map(n=>guide(d,n)));
+         links.append(group);
        }
        explain('오답 확인',shownAttempt.grading.wrong,'wrongExplanation');
        explain('△ 다시 보기',[...flagBaseline],'uncertainExplanation');
@@ -420,7 +425,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      duration=Number(input.value)||null;
      rememberPaper();refreshGrades();
    };
-   const guide=guideLookup(s,resources);
+   const guide=topicResolver(s,resources,themes({schemaVersion:1,books:s.books}));
    drawDetails=quickMarks($('.paper-duration',column),{
      marked:()=>({wrong:selected,doubts:uncertain}),
      describe:n=>({label:n+'번',subject:d.subject,count:d.practicePaper||d.generatedItem?.drill?4:5,topic:guide(d,n)[0]}),

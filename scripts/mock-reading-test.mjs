@@ -124,6 +124,20 @@ try{
   await solution.evaluate(p=>p.scrollTop=80);
   assert.ok((await solution.evaluate(p=>p.scrollTop))>0);
   assert.ok((await problem.evaluate(p=>p.scrollTop))>0);
+  // Returning to a long question must not reset either reading position.
+  const offsets=()=>page.evaluate(()=>[...document.querySelectorAll('.mock-reading .review-page > div')].map(p=>p.scrollTop));
+  const beforeResume=await offsets();
+  assert.equal(beforeResume.length,2);
+  await page.evaluate(()=>{
+    window.dispatchEvent(new Event('blur'));
+    document.activeElement.blur();
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await geometry(tablet);
+  assert.deepEqual(await offsets(),beforeResume);
+  await page.keyboard.press('ArrowRight');await check(4);
+  await page.keyboard.press('ArrowLeft');await check(3);
   for(const viewport of [{width:834,height:1194},{width:390,height:844},tablet]){
     await geometry(viewport);await check(3);
     if(viewport.width===390){

@@ -170,10 +170,26 @@ try{
   await view.locator('[data-review-back]').click();
   await click('#goto-original');await el('[data-resource="notes"]').first().click();
   const picker=el('#res-number');
-  await picker.selectOption('19');await click('button[data-practice-reading]');
+  await picker.selectOption('19');
+  await picker.focus();
+  const beforeResume=await page.evaluate(()=>{
+    const top=document.querySelector('#modal .modal-panel').scrollTop;
+    window.dispatchEvent(new Event('blur'));
+    document.activeElement.blur();
+    window.dispatchEvent(new Event('focus'));
+    return top;
+  });
+  assert.equal(await el('#modal .modal-panel').evaluate(p=>p.scrollTop),beforeResume);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await picker.inputValue(),'20');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await picker.inputValue(),'19');
+  await click('button[data-practice-reading]');
   await guidedRow.waitFor();
   assert.equal(await view.locator('.lesson-source b').textContent(),'영어 19번');
-  await view.locator('[data-review-next]').click();
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await view.locator('.lesson-source b').textContent(),'영어 20번');
   await view.locator('[data-review-back]').click();
   assert.equal(await picker.inputValue(),'19');
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));

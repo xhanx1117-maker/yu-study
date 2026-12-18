@@ -1,3 +1,4 @@
+import {exposureRates,percentage} from './performance.js';
 import {mountLoop} from './history-loop.js';
 import {icon} from './interface.js';
 import {bookThemeText,$,esc,guard,notice} from './ui.js';
@@ -13,8 +14,18 @@ import {metric,historyView} from './study-dashboard.js';
 import {themeHistory} from './theme-history.js';
 import {mountThemeHistory} from './theme-history-ui.js';
 
+function exposureTable(attempts,scope){
+  const data=exposureRates(attempts,scope);
+  if(!data.length)return '<p class="quiet">전체 채점한 시험지에서 첫 풀이와 재풀이를 구분해요.</p>';
+  const cell=r=>r.total?percentage(r.correct,r.total)+'%<small>'+r.correct+' / '+r.total+'</small>':'—';
+  return '<div class="period-report"><table aria-label="풀이별 정답률"><thead><tr><th scope="col">과목</th><th scope="col">첫 풀이</th><th scope="col">재풀이</th></tr></thead><tbody>'+
+    data.sort((a,b)=>subjects.indexOf(a.subject)-subjects.indexOf(b.subject)).map(row=>
+      '<tr><th scope="row">'+esc(row.subject)+'</th><td>'+cell(row.first)+'</td><td>'+cell(row.repeat)+'</td></tr>').join('')+
+    '</tbody></table><p>이 기간에 푼 문항 중 이전에 채점한 적이 있는 문항은 재풀이에 포함해요. 한 회차에 같은 문항이 여러 번 나오면 한 번만 세고, 한 번이라도 틀렸으면 오답으로 봐요.</p></div>';
+}
+
 export async function mountHistory(app,s,hooks,prepared){
-  const [{historyCounts,rangeFor},{bindRange,rangeControls,trendChart},{resourcesFor}]=await Promise.all([
+  const [{historyCounts,rangeFor},{bindRange,rangeControls},{resourcesFor}]=await Promise.all([
     import('./diagnosis-model.js'),import('./diagnosis-ui.js'),import('./resource-store.js')]);
   const resources=prepared||await resourcesFor(s);if(!hooks.active())return;
   const docs=new Map(s.documents.map(d=>[d.id,d])),attempts=[];
@@ -37,34 +48,42 @@ export async function mountHistory(app,s,hooks,prepared){
   for(const w of s.worksheets||[])if(w.attempts.length)for(const row of worksheetHistory(w,docs))attempts.push(row);
   for(const a of attempts)a.day=studyDay(a.date);
   attempts.sort((a,b)=>b.date.localeCompare(a.date));
-  const logs=(s.outputLog||[]).map(e=>({...e,day:studyDay(e.at)}));
   let {subject,period,limit}=historyView;
   let range=rangeFor(period,today,historyView.custom);
   app.innerHTML='<div class="toolbar"><h1>학습 기록</h1><div class="row"><button id="history-coach">AI 학습 코치</button><button id="history-export">기간별 기록 추출</button></div></div>'+
     rangeControls('history',period)+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+esc(v)+'" aria-pressed="'+(v===subject)+'">'+esc(v||'전체')+'</button>').join('')+'</div><div id="history-stats"></div>'+
+    '<details id="history-trend" class="analysis-section"><summary>'+icon('weak',17)+'첫 풀이와 재풀이 정답률</summary><div id="history-chart"></div></details>'+
     '<section id="history-loop"></section><section id="history-themes" aria-label="교재 테마 분석"></section><div id="history-focus"></div><div id="history-retests"></div>'+
     '<div class="home-paths"><button id="history-weak">'+icon('weak')+'AI 약점 진단</button><button id="history-mock">'+icon('mock')+'실전 동형 모의고사</button><button id="history-review">'+icon('review')+'오답 복습</button><button id="history-workbook">'+icon('layers')+'보관한 맞춤 문제지</button></div>'+
-    '<details id="history-trend" class="analysis-section"><summary>'+icon('weak',17)+'채점 추이와 활동 기록</summary><div id="history-chart"></div></details><h2>풀이 회차</h2><div id="history-attempts" class="study-rows"></div><button id="history-more">회차 더 보기</button>';
+    '<h2>풀이 회차</h2><div id="history-attempts" class="study-rows"></div><button id="history-more">회차 더 보기</button>';
   const loop=mountLoop($('#history-loop'),s,hooks,resources,historyView);
   const panel=mountThemeHistory($('#history-themes'),themes,resources,hooks,historyView);
   const trend=$('#history-trend');
   trend.open=historyView.trend??false;
-  trend.ontoggle=()=>{if(trend.isConnected)historyView.trend=trend.open};
+  function compare(){
+    const target=$('#history-chart');
+    if(!trend.isConnected||trend.hidden||!trend.open)return;
+    const key=JSON.stringify([subject,...range]);
+    if(target.dataset.scope===key)return;
+    target.innerHTML=exposureTable(loop.getIndex().attempts,{subject,from:range[0],to:range[1]});
+    target.dataset.scope=key;
+  }
+  trend.ontoggle=()=>{if(trend.isConnected){historyView.trend=trend.open;compare()}};
   function draw(changed=false){
     Object.assign(historyView,{subject,period,limit,custom:period==='직접 지정'?range:[]});
     const result=selectCounts(subject,...range),m=result.total,inside=v=>v.day>=range[0]&&v.day<=range[1]&&(!subject||v.subjects.includes(subject));
-    const list=attempts.filter(inside),outputs=logs.filter(inside);
-    $('#history-stats').hidden=!attempts.length&&!logs.length&&!focus.length&&!m.wrong&&!m.tested;
+    const list=attempts.filter(inside);
+    const flags=focus.filter(r=>!r.reason&&r.day>=range[0]&&r.day<=range[1]&&(!subject||subject===r.subject)).length;
+    $('#history-stats').hidden=!attempts.length&&!focus.length&&!m.wrong&&!m.tested;
     const rate=result.accuracy===null?'':' data-graded style="--accuracy:'+result.accuracy+'%"';
     $('#history-stats').innerHTML='<dl class="diag-metrics"'+rate+'>'+metric(result.accuracy===null?'—':result.accuracy+'%','정답률')+
-      metric(m.tested?(m.tested-m.correct)+' / '+m.tested:'—','오답 / 전체 채점')+metric(list.length+'회','풀이 회차')+'</dl>';
+      metric(m.tested?(m.tested-m.correct)+' / '+m.tested:'—','오답 / 전체 문항')+metric(m.correct?flags+' / '+m.correct:'—','△ / 정답')+'</dl>';
     loop.show(subject,range);
     panel.show(range,changed);
-    mountFocus($('#history-focus'),focus,docs,subject,range,m,hooks.openReader);
+    mountFocus($('#history-focus'),focus,docs,subject,range,hooks.openReader);
     mountRetests($('#history-retests'),retests(subject,range),timeHistory(list,subject),docs,hooks.openReader);
-    trend.hidden=!m.wrong&&!m.tested&&!outputs.length;
-    $('#history-chart').innerHTML=trend.hidden?'':'<p class="denominator">오답노트 '+m.wrong+'회 · PDF 내보내기 '+outputs.length+'회</p>'+
-      (m.wrong||m.tested?trendChart(result.days,...range):'');
+    trend.hidden=!m.tested;
+    compare();
     const attemptsHost=$('#history-attempts');
     const displayed=list.slice(0,limit);
     attemptsHost.innerHTML=displayed.map((a,i)=>{

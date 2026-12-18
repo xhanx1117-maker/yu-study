@@ -99,13 +99,12 @@ export function subjectChanges(result){
 export function studyBrief(result,changes){
   const {subject,total,plan}=result,parts=[];
   if(!total.answered.size)return '';
-  const misses=total.tested-total.correct;
-  if(!subject&&misses&&changes.length>1){
-    const groups=changes.filter(r=>r.current.tested>r.current.correct).sort((a,b)=>
-      b.current.tested-b.current.correct-(a.current.tested-a.current.correct));
-    const main=groups.slice(0,Math.min(2,changes.length-1));
-    const count=main.reduce((sum,r)=>sum+r.current.tested-r.current.correct,0);
-    if(count>=misses*.6)parts.push('전체 채점 오답 '+misses+'건 중 '+count+'건이 '+main.map(r=>r.subject).join('·')+'에서 나왔어요.');
+  if(!subject&&changes.length>1){
+    const eligible=changes.filter(r=>r.current.marked.size>=20).map(r=>({
+      name:r.subject,rate:Math.round(100*r.current.correct/r.current.tested)
+    })).sort((a,b)=>a.rate-b.rate);
+    if(eligible.length>1&&eligible[0].rate<eligible[1].rate)
+      parts.push('서로 다른 20문항 이상을 채점한 과목 중 '+eligible[0].name+' 정답률이 '+eligible[0].rate+'%로 가장 낮아요.');
   }
   const moved=changes.filter(r=>r.delta).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))[0];
   if(moved)parts.push(moved.subject+' 정답률은 직전 '+(Math.round((Date.parse(result.to)-Date.parse(result.from))/86400000)+1)+'일보다 '+Math.abs(moved.delta)+'%p '+(moved.delta>0?'올랐어요.':'낮아졌어요.'));
@@ -118,22 +117,6 @@ export function studyBrief(result,changes){
     else if(!parts.length&&total.tested&&total.marked.size<20)parts.push('현재 전체 채점한 서로 다른 문항은 '+total.marked.size+'개예요. 다음 회차도 전체 채점해 변화 추이를 확인해 보세요.');
   }
   return parts.join(' ');
-}
-
-export function trendBuckets(days,from,to){
-  if(!days.size)return [];
-  const first=from||days.keys().next().value,dayMs=86400000;
-  const start=Date.parse(first+'T12:00:00Z'),n=Math.round((Date.parse(to+'T12:00:00Z')-start)/dayMs)+1;
-  if(!(n>0))return [];
-  const count=Math.min(7,n),dateAt=i=>new Date(start+i*dayMs).toISOString().slice(0,10);
-  const bins=Array.from({length:count},(_,i)=>({from:dateAt(Math.ceil(i*n/count)),to:dateAt(Math.ceil((i+1)*n/count)-1),wrong:0,tested:0,correct:0}));
-  for(const [day,g] of days){
-    const offset=Math.round((Date.parse(day+'T12:00:00Z')-start)/dayMs);
-    if(offset<0||offset>=n)continue;
-    const b=bins[Math.floor(offset*count/n)];
-    b.wrong+=g.wrong;b.tested+=g.tested;b.correct+=g.correct;
-  }
-  return bins;
 }
 
 export function focusDrill(topic){

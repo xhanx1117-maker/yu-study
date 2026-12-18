@@ -251,9 +251,9 @@ try{
     assert.equal(await historyDates.last().inputValue(),'2025-01-29');
     await home('home-weak');await page.getByRole('heading',{name:'다시 풀어 확인한 문항'}).waitFor();await page.locator('#diag-stats').getByText('60%',{exact:true}).waitFor();await shot('weakness');
     await page.locator('#coverage-filter').scrollIntoViewIfNeeded();await shot('coverage');
-    await page.locator('[data-subject="영어"]').click();assert.match(await page.locator('#diag-stats').innerText(),/0회/);
+    await page.locator('[data-subject="영어"]').click();assert.match(await page.locator('#diag-stats .diag-metrics').innerText(),/0문항/);
     await page.locator('[data-subject="행정학"]').click();await page.locator('#diag-more-period').selectOption('오늘');
-    assert.match(await page.locator('#diag-stats').innerText(),/0회/);
+    assert.match(await page.locator('#diag-stats .diag-metrics').innerText(),/0문항/);
     await page.locator('[data-period="3개월"]').click();await page.locator('[data-rank="0"]').click();
     await page.locator('[data-task="gpt"]').click();await page.locator('#exchange-kind').waitFor();
     assert.equal(await page.locator('#exchange-kind').inputValue(),'diagnosis');assert.match(await page.locator('#exchange-request').inputValue(),/"topicWrong":2/);

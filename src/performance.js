@@ -129,6 +129,27 @@ export function performanceIndex(s,resources){
 }
 export const inScope=(a,{subject,from,to,kind,exposure}={})=>(!subject||a.subject===subject)&&(!from||a.day>=from)&&
   (!to||a.day<=to)&&(!kind||a.kind===kind)&&(!exposure||a.exposure===exposure);
+// Group by the first time the question was actually seen, even outside the
+// selected period. Reprints of one question in the same sitting count once.
+export function exposureRates(attempts,scope={}){
+  const rows=new Map();
+  const empty=()=>({correct:0,total:0});
+  for(const a of attempts){
+    if(!inScope(a,scope))continue;
+    if(!rows.has(a.subject))rows.set(a.subject,{subject:a.subject,first:empty(),repeat:empty()});
+    const group=rows.get(a.subject),seen=new Map();
+    for(const item of a.entries){
+      const old=seen.get(item.key);
+      if(old){old.wrong||=item.wrong;continue}
+      seen.set(item.key,{first:item.first,wrong:item.wrong});
+    }
+    for(const r of seen.values()){
+      const b=r.first?group.first:group.repeat;
+      b.total++;if(!r.wrong)b.correct++;
+    }
+  }
+  return [...rows.values()];
+}
 export function paceSummary(rows,target){
   const total=rows.reduce((n,a)=>n+a.total,0),correct=rows.reduce((n,a)=>n+a.correct,0),timed=rows.filter(a=>a.minutes);
   const questions=timed.reduce((n,a)=>n+a.total,0),minutes=timed.reduce((n,a)=>n+a.minutes,0);

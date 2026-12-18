@@ -19,6 +19,9 @@ try{
   context=await (engine==='webkit'?webkit:chromium).launchPersistentContext('',{headless:true,serviceWorkers:'block',acceptDownloads:true,
     isMobile:true,hasTouch:true,viewport:{width:1194,height:834},colorScheme:'dark',...(engine==='chromium'?{executablePath:process.env.YU_BROWSER}:{})});
   page=await context.newPage();page.setDefaultTimeout(15000);
+  // Windows Chromium can expose Web Share. Exercise the download fallback
+  // deterministically before enabling the separate native-share fixture.
+  await page.addInitScript(()=>Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false}));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('정답 정보가 바뀌었어요'))console.error('Console error',m.text().slice(0,800))});
   const el=selector=>page.locator(selector),click=selector=>el(selector).click(),see=(selector,hasText)=>el(selector).filter({hasText}).first().waitFor();
@@ -127,7 +130,26 @@ try{
   await click('[data-batch-reading="1"]');
   await see('.lesson-source','제2회');
   assert.equal(await el('[data-review-number] option').count(),25);
+  phase='resume question reading without a tap';
+  await el('[data-review-number]').focus();
+  await page.evaluate(()=>{
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await el('[data-review-number]').inputValue(),'2');
+  assert.ok(await el('.mock-reading').evaluate(v=>v.contains(document.activeElement)&&document.activeElement.tagName!=='SELECT'));
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await el('[data-review-number]').inputValue(),'1');
+  await el('[data-read-filter]').focus();
+  assert.ok(await el('[data-read-filter]').evaluate(node=>node.dispatchEvent(
+    new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))));
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await el('[data-review-number]').inputValue(),'2');
   await click('[data-review-back]');
+  assert.ok(await page.evaluate(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',cancelable:true}))));
+  phase='batch and answer key';
   await click('[data-batch-reading="0"]');
   await see('.lesson-source','제1회');
   assert.equal(await el('[data-review-number] option').count(),25);
@@ -158,6 +180,10 @@ try{
   phase='review keyboard after focus leaves a disabled button';
   // Safari can return focus to the document when the final page disables Next.
   await page.evaluate(()=>document.activeElement?.blur());
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  assert.ok(await el('.review-split').evaluate(v=>v.contains(document.activeElement)));
+  assert.ok(await page.evaluate(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',altKey:true,cancelable:true}))));
+  await see('.review-problem h3','영어 1번');
   await page.keyboard.press('ArrowLeft');await see('.review-problem h3','국어 1번');
   await page.keyboard.press('ArrowRight');await see('.review-problem h3','영어 1번');
   await page.keyboard.press('ArrowLeft');await see('.review-problem h3','국어 1번');

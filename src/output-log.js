@@ -20,7 +20,20 @@ export function validateOutputs(list){
     e.questions!==undefined&&(!Array.isArray(e.questions)||e.questions.some(q=>typeof q!=='string'))||!Number.isInteger(e.count)||e.count<1))throw Error('PDF 출력 기록 형식을 확인하세요.');
 }
 export function recentOutputs(list=[],clearedThrough=''){
-  return list.filter(entry=>entry.at>(clearedThrough||'')).sort((a,b)=>b.at.localeCompare(a.at)||a.id.localeCompare(b.id)).slice(0,5);
+  // Fold reprints for the five Home shortcuts only. Separate editions,
+  // grading attempts, differently ordered sets and unlinked logs stay distinct.
+  const seen=new Set(),latest=[];
+  for(const entry of list.filter(e=>e.at>(clearedThrough||'')).sort((a,b)=>b.at.localeCompare(a.at)||a.id.localeCompare(b.id))){
+    const {type,count,sheetIds,sourceKeys,questions,originalSession,repeatSession}=entry;
+    if(sheetIds?.length||sourceKeys?.length){
+      const key=JSON.stringify([type,count,sheetIds,sourceKeys,questions,originalSession,repeatSession]);
+      if(seen.has(key))continue;
+      seen.add(key);
+    }
+    latest.push(entry);
+    if(latest.length===5)break;
+  }
+  return latest;
 }
 export async function logOutput(type,count,subjects,questions,info={}){
   const {change}=await import('./db.js');const e={id:crypto.randomUUID(),at:new Date().toISOString(),type,count,...(info.method?{method:info.method}:{}),...(info.title?{title:info.title}:{}),...(questions?{questions:[...new Set(questions)]}:{}),subjects:[...new Set(subjects.filter(Boolean))]};

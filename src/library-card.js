@@ -95,6 +95,7 @@ export function paperCardStatus(d,group,resources,counts,{detail=false}={}){
     !notesComplete&&explanations,
     broken('solutions')?'해설 연결 오류':!notesComplete&&group?.status?.solutions?.state==='후보 검토'&&'해설 연결 검토'
   ].filter(Boolean);
+  if(lines.length===2&&lines[0]==='정답 미등록'&&lines[1]==='해설 미등록')lines.splice(0,2,'정답·해설 미등록');
   return '<small class="library-resources" data-card-status'+(bankPending?' data-bank-key':'')+(lines.length?'':' hidden')+'>'+lines.map(t=>'<span>'+esc(t)+'</span>').join(' · ')+'</small>';
 }
 export function paperCard(d,group,inTrash,resources,counts,title,{grade='',category='',completed=0}={}){
@@ -118,13 +119,18 @@ export function paperCard(d,group,inTrash,resources,counts,title,{grade='',categ
   const family=libraryExamCategory(d,paper);
   const symbol=libraryPsatLabel(d,paper)||/PSAT|피셋/i.test([exam,paper?.exam,d.title,d.filename].join(' '))?'PSAT':
     family==='국회'||category==='국회'?'국회':category||family;
-  const badges=[brandedAgencyMark(symbol)||agencyMark(d,exam),exam?'<span class="card-exam">'+esc(exam)+'</span>':'',grade?'<span class="card-grade">'+esc(grade)+'</span>':''].filter(Boolean);
+  const mark=brandedAgencyMark(symbol)||agencyMark(d,exam);
+  // Keep distinguishing labels, including any mismatch. Common titles already
+  // carry the exam and grade together, so give the mark its own inline slot.
+  const tags=[exam&&!title.includes(exam)?'<span class="card-exam">'+esc(exam)+'</span>':'',
+    grade&&!title.includes(grade)?'<span class="card-grade">'+esc(grade)+'</span>':''].filter(Boolean);
+  const emblem=mark?'<div class="library-badges library-mark">'+mark+'</div>':'';
   const favorite=d.favorite?'<span class="library-favorite" aria-label="즐겨찾기" title="즐겨찾기">♡</span>':'';
   const stars=completed?'<span class="library-rounds" aria-label="전체 채점 '+completed+'회" title="전체 채점 '+completed+'회">'+('★'.repeat(Math.min(completed,3)))+'</span>':'';
   const cleanTitle=title.replace(/\.pdf$/iu,'').replace(/_+/gu,' ').trim();
   return '<article class="item material-card" data-card="'+id+'" data-category="'+esc(category)+'">'+
-    (badges.length?'<div class="library-badges">'+badges.join('')+'</div>':'')+
-    '<div class="toolbar"><button class="material-title" data-doc="'+id+'"><span><strong>'+esc(cleanTitle)+'</strong>'+favorite+stars+'</span>'+
+    (tags.length?'<div class="library-badges">'+tags.join('')+'</div>':'')+
+    '<div class="toolbar">'+emblem+'<button class="material-title" data-doc="'+id+'"><span><strong>'+esc(cleanTitle)+'</strong>'+favorite+stars+'</span>'+
     ((inTrash||!original)&&details.length?'<small>'+esc([...new Set(details)].join(' · '))+'</small>':'')+'</button></div>'+status+
     (actions?'<div class="row material-actions">'+actions+'</div>':'')+'</article>';
 }

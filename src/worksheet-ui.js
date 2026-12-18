@@ -1,5 +1,7 @@
+import {topicResolver} from './guide-catalog.js';
+import {themes} from './model.js';
 import {quickMarks} from './quick-marks.js';
-import {guideLookup} from './b5-types.js';
+import {addReviewList} from './guide-ui.js';
 import {revisionNotice} from './practice-shelf.js';
 import {practiceQuestion} from './practice-paper.js';
 import {sheetPosition,readingPosition,checkSessionOrder,keyRows,gradeCheck,sessionFormats} from './session-format.js';
@@ -64,6 +66,7 @@ export async function companionEntries(s,sheet,docs,type,marks){
   const selected=marks&&new Map(marks.map(m=>[m.serial,m]));
   const resources=await resourcesFor(s),cache=new Map(),links=materialIndex(s.documents),qs=new Map(s.questions.map(q=>[q.id,q]));
   const entries=[],mappedByDoc=new Map();
+  const topics=marks&&topicResolver(s,resources,themes({schemaVersion:1,books:s.books}),{local:qs});
   for(const [i,r] of sheet.refs.entries()){
     const mark=selected?.get(i+1);
     if(selected&&!mark)continue;
@@ -118,7 +121,7 @@ export async function companionEntries(s,sheet,docs,type,marks){
     const practice=type!=='정답표'&&created?.practice&&resources.notesFor(d).get(r.number)?.size===1&&
       resources.notesFor(d).get(r.number).has('practice-note-'+d.id+'#'+r.number)&&!question?.solution?.doc?
       {question:created,heading:sheet.numbering||mark?.heading?slot:slot+' · '+d.subject+' 원문 '+r.number+'번',subject:d.subject}:null;
-    const detail=mark?{mark,doc:d,number:r.number,official,created,question,reading}:undefined;
+    const detail=mark?{mark,doc:d,number:r.number,official,created,question,reading,paperHash:p?.pdfHash,topics:topics(d,r.number,question,p?.id)}:undefined;
     entries.push({detail,practice,heading:slot+' · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines,digit});
   }
   return entries;
@@ -155,7 +158,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   if(!sheet)throw Error('보관한 문제지를 찾을 수 없습니다. 목록을 다시 확인하세요.');
   const resources=await resourcesFor(s);
   if(!isCurrent())return;
-  const guide=guideLookup(s,resources);
+  const guide=topicResolver(s,resources,themes({schemaVersion:1,books:s.books}));
   const edits=worksheetDraft(sheet,selectedId),{previous,wrong,uncertain,minutes,dirty}=edits;
   const subjects=sheet.training?[sheet.training]:sessionFormats.find(f=>f.numbering===sheet.numbering)?.subjects;
   const timing=subjects?'<details class="sheet-timing"><summary>풀이 시간 <span></span></summary><div>'+
@@ -228,6 +231,8 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
       $('.sheet-timing span',panel).textContent=times.length?times.join(' · ')+(times.length===subjects.length&&times.length>1?' · 총 '+sum+'분':''):'선택';
     }
     const edited=dirty();
+    const range=panel.querySelector('.grade-review-actions [data-review-guides]');
+    if(range)range.disabled=edited;
     if(remove)remove.disabled=edited;
     const done=complete&&!edited;
     for(const group of groups.values())groupSummary(group,done);
@@ -330,7 +335,12 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
       const {reviewSheet}=await import('./practice-review-ui.js');
       if(active()&&!dirty())return reviewSheet(s,sheet,previous,()=>openSheet(id,refresh,attempt));
     });
-    panel.querySelector('.sheet-save').before(explain);
+    const group=document.createElement('div');group.className='grade-review-actions';
+    group.append(explain);
+    const marked=[...previous.wrong,...(previous.uncertain||[])].map(n=>sheet.refs[n-1]).filter(Boolean);
+    addReviewList(group,s,marked.map(r=>guide(docs.get(r.doc),r.number)));
+    panel.querySelector('.sheet-save').before(group);
+    if(dirty())group.querySelector('[data-review-guides]')?.setAttribute('disabled','');
   }
   if(previous?.wrong.length){
     const again=document.createElement('button');again.textContent='이 회차 오답만 다시 출력 ('+previous.wrong.length+'문항)';panel.append(again);

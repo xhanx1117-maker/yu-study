@@ -1,6 +1,7 @@
 import {bookThemeText,esc,guard,modal} from './ui.js';
 import {get} from './db.js';
-import {themes} from './model.js';
+import {guideLinks,bindGuides,addReviewList} from './guide-ui.js';
+import {bindOxMarks} from './ox-marks.js';
 import {topicLabel} from './b5-types.js';
 import {readingHtml} from './question-reading.js';
 import {generatedNote} from './sheet-readings.js';
@@ -14,6 +15,7 @@ import {download} from './download.js';
 import {logOutput} from './output-log.js';
 import {regionRecord} from './region-records.js';
 import {lifetime,changePage} from './practice-dialog.js';
+import {bindReadingKeys} from './reading-keys.js';
 
 function explanation({reading,created,official,doc,number,question}){
   // The built-in mock lesson already displays its own solution and choices.
@@ -78,8 +80,6 @@ export async function reviewSheet(archive,sheet,attempt,back){
   const marked=markList(attempt,sheet);
   if(!marked.length)throw Error('저장된 오답과 △가 없어요.');
   const docs=new Map(archive.documents.map(d=>[d.id,d])),latest=latestPractice(archive.documents);
-  const topics=new Map(themes({schemaVersion:1,books:archive.books,guide:true}).map(t=>[t.id,t]));
-  const tags=new Map((archive.bankTags||[]).map(t=>[t.id,t.theme]));
   const count=marked.filter(m=>m.mark==='wrong').length;
   const panel=modal('<div class="review-top"><h2>오답·△ 해설</h2>'+
     (back?'<button data-review-back>‹ 돌아가기</button>':'')+
@@ -110,13 +110,15 @@ export async function reviewSheet(archive,sheet,attempt,back){
     print.disabled=printing;
     for(const b of filtered())b.setAttribute('aria-pressed',String(mode===b.dataset.reviewFilter));
     const problem=find('.review-problem'),solution=find('.review-solution');
-    const topic=topics.get(tags.get(official?.id)||local?.theme);
+    const {reading,topics}=entry.detail,topic=topics[0],links=guideLinks(topics);
     problem.innerHTML='<h3><span class="review-mark" data-mark="'+mark.mark+'">'+(mark.mark==='wrong'?'오답':'△ 정답')+'</span> '+
-      esc(mark.heading||mark.label)+(topic?' <span class="review-topic">'+bookThemeText(topic,topicLabel(topic))+'</span>':'')+'</h3>'+
+      esc(mark.heading||mark.label)+(topic&&!links?' <span class="review-topic">'+bookThemeText(topic,topicLabel(topic))+'</span>':'')+'</h3>'+links+
       '<small>'+esc(doc.title)+' · 원문 '+number+'번</small>'+reviewOriginal(entry,latest);
     const html=explanation(entry.detail);
     if(created?.practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,'',html);
     else solution.innerHTML=html;
+    bindGuides(problem,archive,topics);
+    bindOxMarks(solution,archive,{doc,number,question:local,topics,paperHash:entry.detail.paperHash,answer:reading.answer,notes:reading.notes,parts:official?.parts,text:local?.text||doc.detected?.[number]?.text||''});
     const position=regionRecord(doc,local||{number});
     if(!created&&position?.regions?.length){
       const target=problem.querySelector('.review-original');
@@ -148,20 +150,14 @@ export async function reviewSheet(archive,sheet,attempt,back){
   };
   for(const b of filtered())b.onclick=()=>{
     if(!entries.length||mode===b.dataset.reviewFilter)return;
-    mode=b.dataset.reviewFilter;index=0;draw();
+    mode=b.dataset.reviewFilter;index=0;
+    find('[data-review-guides]')?.remove();
+    addReviewList(find('.review-top'),archive,selected().map(e=>e.detail.topics));
+    draw();
   };
   prev.onclick=()=>{if(index>0){index--;draw(-1)}};
   next.onclick=()=>{if(index+1<selected().length){index++;draw(1)}};
-  // Disabling the last paging button can move keyboard focus back to the
-  // document in WebKit. Keep arrows local to this live review, even then.
-  const dialog=panel.closest('dialog');
-  window.addEventListener('keydown',e=>{
-    if(!active()||!dialog.open||e.defaultPrevented||e.isComposing||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
-    if(e.target?.isContentEditable||e.target?.closest?.('input,textarea,select'))return;
-    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-      e.preventDefault();(e.key==='ArrowLeft'?prev:next).click();
-    }
-  },{signal});
+  bindReadingKeys(panel,signal,by=>(by<0?prev:next).click());
   print.onclick=guard(async()=>{
     if(printing||!entries.length)return;
     const items=selected();
@@ -179,6 +175,8 @@ export async function reviewSheet(archive,sheet,attempt,back){
   status.textContent='확인 중…';
   try{
     entries=await companionEntries(archive,sheet,docs,'문항별 해설',marked);
+    if(!active())return;
+    addReviewList(find('.review-top'),archive,entries.map(e=>e.detail.topics));
     draw();
   }catch(error){
     if(active()){status.textContent='열기 실패';throw error}

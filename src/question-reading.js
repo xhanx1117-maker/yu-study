@@ -25,7 +25,7 @@ function renderNote(note,combined){
   const v=explanationView(note);
   const rows=v.options.map(o=>{
     const verdict=o.ox==='O'?'옳은 진술':o.ox==='X'?'틀린 진술':o.ox;
-    return '<li><div class="option-verdict"><span>'+esc(o.number)+'.</span><b data-verdict="'+esc(o.ox)+'" aria-label="'+esc(verdict)+'">'+esc(o.ox)+'</b></div>'+
+    return '<li data-option="'+esc(o.number)+'"><div class="option-verdict"><span>'+esc(o.number)+'.</span><b data-verdict="'+esc(o.ox)+'" aria-label="'+esc(verdict)+'">'+esc(o.ox)+'</b></div>'+
       '<div class="option-content"><p>'+esc(o.reason||'해설 미등록')+'</p></div></li>';
   });
   const options=rows.length?'<details open class="reading-options"><summary>선지별 해설</summary>'+

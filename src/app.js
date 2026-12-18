@@ -215,7 +215,7 @@ async function prepareView(name,id,snapshot,active){
    const today=studyDay(new Date());
    return Promise.all([recentViews(),queryStudy(today,today),get('meta','home:outputs-cleared-through'),today]);
  }
- if(name==='설정')return Promise.all([import('./storage-ui.js'),import('./sync-ui.js').then(async m=>[m,await m.readSyncStatus()]),import('./project-ui.js')]);
+ if(name==='설정')return Promise.all([import('./storage-ui.js'),import('./sync-ui.js').then(async m=>[m,await m.readSyncStatus()]),import('./project-ui.js'),import('./guide-ui.js')]);
  if(name==='학습 기록'||name==='자료실'){
    const catalog=Promise.all([snapshot,import('./resource-store.js')]).then(([s,store])=>active()?store.resourcesFor(s):undefined);
    if(name==='자료실')return Promise.all([import('./library-ui.js'),catalog]);
@@ -578,7 +578,7 @@ function extraFields(d,s,stat){
  (kind==='정답지'?'<label>정답 판본<select id="answer-edition"><option value="">미확인</option>'+options(['최종','잠정'],d.answerEdition)+'</select></label><label>출처<select id="answer-authority"><option value="">미확인</option>'+options(['공식','비공식'],d.authority)+'</select></label><label><input id="doc-combined" type="checkbox" '+(d.combined?'checked':'')+'> 통합 정답지</label>'+val('doc-forms','적용 책형 (쉼표로 구분)',d.forms?.join(', '))+'<div class="row">'+subjects.map(sub=>'<label><input type="checkbox" data-cover="'+sub+'" '+(d.answerSubjects?.includes(sub)?'checked':'')+'> '+sub+'</label>').join('')+'</div>':'')+
  '</details>'+(kind==='문제지'?'<details class="box"><summary>정답지·해설지 연결</summary><div id="doc-links"></div></details>':'');
 }
-function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
+function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools},{mountGuides}]){
  const ts=allThemes(s);
  const version=document.querySelector('meta[name="yu-study-version"]')?.content;
  const groups='<div class="settings-columns"><div class="settings-column" id="settings-study"></div><div class="settings-column" id="settings-data"></div></div>';
@@ -591,8 +591,8 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
  study.innerHTML='<section class="settings-group"><h2 id="profile-settings">'+icon('settings',17)+'화면 및 학습</h2>'+
    appearancePicker()+
    '<details class="box" data-settings-panel="target"><summary>목표 시험 D-day</summary>'+targetFields(s.targetExam)+'</details></section>'+
-   '<section class="settings-group settings-books"><h2>'+icon('book',17)+'교재 및 테마</h2><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+
-   s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.subject+' · '+b.title)+'</summary></details>').join('')+'</section>';
+   '<section class="settings-group settings-books"><h2>'+icon('book',17)+'교재 및 테마</h2><div id="study-guides"></div><div class="row">'+action('seed','목차 JSON 가져오기')+action('custom','테마 추가')+'</div>'+
+   s.books.map(b=>'<details class="box" data-settings-panel="'+esc('book-'+b.id)+'"><summary>'+esc(b.title===b.subject?b.subject:b.subject+' · '+b.title)+'</summary></details>').join('')+'</section>';
  data.innerHTML='<section class="settings-group settings-backup"><h2>'+icon('layers',17)+'전체 백업 및 복원</h2>'+
    '<div class="setting-line"><span><small>최근 백업</small>'+esc(s.lastBackup?.slice(0,10)||'기록 없음')+'</span>'+action('backup','전체 백업 저장','primary')+'</div>'+
    '<div class="setting-line"><span>현재 자료 교체</span>'+action('restore','백업 복원')+'</div>'+
@@ -602,6 +602,8 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools}]){
    if(!byBook.has(theme.book))byBook.set(theme.book,[]);
    byBook.get(theme.book).push(theme);
  }
+ const guideHost=study.querySelector('#study-guides');
+ mountGuides(guideHost,s);
  for(const panel of app.querySelectorAll('[data-settings-panel^="book-"]')){
    const populate=()=>{
      if(panel.childElementCount>1)return;

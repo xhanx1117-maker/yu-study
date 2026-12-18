@@ -1,5 +1,6 @@
 import {get} from './db.js';
-import {guideLookup} from './b5-types.js';
+import {topicResolver} from './guide-catalog.js';
+import {themes} from './model.js';
 import {linkedCardGroup} from './library-card.js';
 import {materialIndex} from './materials.js';
 import {bankQuestions} from './official-bank.js';
@@ -88,7 +89,7 @@ async function readPaper(context,doc,slots){
     const crop=q?.regions?.length?q:detected?.regions?.length?detected:q?.text?q:detected;
     const warning=warnings.join(' ')||(paper&&!raw.has(number)?'문제은행에 이 문항이 없어요.':'');
     const source=q&&crop===q?context.docs.get(q.doc):doc;
-    return {...slot,answer,notes,topics:context.guide(doc,number,q),parts:parts.get(number),text:crop?.text||q?.text||stored?.text||'',
+    return {...slot,answer,notes,question:q,paperHash:paper?.pdfHash,topics:context.guide(doc,number,q,paper?.id),parts:parts.get(number),text:crop?.text||q?.text||stored?.text||'',
       crop:source&&crop?.regions?.length?{doc:source,question:{number,regions:crop.regions}}:null,
       emptyState:explanationState(index,doc,group,q?.solution?.doc),warning};
   });
@@ -117,7 +118,7 @@ export async function sheetReadings(s,sheet,{signal,onRows}={}){
   }
   // Resolve two papers at a time. A paper can occupy disjoint slots or recur
   // in multiple printed rounds, so only the printed serial selects a slot.
-  const context={s,index,indexWarning,guide:guideLookup(s,index),materials:materialIndex(documents),questions,signal,docs};
+  const context={s,index,indexWarning,guide:topicResolver(s,index,themes({schemaVersion:1,books:s.books||[]})),materials:materialIndex(documents),questions,signal,docs};
   const pending=groups.entries();
   async function worker(){
     for(const [id,slots] of pending){

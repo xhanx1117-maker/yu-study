@@ -196,7 +196,7 @@ try{
   assert.equal(await page.locator('main > footer').textContent(),'Made by Yuchan.');
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-weak').click();
   await page.locator('[data-subject="영어"]').click();await page.locator('[data-period="전체"]').click();
-  assert.match(await page.locator('#diag-stats').innerText(),/1회/);
+  assert.match(await page.locator('#diag-stats .diag-metrics').innerText(),/1문항/);
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();
   step('offline practice by subject');
   await page.locator('[data-workspace="session"]').click();

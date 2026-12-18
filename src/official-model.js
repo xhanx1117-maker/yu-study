@@ -36,8 +36,9 @@ export function checkQuestions(paper, rows) {
 }
 
 export const bankHashes = paper => [paper.contentHash, paper.pdfHash, paper.answerHash,paper.officialEvidenceHash].filter(Boolean);
+import {paperStudyHashes} from './paper-study-model.js';
 export function archiveHashes(archive) {
-  return [...new Set([...archive.documents.map(d => d.hash), ...(archive.officialPapers || []).flatMap(bankHashes), ...(archive.worksheets||[]).map(w=>w.hash)])];
+  return [...new Set([...archive.documents.map(d => d.hash), ...(archive.officialPapers || []).flatMap(bankHashes), ...(archive.worksheets||[]).map(w=>w.hash), ...paperStudyHashes(archive)])];
 }
 
 export function mergeCatalog(existing, incoming) {

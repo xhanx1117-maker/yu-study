@@ -22,14 +22,13 @@ const actions=new Map([
   ['문제 해석 오류','선지를 읽기 전에 무엇을 묻는지 짧게 바꿔 말해 보세요.']
 ]);
 
-export function mountFocus(host,rows,docs,subject,range,counts,open){
+export function mountFocus(host,rows,docs,subject,range,open){
   const {flags,causes}=focusRows(rows,subject,range);
   host.replaceChildren();host.onclick=null;
   if(!flags.length&&!causes.length)return;
   const groups=flags.length?[['△ 헷갈린 정답',flags],...causes]:causes;
-  const known=causes.reduce((sum,[,items])=>sum+items.length,0);
-  const note=flags.length?'정답 '+counts.correct+'건 중 △ '+flags.length+'건':'';
-  const summary=[note,known?'원인 기록 '+known+'건':''].filter(Boolean).join(' · ');
+  const first=causes[0],uniqueTop=first&&first[1].length>(causes[1]?.[1].length||0);
+  const summary=[flags.length?'△ 헷갈린 정답':'',uniqueTop?'주요 오답 원인  '+first[0]:first?'오답 원인':''].filter(Boolean).join(' · ');
   const sources=[];
   host.innerHTML='<details class="focus-summary"><summary>'+esc(summary)+'</summary><div>'+
     groups.map(([name,items],index)=>{

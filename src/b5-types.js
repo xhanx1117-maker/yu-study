@@ -53,9 +53,10 @@ export function effectiveMap(s,resources){
 
 // The reader and both grading screens must honor an edited or deliberately
 // cleared type, even for a previously correct item with a published mapping.
-export function guideLookup(s,resources){
-  const local=new Map((s.questions||[]).map(q=>[q.id,q]));
-  const tags=new Map((s.bankTags||[]).map(tag=>[tag.id,tag]));
+export function guideLookup(s,resources,{
+  local=new Map((s.questions||[]).map(q=>[q.id,q])),
+  tags=new Map((s.bankTags||[]).map(tag=>[tag.id,tag]))
+}={}){
   return (doc,n,copy)=>{
     if(!guideSubject(doc?.subject))return [];
     const paper=resources?.paperFor?.(doc)?.id||doc.officialPaperId;

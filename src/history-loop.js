@@ -77,10 +77,11 @@ export function mountLoop(host,s,hooks,resources,view){
     '</div><div class="loop-filters"></div><div class="loop-body"></div></div></details>';
   const panel=host.firstElementChild,body=host.querySelector('.loop-body'),filters=host.querySelector('.loop-filters');
   const store=()=>Object.assign(view,{loopOpen:panel.open,loopTab:tab,loopKind:kind,loopExposure:exposure,paceSize:size});
+  const getIndex=()=>index??=performanceIndex(s,resources);
   function draw(focus){
     life?.abort();if(!panel.open||!host.isConnected)return;
     life=new AbortController();const {signal}=life;
-    index??=performanceIndex(s,resources);
+    getIndex();
     store();
     for(const b of host.querySelectorAll('[data-loop-tab]'))b.setAttribute('aria-pressed',String(tab===b.dataset.loopTab));
     const choose=tab==='scores'||tab==='mastery';
@@ -139,5 +140,5 @@ export function mountLoop(host,s,hooks,resources,view){
   };
   panel.ontoggle=()=>{if(host.isConnected){store();draw()}};
   panel.open=!!view.loopOpen;
-  return {show(subject,[from,to]){scope={subject,from,to};limit=12;draw()},cancel(){life?.abort()}};
+  return {getIndex,show(subject,[from,to]){scope={subject,from,to};limit=12;draw()},cancel(){life?.abort()}};
 }

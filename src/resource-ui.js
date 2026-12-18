@@ -1,3 +1,6 @@
+import {guideLinks,bindGuides} from './guide-ui.js';
+import {bindOxMarks} from './ox-marks.js';
+import {topicResolver,guidePage} from './guide-catalog.js';
 import {practiceQuestion} from './practice-paper.js';
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
 import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
@@ -88,15 +91,17 @@ export async function showResource(d,mode,open,initial=0){
   const readable=readableNoteNumbers(notes,available.length);
   const themeList=new Map(themes({schemaVersion:1,books:s.books,guide:true}).map(t=>[t.id,t]));
   const tags=new Map((s.bankTags||[]).map(tag=>[tag.id,tag]));
+  const local=new Map([...localQuestions.values()].map(q=>[q.id,q]));
+  const resolve=topicResolver(s,index,[...themeList.values()],{local,tags});
   const questionRows=available.map(number=>{
     const items=Array.from(notes.get(number)?.values()||[]),q=byNum.get(number);
     const local=localQuestions.get(number),detected=d.detected?.[number]||external?.[number];
     const crop=local?.regions?.length?local:detected?.regions?.length?detected:local?.text?local:detected;
-    const tag=q&&tags.get(q.id),theme=themeList.get(tag?.theme||local?.theme);
+    const tag=q&&tags.get(q.id),topics=resolve(d,number,local,p?.id),theme=topics[0];
     const title=theme&&[theme.number,theme.title].filter(Boolean).join(' ');
-    const labels=[title&&bookThemeText(theme,title),...[tag?.concept,tag?.difficulty].filter(Boolean).map(esc)].filter(Boolean);
+    const labels=[title&&!guidePage(theme)&&bookThemeText(theme,title),...[tag?.concept,tag?.difficulty].filter(Boolean).map(esc)].filter(Boolean);
     const answer=questionAnswer(rawByNum.get(number),mapped.get(number),manualAnswers.get(number),practiceQuestion(d,number),items);
-    return {number,q,items,local,crop,labels,answer};
+    return {number,q,items,local,crop,labels,answer,topics};
   });
   const caption=[p?.date,d.schedule,p?.section,p?.agency,bookletLabel(form)].filter(Boolean).join(' · ');
   const panel=modal('<h2>'+esc(paperDisplayTitle(d,p))+'</h2>'+(caption?'<p class="section-meta">'+esc(caption)+'</p>':'')+
@@ -130,10 +135,15 @@ export async function showResource(d,mode,open,initial=0){
     (available.length?'<div class="resource-navigation"><label>문항 선택<select id="res-number">'+available.map(n=>
       '<option value="'+n+'">'+n+'번'+(readable.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
       (d.practicePaper?'<button data-practice-reading>문제와 함께 보기</button>':'')+'</div>':'')+
-    questionRows.map(({number,q,items,local,crop,labels,answer})=>'<section class="resource-question" data-reading-number="'+number+'" aria-labelledby="res-question-'+number+'">'+
-      '<h3 id="res-question-'+number+'">'+number+'번</h3>'+(labels.length?'<p class="section-meta">'+labels.join(' · ')+'</p>':'')+
+    questionRows.map(({number,q,items,local,crop,labels,answer,topics})=>'<section class="resource-question" data-reading-number="'+number+'" aria-labelledby="res-question-'+number+'">'+
+      '<h3 id="res-question-'+number+'">'+number+'번</h3>'+guideLinks(topics)+(labels.length?'<p class="section-meta">'+labels.join(' · ')+'</p>':'')+
       readingHtml(answer,items,explanationState(index,d,group,local?.solution?.doc),{originalContent:'<div data-source-slot></div>',parts:q?.parts,text:crop?.text||''})+'</section>').join('');
 
+  for(const el of body.querySelectorAll('.resource-question')){
+    const {number,q,items,local,crop,answer,topics}=questionRows[Number(el.dataset.readingNumber)-1];
+    bindGuides(el,s,topics);
+    bindOxMarks(el,s,{doc:d,number,notes:items,question:local,topics,paperHash:p?.pdfHash,answer,parts:q?.parts,text:crop?.text||''});
+  }
   // Decode and paint an original only when its own disclosure is opened.
   for(const original of body.querySelectorAll('.reading-original'))original.ontoggle=guard(async()=>{
     if(!original.open||!original.isConnected)return;

@@ -1,3 +1,5 @@
+import {guideLinks,bindGuides} from './guide-ui.js';
+import {bindOxMarks} from './ox-marks.js';
 import {topicLabel} from './b5-types.js';
 import {esc,modal} from './ui.js';
 import {icon} from './interface.js';
@@ -6,6 +8,7 @@ import {practiceQuestion} from './practice-paper.js';
 import {selectedFormat} from './session-format.js';
 import {latestPractice} from './practice-versions.js';
 import {lifetime,changePage} from './practice-dialog.js';
+import {bindReadingKeys} from './reading-keys.js';
 import {reviewOriginal} from './practice-review-ui.js';
 import {readingNavigation,shelfMarks,keyDisplay} from './reading-navigation.js';
 import {mountLesson} from './lesson-reader.js';
@@ -30,7 +33,7 @@ export function readSinglePaper(archive,doc,opener,owner,start){
   openMockReading(archive,{refs,numbering,title:doc.title},{opener,owner,start,attempt:shelfMarks(archive,refs)});
 }
 
-function showRow(problem,solution,row,latest,item,sibling,prefs){
+function showRow(problem,solution,row,latest,item,sibling,prefs,archive){
   const {doc,number,parts,notes,text,warning}=row;
   const created=!doc.deleted&&practiceQuestion(doc,number);
   const practice=created?.practice;
@@ -45,7 +48,7 @@ function showRow(problem,solution,row,latest,item,sibling,prefs){
     '<div class="mock-source"><b>'+esc(item.label)+'</b> · '+
       esc([doc.title,bookletLabel(doc.form),'원문 '+number+'번'].filter(Boolean).join(' · '))+'</div>';
   const topics=row.topics||[];
-  const guide=topics.length?'<p class="read-guide">'+esc(topics.map(topicLabel).join('　·　'))+'</p>':'';
+  const guide=topics.length?'<div class="read-guide">'+(guideLinks(topics)||esc(topics.map(topicLabel).join('　·　')))+'</div>':'';
   problem.innerHTML=source+guide+(original||graphic?'':'<p>이 문항의 원문을 찾지 못했어요.</p>')+original+
     (graphic&&original&&!photo?'<details class="source-picture"><summary>인쇄한 원문 보기</summary>'+graphic+'</details>':graphic);
   if(photo)void paintReadingOriginal(problem,notes);
@@ -69,6 +72,8 @@ function showRow(problem,solution,row,latest,item,sibling,prefs){
     readingHtml(row.answer,own,row.emptyState,{parts,text,original:false}):'';
   if(practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,warningHtml,extra);
   else solution.innerHTML=warningHtml+extra;
+  bindGuides(problem,archive,topics);
+  bindOxMarks(solution,archive,row);
 }
 
 // Preserve a live grading draft or print canvas by mounting a sibling in the
@@ -189,7 +194,7 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,answersOnly=
       const shared=q?.passage&&!(stem?stem.at===0:/^[^\n]{1,100}것은\?$/u.test(q.passage))&&q.passage;
       const sibling=shared&&items.find(r=>r.serial!==item.serial&&r.ref.doc===row.doc.id&&
         row.doc.practicePaper.questions[r.ref.number-1]?.passage===shared);
-      try{showRow(problem,solution,row,latest,item,sibling,prefs)}
+      try{showRow(problem,solution,row,latest,item,sibling,prefs,archive)}
       catch{problem.textContent=item.label;solution.textContent='이 문항의 해설을 표시하지 못했어요.'}
     }else{
       problem.textContent=item.label+' 원문을 불러오는 중…';
@@ -314,12 +319,7 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,answersOnly=
     const top=inSolution()?0:solution.getBoundingClientRect().top-page.getBoundingClientRect().top+page.scrollTop;
     page.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   };
-  window.addEventListener('keydown',e=>{
-    if(overview||!dialog.open||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.target.closest?.('select,input,textarea'))return;
-    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-      e.preventDefault();(e.key==='ArrowLeft'?prev:next).click();
-    }
-  },{signal});
+  bindReadingKeys(view,signal,move,()=>!overview);
   refresh();find('h2').focus({preventScroll:true});
   sheetReadings(archive,sheet,{signal,onRows:batch=>{
     if(signal.aborted)return;

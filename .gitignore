@@ -29,6 +29,7 @@
 !src/lesson-reader.css
 !src/library-search.css
 !src/theme-history.css
+!src/paper-study.css
 !scripts/*.mjs
 !scripts/build-official-bank.py
 !tests/*.mjs

@@ -21,6 +21,7 @@ import {mergeRetirements} from './personal-sync.js';
 import {mergeNextPreferences} from './next-paper-preferences.js';
 import {mergeBookletPreferences} from './booklet-preferences.js';
 import {mergeBookletPairs} from './booklet-catalog.js';
+import {mergePaperStudy} from './paper-study-model.js';
 
 import {download} from './download.js';
 export {download};
@@ -131,6 +132,7 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   if(incoming.outputLog)existing.outputLog=mergeOutputs(existing.outputLog,incoming.outputLog.map(e=>({
     ...e,...(e.questions?{questions:e.questions.map(remapQ)}:{}),...(e.sourceKeys?{sourceKeys:e.sourceKeys.map(remapQ)}:{})
   })),choices);
+  mergePaperStudy(existing,incoming,map,choices);
   mergeCollections(existing,incoming,map,choices);
   if(incoming.worksheets)existing.worksheets=mergeWorksheets(existing.worksheets||[],incoming.worksheets,map,choices);
   if(incoming.studyNotes){

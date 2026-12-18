@@ -25,7 +25,7 @@ export function homeMetrics(log,today=studyDay(new Date())){
     if(row.kind==='wrong')wrong++;
     if(row.kind==='solved')solved++;
   }
-  return metric(wrong,'기록한 오답')+metric(solved,'풀이 완료');
+  return metric(wrong,'오답')+metric(solved,'풀이 완료');
 }
 export function homeOverview(log,subjects){
   const day=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'}).format(new Date());

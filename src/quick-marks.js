@@ -1,5 +1,6 @@
 import {reasonsFor,emptyAnnotation} from './mark-details.js';
 import {topicLabel} from './b5-types.js';
+import {guidePage,pageLabel} from './guide-catalog.js';
 import {esc} from './ui.js';
 
 // One compact editor for the whole paper. Nothing opens on a regular mark.
@@ -20,6 +21,7 @@ export function quickMarks(parent,{marked,describe,get,set}){
     current=list.includes(preferred)?preferred:list.includes(current)?current:list[0];
     if(!root.open)return;
     const info=describe(current),doubt=doubts.has(current),value=get(current)||emptyAnnotation();
+    const page=!info.topic?.guide&&guidePage(info.topic);
     const reasons=reasonsFor(info.subject,doubt);
     if(value.reason&&!reasons.includes(value.reason)&&value.reason!=='추측 정답')reasons.push(value.reason);
     const button=(attr,id,text,pressed)=>'<button type="button" data-'+attr+'="'+esc(id)+'" aria-pressed="'+pressed+'">'+esc(text)+'</button>';
@@ -27,7 +29,7 @@ export function quickMarks(parent,{marked,describe,get,set}){
     body.innerHTML='<div class="quick-numbers" role="group" aria-label="기록할 문항">'+list.map(n=>{
       const m=get(n);
       return button('quick',n,(doubts.has(n)?'△ ':'× ')+describe(n).label+(m?.reason||m?.choice?' ✓':''),n===current);
-    }).join('')+'</div><p class="quick-title">'+esc((info.topic?topicLabel(info.topic):info.subject)||'')+'</p>'+
+    }).join('')+'</div><p class="quick-title">'+esc((info.topic?topicLabel(info.topic)+(page?' · '+pageLabel(page):''):info.subject)||'')+'</p>'+
       '<div class="quick-options" role="group" aria-label="선택한 이유">'+reasons.map(r=>button('cause',r,r,r===value.reason)).join('')+'</div>'+
       '<div class="quick-choice" role="group" aria-label="내 선지"><small>내 선지</small>'+opts.join('')+'</div>';
   }

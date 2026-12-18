@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {initial} from '../src/model.js';
 import {notebookIndex} from '../src/notebook-model.js';
 import {diagnosisIndex} from '../src/diagnosis-model.js';
-import {priorityReason,studyBrief,subjectChanges,trendBuckets} from '../src/study-insights.js';
+import {priorityReason,studyBrief,subjectChanges} from '../src/study-insights.js';
 
 function grade(s,doc,subject,date,total,wrongCount,confirmed=true){
   if(!s.documents.some(d=>d.id===doc))s.documents.push({id:doc,subject,title:subject+' 기출',type:'기출문제지',count:total});
@@ -44,25 +44,21 @@ test('repeated grading of one source cannot unlock a subject comparison or a str
   assert.doesNotMatch(priorityReason(t,r.total),/평균보다/);
 });
 
-test('overall study brief uses fully graded misses by subject, never partial grades',()=>{
+test('overall study brief compares rates from complete sittings, never partial grades',()=>{
   const s=initial();
   for(const [subject,n] of [['행정법',6],['영어',1],['행정학',8],['국어',0]])grade(s,subject,subject,'2026-03-02',20,n);
   grade(s,'p','영어','2026-03-02',20,20,false);
   const r=index(s).select('','2026-03-02','2026-03-02');
-  assert.match(studyBrief(r,subjectChanges(r)),/15건 중 14건이 행정학·행정법/);
+  assert.match(studyBrief(r,subjectChanges(r)),/행정학 정답률이 60%/);
   const empty=index(s).select('','2026-03-01','2026-03-01');
   assert.equal(studyBrief(empty,subjectChanges(empty)),'');
 });
 
-test('30-day chart labels cover each included date once, preserve missing grades and weighted totals',()=>{
-  const days=new Map([['2026-02-28',{tested:8,correct:0,wrong:8}],['2026-03-01',{tested:20,correct:19,wrong:1}],
-    ['2026-03-02',{tested:1,correct:0,wrong:1}],['2026-03-12',{tested:0,correct:0,wrong:4}],['2026-03-30',{tested:4,correct:3,wrong:1}]]);
-  const bins=trendBuckets(days,'2026-03-01','2026-03-30');
-  assert.equal(bins.length,7);
-  assert.deepEqual(bins[0],{from:'2026-03-01',to:'2026-03-05',tested:21,correct:19,wrong:2});
-  assert.equal(bins.at(-1).to,'2026-03-30');
-  assert.equal(bins.reduce((s,b)=>s+b.tested,0),25);
-  assert.ok(bins.some(b=>b.wrong===4&&!b.tested));
-  for(let i=1;i<bins.length;i++)assert.equal(Date.parse(bins[i].from)-Date.parse(bins[i-1].to),86400000);
-  assert.deepEqual(trendBuckets(new Map(),'','2026-03-30'),[]);
+test('the brief does not penalize doing more papers or compare a tiny sample',()=>{
+  const s=initial();
+  for(let i=0;i<4;i++)grade(s,'big'+i,'행정법','2026-03-02',20,2);
+  grade(s,'other','행정학','2026-03-02',20,4);
+  grade(s,'tiny','영어','2026-03-02',1,1);
+  const r=index(s).select('','2026-03-02','2026-03-02');
+  assert.match(studyBrief(r,subjectChanges(r)),/행정학 정답률이 80%/);
 });

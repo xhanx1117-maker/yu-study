@@ -11,6 +11,7 @@ import {openPrint} from './print-ui.js';
 import {compareRegions} from './region-ui.js';
 import {wrongPeriods,wrongDateRange,datedNotebookRows} from './workbook-selection.js';
 import {studyDay} from './study-events.js';
+import {guidePage,pageLabel} from './guide-catalog.js';
 
 let filters=emptyFilters(), editing=false, page=0;
 let filtersOpen=false, groupOpen=false, groupType='kind';
@@ -31,16 +32,20 @@ function uniquePairs(pairs){return [...new Map(pairs.filter(([key])=>key)).entri
 function plainOptions(values){return [...new Set(values.filter(Boolean))].sort().reverse().map(s=>[s,s])}
 const drop=(id,label,choices,current,placeholder='전체')=>'<label>'+label+'<select id="'+id+'">'+selectOptions(choices,current,placeholder)+'</select></label>';
 
+function paperTopic(t){
+  const page=!t.guide&&guidePage(t);
+  return themeName(t)+(page?' · '+pageLabel(page):'');
+}
 function questionCard({question:q,doc,linked,count,matchedEvents}){
   const id=esc(q.id),title=doc.title||'제목 없는 시험지';
   const preview=(q.text||doc.detected?.[q.number]?.text||'').trim().slice(0,120);
   const source=[doc.subject,doc.year,doc.exam].filter(value=>value&&!title.includes(value));
-  const detail=[...source,matchedEvents&&'기간 내 '+matchedEvents.length+'회','누적 '+count+'회',q.status].filter(Boolean).join(' · ');
+  const detail=[...source,matchedEvents&&'기간 내 '+matchedEvents.length+'회',(count>1||matchedEvents)&&'누적 '+count+'회',q.status].filter(Boolean).join(' · ');
   const pick=editing?'<label class="pick-row"><input type="checkbox" data-pick="'+id+'" aria-label="'+esc(title+' '+q.number+'번 선택')+'"></label>':'';
   return '<article class="notebook-card" data-q="'+id+'">'+pick+
     '<button class="open-question" data-detail="'+id+'"><strong>'+esc(title)+' <b>'+q.number+'번</b></strong>'+
     '<small>'+esc(detail)+'</small>'+
-    (linked.length?'<span class="theme-line"'+bookThemeAttr(linked[0].subject)+'>'+esc(linked.map(themeName).join(' · '))+'</span>':'')+
+    (linked.length?'<span class="theme-line"'+bookThemeAttr(linked[0].subject)+'>'+esc(linked.map(paperTopic).join(' · '))+'</span>':'')+
     (preview?'<span class="question-text">'+esc(preview)+'</span>':'')+icon('chevron',16)+'</button></article>';
 }
 
@@ -53,7 +58,7 @@ export function mountNotebook(app,archive,hooks){
     const count=globalCounts.get(name?'subject:'+name:'all')?.unique||0;
     return '<button data-subject="'+name+'">'+(name||'전체')+' <b>'+count+'</b></button>';
   }).join('');
-  app.innerHTML='<div class="toolbar notebook-heading"><h1>오답노트</h1><button id="notebook-back" hidden>‹ 뒤로</button></div>'+
+  app.innerHTML='<div class="toolbar notebook-heading"><h1>오답노트</h1><button id="notebook-ox">'+icon('bookmark',16)+' 선지 OX</button><button id="notebook-back" hidden>‹ 뒤로</button></div>'+
     '<div class="subject-tabs" aria-label="오답 과목">'+tabs+'</div><div class="notebook-tools">'+
     '<details id="filters"><summary>'+icon('filter',18)+'필터 및 정렬</summary><div class="filter-grid"></div>'+
     '<details class="theme-options"><summary>교재 테마</summary><label>테마 검색<input type="search" id="f-theme-search" placeholder="테마 번호, 이름"></label><div class="filter-grid theme-scope"></div><div class="check-list"></div><p id="empty-themes" hidden></p></details>'+
@@ -114,6 +119,7 @@ export function mountNotebook(app,archive,hooks){
     panel.addEventListener('toggle',()=>{if(panel.isConnected)showBack()});
   }
   on('notebook-back',hooks.back);
+  on('notebook-ox',async()=>{const {openOx}=await import('./ox-ui.js');await openOx(filters.subject)});
   function updateResults(){
     showBack();
     const matching=searchRows(candidates,filters.search);
@@ -127,9 +133,9 @@ export function mountNotebook(app,archive,hooks){
       const ids=new Set(list.map(row=>row.id));
       for(const id of chosen)if(!ids.has(id))chosen.delete(id);
     }
-    const summary=textCounts(totals(list));
+    const n=totals(list),summary='반복 '+n.repeated+'문항 · 미숙지 '+n.learning+'문항';
     $('.notebook-counts').textContent=invalid||(filters.period==='전체 기간'?summary:
-      filters.period+' · 기간 내 오답 '+list.reduce((n,r)=>n+r.matchedEvents.length,0)+'회 · '+summary);
+      filters.period+' · 기간 내 오답 '+list.reduce((n,r)=>n+r.matchedEvents.length,0)+'회 · '+textCounts(n));
     const clear=$('#clear-facet'),facet=filters.facet;
     clear.hidden=!facet;
     if(facet){
