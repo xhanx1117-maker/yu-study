@@ -21,15 +21,33 @@ export function navigation(capture,restore,allowDismiss){
     // The pop handler performs dismissal once, including the unsaved-work check.
     popping=true;history.back();return true;
   }
-  function dismiss(){if(dialog.open)dialog.close()}
+  // Give the system back gesture a real Home entry beneath the timer,
+  // without treating it as the study dialog (which pauses the clock).
+  let closeWatch;
+  function openStopwatch(close){
+    if(!replaying){
+      step();
+      overlay={opener:'stopwatch-expand'};
+    }
+    closeWatch=close;
+    return ()=>{
+      closeWatch=null;
+      overlayClosed();
+    };
+  }
+  function dismiss(){
+    closeWatch?.();
+    if(dialog.open)dialog.close();
+  }
   window.addEventListener('yu-dialog-open',e=>{
     if(replaying)return;
     if(!overlay)step();overlay={opener:e.detail||''};
   });
-  dialog.addEventListener('close',()=>{
-    if(dialog.open||!overlay||replaying||popping)return;
+  function overlayClosed(){
+    if(dialog.open||closeWatch||!overlay||replaying||popping)return;
     closingFrom=at;popping=true;history.back();
-  });
+  }
+  dialog.addEventListener('close',overlayClosed);
   window.addEventListener('popstate',async e=>{
     if(e.state?.yu!==token)return;
     if(rebound){rebound=false;popping=false;return}
@@ -78,5 +96,5 @@ export function navigation(capture,restore,allowDismiss){
     if(t.identifier!==start.id||e.touches.length||dx<85||dx<Math.abs(t.clientY-start.y)*2.5||!e.cancelable)return;
     e.preventDefault();back();
   },{passive:false});
-  return {step,snapshot,back,get depth(){return at},get replaying(){return replaying}};
+  return {step,snapshot,back,openStopwatch,get depth(){return at},get replaying(){return replaying}};
 }

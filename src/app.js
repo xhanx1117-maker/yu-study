@@ -273,7 +273,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const history=lastRead||latest?'<div class="home-lower">'+[lastRead,latest].filter(Boolean).map(group=>'<div>'+group+'</div>').join('')+'</div>':'';
  app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+
    homeOverview(log,subjects)+homeActions()+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
- const unmountStopwatch=mountStopwatch($('.home-overview',app));
+ const unmountStopwatch=mountStopwatch($('.home-overview',app),router);
  const latestView=recent[0];
  const refreshHome=()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈');
  const outputHost=$('.home-output',app);

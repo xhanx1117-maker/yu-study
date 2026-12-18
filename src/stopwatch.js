@@ -26,33 +26,63 @@ let folded=false;
 const hints={idle:'시작',running:'정지',stopped:'초기화'};
 const interactive='button,a[href],input,textarea,select,summary,[role="button"],[role="textbox"],[role="slider"],[role="checkbox"],[role="tab"],[inert]';
 
-// The timer owns its dialog. A back swipe closes only this view, even on the first Home visit.
-function bindEdgeBack(dialog,close,options){
-  let edge;
-  dialog.addEventListener('pointerdown',e=>{
-    edge=null;
-    if(!e.isPrimary||e.button!==0||e.clientX>28||window.visualViewport?.scale>1.01)return;
-    edge={id:e.pointerId,x:e.clientX,y:e.clientY};
-  },options);
-  function move(e){
-    if(!edge||e.pointerId!==edge.id)return;
-    const dx=e.clientX-edge.x,dy=Math.abs(e.clientY-edge.y);
-    if(dx < -8||dy>Math.max(14,dx*.55)){edge=null;return}
-    if(dx>12&&!edge.locked){
-      edge.locked=true;
-      dialog.setPointerCapture(e.pointerId);
-    }
+// On iPad a system gesture can cancel the pointer stream. Follow the touch
+// sequence itself, and let a native Back close the same dialog via navigation.
+function bindSwipeBack(dialog,back,options){
+  let start,blockClickUntil=0;
+  const capture={...options,capture:true};
+  const touch={...capture,passive:false};
+  function begin(p,target){
+    start=null;
+    if(window.visualViewport?.scale>1.01)return;
+    if(p.clientX>28&&target.closest('li:has(.watch-entry[aria-expanded="true"])'))return;
+    start={x:p.clientX,y:p.clientY,id:p.identifier??p.pointerId};
   }
-  dialog.addEventListener('pointermove',move,options);
-  dialog.addEventListener('pointercancel',()=>{edge=null},options);
-  dialog.addEventListener('pointerup',e=>{
-    if(!edge||e.pointerId!==edge.id)return;
-    const {x,y,locked}=edge;edge=null;
-    if(locked&&e.clientX-x>=Math.max(68,Math.abs(e.clientY-y)*2))close();
-  },options);
+  function track(p){
+    if(!start||start.id!==(p.identifier??p.pointerId))return false;
+    const x=p.clientX-start.x,y=Math.abs(p.clientY-start.y);
+    if(x < -10||y>Math.max(14,x*.65)){start=null;return false}
+    return x>12;
+  }
+  function end(e,p){
+    const swipe=p&&track(p)&&p.clientX-start.x>=Math.max(68,2*Math.abs(p.clientY-start.y));
+    start=null;
+    if(!swipe||!dialog.open)return;
+    if(e.cancelable)e.preventDefault();
+    blockClickUntil=performance.now()+550;
+    // Leave the touch target in place until the gesture has finished.
+    requestAnimationFrame(()=>{
+      if(!options.signal.aborted&&dialog.open)back();
+    });
+  }
+  // Suppress only a compatibility click left over from this swipe. The next
+  // deliberate tap or keyboard activation must work immediately.
+  window.addEventListener('pointerdown',()=>{blockClickUntil=0},capture);
+  window.addEventListener('click',e=>{
+    if(!e.detail||performance.now()>=blockClickUntil)return;
+    e.preventDefault();e.stopImmediatePropagation();
+  },capture);
+  dialog.addEventListener('touchstart',e=>{
+    start=null;
+    if(e.touches.length!==1)return;
+    begin(e.touches[0],e.target);
+    if(start&&start.x<16&&e.cancelable)e.preventDefault();
+  },touch);
+  dialog.addEventListener('touchmove',e=>{
+    if(e.touches.length!==1){start=null;return}
+    if(track(e.touches[0])&&e.cancelable)e.preventDefault();
+  },touch);
+  dialog.addEventListener('touchend',e=>end(e,e.touches.length?null:e.changedTouches[0]),touch);
+  dialog.addEventListener('touchcancel',()=>{start=null},capture);
+  dialog.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='touch'&&e.isPrimary&&e.button===0)begin(e,e.target);
+  },capture);
+  dialog.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')track(e)},capture);
+  dialog.addEventListener('pointercancel',e=>{if(e.pointerType!=='touch')start=null},capture);
+  dialog.addEventListener('pointerup',e=>{if(e.pointerType!=='touch')end(e,e)},capture);
 }
 
-export function mountStopwatch(overview){
+export function mountStopwatch(overview,router){
   const card=document.createElement('section');
   card.id='home-stopwatch';
   card.setAttribute('aria-label','스톱워치');
@@ -125,20 +155,23 @@ export function mountStopwatch(overview){
     if(watch.state!=='running')paint();
     sync();
   }
+  let leaveWatch;
   function setFocusMode(on){
     if(on===focus.open)return;
     if(on){
       if(folded){folded=false;render()}
+      leaveWatch=router.openStopwatch(()=>setFocusMode(false));
       card.style.minHeight=card.offsetHeight+'px';
       card.append(focus);
       focus.append(panel);
       history.open();
       focus.showModal();
     }else{
-      history.close();
       focus.close();
+      history.close();
       focus.replaceWith(panel);
       card.style.minHeight='';
+      leaveWatch?.();leaveWatch=null;
     }
     face.focus({preventScroll:true});
     sync();
@@ -146,7 +179,7 @@ export function mountStopwatch(overview){
   focus.addEventListener('cancel',e=>{e.preventDefault();setFocusMode(false)},options);
   expand.addEventListener('click',()=>setFocusMode(true),options);
   get('#stopwatch-shrink').addEventListener('click',()=>setFocusMode(false),options);
-  bindEdgeBack(focus,()=>setFocusMode(false),options);
+  bindSwipeBack(focus,()=>setFocusMode(false),options);
   fold.addEventListener('click',()=>{
     folded=!folded;
     render();
@@ -189,7 +222,7 @@ export function mountStopwatch(overview){
   return ()=>{
     events.abort();
     observer.disconnect();
-    if(focus.open)focus.close();
+    if(focus.open){focus.close();leaveWatch?.()}
     sync();
   };
 }

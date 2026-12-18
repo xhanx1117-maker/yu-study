@@ -67,6 +67,22 @@ try{
 
   await page.goto('http://127.0.0.1:'+server.address().port+'/yu-study/',{waitUntil:'domcontentloaded'});
   await home();await state('idle');assert.equal(await clock(),0);
+  const homePosition=()=>page.evaluate(()=>history.state.at);
+  const checkReturn=async at=>{
+    await focus.waitFor({state:'detached'});
+    await page.waitForFunction(position=>window.history.state.at===position,at);
+    await home();
+    assert.ok(await el('#watch-time').isVisible());
+    assert.ok(await el('#home-query').isEnabled());
+    assert.equal(await el('dialog[open]').count(),0);
+    assert.equal(await el('#app').getAttribute('data-section'),'홈');
+  };
+  // Native back (e.g. an OS edge swipe that cancels all pointer events) must
+  // return to the same Home even if this is the first visit to the app.
+  const first=await homePosition();
+  await expand();await focus.waitFor();assert.equal(await homePosition(),first+1);
+  await page.evaluate(()=>window.history.back());await checkReturn(first);
+  await state('idle');
   await snapshot('home');
   await widthCheck(390,650);
   const y=await page.evaluate(()=>scrollY);
@@ -228,16 +244,23 @@ try{
   await state('running');await space(true);await state('stopped');
   assert.equal(await rows.count(),1);assert.ok(await undo.isHidden());
   await space(true);await state('idle');assert.equal(await rows.count(),1);
-  // Only the left edge can dismiss focus mode. Do not navigate away from Home or stop the timer.
+  // A right swipe closes the timer. Vertical and short drags leave it open.
   const drag=async(x,dx,dy)=>{
     await page.mouse.move(x,185);await page.mouse.down();
     await page.mouse.move(x+dx,185+dy,{steps:9});await page.mouse.up();
   };
   await time.tap();await state('running');
-  await drag(55,112,2);await drag(3,101,130);await drag(3,28,1);
+  await drag(3,101,130);await drag(3,28,1);
   assert.ok(await focus.isVisible());await state('running');
   const inProgress=await history();
-  await drag(4,112,6);await focus.waitFor({state:'detached'});await home();
+  const base=(await homePosition())-1;
+  await drag(4,112,6);await checkReturn(base);
+  // Delayed compatibility click landing on the Home card must not reopen it.
+  await el('#stopwatch-expand').dispatchEvent('click',{detail:1});
+  assert.ok(await focus.isHidden());await state('running');
+  await expand();await focus.waitFor();await drag(382,152,3);await checkReturn(base);
+  await expand();await focus.waitFor();
+  await page.evaluate(()=>window.history.back());await checkReturn(base);
   await state('running');assert.deepEqual(await history(),inProgress);
   await hint.locator('kbd').tap();await state('stopped');assert.ok(await focus.isHidden());
   await time.tap();await state('idle');
@@ -246,6 +269,32 @@ try{
   assert.equal((await history()).length,inProgress.length+2);
   await time.tap();await state('idle');await space(true);await state('running');
   await space(true);await state('stopped');await hint.tap();await state('idle');
+  // Reproduce an iPad standalone touch sequence with a cancelled pointer,
+  // no records, and a frozen result. Home must stay interactive after release.
+  await time.tap();await time.tap();await state('stopped');await clear.tap();
+  const duration=await clock();
+  const touchBack=()=>focus.evaluate(dialog=>{
+    const fire=(type,x,y=218)=>{
+      const e=new Event(type,{bubbles:true,cancelable:true});
+      const point={clientX:x,clientY:y,identifier:11};
+      Object.assign(e,{touches:type==='touchend'?[]:[point],changedTouches:[point]});
+      dialog.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    fire('touchstart',5);
+    dialog.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerType:'touch'}));
+    fire('touchmove',55);
+    return fire('touchend',183);
+  });
+  assert.ok(await touchBack());await checkReturn(base);await state('stopped');
+  assert.equal(await clock(),duration);assert.deepEqual(await history(),[]);
+  await time.tap();await state('idle');
+  await el('[data-menu="4"]').tap();await el('#app[data-section="설정"]:not([inert])').waitFor();
+  await el('[data-menu="0"]').tap();await home();
+  const afterTab=await homePosition();
+  await expand();await focus.waitFor();
+  await page.evaluate(()=>window.history.back());await checkReturn(afterTab);
+  await page.evaluate(()=>window.history.back());await el('#app[data-section="설정"]:not([inert])').waitFor();
   await page.evaluate(records=>localStorage.setItem('yu-study:stopwatch-history',JSON.stringify(records)),saved);
   await page.reload();await home();await expand();await state('idle');
   if(engine===chromium){
