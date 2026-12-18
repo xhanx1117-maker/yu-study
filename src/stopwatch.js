@@ -26,17 +26,44 @@ let folded=false;
 const hints={idle:'시작',running:'정지',stopped:'초기화'};
 const interactive='button,a[href],input,textarea,select,summary,[role="button"],[role="textbox"],[role="slider"],[role="checkbox"],[role="tab"],[inert]';
 
+// The timer owns its dialog. A back swipe closes only this view, even on the first Home visit.
+function bindEdgeBack(dialog,close,options){
+  let edge;
+  dialog.addEventListener('pointerdown',e=>{
+    edge=null;
+    if(!e.isPrimary||e.button!==0||e.clientX>28||window.visualViewport?.scale>1.01)return;
+    edge={id:e.pointerId,x:e.clientX,y:e.clientY};
+  },options);
+  function move(e){
+    if(!edge||e.pointerId!==edge.id)return;
+    const dx=e.clientX-edge.x,dy=Math.abs(e.clientY-edge.y);
+    if(dx < -8||dy>Math.max(14,dx*.55)){edge=null;return}
+    if(dx>12&&!edge.locked){
+      edge.locked=true;
+      dialog.setPointerCapture(e.pointerId);
+    }
+  }
+  dialog.addEventListener('pointermove',move,options);
+  dialog.addEventListener('pointercancel',()=>{edge=null},options);
+  dialog.addEventListener('pointerup',e=>{
+    if(!edge||e.pointerId!==edge.id)return;
+    const {x,y,locked}=edge;edge=null;
+    if(locked&&e.clientX-x>=Math.max(68,Math.abs(e.clientY-y)*2))close();
+  },options);
+}
+
 export function mountStopwatch(overview){
   const card=document.createElement('section');
   card.id='home-stopwatch';
   card.setAttribute('aria-label','스톱워치');
   card.innerHTML='<div class="watch-panel">'+
+    '<button type="button" id="stopwatch-expand" aria-haspopup="dialog" aria-label="스톱워치 확대"></button>'+
     '<div class="watch-tools"><span>'+icon('stopwatch',18)+'스톱워치</span>'+
-    '<button type="button" id="stopwatch-expand" aria-pressed="false" aria-label="스톱워치 확대">'+icon('expand',19)+'</button>'+
+    '<button type="button" id="stopwatch-shrink" aria-label="스톱워치 축소">'+icon('contract',19)+'</button>'+
     '<button type="button" id="stopwatch-fold" aria-controls="watch-face">'+icon('chevron',16)+'</button></div>'+
     '<div id="watch-face" tabindex="-1" aria-keyshortcuts="Space">'+
-    '<div role="timer" aria-label="풀이 시간" data-stopwatch-time><span></span><span></span></div>'+
-    '<div class="watch-hint"><kbd>Space</kbd><span aria-live="polite"></span></div></div></div>';
+    '<button type="button" id="watch-time"><span role="timer" aria-label="풀이 시간" data-stopwatch-time><span></span><span></span></span></button>'+
+    '<button type="button" class="watch-hint"><kbd>Space</kbd><span aria-live="polite"></span></button></div></div>';
   overview.after(card);
   const get=q=>card.querySelector(q);
   const panel=get('.watch-panel'),face=get('#watch-face'),expand=get('#stopwatch-expand'),fold=get('#stopwatch-fold');
@@ -91,14 +118,17 @@ export function mountStopwatch(overview){
   function render(){
     card.dataset.state=watch.state;
     hint.textContent=hints[watch.state];
-    face.hidden=expand.hidden=folded;
+    get('#watch-time').setAttribute('aria-label','스톱워치 '+hints[watch.state]);
+    face.hidden=folded;
     fold.setAttribute('aria-expanded',String(!folded));
     fold.setAttribute('aria-label',folded?'스톱워치 펼치기':'스톱워치 접기');
     if(watch.state!=='running')paint();
     sync();
   }
   function setFocusMode(on){
+    if(on===focus.open)return;
     if(on){
+      if(folded){folded=false;render()}
       card.style.minHeight=card.offsetHeight+'px';
       card.append(focus);
       focus.append(panel);
@@ -110,31 +140,37 @@ export function mountStopwatch(overview){
       focus.replaceWith(panel);
       card.style.minHeight='';
     }
-    expand.setAttribute('aria-pressed',String(on));
-    expand.setAttribute('aria-label',on?'스톱워치 축소':'스톱워치 확대');
-    expand.innerHTML=icon(on?'contract':'expand',19);
     face.focus({preventScroll:true});
     sync();
   }
   focus.addEventListener('cancel',e=>{e.preventDefault();setFocusMode(false)},options);
-  expand.addEventListener('click',()=>setFocusMode(!focus.open),options);
+  expand.addEventListener('click',()=>setFocusMode(true),options);
+  get('#stopwatch-shrink').addEventListener('click',()=>setFocusMode(false),options);
+  bindEdgeBack(focus,()=>setFocusMode(false),options);
   fold.addEventListener('click',()=>{
     folded=!folded;
     render();
     if(!folded)face.focus({preventScroll:true});
   },options);
-  window.addEventListener('keydown',e=>{
-    if(e.code!=='Space'&&e.key!==' '&&e.key!=='Spacebar')return;
-    if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
-    if(!active()||!card.isConnected||card.closest('[inert]')||document.querySelector('dialog[open]:not(#stopwatch-focus)'))return;
-    const target=e.target;
-    if(target?.isContentEditable||target?.closest?.(interactive))return;
-    e.preventDefault();
-    if(e.repeat)return;
+  function press(){
     const now=performance.now();
     watch.press(now);
     if(watch.state==='stopped')history.record(watch.read(now));
     render();
+  }
+  for(const button of face.querySelectorAll('button'))button.addEventListener('click',press,options);
+  const isSpace=e=>e.code==='Space'||e.key===' '||e.key==='Spacebar';
+  // Some browsers still synthesize a click on keyup after a focused button's
+  // keydown was handled. Keep Space on keydown and native Enter on the button.
+  face.addEventListener('keyup',e=>{if(isSpace(e))e.preventDefault()},options);
+  window.addEventListener('keydown',e=>{
+    if(!isSpace(e))return;
+    if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    if(!active()||!card.isConnected||card.closest('[inert]')||document.querySelector('dialog[open]:not(#stopwatch-focus)'))return;
+    const target=e.target;
+    if(target?.isContentEditable||(!face.contains(target)&&target?.closest?.(interactive)))return;
+    e.preventDefault();
+    if(!e.repeat)press();
   },options);
 
   document.addEventListener('visibilitychange',sync,options);

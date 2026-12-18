@@ -69,9 +69,9 @@ export async function companionEntries(s,sheet,docs,type,marks){
     if(selected&&!mark)continue;
     const d=docs.get(r.doc);if(!d)throw Error('문항의 원본 자료를 찾을 수 없습니다.');
     const p=resources.paperFor(d);
-    if(p&&!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p)).map(q=>[q.number,q])));
+    if(p&&!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p,{verifyReading:!!marks,notes:s.studyNotes})).map(q=>[q.number,q])));
     const official=cache.get(p?.id)?.get(r.number),lines=[];
-    let original,digit;
+    let original,digit,reading;
     if(official?.status==='공개 정답'&&!official.warnings?.length)digit=official.answer;
     const created=practiceQuestion(d,r.number),group=links.groupFor(d.id),question=qs.get(d.id+'#'+r.number);
     if(created)digit=created.answer;
@@ -105,17 +105,20 @@ export async function companionEntries(s,sheet,docs,type,marks){
       const hasText=Boolean(lines.length);
       if(mark&&!hasText&&resolved?.answer)lines.push({kind:'answer',text:[resolved.status,resolved.answer].filter(Boolean).join(' · ')});
       const source=question?.solution?.doc&&docs.get(question.solution.doc);
-      if(source)lines.push('연결한 해설 원본 · '+source.title+' · '+question.solution.page+'쪽');
-      else if(!hasText&&group?.solutions.length)lines.push('연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번');
-      else if(!hasText&&question?.solution?.text?.trim())lines.push(question.solution.text.trim());
-      else if(!hasText)lines.push('저장한 문항 해설 없음');
+      const reference=source?'연결한 해설 원본 · '+source.title+' · '+question.solution.page+'쪽':
+        !hasText&&group?.solutions.length?'연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번':'';
+      const empty=reference||question?.solution?.text?.trim()||'저장한 문항 해설 없음';
+      if(reference||!hasText)lines.push(empty);
+      // Preserve structured notes and answer evidence for the screen. The PDF
+      // still needs the full choice text and the original ordered blocks.
+      if(mark)reading={answer:resolved,notes:Array.from(notes?.values()||[]),reference,empty};
     }
     const label=readingPosition(sheet,i+1).label;
     const slot=mark?(mark.mark==='wrong'?'오답':'△')+' · '+(mark.heading||label):label;
     const practice=type!=='정답표'&&created?.practice&&resources.notesFor(d).get(r.number)?.size===1&&
       resources.notesFor(d).get(r.number).has('practice-note-'+d.id+'#'+r.number)&&!question?.solution?.doc?
       {question:created,heading:sheet.numbering||mark?.heading?slot:slot+' · '+d.subject+' 원문 '+r.number+'번',subject:d.subject}:null;
-    const detail=mark?{mark,doc:d,number:r.number,official,created,question}:undefined;
+    const detail=mark?{mark,doc:d,number:r.number,official,created,question,reading}:undefined;
     entries.push({detail,practice,heading:slot+' · '+[d.title,bookletLabel(d.form),'원문 '+r.number+'번'].filter(Boolean).join(' · '),original,lines,digit});
   }
   return entries;

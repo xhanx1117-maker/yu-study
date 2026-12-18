@@ -3,7 +3,6 @@ import {paperDisplayTitle} from './library-labels.js';
 import {logOutput} from './output-log.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
 import {lifetime} from './practice-dialog.js';
-import {addPaperPrint} from './paper-print.js';
 
 export async function printOriginal(doc,blob,signal,worksheet,originalSession,options={}){
   if(doc.practicePaper){
@@ -34,7 +33,5 @@ export async function printOriginal(doc,blob,signal,worksheet,originalSession,op
   panel.querySelector('[data-save-pdf]').hidden=!actions.shareable;
   button.onclick=guard(actions.start);
   panel.querySelector('[data-save-pdf]').onclick=guard(actions.savePdf);
-  const direct=addPaperPrint(file,button,panel.querySelector('[role=status]'),output,life);
-  if(direct)await direct();
-  else if(actions.shareable&&navigator.userActivation?.isActive)guard(actions.start)();
+  if(actions.shareable&&navigator.userActivation?.isActive)guard(actions.start)();
 }

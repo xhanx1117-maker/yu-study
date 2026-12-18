@@ -49,6 +49,15 @@
     margin:0 0 16px;box-shadow:var(--shadow)
   }
   .watch-panel{position:relative;min-width:0;padding:6px clamp(6px,1.1vw,12px)}
+  #home-stopwatch #stopwatch-expand{
+    position:absolute;inset:0;width:100%;height:100%;border:0;background:none;box-shadow:none;
+    transform:none;border-radius:20px;touch-action:manipulation
+  }
+  .watch-tools>span{pointer-events:none}
+  .watch-tools button{position:relative}
+  .watch-panel>.watch-tools #stopwatch-shrink{display:none}
+  #stopwatch-focus #stopwatch-shrink{display:grid}
+  #stopwatch-focus #stopwatch-expand{display:none}
   .watch-tools{display:flex;align-items:center;min-height:44px;color:var(--muted);gap:2px}
   .watch-tools>span{display:inline-flex;align-items:center;gap:7px;font-weight:560;font-size:.9rem;margin-right:auto;padding-inline-start:clamp(8px,1.15vw,14px)}
   .watch-tools button{
@@ -65,6 +74,12 @@
     display:grid;justify-items:center;gap:10px;padding:12px 0 14px;margin:-44px auto 0;
     width:max-content;max-width:100%;outline:none;user-select:none;-webkit-user-select:none
   }
+  #watch-face>button{
+    position:relative;border:0;padding:0;min-height:0;min-width:0;background:none;
+    box-shadow:none;appearance:none;touch-action:manipulation;transform:none
+  }
+  #watch-face>button:active{opacity:.72}
+  #watch-face .watch-hint::before{content:"";position:absolute;inset:-11px -14px}
   [data-stopwatch-time]{
     display:flex;align-items:baseline;justify-content:center;white-space:nowrap;
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
@@ -75,9 +90,9 @@
   .watch-hint{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:.8125rem;font-weight:500}
   .watch-hint kbd{padding:2px 8px;border:1px solid var(--rule);border-radius:6px;font:inherit;font-size:.94em;line-height:1.3;letter-spacing:0}
   .watch-panel [hidden]{display:none}
-  html:has(#stopwatch-focus[open]){overflow:hidden}
+  html:has(#stopwatch-focus[open]){overflow:hidden;overscroll-behavior-x:none}
   #stopwatch-focus{
-    position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;
+    position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;touch-action:pan-y pinch-zoom;
     width:100%;height:100%;max-width:none;max-height:none;background:var(--base);color:var(--ink)
   }
   #stopwatch-focus::backdrop{background:var(--base)}
@@ -115,28 +130,32 @@
   #watch-history button:disabled{opacity:.45}
   #watch-history ol{
     margin:12px 0 6px;padding:0;overflow:auto;overscroll-behavior:contain;list-style:none;scrollbar-width:thin;
-    scroll-padding:6px 0
+    scroll-padding:6px 0;overflow-anchor:none;touch-action:pan-y pinch-zoom
   }
   #watch-history ol:empty{margin:0}
   #watch-history li{
-    position:relative;overflow:hidden;margin:0;padding:0;display:block;isolation:isolate;
+    position:relative;overflow:hidden;margin:0;padding:0;display:block;isolation:isolate;box-sizing:border-box;
     border-top:1px solid var(--hairline)
   }
   #watch-history button.watch-entry{
     width:100%;min-height:48px;padding:0 clamp(10px,1.3vw,18px);display:flex;align-items:center;justify-content:space-between;
     background:var(--base);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
     font-variant-numeric:tabular-nums;font-size:.82rem;letter-spacing:0;touch-action:pan-y pinch-zoom;
-    border-radius:0;outline-offset:-3px
+    border-radius:0;outline-offset:-3px;position:relative;z-index:1;transform:translateX(0);transition:none
   }
   .watch-entry>span+span{font-size:1.24rem;letter-spacing:-.015em;font-weight:410;color:var(--ink)}
   .watch-entry>span+span span{font-size:.8em;color:var(--muted)}
   #watch-history li:first-child .watch-entry>span+span{font-weight:600}
-  #watch-history .watch-entry[aria-expanded="true"]{transform:translateX(-64px)}
+  #watch-history button.watch-entry[aria-expanded="true"]{transform:translateX(-64px)}
   #watch-history button.watch-delete{
-    position:absolute;inset:2px 0 2px auto;width:64px;background:var(--ink);color:var(--base);outline-offset:-3px
+    position:absolute;inset:2px 0 2px auto;width:64px;background:var(--ink);color:var(--base);outline-offset:-3px;
+    box-shadow:-64px 0 var(--ink),-128px 0 var(--ink);visibility:hidden;transform:none
   }
-  #watch-history li[data-dragged] .watch-delete{z-index:-1}
-  #watch-history li.swipe-delete .watch-delete{width:100%;text-align:right;padding-right:18px}
+  #watch-history .watch-entry[aria-expanded="true"]+.watch-delete{visibility:visible;transition:none}
+  @media (prefers-reduced-motion:no-preference){
+    #watch-history li:not(.dragging) button.watch-entry{transition:transform 190ms cubic-bezier(.2,.72,.22,1)}
+    #watch-history .watch-entry[aria-expanded="false"]+.watch-delete{transition:visibility 0s 190ms}
+  }
   .watch-note{justify-content:center}
   #watch-history .watch-note button{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
   @media (hover:hover){
@@ -197,9 +216,10 @@
   .home-lower .recent-wrong button strong{color:var(--accent);font-size:.875rem}
   .home-lower .recent-wrong button span,.home-lower .recent-pdf strong{font-size:.9rem;color:var(--ink);font-weight:540;word-break:keep-all}
   .home-lower .recent-pdf time{color:var(--muted)}
-  .recent-set{display:grid;gap:7px;padding:12px 0;border-bottom:1px solid var(--quiet-border)}
-  .recent-set>div:first-child{display:flex;align-items:center;gap:10px}
-  .recent-set>div:first-child span{font-size:.9rem;color:var(--ink);font-weight:540;overflow-wrap:anywhere}
+  .recent-set{display:grid;gap:3px;padding:0 0 12px;border-bottom:1px solid var(--quiet-border)}
+  .home-lower .recent-set .recent-title{
+    grid-template-columns:auto minmax(0,1fr);min-height:44px;padding:8px 0 4px;border:0
+  }
   .recent-set svg{flex:none}
   .recent-set .row{gap:8px;padding-inline-start:27px}
   .home-lower .recent-set .row button{

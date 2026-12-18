@@ -36,6 +36,7 @@ try{
       s.inventoryMarks=Object.fromEntries([2013,2016].map(y=>[JSON.stringify(['행정학',String(y),'국가직 9급']),'미등록']));
       s.studyNotes=[{id:'note-2',revision:'note-2',parents:[],created:at,updated:at,kind:'explanation',origin:'사용자',verified:true,questionIds:[p.id+'-Q2'],officialIds:[p.id+'-Q2'],subjects:[p.subject],title:'정책효과와 비교 조건',body:'두 시점의 측정 기준을 먼저 맞추고, 같은 기간에 결과에 영향을 준 외부 변화를 확인합니다.',sources:['사용자가 작성한 연습 자료'],options:[{number:1,ox:'O',reason:'같은 기준으로 측정했는지 확인합니다.'},{number:2,ox:'X',reason:'측정값이 있어야 변화를 비교할 수 있습니다.'},{number:3,ox:'X',reason:'환경 변화가 결과에 영향을 줄 수 있습니다.'},{number:4,ox:'X',reason:'정책의 시행과 측정 시점을 대조합니다.'}],asOf:studyDay(new Date())},
       {id:'card',revision:'card',parents:[],created:old,updated:old,kind:'conceptCard',origin:'사용자',questionIds:[],officialIds:[],subjects:[p.subject],title:'내적 타당성',body:'관찰된 변화의 원인을 정책에 귀속할 수 있는 정도',sources:[]}];
+      s.studyNotes[0].law={status:'확인 전',atExam:'시행 전후에 같은 기준을 적용했다.',current:'평가 기준의 변경 여부를 확인한다.'};
     },[[p.pdfHash,new Blob([Uint8Array.from(pdf)],{type:'application/pdf'})],[p.contentHash,new Blob([JSON.stringify(questions)],{type:'application/json'})]]);
   },{p,questions,pdf:[...pdf]});
   await page.goto(origin+'/yu-study/',{waitUntil:'domcontentloaded'});await page.locator('#home-search').waitFor();
@@ -200,6 +201,35 @@ try{
     await page.waitForFunction(()=>document.querySelector('#res-number').value==='2');
     await close();
     await page.locator('[data-doc="paper-old"]').click();await page.locator('[data-n="2"]').waitFor();await page.locator('.paper canvas').waitFor();await shot('reader');
+    await page.locator('[data-reader-review]').click();
+    const review=page.locator('.review-split'),solution=review.locator('.review-solution');
+    await solution.locator('.reading-note').waitFor();
+    assert.equal(await review.locator('[data-book-theme]').textContent(),'01 정책평가');
+    assert.equal(await solution.locator('.correct-number').textContent(),'1');
+    assert.equal(await solution.locator('.reading-concept h3').textContent(),'정책효과와 비교 조건');
+    assert.deepEqual(await solution.locator('.option-verdict b').allTextContents(),['O','X','X','X']);
+    assert.doesNotMatch(await solution.innerText(),/비교 조건을 확인한다\.|1번 선지/);
+    const appearance=await solution.evaluate(el=>{
+      const style=q=>getComputedStyle(el.querySelector(q));
+      return [style('[data-verdict="O"]').color,style('[data-verdict="X"]').color,style('.reading-options li+li').borderTopWidth];
+    });
+    assert.notEqual(appearance[0],appearance[1]);assert.notEqual(appearance[2],'0px');
+    const options=solution.locator('.reading-options'),law=solution.locator('.reading-law');
+    assert.ok(await options.evaluate(el=>el.open));
+    assert.ok(!await law.evaluate(el=>el.open));
+    if(width<740||height>width)await solution.scrollIntoViewIfNeeded();
+    await shot('wrong-review');
+    const size=()=>solution.locator('.option-content p').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+    const initial=await size();
+    await review.locator('[data-note-size]').click();assert.ok(await size()>initial);
+    assert.ok(await solution.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await options.locator('summary').click();assert.ok(!await options.evaluate(el=>el.open));
+    await law.locator('summary').click();assert.match(await law.innerText(),/평가 기준의 변경/);
+    await review.locator('[data-review-next]').click();
+    assert.equal(await solution.locator('.reading-note').count(),0);
+    assert.match(await solution.innerText(),/저장한 문항 해설 없음/);
+    await review.locator('[data-review-prev]').click();assert.ok(await options.evaluate(el=>el.open));
+    await close();
     await page.locator('#edit-mark').click();await page.locator('#mark-reason').waitFor();await shot('grading');await close();
     await nav(2);await page.getByRole('heading',{name:'오답노트',exact:true}).waitFor();await shot('notebook');
     await page.locator('#filters>summary').click();await page.locator('#group-panel>summary').click();await page.locator('[data-group]').first().waitFor();await shot('notebook-filter');

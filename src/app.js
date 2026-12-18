@@ -408,7 +408,8 @@ function recentMistakes(rows){
   return '<h2>최근 오답</h2><div class="recent-wrong">'+[...grouped.values()].map(({title,items})=>{
     const label=icon('bookmark',17)+'<span>'+title+'</span>';
     if(items.length===1)return '<button data-home-wrong="'+items[0].i+'">'+label+'<strong>'+items[0].n+'번</strong></button>';
-    return '<div class="recent-set"><div>'+label+'</div><div class="row">'+items.map(({i,n})=>
+    return '<div class="recent-set"><button class="recent-title" data-home-wrong="'+items[0].i+'" aria-label="'+title+' 최근 오답 '+items[0].n+'번 열기">'+
+      label+'</button><div class="row">'+items.map(({i,n})=>
       '<button data-home-wrong="'+i+'" aria-label="'+title+' '+n+'번 열기">'+n+'번</button>').join('')+'</div></div>';
   }).join('')+'</div>';
 }

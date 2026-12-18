@@ -46,7 +46,7 @@ function localRecords(questions,index,doc,paper){
   return {local,manual};
 }
 
-function generatedNote(item){
+export function generatedNote(item){
   return {id:item.noteId,kind:'explanation',origin:item.drill?'약점 훈련':'사용자 검토',title:item.variant||'생성 문항',
     answer:item.answer,body:item.solution,asOf:item.asOf,sources:item.sources,
     options:item.optionReasons.map((reason,i)=>({number:i+1,ox:i+1===Number(item.answer)?'정답':'오답',reason}))};

@@ -42,7 +42,7 @@ try{
       };
       paper('2014',3);paper('2015',4);paper('2027',6);
       const source=paper('2026',5);
-      saveGrade(s,source,source.session,[3]);
+      saveGrade(s,source,source.session,[3,4]);
       // The selected session and the printed session intentionally differ.
       source.session='latest';
       s.sessions.push({id:'latest',doc:source.id,date:created});
@@ -152,6 +152,18 @@ try{
   assert.equal(await el('#rn').inputValue(),'4');
   await el('#view-back').tap();await ready('#home-queue');
   assert.deepEqual(await snapshot(),restored,'recent links must not start a round or unhide a sheet');
+
+  const group=el('.recent-set').first(),numbers=group.locator('.row button');
+  assert.ok(await numbers.count()>=2);
+  const first=parseInt(await numbers.first().innerText()),second=parseInt(await numbers.nth(1).innerText());
+  await group.locator('.recent-title span').tap();await ready('#sessions');
+  assert.equal(await el('#sessions').inputValue(),'latest');
+  assert.equal(await el('#rn').inputValue(),String(first));
+  await el('#view-back').tap();await ready('.recent-set');
+  await numbers.nth(1).tap();await ready('#sessions');
+  assert.equal(await el('#rn').inputValue(),String(second));
+  await el('#view-back').tap();await ready('.recent-set');
+  assert.deepEqual(await snapshot(),restored,'mistake shortcuts must not create grades or change the archive');
 
   await page.setViewportSize({width:820,height:1180});
   await el('[data-menu="1"]').tap();await ready('.library-years');

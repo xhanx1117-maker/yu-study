@@ -2,7 +2,7 @@ import {chromium,webkit} from 'playwright';
 import {PDFDocument,rgb} from 'pdf-lib';
 import {testServer} from './test-server.mjs';
 import assert from 'node:assert/strict';
-import {writeFile,mkdir} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 const server=testServer({sourceModules:true});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const engine=process.env.YU_TEST_ENGINE==='webkit'?webkit:chromium;
@@ -25,6 +25,7 @@ try{
     p.drawRectangle({x:250,y:390,width:200,height:200,color});
     p.drawText('Page '+(n+1),{x:60,y:965,size:24});
   }
+  const originals=await Promise.all([paper.save(),wide.save(),large.save()]);
   await page.evaluate(async ([bytes,horizontal,long])=>{
     const {change,hash}=await import('/proof-src/db.js');
     const blob=new Blob([new Uint8Array(bytes)],{type:'application/pdf'});
@@ -43,113 +44,54 @@ try{
       s.officialPapers=[{id,pdfHash,contentHash,form:'가',title:'2025 국가직 9급 국어',year:'2025',count:2,available:2,
         subject:'국어',subjectName:'국어',subjectCode:'01',exam:'국가직 9급',examId:'EXM-2025-1',sourceExam:'국가직 9급'}];
     },[[doc.hash,blob],[pdfHash,wideFile],[contentHash,questions],[longHash,longFile]]);
-  },[[...await paper.save()],[...await wide.save()],[...await large.save()]]);
+  },originals.map(bytes=>[...bytes]));
   await page.addInitScript(()=>{
-    window.printCalls=0;window.shares=0;
-    Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
-    Object.defineProperty(navigator,'share',{configurable:true,value:async()=>{window.shares++;throw new DOMException('cancel','AbortError')}});
-    window.print=()=>{
-      window.printCalls++;
-      if(window.nothing)return;
-      if(window.denied)throw Error('disabled');
-      window.framesAtPrint=[...document.querySelectorAll('#yu-print-pages img')].map(e=>{
-        const c=document.createElement('canvas');c.width=c.height=2;
-        const pen=c.getContext('2d');pen.drawImage(e,e.naturalWidth/2,e.naturalHeight/2,2,2,0,0,2,2);
-        return [...pen.getImageData(0,0,1,1).data].slice(0,3);
-      });
-      dispatchEvent(new Event('beforeprint'));
-    };
+    window.printCalls=0;window.print=()=>window.printCalls++;
+    window.shares=[];
+    Object.defineProperty(navigator,'canShare',{configurable:true,value:({files})=>
+      !window.unavailable&&files?.length===1&&files[0].type==='application/pdf'});
+    Object.defineProperty(navigator,'share',{configurable:true,value:async({files:[file]})=>{
+      window.shares.push(file);
+      if(!window.ok)throw new DOMException('cancel','AbortError');
+    }});
   });
+  const card=page.locator('[data-print-paper="0"]'),action=page.locator('[data-print-pages]');
+  const logs=()=>page.evaluate(async()=>(await (await import('/proof-src/db.js')).state()).outputLog||[]);
+  const close=()=>page.locator('#modal form button').tap();
+  const cancelShare=async (entry,original)=>{
+    const before=await page.evaluate(()=>window.shares.length);
+    await entry.tap();
+    await page.getByText('공유가 취소되었습니다.').waitFor();
+    assert.deepEqual(await page.locator('#modal .row button:visible').allTextContents(),['인쇄','PDF 파일 저장']);
+    assert.equal(await page.evaluate(()=>window.printCalls),0);
+    assert.equal(await page.evaluate(()=>window.shares.length),before+1);
+    assert.deepEqual(await page.evaluate(async()=>[...new Uint8Array(await window.shares.at(-1).arrayBuffer())]),[...original]);
+  };
+  const retryShare=async count=>{
+    await page.evaluate(()=>window.ok=true);
+    await action.tap();
+    await page.waitForFunction(async n=>(await (await import('/proof-src/db.js')).state()).outputLog?.length===n,count);
+    assert.equal((await logs()).at(-1).method,'pdf-share');
+    await page.evaluate(()=>window.ok=false);
+    await close();
+  };
   await page.goto(origin+'/yu-study/');
   await page.locator('#home-next').tap();
   await page.locator('[data-next-subject="행정학"]').tap();
-  const card=page.locator('[data-print-paper="0"]');
-  const logs=()=>page.evaluate(async()=>(await (await import('/proof-src/db.js')).state()).outputLog||[]);
-  const close=()=>page.locator('#modal form button').tap();
-  const done=()=>page.evaluate(()=>dispatchEvent(new Event('afterprint')));
-  await card.tap();
-  await page.waitForFunction(()=>window.printCalls===1);
-  assert.equal(await page.evaluate(()=>window.shares),0);
-  assert.deepEqual(await page.evaluate(()=>window.framesAtPrint),[[255,0,0],[0,255,0],[0,0,255]]);
-  await page.emulateMedia({media:'print'});
-  assert.equal(await page.locator('body > :visible:not(#yu-print-pages)').count(),0);
-  assert.equal(await page.locator('#yu-print-pages img:visible').count(),3);
-  if(engine===chromium){
-    const result=await page.pdf({preferCSSPageSize:true,printBackground:true});
-    const pdf=await PDFDocument.load(result);
-    if(process.env.YU_PRINT_PROOF){
-      await mkdir(process.env.YU_PRINT_PROOF,{recursive:true});
-      await writeFile(process.env.YU_PRINT_PROOF+'/tap.pdf',result);
-    }
-    assert.equal(pdf.getPageCount(),3);
-    for(const p of pdf.getPages())assert.ok(Math.abs(p.getWidth()-595)<2&&Math.abs(p.getHeight()-842)<2);
-  }
-  await done();await page.emulateMedia({media:'screen'});
-  await page.locator('[data-print-record]').waitFor();
-  await close();
+  await cancelShare(card,originals[0]);
   assert.equal((await logs()).length,0);
-  assert.equal(await page.locator('#yu-print-pages').count(),0);
-  await page.evaluate(()=>window.nothing=true);
-  await card.tap();
-  await page.getByText(/인쇄창이 안 보이면/).waitFor();
-  assert.equal(await page.locator('[data-print-record]').count(),0);
-  // iPad may still be waiting for permission when the retry hint is visible.
-  // A late snapshot must never print the application underneath the dialog.
-  const latePreview=async()=>{
-    await page.emulateMedia({media:'print'});
-    assert.equal(await page.locator('#app:visible').count(),0,'background cannot reach the printer');
-    assert.equal(await page.locator('body > :visible:not(#yu-print-pages)').count(),0);
-    assert.equal(await page.locator('#yu-print-pages img:visible').count(),3);
-    assert.ok(await page.locator('#yu-print-pages img').evaluateAll(imgs=>imgs.every(i=>i.complete&&i.naturalWidth>0)));
-    if(engine===chromium){
-      const bytes=await page.pdf({preferCSSPageSize:true,printBackground:true});
-      assert.equal((await PDFDocument.load(bytes)).getPageCount(),3);
-    }
-    await page.emulateMedia({media:'screen'});
-  };
-  await latePreview();
-  await done();
-  await latePreview();
-  assert.equal((await logs()).length,0);
-  await page.evaluate(()=>window.nothing=false);
-  await page.locator('[data-paper-print]').tap();
-  await page.waitForFunction(()=>window.printCalls===3);
-  assert.equal(await page.locator('#yu-print-pages').count(),1);
-  await done();
-  await page.locator('[data-print-record]').tap();
-  await page.getByText('인쇄 기록을 저장했어요.').waitFor();
-  assert.equal(await page.locator('#yu-print-pages').count(),0);
-  const list=await logs();
-  assert.equal(list.length,1);assert.equal(list[0].originalSession,'trial');
-  assert.equal(list[0].method,'print-request');
-  assert.equal(list[0].count,20);assert.equal(list[0].questions.at(-1),'printdoc#20');
-  await close();
-  await page.evaluate(()=>window.denied=true);
-  await card.tap();await page.getByText(/인쇄 옵션을 열 수 없어요/).waitFor();
-  await page.emulateMedia({media:'print'});
-  assert.equal(await page.locator('#yu-print-pages').count(),0);
-  assert.equal(await page.locator('#app:visible').count(),0,'a failed request must not expose study data');
-  await page.emulateMedia({media:'screen'});
-  await page.locator('[data-print-pages]').tap();
-  await page.getByText('공유가 취소되었습니다.').waitFor();
-  await close();
-  assert.equal(await page.evaluate(()=>window.shares),1);
-  assert.ok(await page.locator('#app').isVisible());
-  await page.evaluate(()=>window.denied=false);
-  // A packet exceeding the pixel budget keeps its PDF without invoking share or print.
-  await page.locator('[data-next-subject="영어"]').tap();await card.tap();
-  await page.getByText(/쪽수가 많은 시험지/).waitFor();
-  assert.equal(await page.evaluate(()=>window.printCalls),4);
-  assert.equal(await page.evaluate(()=>window.shares),1);
-  await close();
+  await retryShare(1);
+  const [record]=await logs();
+  assert.equal(record.originalSession,'trial');
+  assert.equal(record.count,20);assert.equal(record.questions.at(-1),'printdoc#20');
+  await page.locator('[data-next-subject="영어"]').tap();
+  await cancelShare(card,originals[2]);await close();
   await page.locator('[data-next-subject="행정학"]').tap();
   await page.locator('[data-open="0"]').tap();
-  await page.locator('#print-original').tap();
-  await page.waitForFunction(()=>window.printCalls===5);
-  await done();await close();
+  await cancelShare(page.locator('#print-original'),originals[0]);await close();
   assert.equal((await logs()).length,1);
-  assert.equal(await page.evaluate(()=>window.shares),1);
-  // Cancelling a virtual bank document must not materialize a real study session.
+
+  // A cancelled share must not register a virtual paper or start a study session.
   await page.goto(origin+'/yu-study/');
   await page.locator('#home-next').tap();
   await page.locator('[data-next-subject="국어"]').tap();
@@ -158,34 +100,24 @@ try{
     return (await state()).documents.find(d=>d.officialPaperId==='PRB-0123456789ABCDF3');
   });
   assert.equal(await bankDoc(),undefined);
-  await card.tap();
-  await page.waitForFunction(()=>window.printCalls===1);
-  assert.equal(await page.evaluate(()=>window.framesAtPrint.length),1);
-  assert.ok(await page.evaluate(()=>{
-    const img=document.querySelector('#yu-print-pages img');return img.naturalWidth>img.naturalHeight;
-  }));
-  await page.emulateMedia({media:'print'});
-  assert.equal(await page.locator('#yu-print-pages img:visible').count(),1);
-  if(engine===chromium){
-    const bytes=await page.pdf({preferCSSPageSize:true,printBackground:true});
-    if(process.env.YU_PRINT_PROOF)await writeFile(process.env.YU_PRINT_PROOF+'/landscape.pdf',bytes);
-    const pdf=await PDFDocument.load(bytes);
-    console.log('landscape preview',pdf.getPage(0).getSize());
-    assert.equal(pdf.getPageCount(),1);assert.ok(pdf.getPage(0).getWidth()>pdf.getPage(0).getHeight());
-  }
-  await done();await page.emulateMedia({media:'screen'});await close();
+  await cancelShare(card,originals[1]);
   assert.equal(await bankDoc(),undefined);
   assert.equal((await logs()).length,1);
-  await card.tap();await page.waitForFunction(()=>window.printCalls===2);await done();
-  await page.locator('[data-print-record]').tap();
-  await page.getByText('인쇄 기록을 저장했어요.').waitFor();
+  await retryShare(2);
   const stored=await bankDoc(),records=await logs();
   assert.ok(stored?.session);assert.equal(records.length,2);
   assert.equal(records.at(-1).originalSession,stored.session);
   assert.deepEqual(records.at(-1).questions,[stored.id+'#1',stored.id+'#2']);
-  assert.equal(await page.evaluate(()=>window.shares),0);
-  await close();
-  console.log('PASS landscape, oversized fallback, bank print cancellation and grading link');
+
+  // File sharing unavailable. Keep PDF export without falling back to printing the page.
+  await page.evaluate(()=>window.unavailable=true);
+  await page.locator('[data-next-subject="행정학"]').tap();await card.tap();
+  await page.getByText('PDF 저장 후 인쇄',{exact:true}).waitFor();
+  assert.ok(await page.locator('[data-save-pdf]').isHidden());
+  const download=page.waitForEvent('download');await action.tap();
+  assert.deepEqual(await readFile(await (await download).path()),Buffer.from(originals[0]));
+  assert.equal(await page.evaluate(()=>window.shares.length),2);
+  assert.equal(await page.evaluate(()=>window.printCalls),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS',engine.name(),'full paper, page order, no automatic sharing, cancel, silent failure, retry, record, fallback, reader');
+  console.log('PASS',engine.name(),'PDF-only print, original bytes, reader, large and landscape papers, cancel, retry, grading, save fallback');
 }finally{await browser?.close();server.close()}

@@ -290,7 +290,8 @@ try{
   await page.setViewportSize({width:1194,height:834});
   await el('[data-clear]').tap();await el('.batch-row').nth(1).locator('[data-paper-id]').first().tap();
   await see('.batch-end','25문항');await el('[data-batch-build]').tap();
-  await see('[data-batch-print]','공유하여 인쇄');
+  await el('[data-batch-print]').waitFor();
+  assert.equal(await el('[data-batch-print]').innerText(),'인쇄');
   const printed=async()=>(await current()).outputLog.filter(e=>e.method==='pdf-share').length;
   const beforeShare=await printed();
   await el('[data-batch-print]').tap();await see('#modal [role=status]','취소');

@@ -40,7 +40,8 @@ try{
     }}});
   });
   const el=q=>page.locator(q),watch=el('#home-stopwatch'),time=watch.locator('[data-stopwatch-time]');
-  const expand=el('#stopwatch-expand'),fold=el('#stopwatch-fold');
+  const expand=()=>el('#stopwatch-expand').tap({position:{x:22,y:22}});
+  const fold=el('#stopwatch-fold'),focus=el('#stopwatch-focus[open]'),hint=el('.watch-hint');
   const home=()=>el('#app:not([inert]) #home-stopwatch').waitFor();
   const state=async expected=>assert.equal(await watch.getAttribute('data-state'),expected);
   const clock=async()=>{
@@ -95,14 +96,18 @@ try{
   await fold.click();assert.equal(await fold.getAttribute('aria-expanded'),'true');
   await widthCheck(1194,834);await page.emulateMedia({colorScheme:'dark'});await snapshot('dark');
 
-  await expand.click();assert.equal(await expand.getAttribute('aria-pressed'),'true');
+  assert.equal(await el('#stopwatch-expand svg,#stopwatch-shrink:visible').count(),0);
+  await expand();assert.ok(await focus.isVisible());
   await space(true);await state('running');await time.waitFor();
   await page.waitForFunction(()=>window.locks===1&&document.querySelector('[data-stopwatch-time]').textContent.trim()>'00:00.10');
   await snapshot('focus');await widthCheck(320,640);await snapshot('focus-narrow');
   await page.keyboard.press('Escape');
-  assert.equal(await expand.getAttribute('aria-pressed'),'false');await state('running');
-  await widthCheck(834,1194);await expand.click();await expand.click();
-  assert.equal(await expand.getAttribute('aria-pressed'),'false');await state('running');
+  assert.ok(await focus.isHidden());await state('running');
+  await widthCheck(834,1194);
+  const bounds=await watch.boundingBox();
+  await page.touchscreen.tap(bounds.x+bounds.width-55,bounds.y+bounds.height-22);
+  await focus.waitFor();await el('#stopwatch-shrink').tap();
+  assert.ok(await focus.isHidden());await state('running');
   const prior=await clock();
   await el('[data-menu="4"]').click();await el('#app[data-section="설정"]:not([inert])').waitFor();
   await unlocked();await page.evaluate(()=>document.activeElement.blur());await space(false);
@@ -146,7 +151,7 @@ try{
     await page.mouse.move(from-distance,mid+dy,{steps:8});
     await page.mouse.up();
   };
-  await expand.click();
+  await expand();
   assert.equal(await rows.count(),6,'Each completed measurement is recorded once, including stops at Home');
   assert.equal((await history())[0].n,6);
   assert.equal(await rows.first().locator('.watch-entry>span+span').textContent(),await time.textContent());
@@ -183,12 +188,12 @@ try{
     await snapshot('records-'+w+'-'+scheme);
   }
   await widthCheck(1194,834);
-  await page.reload();await home();await expand.click();
+  await page.reload();await home();await expand();
   await state('idle');assert.deepEqual(await history(),saved);
   await swipe(2,17,110);assert.equal(await rows.count(),30,'Vertical scroll must not delete');
   assert.equal(await el('.watch-delete:visible').count(),0);
   await rows.nth(1).locator('.watch-entry').tap();await page.keyboard.press('Escape');
-  assert.equal(await el('.watch-delete:visible').count(),0);assert.equal(await expand.getAttribute('aria-pressed'),'true');
+  assert.equal(await el('.watch-delete:visible').count(),0);assert.ok(await focus.isVisible());
   await swipe(2,65);
   await rows.nth(2).locator('.watch-delete').click();
   assert.deepEqual((await history()).slice(0,3).map(r=>r.n),[32,31,29]);
@@ -202,6 +207,47 @@ try{
   await rows.nth(1).locator('.watch-entry').focus();await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');await page.keyboard.press('Enter');
   assert.equal(await rows.count(),29);await undo.click();
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await rows.first().evaluate(row=>window.firstEntry=row);
+  await swipe(1,62);
+  await page.waitForFunction(()=>document.querySelectorAll('.watch-entry')[1].getAttribute('aria-expanded')==='true');
+  await rows.nth(1).locator('.watch-delete').tap();
+  assert.equal((await history()).length,29);
+  await page.waitForFunction(()=>document.querySelectorAll('#watch-history li').length===29);
+  assert.ok(await rows.first().evaluate(row=>row===window.firstEntry),'keep unaffected rows in place');
+  await undo.tap();assert.deepEqual(await history(),saved);
+  await swipe(2,170);await undo.tap();
+  await page.waitForTimeout(310);assert.deepEqual(await history(),saved);assert.equal(await rows.count(),30);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  let prompts=0;
+  page.on('dialog',d=>{prompts++;return d.dismiss()});
+  await clear.tap();assert.equal(prompts,0);
+  assert.equal(await rows.count(),0);assert.deepEqual(await history(),[]);
+  await undo.tap();assert.deepEqual(await history(),saved);
+  await clear.tap();assert.equal(prompts,0);
+  await state('running');await space(true);await state('stopped');
+  assert.equal(await rows.count(),1);assert.ok(await undo.isHidden());
+  await space(true);await state('idle');assert.equal(await rows.count(),1);
+  // Only the left edge can dismiss focus mode. Do not navigate away from Home or stop the timer.
+  const drag=async(x,dx,dy)=>{
+    await page.mouse.move(x,185);await page.mouse.down();
+    await page.mouse.move(x+dx,185+dy,{steps:9});await page.mouse.up();
+  };
+  await time.tap();await state('running');
+  await drag(55,112,2);await drag(3,101,130);await drag(3,28,1);
+  assert.ok(await focus.isVisible());await state('running');
+  const inProgress=await history();
+  await drag(4,112,6);await focus.waitFor({state:'detached'});await home();
+  await state('running');assert.deepEqual(await history(),inProgress);
+  await hint.locator('kbd').tap();await state('stopped');assert.ok(await focus.isHidden());
+  await time.tap();await state('idle');
+  await hint.locator('span').tap();await state('running');
+  await expand();await hint.tap();await state('stopped');
+  assert.equal((await history()).length,inProgress.length+2);
+  await time.tap();await state('idle');await space(true);await state('running');
+  await space(true);await state('stopped');await hint.tap();await state('idle');
+  await page.evaluate(records=>localStorage.setItem('yu-study:stopwatch-history',JSON.stringify(records)),saved);
+  await page.reload();await home();await expand();await state('idle');
   if(engine===chromium){
     const devtools=await context.newCDPSession(page);
     const {x,y,width,height}=await rows.nth(1).boundingBox();
@@ -215,21 +261,17 @@ try{
     assert.equal(await rows.count(),29);await undo.click();
     await touch('touchStart',30,240);
     for(const d of [230,200,150,80,20,0])await touch('touchMove',30,d);
-    await touch('touchEnd');await devtools.detach();
+    await touch('touchEnd');
     await page.waitForFunction(()=>document.querySelector('#watch-history ol').scrollTop>0);
     assert.deepEqual(await history(),saved);assert.equal(await el('.watch-delete:visible').count(),0);
+    const finger=(type,x)=>devtools.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y:204}]:[]});
+    await finger('touchStart',19);
+    for(const x of [32,60,84,110,143])await finger('touchMove',x);
+    await finger('touchEnd');await devtools.detach();
+    await focus.waitFor({state:'detached'});await home();await state('idle');
   }
-  page.once('dialog',d=>d.dismiss());await clear.click();
-  assert.equal(await rows.count(),30);await state('running');
-  page.once('dialog',d=>d.accept());await clear.click();
-  assert.equal(await rows.count(),0);assert.deepEqual(await history(),[]);
-  await undo.click();assert.deepEqual(await history(),saved);
-  page.once('dialog',d=>d.accept());await clear.click();
-  await state('running');await space(true);await state('stopped');
-  assert.equal(await rows.count(),1);assert.ok(await undo.isHidden());
-  await space(true);await state('idle');assert.equal(await rows.count(),1);
   await page.evaluate(()=>localStorage.setItem('yu-study:stopwatch-history','{invalid'));
-  await page.reload();await home();await expand.click();assert.equal(await rows.count(),0);
+  await page.reload();await home();await expand();assert.equal(await rows.count(),0);
   await page.evaluate(()=>{
     const set=Storage.prototype.setItem;
     Storage.prototype.setItem=function(key,value){

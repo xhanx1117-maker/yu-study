@@ -265,7 +265,8 @@ try{
   await share.tap();await waitText('#pdfshare','여는 중');await share.tap();
   assert.equal(await page.evaluate(()=>window.shareAttempts.length),1);
   assert.notEqual(await page.evaluate(()=>window.shareAttempts[0].active),false);
-  await waitText('#pdfpreview.primary','PDF 열어 인쇄');await screen('share-recovery');
+  await waitText('#pdfpreview.primary','PDF 크게 열기');await screen('share-recovery');
+  assert.equal(await share.innerText(),'인쇄');
   assert.ok(await share.isEnabled());assert.ok(await el('#pdfsave').isEnabled());
   assert.equal((await current()).outputLog.length,before);
   assert.ok(await preview.evaluate(async a=>{
@@ -277,7 +278,7 @@ try{
   await page.evaluate(()=>window.shareAttempts[0].resolve());
   await waitText('#pdfshare','여는 중');
   await page.evaluate(()=>window.shareAttempts[1].reject(new DOMException('busy','InvalidStateError')));
-  await waitText('#pdfpreview.primary','PDF 열어 인쇄');
+  await waitText('#pdfpreview.primary','PDF 크게 열기');
   assert.equal((await current()).outputLog.length,before);
   // Suppress the OS viewer in the test. Keep the same anchor click and grading path.
   await preview.evaluate(a=>a.addEventListener('click',e=>e.preventDefault(),{once:true}));
@@ -291,7 +292,7 @@ try{
   const stored=await current();
   assert.deepEqual(stored.outputLog.slice(before).map(o=>o.method),['pdf-export']);
   assert.deepEqual(stored.outputLog.at(-1).sheetIds,[kept]);
-  await share.tap();await waitText('#pdfpreview.primary','PDF 열어 인쇄');
+  await share.tap();await waitText('#pdfpreview.primary','PDF 크게 열기');
   await page.evaluate(()=>window.shareAttempts[3].resolve());
   await waitText('#pdf-print-status','인쇄 여부');
   await page.waitForFunction(async n=>(await (await import('/proof-src/db.js')).state()).outputLog.length>n,before+1);
@@ -313,34 +314,27 @@ try{
   assert.ok(await el('#print-korean-drill').isChecked());assert.ok(await el('#print-layout').isHidden());
   await el('#print-korean-drill').uncheck();assert.ok(await el('#print-layout').isVisible());
   await el('#print-korean-drill').check();
+  // Share exactly the generated file even when a learning history page is behind the preview.
+  await page.evaluate(()=>{
+    window.printCalls=0;window.print=()=>window.printCalls++;
+    window.filesShared=[];
+    Object.defineProperty(navigator,'canShare',{configurable:true,value:({files})=>files?.length===1&&files[0].type==='application/pdf'});
+    Object.defineProperty(navigator,'share',{configurable:true,value:async({files:[file]})=>{
+      window.filesShared.push(file);throw new DOMException('cancel','AbortError');
+    }});
+  });
+  const lastShareHash=()=>page.evaluate(async()=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',await window.filesShared.at(-1).arrayBuffer()))]);
   await click('#make-proof');await el('#proof-canvas canvas').waitFor();
-  // An iPad user may take longer to accept automatic printing than the
-  // retry hint takes to appear. Verify the actual learning-history path.
   const pages=Number((await el('#proof-page').innerText()).split('/')[1]);
-  await page.evaluate(()=>{window.print=()=>{window.printRequested=true}});
-  await el('#proof-result [data-paper-print]').tap();
-  await waitText('#pdf-print-status','인쇄창이 안 보이면');
-  assert.ok(await page.evaluate(()=>window.printRequested));
-  assert.equal(await el('[data-print-record]').count(),0);
-  await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
-  await page.emulateMedia({media:'print'});
-  assert.equal(await el('body > :visible:not(#yu-print-pages)').count(),0);
-  assert.equal(await el('#yu-print-pages img:visible').count(),pages);
-  if(!wk){
-    const printed=await page.pdf({preferCSSPageSize:true,printBackground:true});
-    assert.equal((await PDFDocument.load(printed)).getPageCount(),pages);
-    if(prefix)await (await import('node:fs/promises')).writeFile(prefix+'direct.pdf',printed);
-  }
-  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
-  assert.equal(await el('#yu-print-pages img:visible').count(),pages);
-  await page.emulateMedia({media:'screen'});
-  await el('[data-print-record]').waitFor();
-  assert.equal(await el('#yu-print-pages:visible').count(),0);
+  assert.deepEqual(await el('#proof-result .proof-output button:visible').allTextContents(),['인쇄','PDF 파일 저장']);
+  await el('#pdfshare').tap();await waitText('#pdf-print-status','공유가 취소');
+  assert.equal(await el('#pdfshare').innerText(),'인쇄');
+  assert.equal(await page.evaluate(()=>window.printCalls),0);
+  assert.equal(await page.evaluate(()=>window.filesShared.length),1);
   const enPDF=await download('#pdfsave');
-  assert.equal(await el('#yu-print-pages').count(),0);
-  assert.equal(await el('[data-print-record]').count(),0);
+  assert.deepEqual(await lastShareHash(),[...createHash('sha256').update(enPDF).digest()]);
   assert.equal((await PDFDocument.load(enPDF)).getPageCount(),pages);
-  console.log('PASS delayed native print permission over learning history, paper pages only, save cleanup');
+  console.log('PASS learning history preview shares only the saved PDF, no browser print');
   if(prefix)await (await import('node:fs/promises')).writeFile(prefix+'english.pdf',enPDF);
   await click('#proof-keep[data-grade-sheet]');await el('#sheet-confirm').waitFor();
   const enState=await current(),saved=enState.worksheets.find(s=>s.training==='영어'&&s.refs.length===pack.questions.length&&
@@ -352,7 +346,12 @@ try{
     assert.equal(Number(item.answer),Number(q.answer));assert.deepEqual(item.optionReasons,q.optionReasons);
   }
   await click('#sheet-korean-drill');await el('#sheet-drill-preview').waitFor();
+  assert.deepEqual(await el('#sheet-drill-actions button:visible').allTextContents(),['인쇄','PDF 파일 저장']);
+  await el('#sheet-drill-share').tap();await waitText('#sheet-drill-actions [role=status]','공유가 취소');
+  assert.equal(await page.evaluate(()=>window.filesShared.length),2);
+  assert.equal(await page.evaluate(()=>window.printCalls),0);
   const reprint=await download('#sheet-drill-save');
+  assert.deepEqual(await lastShareHash(),[...createHash('sha256').update(reprint).digest()]);
   assert.equal((await PDFDocument.load(reprint)).getPageCount(),(await PDFDocument.load(enPDF)).getPageCount());
   assert.deepEqual((await current()).worksheets,enState.worksheets);
   console.log('PASS English drill in mock layout, original sequence, key, option reasons and reprint');

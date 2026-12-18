@@ -44,39 +44,59 @@ export function mountStopwatchHistory(panel,face,format,options){
   function closeRow(){
     if(!revealed)return;
     revealed.firstChild.setAttribute('aria-expanded','false');
-    revealed.lastChild.hidden=true;
+    revealed.lastChild.inert=true;
     revealed=null;
   }
   function showRow(row){
+    if(row===revealed)return;
     closeRow();
     revealed=row;
     row.firstChild.setAttribute('aria-expanded','true');
-    row.lastChild.hidden=false;
+    row.lastChild.inert=false;
   }
   function draw(){
     gesture=null;
     closeRow();
-    count.textContent=records.length+' / '+limit;
-    clear.disabled=!records.length;
     list.innerHTML=records.map(({n,ms})=>{
       const time=format(ms);
-      return '<li><button type="button" class="watch-entry" aria-expanded="false" aria-label="'+n+'번 '+time+' 삭제 메뉴">'+
+      return '<li data-record="'+n+'"><button type="button" class="watch-entry" aria-expanded="false" aria-label="'+n+'번 '+time+' 삭제 메뉴">'+
         '<span>'+String(n).padStart(2,'0')+'</span><span>'+time.slice(0,-3)+'<span>'+time.slice(-3)+'</span></span></button>'+
-        '<button type="button" class="watch-delete" aria-label="'+n+'번 기록 삭제" hidden>삭제</button></li>';
+        '<button type="button" class="watch-delete" aria-label="'+n+'번 기록 삭제" inert>삭제</button></li>';
     }).join('');
+    updateSummary();
+  }
+  function updateSummary(){
+    count.textContent=records.length+' / '+limit;
+    clear.disabled=!records.length;
     undo.hidden=!previous;
     note.textContent=previous?(records.length?'기록 1개 삭제됨':'기록 삭제됨'):
       records.length?'누르거나 왼쪽으로 밀어 삭제':'정지하면 기록이 남아요';
   }
   function remove(row){
+    if(row.inert)return;
     previous=records;
-    save(row?records.filter((_,i)=>list.children[i]!==row):[]);
-    draw();
+    save(records.filter(item=>item.n!==Number(row.dataset.record)));
+    if(revealed===row)revealed=null;
+    row.inert=true;
+    updateSummary();
     focusFace();
+    // Commit now. Only the departing row moves, so the scroll position and
+    // other gestures survive, including a second deletion before this finishes.
+    if(!row.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){
+      row.remove();return;
+    }
+    const height=row.offsetHeight+'px';
+    const exit=row.animate([
+      {height,transform:'translateX(0)',opacity:1},
+      {height,transform:'translateX(-12%)',opacity:0,offset:.42},
+      {height:'0px',transform:'translateX(-12%)',opacity:0}
+    ],{duration:260,easing:'cubic-bezier(.32,0,.18,1)',fill:'forwards'});
+    exit.onfinish=exit.oncancel=()=>row.remove();
   }
   clear.addEventListener('click',()=>{
-    if(confirm('풀이 기록 '+records.length+'개를 모두 삭제할까요?'))remove(null);
-    else focusFace();
+    previous=records;
+    save([]);
+    draw();focusFace();
   });
   undo.addEventListener('click',()=>{
     save(previous);previous=null;
@@ -84,7 +104,7 @@ export function mountStopwatchHistory(panel,face,format,options){
   });
   list.addEventListener('click',e=>{
     const row=e.target.closest('li');
-    if(!row)return;
+    if(!row||row.inert)return;
     if(e.target.closest('.watch-delete'))return remove(row);
     if(e.detail&&row.dataset.dragged)return;
     if(row===revealed)closeRow();
@@ -117,22 +137,24 @@ export function mountStopwatchHistory(panel,face,format,options){
       if(Math.max(Math.abs(dx),dy)<9)return;
       g.row.dataset.dragged='true';
       if(Math.abs(dx)<1.4*dy){gesture=null;focusFace();return}
+      if(dx<0&&!g.open){gesture=null;return}
       g.dragging=true;
+      g.row.classList.add('dragging');
       g.threshold=Math.min(130,g.row.clientWidth*.48);
       showRow(g.row);
     }
     g.distance=Math.max(0,dx+(g.open?64:0));
-    g.button.style.transform='translateX(-'+Math.min(g.distance,g.threshold+18)+'px)';
-    g.row.classList.toggle('swipe-delete',g.distance>=g.threshold);
+    const travel=Math.min(g.distance,g.threshold)+Math.max(0,g.distance-g.threshold)*.32;
+    g.button.style.transform='translate3d(-'+travel+'px,0,0)';
   });
   function endGesture(e){
     const g=gesture;
     if(!g||g.id!==e.pointerId)return;
     gesture=null;
     if(!g.dragging)return;
-    g.button.style.transform='';
-    g.row.classList.remove('swipe-delete');
     if(e.type==='pointerup'&&g.distance>=g.threshold)return remove(g.row);
+    g.row.classList.remove('dragging');
+    g.button.style.transform='';
     if(e.type==='pointerup'?g.distance<30:!g.open)closeRow();
     focusFace();
   }

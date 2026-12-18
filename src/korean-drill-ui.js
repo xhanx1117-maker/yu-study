@@ -1,7 +1,6 @@
 import {$,guard} from './ui.js';
 import {lifetime} from './practice-dialog.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
-import {addPaperPrint} from './paper-print.js';
 import {logOutput} from './output-log.js';
 
 export function isDrillPack(training,targets){
@@ -21,7 +20,7 @@ export function offerKoreanDrillCopy(panel,sheet,docs){
   $('#sheet-pdf',panel).after(button);
   const box=document.createElement('div');
   box.hidden=true;box.id='sheet-drill-actions';
-  box.innerHTML='<div class="row" hidden><button id="sheet-drill-share" class="primary">공유하여 인쇄</button>'+
+  box.innerHTML='<div class="row" hidden><button id="sheet-drill-share" class="primary"></button>'+
     '<button id="sheet-drill-save">PDF 파일 저장</button><a id="sheet-drill-preview" class="btn" target="_blank" rel="noopener">PDF 크게 열기</a></div>'+
     '<p role="status" class="sub"></p>';
   row.after(box);
@@ -51,7 +50,6 @@ export function offerKoreanDrillCopy(panel,sheet,docs){
       const print=bindPdfPrint(file,share,status,log,{preview,signal});
       share.hidden=!print.shareable;save.classList.toggle('primary',!print.shareable);
       share.onclick=guard(print.start);save.onclick=guard(print.savePdf);
-      addPaperPrint(file,share,status,log,signal);
       actions.hidden=false;
     }catch(error){
       if(!signal.aborted)status.textContent=error.message||'동형 서식 PDF를 만들지 못했어요. 문제지 PDF에서 보관본을 열 수 있어요.';

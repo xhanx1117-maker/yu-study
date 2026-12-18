@@ -431,12 +431,16 @@
   .reading-answer,.reading-note{--reading-body:1rem;--reading-title:1.0625rem}
   .explanation-note{--choice-rule:var(--rule);--section-rule:var(--edge)}
   .reading-options li{padding:.5rem 0;font-size:var(--reading-body);line-height:1.65}
-  .resource-question .explanation-note{
+  :is(.resource-question,.review-split) .explanation-note{
     --reading-body:11pt;--reading-title:12pt;--reading-option-reason:10pt;
     inline-size:min(100%,42rem);margin-inline:auto;line-height:1.58
   }
-  .resource-question .explanation-note .reading-options li{padding:.45rem 0;line-height:1.58}
-  .resource-question .explanation-note .option-content>p{font-size:var(--reading-option-reason);font-weight:500}
+  :is(.resource-question,.review-split) .explanation-note .reading-options li{padding:.45rem 0;line-height:1.58}
+  :is(.resource-question,.review-split) .explanation-note .option-content>p{font-size:var(--reading-option-reason);font-weight:500}
+  .review-split.larger :is(.reading-note,.reading-answer){
+    --reading-body:1.09375rem;--reading-title:1.1875rem;--reading-label:1.0625rem;
+    --reading-meta:1rem;--reading-option-reason:1.03125rem
+  }
   .settings-header{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem 1rem}
   .settings-header h1,.settings-header p{margin:0}
   .settings-header .sub{margin-inline-start:auto;font-size:var(--field-label)}
@@ -535,11 +539,6 @@
 .tab-outgoing{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:1;
   contain:strict;background:var(--base)}
 @media print{.tab-outgoing{display:none}}
-/* A print dialog may be waiting for permission or a new PDF. Don't expose
-   the underlying study history even if there are no printable pages yet. */
-@media print{
-  html:root body:has(> #modal[open] [data-paper-print]) > :not(#yu-print-pages){display:none!important}
-}
 
 .answer-grid.printed-key{grid-template-columns:repeat(auto-fill,minmax(4.2rem,1fr));gap:4px}
 .printed-key>div,.printed-key>button{display:grid;align-content:center;justify-items:center;min-height:44px;

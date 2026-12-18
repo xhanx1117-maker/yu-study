@@ -5,7 +5,6 @@ import {materialKind} from './materials.js';
 import {change} from './db.js';
 import {logOutput} from './output-log.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
-import {addPaperPrint} from './paper-print.js';
 import {$,esc,on,modal,notice,markModalSaved,mayLeaveModal} from './ui.js';
 import {orders,sortRows} from './notebook-model.js';
 import {printSettings,layouts} from './workbook-layout.js';
@@ -212,7 +211,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       if(authored?.checked)file=await roundPrintCopy(file,originals,signal);
       proof=await openPdf(file);if(signal.aborted){discard();return}
       readyFile=file;url=URL.createObjectURL(file);index=1;
-      $('#proof-result',section).innerHTML='<div class="row proof-output"><button id="pdfshare" class="primary">공유</button><button id="pdfsave">PDF 파일 저장</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>'+
+      $('#proof-result',section).innerHTML='<div class="row proof-output"><button id="pdfshare" class="primary"></button><button id="pdfsave">PDF 파일 저장</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>'+
         (separateNumbers?.length?'<p class="sub">'+(separateNumbers.length>5?separateNumbers.length+'개 문항':separateNumbers.join('·')+'번')+'은 원본을 유지했어요. 문제 위의 굵은 번호로 채점하세요.</p>':'')+
         '<p id="pdf-print-status" class="sub" role="status"></p><div class="proof-store"></div>'+
         '<div class="row proof-companions"></div>'+
@@ -260,7 +259,6 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       $('#pdfsave',section).classList.toggle('primary',!actions.shareable);
       on('pdfshare',actions.start);
       on('pdfsave',actions.savePdf);
-      addPaperPrint(file,share,$('#pdf-print-status',section),saveSettings?log:undefined,signal);
       if(keepOnOutput)preview.addEventListener('click',()=>keepForGrading().catch(error=>notice(error.message,'error')));
       if(saveSettings){
         $('.proof-store',section).innerHTML='<button id="proof-keep">재출력·채점용으로 보관</button>';

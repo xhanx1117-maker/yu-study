@@ -1,5 +1,9 @@
-import {esc,guard,modal} from './ui.js';
+import {bookThemeText,esc,guard,modal} from './ui.js';
 import {get} from './db.js';
+import {themes} from './model.js';
+import {topicLabel} from './b5-types.js';
+import {readingHtml} from './question-reading.js';
+import {generatedNote} from './sheet-readings.js';
 import {practicePrompt} from './practice-paper.js';
 import {mountLesson} from './lesson-reader.js';
 import {markedPrompt} from './lesson-text.js';
@@ -11,17 +15,27 @@ import {logOutput} from './output-log.js';
 import {regionRecord} from './region-records.js';
 import {lifetime,changePage} from './practice-dialog.js';
 
-function explanation(entry){
-  return entry.lines.map(block=>{
-    if(!block)return '';
-    const kind=typeof block==='string'?'body':block.kind;
-    return '<p class="note-'+esc(kind)+'">'+esc(typeof block==='string'?block:block.text)+'</p>';
-  }).join('');
+function explanation({reading,created,official,doc,number,question}){
+  // The built-in mock lesson already displays its own solution and choices.
+  const notes=created?.practice?reading.notes.filter(n=>n.id!=='practice-note-'+doc.id+'#'+number):[...reading.notes];
+  const reference=reading.reference?'<p class="sub">'+esc(reading.reference)+'</p>':'';
+  if(created?.practice&&!notes.length)return reference;
+  let sources='';
+  if(created&&!created.practice){
+    notes.push(generatedNote(created));
+    const info=[...created.sources,created.asOf&&'기준일 '+created.asOf].filter(Boolean);
+    if(info.length)sources='<details class="review-sources"><summary>자료와 기준일</summary>'+
+      info.map(line=>'<p>'+esc(line)+'</p>').join('')+'</details>';
+  }
+  const text=question?.text||doc.detected?.[number]?.text||'';
+  return readingHtml(reading.answer,notes,reading.empty,{original:false,parts:official?.parts,text})+
+    (notes.length?reference:'')+sources;
 }
 
 async function crops(host,hash,regions,signal){
   const [{openPdf,paint},blob]=await Promise.all([import('./pdf.js'),get('files',hash)]);
-  if(!blob||signal.aborted)return;
+  if(signal.aborted)return;
+  if(!blob)throw Error('보관한 원본 PDF를 확인해 주세요.');
   const pdf=await openPdf(blob,undefined,signal);
   try{
     const group=document.createElement('div');
@@ -39,7 +53,10 @@ export function reviewOriginal(entry,latest){
   const {doc,created:q,number,official,question:local}=entry.detail;
   const text=q?.practice?practicePrompt(q):official?.parts?.slice(0,3).filter(Boolean).join('\n')||
     q?.prompt||local?.text||doc.detected?.[number]?.text||'원문을 확인해 주세요.';
-  const choices=q?.inline?[]:q?.choices||official?.parts?.slice(3).filter(Boolean)||[];
+  // Some scanned papers store the only transcription with the explanation.
+  // Keep all choice numbers in place when a single slot is missing.
+  const saved=entry.original?.originalChoices||[],bank=official?.parts?.slice(3)||[];
+  const choices=q?.inline?[]:q?.choices||Array.from({length:Math.max(saved.length,bank.length)},(_,i)=>bank[i]||saved[i]);
   const current=doc.practicePaper&&latest.get(paperKey(doc.practicePaper))?.practicePaper;
   const previous=current&&versionOf(current)>versionOf(doc.practicePaper);
   const change=previous&&current.corrections?.find(c=>c.number===number);
@@ -47,6 +64,7 @@ export function reviewOriginal(entry,latest){
     (change?' 정오표 · '+esc(change.note):'은 창작 서재에서 확인하세요.')+'</div>':'';
   return message+'<div class="review-original"><p>'+markedPrompt(text,q?.practice?q.underlines:undefined)+'</p>'+
     choices.map((option,i)=>{
+      if(!option)return '';
       const text='<b>'+('①②③④⑤'[i]||i+1)+'</b><span>'+esc(option)+'</span>';
       return q?.practice?'<button class="review-choice" data-analyze="'+(i+1)+'">'+text+'</button>':'<div class="review-choice">'+text+'</div>';
     }).join('')+'</div>';
@@ -60,6 +78,8 @@ export async function reviewSheet(archive,sheet,attempt,back){
   const marked=markList(attempt,sheet);
   if(!marked.length)throw Error('저장된 오답과 △가 없어요.');
   const docs=new Map(archive.documents.map(d=>[d.id,d])),latest=latestPractice(archive.documents);
+  const topics=new Map(themes({schemaVersion:1,books:archive.books,guide:true}).map(t=>[t.id,t]));
+  const tags=new Map((archive.bankTags||[]).map(t=>[t.id,t.theme]));
   const count=marked.filter(m=>m.mark==='wrong').length;
   const panel=modal('<div class="review-top"><h2>오답·△ 해설</h2>'+
     (back?'<button data-review-back>‹ 돌아가기</button>':'')+
@@ -68,7 +88,8 @@ export async function reviewSheet(archive,sheet,attempt,back){
     [['both','전체',marked.length],['wrong','오답',count],['flag','△',marked.length-count]].map(([id,label,n])=>
       '<button data-review-filter="'+id+'" aria-pressed="'+(id==='both')+'" '+(!n?'disabled':'')+'>'+label+' '+n+'</button>').join('')+
     '</div><div class="review-paging"><button data-review-prev disabled>‹ 이전</button><span role="status"></span><button data-review-next disabled>다음 ›</button></div></div>'+
-    '<div class="review-page"><div class="review-problem"></div><div class="review-solution"></div></div>');
+    '<div class="review-page"><div class="review-problem" tabindex="0" role="region" aria-label="문제"></div>'+
+    '<div class="review-solution" tabindex="0" role="region" aria-label="정답과 해설"></div></div>');
   panel.classList.add('practice-dialog','review-split');
   panel.closest('dialog').dataset.presentation='document';
   const signal=lifetime(panel),find=k=>panel.querySelector(k),status=find('[role=status]'),prev=find('[data-review-prev]'),
@@ -83,25 +104,38 @@ export async function reviewSheet(archive,sheet,attempt,back){
     if(!active()||!entry)return;
     controller?.abort();controller=new AbortController();
     const view=controller.signal;
-    const {doc,mark,number,created,question:local}=entry.detail;
+    const {doc,mark,number,created,question:local,official}=entry.detail;
     status.textContent=(index+1)+' / '+items.length;
     prev.disabled=index===0;next.disabled=index===items.length-1;
     print.disabled=printing;
     for(const b of filtered())b.setAttribute('aria-pressed',String(mode===b.dataset.reviewFilter));
     const problem=find('.review-problem'),solution=find('.review-solution');
-    problem.innerHTML='<h3><span>'+(mark.mark==='wrong'?'오답':'△ 정답')+'</span> '+esc(mark.heading||mark.label)+'</h3>'+
+    const topic=topics.get(tags.get(official?.id)||local?.theme);
+    problem.innerHTML='<h3><span class="review-mark" data-mark="'+mark.mark+'">'+(mark.mark==='wrong'?'오답':'△ 정답')+'</span> '+
+      esc(mark.heading||mark.label)+(topic?' <span class="review-topic">'+bookThemeText(topic,topicLabel(topic))+'</span>':'')+'</h3>'+
       '<small>'+esc(doc.title)+' · 원문 '+number+'번</small>'+reviewOriginal(entry,latest);
-    if(created?.practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,'',
-      entry.practice?'':explanation(entry));
-    else solution.innerHTML=explanation(entry);
+    const html=explanation(entry.detail);
+    if(created?.practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,'',html);
+    else solution.innerHTML=html;
     const position=regionRecord(doc,local||{number});
     if(!created&&position?.regions?.length){
       const target=problem.querySelector('.review-original');
       void crops(target,doc.hash,position.regions,view).catch(()=>{ /* Text remains usable. */ });
     }
     if(entry.original?.originalRegions?.length&&entry.original.sourceFileHash){
-      const host=document.createElement('div');solution.append(host);
-      void crops(host,entry.original.sourceFileHash,entry.original.originalRegions,view).catch(()=>{});
+      const extra=document.createElement('details');
+      extra.className='source-picture';
+      extra.innerHTML='<summary>원본 지문·그림</summary><div>원본을 불러오는 중…</div>';
+      const host=extra.lastElementChild;
+      extra.ontoggle=()=>{
+        if(!extra.open||view.aborted)return;
+        extra.ontoggle=null;
+        void crops(host,entry.original.sourceFileHash,entry.original.originalRegions,view).catch(()=>{
+          if(!view.aborted)host.textContent='보관한 원본 PDF를 확인해 주세요.';
+        });
+      };
+      problem.append(extra);
+      extra.open=!position?.regions?.length;
     }
     page.scrollTop=problem.scrollTop=solution.scrollTop=0;
     if(direction)changePage(page,direction);

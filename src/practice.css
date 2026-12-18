@@ -126,12 +126,28 @@
   .review-page :is(p,.review-choice,.review-reason){white-space:pre-wrap;margin:0 0 .65em}
   .review-page h3,.review-page h4{margin:0;font-size:1.06em;font-weight:650}
   .review-page h4{margin:1.1em 0 .6em;font-size:1em}
-  .review-problem h3 span{font-size:.85em;padding:4px 9px;background:var(--wash);color:var(--accent);border-radius:8px;margin-right:4px}
+  .review-split .review-problem h3{display:flex;flex-wrap:wrap;align-items:center;gap:.25em .55em}
+  .review-mark{
+    color:var(--lesson-warm);background:color-mix(in srgb,currentColor 9%,var(--surface));
+    border-radius:7px;font-size:.8em;padding:.07em .6em;white-space:nowrap
+  }
+  .review-mark[data-mark=wrong]{color:light-dark(#8a373f,#efa6ae)}
+  .review-topic{font-size:.81em;font-weight:500;color:var(--muted)}
+  .review-split .review-solution>.reading-answer{margin:0 0 .8rem}
+  .review-split .review-solution>.sub{margin-block:.65em;font-size:.92em}
+  .review-split .explanation-note{word-break:keep-all}
+  .review-split .explanation-note :is(.reading-block,.option-content) p{margin:0}
+  .review-split .review-sources{margin-top:.5rem;color:var(--muted);font-size:.92em}
+  .review-split .review-solution .reading-options li:has([data-verdict="정답"],[data-verdict="오답"],[data-verdict="유보"]){
+    grid-template-columns:3.6em minmax(0,1fr)
+  }
+  .review-split .option-verdict [data-verdict="정답"]{color:var(--verdict-yes)}
+  .review-split .option-verdict [data-verdict="오답"]{color:var(--verdict-no)}
   .review-problem small{display:block;font-size:.84em;margin:.25em 0 1em;line-height:1.55}
   .review-problem u{text-underline-offset:3px}
   .review-page canvas{width:100%;height:auto;display:block;background:#fff;border-radius:6px}
   .review-answer{padding-bottom:.65em;border-bottom:1px solid var(--divider);margin-bottom:1em}
-  .review-answer b,.review-solution .note-answer{color:var(--accent);font-weight:650;font-size:1.1em}
+  .review-answer b{color:var(--accent);font-weight:650;font-size:1.1em}
   .review-answer span{font-size:.875em;color:var(--muted)}
   .review-choice,.review-reason{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.6em;align-items:start}
   .review-choice b{font-weight:500}

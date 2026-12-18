@@ -6,24 +6,21 @@ const recoveryDelay=3000;
 export function bindPdfPrint(file,button,status,onOutput,{preview,signal}={}){
   const payload={files:[file]};
   const saveHint='저장한 PDF를 열어 인쇄하세요. iPhone·iPad에서는 공유 → 프린트를 선택하면 돼요.';
-  const openHint='‘PDF 열어 인쇄’를 누른 뒤 공유 → 프린트를 선택하세요.';
-  const originalLabel=preview?.textContent;
   let shareable=false;
   try{shareable=typeof navigator.share==='function' && navigator.canShare?.(payload)===true}catch{}
   let request=0,timer;
   function ready(recovery=false){
     clearTimeout(timer);timer=undefined;
     button.removeAttribute('aria-busy');
-    button.textContent=!shareable?'PDF 저장 후 인쇄':recovery?'공유 다시 시도':'공유하여 인쇄';
+    button.textContent=shareable?'인쇄':'PDF 저장 후 인쇄';
     if(preview){
-      preview.textContent=recovery?'PDF 열어 인쇄':originalLabel;
       preview.classList.toggle('primary',recovery);
       button.classList.toggle('primary',!recovery);
     }
   }
   function recover(reason){
     ready(true);
-    status.textContent=reason+' '+(preview?openHint:'PDF를 저장한 뒤 파일 앱에서 인쇄하세요.');
+    status.textContent=reason+' '+(preview?'‘'+preview.textContent+'’를 누른 뒤 공유 → 프린트를 선택하세요.':'PDF를 저장한 뒤 파일 앱에서 인쇄하세요.');
   }
   function cancel(){
     request++;
