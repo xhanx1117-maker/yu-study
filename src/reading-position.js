@@ -58,6 +58,8 @@ export function bindReadingPosition(panel,select,onChange){
   dialog.addEventListener('close',cleanup,{signal:control.signal});
   scroller.addEventListener('scroll',mark,{passive:true,signal:control.signal});
   function manual(e){
+    // The companion reader shares this scroller, but has its own position.
+    if(panel.hidden||!panel.isConnected)return;
     if(picked&&nav.contains(e.target)&&!['wheel','touchmove'].includes(e.type))return;
     release();
   }
