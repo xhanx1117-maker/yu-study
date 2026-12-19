@@ -259,7 +259,10 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
       }
       if(firstBody)throw Error(doc.title+' · 원문 '+q.number+'번 본문 영역을 확인해 주세요.');
       const check=checkPrint?{issues:row.issues,label:exam?.label||seq+'번'}:undefined;
-      items.push({id:row.printOccurrence||q.id,subject,labels,parts,check,examCount:styled?totals.get(subject):undefined,...(exam?.number===1?{newPage:true}:{})});
+      const common=styled&&q.regions.find(isPassage);
+      // A review can intentionally reuse the same passage in two separate runs.
+      const passageGroup=common?(review?.starts.get(i)??regionId(doc.hash,common)):undefined;
+      items.push({id:row.printOccurrence||q.id,subject,labels,parts,check,passageGroup,examCount:styled?totals.get(subject):undefined,...(exam?.number===1?{newPage:true}:{})});
     }
     if(options.answers&&q.solution&&(q.solution.text||q.solution.doc)){
       const label=[doc.title,'원문 '+q.number+'번',options.serial?'문항 '+seq:''].filter(Boolean).join(' · ');

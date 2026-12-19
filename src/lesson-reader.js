@@ -125,16 +125,16 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
   const paired=()=>getComputedStyle(stack).overflowY==='hidden';
   const tabs=solution.querySelector('.lesson-tabs'),area=solution.querySelector('.lesson-content');
   let current='core',selected,activeProof,steps;
-  if(card)stepEvidence(q,card.steps).then(rows=>{
-    if(!rows||!solution.contains(area))return;
-    steps=rows;
+  if(card)stepEvidence(q,card.steps).then(guide=>{
+    if(!guide||!solution.contains(area))return;
+    steps=guide.spans;
     area.querySelectorAll('.lesson-steps li').forEach((item,i)=>{
       const button=document.createElement('button');
       button.type='button';button.dataset.step=String(i+1);
       button.title='문제에서 근거 보기';
       button.setAttribute('aria-pressed','false');
-      button.setAttribute('aria-label',(i+1)+'단계 근거 보기 · '+item.textContent);
-      button.textContent=item.textContent;
+      button.setAttribute('aria-label',(i+1)+'단계 근거 보기 · '+guide.labels[i]);
+      button.textContent=guide.labels[i];
       item.replaceChildren(button);
     });
   }).catch(()=>{/* The full explanation still works without the optional index. */});

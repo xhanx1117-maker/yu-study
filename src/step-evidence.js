@@ -25,5 +25,11 @@ export async function stepEvidence(q,steps,load=()=>import('./step-evidence-inde
   const [digest,{default:index}]=await Promise.all([crypto.subtle.digest('SHA-256',encoded),load()]);
   const key=Array.from(new Uint8Array(digest,0,16),v=>v.toString(16).padStart(2,'0')).join('');
   const spans=index[key],fields=q.inline?[raw]:[raw,...q.choices];
-  return validEvidence(fields,steps,spans)?spans:null;
+  if(!validEvidence(fields,steps,spans))return null;
+  // One imported lesson supplied a backstory absent from the option. Correct
+  // only that exact edition, keeping the source and its fingerprint intact.
+  const labels=key==='dec5a972b4c74361bd365e952bd5ed8c'
+    ?steps.map((line,i)=>i===1?'①에서 ‘정한’에 주목한다. 길을 돌아간 것은 미리 정해 둔 약속을 따랐기 때문이다.':line)
+    :steps;
+  return {spans,labels};
 }

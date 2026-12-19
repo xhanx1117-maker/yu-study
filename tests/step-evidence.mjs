@@ -17,7 +17,7 @@ test('only the reviewed reading and ordered steps can activate separate prompt a
   const key=createHash('sha256').update(JSON.stringify([raw,q.choices,q.answer,false,steps])).digest('hex').slice(0,32);
   const spans=[[[0,0,5]],[[0,7,11],[0,12,17]],[[2,0,7]]];
   const load=async()=>({default:{[key]:spans}});
-  assert.deepEqual(await stepEvidence(q,steps,load),spans);
+  assert.deepEqual(await stepEvidence(q,steps,load),{spans,labels:steps});
   assert.equal(await stepEvidence(q,steps.toReversed(),load),null);
   for(const changes of [{prompt:'Beta'},{passage:''},{answer:'4'},{inline:true},{choices:q.choices.toReversed()}])
     assert.equal(await stepEvidence({...q,...changes},steps,load),null);
@@ -116,6 +116,26 @@ test('avoid a single-item tail without reordering or overlapping the shared pass
   items[0].parts.unshift({width:245,height:50});
   const [a,b]=planPrintedExam(items,adminSettings).pages[0].placements;
   assert.ok(b.y>=a.y+a.h+12);
+});
+
+test('a shared reading set stays on one page when a page break or a small adjustment suffices',()=>{
+  for(const [heights,expected] of [
+    [[307,670,70,237,100], 'move'],
+    [[558,204,408,143,545,477], 'fit'],
+    [[552,250,431,122,453,516], 'leave']
+  ]){
+    const items=heights.map((height,i)=>({id:String(i),subject:'영어',examCount:heights.length,
+      passageGroup:i===2||i===3?0:undefined,parts:[{examNumber:i+1,width:245,height}]}));
+    const orig=planWorkbook(items,adminSettings),result=planPrintedExam(items,adminSettings);
+    const pageOf=(plan,id)=>plan.pages.findIndex(p=>p.placements.some(t=>t.item===id));
+    assert.notEqual(pageOf(orig,'2'),pageOf(orig,'3'));
+    assert.equal(result.pages.length,orig.pages.length);
+    assert.equal(pageOf(result,'2')===pageOf(result,'3'),expected!=='leave');
+    const tiles=result.pages.flatMap(p=>p.placements);
+    assert.deepEqual(tiles.map(t=>t.item),items.map(t=>t.id));
+    for(const t of tiles)assert.ok(t.scale>=(expected==='fit' ? .95 : 1)&&!t.sourceY);
+    if(expected==='leave')assert.deepEqual(result,orig);
+  }
 });
 
 test('a tall first passage stays below the subject title even when it fills both columns',()=>{

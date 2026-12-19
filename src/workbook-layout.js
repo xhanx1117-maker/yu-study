@@ -261,31 +261,65 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
   return {pages:printed,margin,top,bottom,gutter,footer,width:sheet.width,height:sheet.height};
 }
 
-// Keep the default type size unless a slightly tighter fit saves a sheet.
+function dividedPassages(pages,groups){
+  const seen=new Map(),split=new Set();
+  for(const page of pages)for(const {item} of page.placements){
+    const key=groups.get(item);
+    if(key===undefined)continue;
+    if(seen.has(key)&&seen.get(key)!==page)split.add(key);
+    seen.set(key,page);
+  }
+  return split;
+}
+
+// Try a page break before reducing type. Never spend an extra sheet to
+// reunite a passage, or split a different passage in the process.
 // Evaluate one subject at a time so the other papers keep their layout.
 export function planPrintedExam(items,options,measure){
   const plan=planWorkbook(items,options,measure);
   for(const subject of new Set(items.filter(i=>i.examCount).map(i=>i.subject))){
     const group=plan.pages.filter(p=>p.subject===subject);
-    if(group.length<2||new Set(group.at(-1).placements.map(p=>p.item)).size!==1)continue;
+    if(group.length<2)continue;
     const start=plan.pages.indexOf(group[0]);
     if(plan.pages[start+group.length-1]!==group.at(-1))continue;
     const rows=items.filter(i=>i.subject===subject);
     if(!rows.every(i=>i.examCount))continue;
+    const groups=new Map(rows.filter(r=>r.passageGroup!==undefined).map(r=>[r.id,r.passageGroup]));
+    const split=dividedPassages(group,groups);
+    const orphan=pages=>new Set(pages.at(-1).placements.map(p=>p.item)).size===1;
+    if(!split.size&&!orphan(group))continue;
     // Do not compound the column, heading and sheet adjustments. Compare
     // the actual crop sizes against the user's original layout.
     const minimum=new Map();
     for(const p of group)for(const t of p.placements)if(t.kind==='crop'){
       minimum.set(t.part,Math.max(minimum.get(t.part)||0,.95*t.scale));
     }
-    for(const scale of [100,98,96,95]){
-      const tighter=planWorkbook(rows,{...options,gap:5,scale},measure);
-      if(tighter.pages.length>=group.length)continue;
-      if(tighter.pages.some(p=>p.placements.some(t=>t.kind==='crop'&&
-        (t.sourceY>0||t.scale+.00001<minimum.get(t.part)))))continue;
-      plan.pages.splice(start,group.length,...tighter.pages);
-      break;
+    let best=group,remaining=split.size;
+    function consider(pages,next){
+      if(pages.length>best.length||(!orphan(group)&&orphan(pages)))return;
+      if(next.size>remaining||[...next].some(key=>!split.has(key)))return;
+      if(pages.length===best.length&&next.size===remaining)return;
+      if(pages.some(p=>p.placements.some(t=>t.kind==='crop'&&
+        (t.sourceY>0||t.scale+.00001<minimum.get(t.part)))))return;
+      best=pages;remaining=next.size;
     }
+    function tryBreaks(cuts,settings){
+      if(!cuts.size)return;
+      const pending=new Set(cuts);
+      const together=rows.map(row=>pending.delete(row.passageGroup)?{...row,newPage:true}:row);
+      const {pages}=planWorkbook(together,settings,measure);
+      consider(pages,dividedPassages(pages,groups));
+    }
+    tryBreaks(split,options);
+    for(const scale of [100,98,96,95]){
+      const settings={...options,gap:5,scale};
+      const {pages}=planWorkbook(rows,settings,measure);
+      const cuts=dividedPassages(pages,groups);
+      consider(pages,cuts);
+      // The tighter layout may move the break to a different reading set.
+      if(pages.length<best.length||remaining)tryBreaks(cuts,settings);
+    }
+    if(best!==group)plan.pages.splice(start,group.length,...best);
   }
   return plan;
 }
