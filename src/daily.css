@@ -390,7 +390,12 @@
   #home-queue button{background:transparent;border:0;border-radius:8px;padding:5px 3px;flex:none}
   #home-queue summary{padding-block:12px;cursor:pointer}
   #home-queue [data-queue-open]{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;flex:1;text-align:left;padding:10px 0}
-  #home-queue [data-queue-open] span{display:grid;min-width:0;gap:2px}
+  #home-queue .queue-row span{display:grid;min-width:0;gap:2px}
+  #home-queue .queue-hint{margin:0 0 9px;color:var(--muted);font-size:var(--type-meta);word-break:keep-all}
+  #home-queue label.queue-row{cursor:pointer;margin:0;padding:10px 4px;min-height:44px}
+  #home-queue label.queue-row:has(:checked){background:var(--wash)}
+  #home-queue [data-queue-select],#home-queue [data-queue-all]{min-width:44px;text-align:center;color:var(--accent);font-weight:600}
+  #home-queue [data-queue-delete]:enabled{color:var(--danger);font-weight:600}
   #home-queue strong{color:var(--ink);font-size:.91rem;font-weight:570;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #home-queue small{font-size:var(--type-meta)}
   #home-queue b,#home-queue [data-queue-more]{color:var(--accent);font-weight:600;flex:none}
