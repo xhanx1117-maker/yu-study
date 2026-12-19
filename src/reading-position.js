@@ -7,7 +7,8 @@ export function bindReadingPosition(panel,select,onChange){
   // offsetTop and scrollTop share the panel's unscaled layout coordinates,
   // including while WebKit animates the first frame of the dialog.
   const inset=()=>parseFloat(getComputedStyle(scroller).paddingTop)+nav.offsetHeight+4;
-  let target=null,settling=0;
+  const practice=nav.querySelector('[data-practice-reading]');
+  let target=null,settling=0,picked=false;
   function markNumber(value){
     if(select.value!==value)select.value=value;
     onChange?.(Number(value));
@@ -17,12 +18,16 @@ export function bindReadingPosition(panel,select,onChange){
     scroller.scrollTop=target.offsetTop-inset();
     markNumber(target.dataset.readingNumber);
   }
-  function release(){cancelAnimationFrame(settling);settling=0;target=null}
+  function settle(){cancelAnimationFrame(settling);settling=0;target=null}
+  function release(){settle();picked=false}
   function mark(){
     // While the side-by-side reader covers the document, every hidden
     // heading has offsetTop 0. Keep the selection and scroll anchor intact.
     if(panel.hidden||!panel.isConnected)return;
     if(target){align();return}
+    // Focusing the sticky companion button can scroll the sheet a few
+    // pixels in WebKit. Keep the explicit choice until the reader scrolls.
+    if(picked)return;
     // Locate the last heading above the sticky number chooser. No question is re-rendered while scrolling.
     let lo=0,hi=sections.length;
     // The heading has top padding; a few pixels of font/layout settling still
@@ -52,15 +57,19 @@ export function bindReadingPosition(panel,select,onChange){
   size.observe(scroller);size.observe(nav);
   dialog.addEventListener('close',cleanup,{signal:control.signal});
   scroller.addEventListener('scroll',mark,{passive:true,signal:control.signal});
-  for(const event of ['wheel','touchstart','pointerdown','keydown'])scroller.addEventListener(event,release,{passive:true,signal:control.signal});
+  function manual(e){
+    if(picked&&nav.contains(e.target)&&!['wheel','touchmove'].includes(e.type))return;
+    release();
+  }
+  for(const event of ['wheel','touchstart','touchmove','pointerdown','keydown'])scroller.addEventListener(event,manual,{passive:true,signal:control.signal});
   function goTo(number){
     const current=sections[number-1];
     if(!current)return;
     panel.style.setProperty('--reading-last-height',Math.max(0,scroller.clientHeight-inset())+'px');
-    release();target=current;align();
+    release();target=current;picked=!!practice;align();
     // WebKit may size the dialog after showModal and the first ResizeObserver delivery.
     // Keep a direct jump aligned through that layout, then resume scroll tracking.
-    settling=requestAnimationFrame(()=>{align();settling=requestAnimationFrame(()=>{align();release()})});
+    settling=requestAnimationFrame(()=>{align();settling=requestAnimationFrame(()=>{align();settle()})});
   }
   select.onchange=()=>goTo(Number(select.value));
   bindReadingKeys(panel,control.signal,by=>goTo(Number(select.value)+by));

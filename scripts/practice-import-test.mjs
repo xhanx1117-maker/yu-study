@@ -184,6 +184,15 @@ try{
   assert.equal(await picker.inputValue(),'20');
   await page.keyboard.press('ArrowLeft');
   assert.equal(await picker.inputValue(),'19');
+  // WebKit can nudge the sheet as the sticky action receives focus.
+  // Reproduce it even on engines that keep the scroll position unchanged.
+  await el('button[data-practice-reading]').evaluate(button=>{
+    button.addEventListener('pointerdown',()=>{
+      const pane=button.closest('.modal-panel');
+      pane.scrollTop-=24;
+      pane.dispatchEvent(new Event('scroll'));
+    },{once:true});
+  });
   await click('button[data-practice-reading]');
   await guidedRow.waitFor();
   assert.equal(await view.locator('.lesson-source b').textContent(),'영어 19번');
@@ -194,6 +203,13 @@ try{
   assert.equal(await picker.inputValue(),'19');
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.equal(await picker.inputValue(),'19');
+  await picker.evaluate(select=>{
+    const pane=select.closest('.modal-panel');
+    pane.dispatchEvent(new WheelEvent('wheel',{deltaY:100}));
+    pane.scrollTop=pane.querySelector('[data-reading-number="20"]').offsetTop-
+      pane.querySelector('.resource-navigation').offsetHeight-parseFloat(getComputedStyle(pane).paddingTop);
+  });
+  await page.waitForFunction(()=>document.querySelector('#res-number').value==='20');
   assert.deepEqual(errors,[]);
 }catch(error){
   if(page)console.error(await page.evaluate(()=>[...document.querySelectorAll('#notice,#print-status,[role=status]')].map(n=>n.textContent.slice(0,150))));
