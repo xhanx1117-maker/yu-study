@@ -6,6 +6,9 @@ import {openPdf,paint} from './pdf.js';
 // Keep the reader beneath this native dialog alive. Rebuilding #modal loses
 // the selected question, open explanations, pending edits and both scroll panes.
 export function paperLayer(title,opener=document.activeElement){
+  const reader=opener?.closest('.practice-dialog');
+  const offsets=Array.from(reader?.querySelectorAll('.review-page,.review-problem,.review-solution')||[],
+    node=>({node,top:node.scrollTop,left:node.scrollLeft}));
   const panel=document.createElement('dialog'),owner=new AbortController();
   panel.className='paper-layer';panel.setAttribute('aria-label',title);
   panel.innerHTML='<header><h2>'+esc(title)+'</h2><div class="paper-controls"></div>'+
@@ -15,7 +18,10 @@ export function paperLayer(title,opener=document.activeElement){
   panel.querySelector('.paper-close').onclick=close;
   panel.addEventListener('close',()=>{
     owner.abort();panel.remove();
-    if(opener?.isConnected&&!opener.closest('[hidden],[inert]'))opener.focus?.({preventScroll:true});
+    if(opener?.isConnected&&!opener.closest('[hidden],[inert]')){
+      opener.focus?.({preventScroll:true});
+      for(const {node,top,left} of offsets)if(node.isConnected)node.scrollTo(left,top);
+    }
   },{once:true});
   let outside=false;
   panel.onpointerdown=e=>{outside=e.target===panel};

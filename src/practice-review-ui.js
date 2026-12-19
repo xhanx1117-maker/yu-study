@@ -16,6 +16,7 @@ import {logOutput} from './output-log.js';
 import {regionRecord} from './region-records.js';
 import {lifetime,changePage} from './practice-dialog.js';
 import {bindReadingKeys} from './reading-keys.js';
+import {reviewPlace,showMyChoice} from './review-place.js';
 
 function explanation({reading,created,official,doc,number,question}){
   // The built-in mock lesson already displays its own solution and choices.
@@ -78,6 +79,7 @@ function markList(attempt,sheet){
 
 export async function reviewSheet(archive,sheet,attempt,back){
   const marked=markList(attempt,sheet);
+  const place=reviewPlace(sheet,attempt);
   if(!marked.length)throw Error('저장된 오답과 △가 없어요.');
   const docs=new Map(archive.documents.map(d=>[d.id,d])),latest=latestPractice(archive.documents);
   const count=marked.filter(m=>m.mark==='wrong').length;
@@ -105,6 +107,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
     controller?.abort();controller=new AbortController();
     const view=controller.signal;
     const {doc,mark,number,created,question:local,official}=entry.detail;
+    place.write(mark.serial,mark.mark,mode);
     status.textContent=(index+1)+' / '+items.length;
     prev.disabled=index===0;next.disabled=index===items.length-1;
     print.disabled=printing;
@@ -117,6 +120,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
     const html=explanation(entry.detail);
     if(created?.practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,'',html);
     else solution.innerHTML=html;
+    showMyChoice(solution,attempt.details?.[mark.serial]?.choice,mark.mark==='wrong');
     bindGuides(problem,archive,topics);
     bindOxMarks(solution,archive,{doc,number,question:local,topics,paperHash:entry.detail.paperHash,answer:reading.answer,notes:reading.notes,parts:official?.parts,text:local?.text||doc.detected?.[number]?.text||''});
     const position=regionRecord(doc,local||{number});
@@ -150,7 +154,8 @@ export async function reviewSheet(archive,sheet,attempt,back){
   };
   for(const b of filtered())b.onclick=()=>{
     if(!entries.length||mode===b.dataset.reviewFilter)return;
-    mode=b.dataset.reviewFilter;index=0;
+    const current=selected()[index];
+    mode=b.dataset.reviewFilter;index=Math.max(0,selected().indexOf(current));
     find('[data-review-guides]')?.remove();
     addReviewList(find('.review-top'),archive,selected().map(e=>e.detail.topics));
     draw();
@@ -176,7 +181,13 @@ export async function reviewSheet(archive,sheet,attempt,back){
   try{
     entries=await companionEntries(archive,sheet,docs,'문항별 해설',marked);
     if(!active())return;
-    addReviewList(find('.review-top'),archive,entries.map(e=>e.detail.topics));
+    const last=place.read();
+    if(last){
+      mode=last.mode;
+      index=selected().findIndex(e=>e.detail.mark.serial===last.serial);
+      if(index<0){mode='both';index=0}
+    }
+    addReviewList(find('.review-top'),archive,selected().map(e=>e.detail.topics));
     draw();
   }catch(error){
     if(active()){status.textContent='열기 실패';throw error}

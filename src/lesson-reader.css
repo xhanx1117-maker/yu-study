@@ -81,8 +81,8 @@
   #modal .lesson-stem{display:block;font-weight:620;font-size:1.045em;margin-bottom:.78em}
   #modal .review-original p:has(.lesson-stem)::first-line{font-weight:inherit}
   .review-original mark{
-    background:color-mix(in srgb,var(--lesson-warm) 24%,var(--surface));color:inherit;
-    border-radius:3px;box-shadow:0 1px var(--lesson-warm)
+    background:light-dark(#ffef9c,#665321);color:inherit;
+    border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone
   }
   #modal .practice-dialog .review-solution{
     font-size:.90625rem;line-height:1.56;--reading-body:.90625rem
@@ -126,9 +126,18 @@
     font-size:.94em;line-height:1.4;font-weight:650;white-space:nowrap;padding:.42em .65em;border-radius:8px
   }
   .lesson-content .review-answer h3{font-size:1.15em;line-height:1.44;letter-spacing:-.025em}
+  #modal .practice-dialog .review-pick{
+    display:inline-flex;align-items:center;white-space:nowrap;font-size:.94em;font-weight:620;
+    padding:.42em .65em;line-height:1.4;border-radius:8px;color:var(--lesson-warm);
+    background:color-mix(in srgb,currentColor 9%,var(--surface))
+  }
+  #modal .practice-dialog .review-pick[data-result=wrong]{color:var(--danger)}
+  #modal .practice-dialog .reading-answer[data-key-grade=final]:has(.review-pick) .correct-number{color:var(--lesson-good)}
+  #modal .lesson-content .review-answer:has(.review-pick){flex-wrap:wrap;gap:.42em}
+  #modal .lesson-content .review-answer:has(.review-pick) h3{flex:1 1 12em;word-break:keep-all}
   .lesson-steps{margin:0;padding:0;list-style:none;counter-reset:lesson-step}
   .lesson-steps li{margin-bottom:.42em;display:grid;grid-template-columns:1.5em minmax(0,1fr);gap:.5em}
-  .lesson-steps li::before{
+  .lesson-steps li:not(:has([data-step]))::before,.lesson-steps button::before{
     content:counter(lesson-step);counter-increment:lesson-step;
     display:grid;place-items:center;height:1.58em;background:var(--wash);color:var(--accent);
     border-radius:6px;font-weight:600;font-size:.89em;margin-top:.1em
@@ -137,6 +146,18 @@
     font-size:inherit;font-weight:550;background:transparent;color:var(--accent);padding:0;min-height:44px;
     border:0;border-radius:8px;box-shadow:none;text-align:left;line-height:1.5;letter-spacing:inherit
   }
+  .lesson-steps li:has([data-step]){display:block;margin-bottom:2px}
+  #modal .lesson-steps button[data-step]{
+    display:grid;grid-template-columns:1.5em minmax(0,1fr);gap:.5em;align-items:start;
+    font:inherit;color:inherit;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;
+    width:calc(100% + 1em);margin-inline:-.5em;min-height:max(44px,2.48em);padding:.5em;
+    align-content:center;
+    cursor:pointer;touch-action:manipulation
+  }
+  #modal .lesson-steps [data-step]::before{background:var(--lesson-good-bg);color:var(--lesson-good)}
+  #modal .lesson-steps button[data-step][aria-pressed=true],
+  #modal .lesson-content .lesson-evidence[aria-pressed=true]{background:light-dark(#fff7d3,#423819)}
+  #modal .lesson-steps button[data-step][aria-pressed=true]::before{background:light-dark(#ffe477,#ffdf6a);color:#302500}
   #modal .lesson-content .lesson-evidence{
     display:grid;grid-template-columns:max-content minmax(0,1fr) 16px;align-items:center;
     gap:.66em;background:var(--lesson-faint);width:100%;padding:.7em .85em;margin:.82em 0;
@@ -261,6 +282,7 @@
     .lesson-source{min-height:40px}
   }
   @media(hover:hover){
+    #modal .lesson-steps button[data-step][aria-pressed=false]:hover{background:var(--lesson-faint)}
     #mock-answers button:not([aria-current]):hover,#modal .review-original button[data-analyze]:hover,
     #modal .lesson-content .lesson-evidence:hover{background:var(--wash)}
     #modal .lesson-tabs button:hover{color:var(--accent)}

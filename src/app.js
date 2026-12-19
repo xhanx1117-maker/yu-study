@@ -1,4 +1,5 @@
 import {watchOfflineFiles} from './offline-files.js';
+import {parsePaperCode} from './paper-code.js';
 import {practiceEditions} from './practice-paper.js';
 import {nextPractice} from './practice-learning.js';
 import {policySubject,saveSourceReview} from './source-review.js';
@@ -330,7 +331,14 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  window.addEventListener('yu-output-saved',updateOutputs);
  cleanup=()=>{unmountStopwatch();stopClock();daily.stop();window.removeEventListener('yu-output-saved',updateOutputs)};
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
- $('#home-search').onsubmit=guard(e=>{e.preventDefault();return enterLibrary('',$('#home-query').value.trim())});
+ $('#home-search').onsubmit=guard(async e=>{
+   e.preventDefault();
+   const query=$('#home-query').value.trim(),code=parsePaperCode(query);
+   if(!code)return enterLibrary('',query);
+   const current=()=>turn===revision&&$('#home-query')?.value.trim()===query;
+   const {openPaperCode}=await import('./worksheet-ui.js');
+   if(current())return openPaperCode(code,refreshHome,current);
+ });
  on('clear-output-recent',async()=>{if(entries.length){await putMeta('home:outputs-cleared-through',entries[0].at);await show('홈')}});
  on('clear-recent',async()=>{await clearRecent();await show('홈')});
  app.querySelectorAll('[data-sub]').forEach(b=>b.onclick=guard(()=>enterLibrary(subjects[b.dataset.sub])));

@@ -6,11 +6,13 @@ import {get} from './db.js';
 import {openPdf,detect} from './pdf.js';
 import {cropProblem,needsRepair,regionRecord,usableRegion} from './region-records.js';
 import {sortRows} from './notebook-model.js';
-import {sheetSize,MM,planWorkbook,printSettings} from './workbook-layout.js';
+import {sheetSize,MM,planWorkbook,planPrintedExam,printSettings} from './workbook-layout.js';
+import {inspectPrintRow,printWarnings} from './print-review.js';
 import {regionVersion} from './exam-regions.js';
 import {loadPrintFont,printFont} from './print-font.js';
 import {workbookRowKey} from './workbook-selection.js';
-import {adminSubject,adminSettings,adminInstructions,withInstructions,clearPromptCache} from './admin-form.js';
+import {examSource,adminSubject,adminSettings,adminInstructions,withInstructions,clearPromptCache} from './admin-form.js';
+import {paperCode} from './paper-code.js';
 import {officialPromptAreas} from './official-shared-prompts.js';
 
 // Cache only compact coordinates/text keyed by the immutable source, never PDF pages or bitmaps.
@@ -48,10 +50,12 @@ function measureArea(part,page,pixels){
     const left=Math.max(0,Math.floor(r.x*width)),right=Math.min(width,Math.ceil((r.x+r.w)*width));
     const top=Math.max(0,Math.floor(r.y*height)),bottom=Math.min(height,Math.ceil((r.y+r.h)*height));
     let minX=right,minY=bottom,maxX=left-1,maxY=top-1,blankStart=top;
+    let crossing=0;
     for(let cy=top;cy<bottom;cy++){
       let ink=false;
       for(let cx=left;cx<right;cx++){
         const i=(cy*width+cx)*4;
+        if(cy===bottom-1&&bottom<height&&data[i]<150&&data[i+width*4]<150)crossing++;
         if(Math.min(data[i],data[i+1],data[i+2])<244){ink=true;minX=Math.min(minX,cx);maxX=Math.max(maxX,cx)}
       }
       if(ink){
@@ -60,6 +64,8 @@ function measureArea(part,page,pixels){
         blankStart=cy+1;
       }
     }
+    if(maxX<minX)part.edgeIssue='빈 영역';
+    else if(crossing>=4&&crossing<(right-left)*.7)part.edgeIssue='아래쪽 잘림 가능성';
     // Trim just vacant outer margins of machine-detected regions; retain a safety
     // border. A manually specified rectangle always retains its exact dimensions.
     if(part.trim&&!part.measured&&maxX>=minX&&maxY>=minY){
@@ -109,7 +115,7 @@ function withoutPassages(region,passages){
   return strips;
 }
 export async function prepareWorkbook(archive,rows,filters,input,signal,progress,readFile=key=>get('files',key)){
-  const reconstructed=!!filters.reconstructed&&rows.some(row=>adminSubject(row.doc.subject));
+  const reconstructed=!!filters.reconstructed&&rows.some(row=>examSource(row.doc));
   const examForm=reconstructed&&filters.adminForm!==false;
   const options=printSettings(examForm?adminSettings:input),seen=new Set(),originalPages=new Map(),partsByDoc=new Map();
   const docs=new Map(archive.documents.map(d=>[d.id,d]));
@@ -156,6 +162,11 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   if(resources)await (await import('./resource-store.js')).verifyPrintCrops(resources,unique,signal);
   // Keep source verification, stored rectangles and answer references unchanged.
   if(instructions.size)unique=unique.map(row=>withInstructions(row,instructions.get(row.doc.id)));
+  const checkPrint=options.mode!=='original'&&(reconstructed||filters.training||filters.blindMock);
+  if(checkPrint)unique=unique.map(row=>{
+    const issues=new Set(),detected=repaired.get(row.doc.id)||row.doc.detected;
+    return {...inspectPrintRow(row,detected,issues),issues};
+  });
   if(options.order!=='current')unique=sortRows(unique,options.order);
   const themeFor=row=>row.linked.find(t=>filters.themeIds?.includes(t.id))||row.linked[0];
   if(options.sections)unique=[...unique].sort((a,b)=>{
@@ -201,7 +212,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     const ids=owners.get(regionId(doc.hash,r));
     if(ids.size>1&&[...ids].every(id=>individualBodies.has(id)))mark(doc,r);
   }
-  const review=filters.blindMock&&!numbering&&knownShared.size?reviewPassages(unique,knownShared):null;
+  const review=(filters.blindMock||filters.training)&&!numbering&&knownShared.size?reviewPassages(unique,knownShared):null;
   const passages=numbering?sessionPassageLabels(unique,position,knownShared):review?.labels;
   const totals=new Map();
   if(examForm)for(const {doc} of unique)totals.set(doc.subject,(totals.get(doc.subject)||0)+1);
@@ -210,7 +221,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     const {question:q,doc}=row,t=themeFor(row), seq=i+1;
     if(!q.regions?.length)throw Error(doc.title+' '+q.number+'번의 영역을 지정하거나 미지정 문항 제외를 선택하세요.');
     const exam=position(seq);
-    const styled=examForm&&adminSubject(doc.subject);
+    const styled=examForm&&examSource(doc);
     const subject=exam?.subject||((filters.subjectPages||examForm)?doc.subject:undefined);
     const labels=styled?[]:exam?[{role:'exam',text:exam.label}]:filters.blindMock?[{role:'exam',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
     if(passages?.has(i))labels.push({role:'exam',text:passages.get(i)});
@@ -246,7 +257,9 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
           parts.push(part);
         }
       }
-      items.push({id:row.printOccurrence||q.id,subject,labels,parts,examCount:styled?totals.get(subject):undefined,...(exam?.number===1?{newPage:true}:{})});
+      if(firstBody)throw Error(doc.title+' · 원문 '+q.number+'번 본문 영역을 확인해 주세요.');
+      const check=checkPrint?{issues:row.issues,label:exam?.label||seq+'번'}:undefined;
+      items.push({id:row.printOccurrence||q.id,subject,labels,parts,check,examCount:styled?totals.get(subject):undefined,...(exam?.number===1?{newPage:true}:{})});
     }
     if(options.answers&&q.solution&&(q.solution.text||q.solution.doc)){
       const label=[doc.title,'원문 '+q.number+'번',options.serial?'문항 '+seq:''].filter(Boolean).join(' · ');
@@ -264,7 +277,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   const total=[...partsByDoc.values()].reduce((n,p)=>n+p.size,0);let done=0;
   for(const [docId,pages] of partsByDoc){
     signal.throwIfAborted();
-    const pdf=await openPdf(await readFile(docs.get(docId).hash));
+    const pdf=await openPdf(await readFile(docs.get(docId).hash),undefined,signal);
     try{
       for(const [n,parts] of pages){
         signal.throwIfAborted();progress('원본 영역 확인',++done,total);
@@ -273,7 +286,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
         const view=page.getViewport({scale:1});
         const sheet=sheetSize(options.orientation),sheetScale=Math.min(1,sheet.width/view.width,sheet.height/view.height)*options.scale/100;
         const printHeight=sheet.height-2*options.margin*MM-25;
-        if(parts.some(p=>!p.wholePage&&(!p.measured||p.region.h*view.height*sheetScale>printHeight))){
+        if(parts.some(p=>!p.wholePage&&(checkPrint||!p.measured||p.region.h*view.height*sheetScale>printHeight))){
           const canvas=await renderArea(page,fullPage,1.35,signal,1200000);
           try{pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)}finally{canvas.width=canvas.height=1}
         }
@@ -299,5 +312,8 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   const measure=(text,size)=>{ctx.font=size+'px '+printFont;return ctx.measureText(text).width};
   const references=options.serial?unique.map((r,i)=>(position(i+1)?.label||i+1)+' = '+[r.doc.year,r.doc.exam,r.doc.title,bookletLabel(r.doc.form),'원문 '+r.question.number+'번'].filter(Boolean).join(' · ')).join('\n'):'';
   const questionOrder=unique.map(r=>({doc:r.doc.id,number:r.question.number,...(r.printOccurrence?{occurrence:r.printOccurrence,wrongDay:r.wrongDay||'',wrongSession:r.wrongSession||''}:{})}));
-  return {options,reconstructed,plan:planWorkbook(items,options,measure),questionCount:unique.length,questionOrder,references};
+  const subject=unique.every(row=>row.doc.subject===unique[0].doc.subject)?unique[0]?.doc.subject:null;
+  const code=filters.paperCode||((reconstructed||filters.training)?paperCode(questionOrder,subject):'');
+  const plan=(examForm?planPrintedExam:planWorkbook)(items,options,measure);
+  return {options,code,reconstructed,plan,warnings:printWarnings(items),questionCount:unique.length,questionOrder,references};
 }

@@ -8,7 +8,7 @@ import {studyDay} from './study-events.js';
 // Each round is typeset independently. The download is a page-for-page copy,
 // so the saved individual round always looks exactly like the printed one.
 export async function reviewBook({archive,targets,filters,options,signal,progress,readFile,title,size}){
-  const rounds=[],questionOrder=[],references=[],count=Math.ceil(targets.length/size);
+  const rounds=[],questionOrder=[],references=[],warnings=[],count=Math.ceil(targets.length/size);
   const {PDFDocument}=await loadLibrary(),bundle=await PDFDocument.create();
   bundle.setTitle(title);bundle.setCreator('Yu: study');
   for(let i=0;i<targets.length;i+=size){
@@ -16,6 +16,7 @@ export async function reviewBook({archive,targets,filters,options,signal,progres
     const round=rounds.length+1,label='제'+round+'회',heading=title+' · '+label+' / '+count+'회분';
     const report=(text,n,total)=>progress(label+' · '+text,n,total);
     const book=await prepareWorkbook(archive,targets.slice(i,i+size),filters,options,signal,report,readFile);
+    if(book.warnings.length)warnings.push(label+' '+book.warnings.join(' · '));
     const {file}=await writeWorkbook(book,heading,signal,report,readFile);
     signal.throwIfAborted();
     const source=await PDFDocument.load(await file.arrayBuffer());
@@ -26,7 +27,7 @@ export async function reviewBook({archive,targets,filters,options,signal,progres
   }
   bundle.setSubject(references.join('\n'));
   const file=new File([await bundle.save()],title+' · '+count+'회분.pdf',{type:'application/pdf'});
-  return {questionCount:questionOrder.length,questionOrder,file,rounds};
+  return {questionCount:questionOrder.length,questionOrder,file,rounds,warnings};
 }
 
 // Reserve sources and store the PDFs in one write. A second tab must not

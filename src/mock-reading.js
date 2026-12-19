@@ -10,6 +10,7 @@ import {latestPractice} from './practice-versions.js';
 import {lifetime,changePage} from './practice-dialog.js';
 import {bindReadingKeys} from './reading-keys.js';
 import {reviewOriginal} from './practice-review-ui.js';
+import {reviewPlace,showMyChoice} from './review-place.js';
 import {readingNavigation,shelfMarks,keyDisplay} from './reading-navigation.js';
 import {mountLesson} from './lesson-reader.js';
 import {sheetReadings} from './sheet-readings.js';
@@ -78,7 +79,7 @@ function showRow(problem,solution,row,latest,item,sibling,prefs,archive){
 
 // Preserve a live grading draft or print canvas by mounting a sibling in the
 // same dialog. The reader's controls never participate in that form's values.
-export function openMockReading(archive,sheet,{opener,owner,start=1,answersOnly=false,attempt=sheet.attempts?.at(-1)}={}){
+export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=false,attempt=sheet.attempts?.at(-1)}={}){
   if(!sheet.refs.length||!opener?.isConnected)return;
   const standalone=!owner;
   if(standalone){
@@ -88,7 +89,10 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,answersOnly=
   const dialog=owner.closest('dialog'),panel=owner.closest('.modal-panel');
   if(!dialog?.open||owner.hidden||panel.querySelector('.mock-reading'))return;
   const previous={scroll:panel.scrollTop,presentation:dialog.dataset.presentation,label:dialog.getAttribute('aria-labelledby')};
-  const nav=readingNavigation(sheet,attempt,start);
+  const place=!answersOnly&&sheet.id&&reviewPlace(sheet,attempt,'filter');
+  const last=start==null&&place?place.read():null;
+  const nav=readingNavigation(sheet,attempt,start??last?.serial);
+  if(last)nav.scope(last.mode);
   const subjects=nav.subjects;
   const view=document.createElement('div');
   view.className='mock-reading practice-dialog';
@@ -194,7 +198,10 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,answersOnly=
       const shared=q?.passage&&!(stem?stem.at===0:/^[^\n]{1,100}것은\?$/u.test(q.passage))&&q.passage;
       const sibling=shared&&items.find(r=>r.serial!==item.serial&&r.ref.doc===row.doc.id&&
         row.doc.practicePaper.questions[r.ref.number-1]?.passage===shared);
-      try{showRow(problem,solution,row,latest,item,sibling,prefs,archive)}
+      try{
+        showRow(problem,solution,row,latest,item,sibling,prefs,archive);
+        if(item.mark)showMyChoice(solution,attempt?.details?.[item.serial]?.choice,item.mark==='오답');
+      }
       catch{problem.textContent=item.label;solution.textContent='이 문항의 해설을 표시하지 못했어요.'}
     }else{
       problem.textContent=item.label+' 원문을 불러오는 중…';
@@ -230,6 +237,7 @@ export function openMockReading(archive,sheet,{opener,owner,start=1,answersOnly=
   }
   function refresh(before){
     const state=nav.view(),{list,index,item,items,filter:mode,subject,wrong,flags}=state;
+    if(place)place.write(item.serial,mode==='오답'?'wrong':mode==='△'?'flag':'',mode);
     const switched=before?.subject!==subject;
     if(switched){
       if(round)round.value=subject;

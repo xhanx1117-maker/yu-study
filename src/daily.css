@@ -181,7 +181,9 @@
   .home-search input{font-size:1rem;min-height:44px;letter-spacing:-.02em}
   .home-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--wash)}
   .home-search:focus-within input:focus{outline:0}
-  .home-search button{min-width:48px;font-weight:630}
+  .home-search button{min-width:52px;min-height:44px;font-weight:620;touch-action:manipulation}
+  .home-search input::placeholder{color:var(--muted);font-size:.94rem}
+  .home-lower .recent-set .row button{touch-action:manipulation}
   .home-shelf .subject-shelf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}
   .home-shelf .subject-shelf button{background:var(--surface);border:1px solid var(--hairline);box-shadow:var(--shadow);
     border-radius:14px;font-size:.92rem;letter-spacing:-.018em;min-width:0;overflow-wrap:anywhere;padding:4px 2px;font-weight:580;min-height:48px}

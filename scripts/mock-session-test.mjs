@@ -142,6 +142,8 @@ try{
   for(const key of ['theme','bookPage','memo','count','answers','source','number'])
     assert.equal(await page.locator('#modal [data-option="'+key+'"]').count(),0);
   await page.locator('#make-proof').click();await waitForPreview(page);
+  const printedCode=(await page.locator('#print-status').textContent()).match(/MX-\d{5}/u)?.[0];
+  assert.ok(printedCode,'mixed paper lookup code');
   const downloading=page.waitForEvent('download');await page.locator('#pdfsave').click();
   assert.match((await downloading).suggestedFilename(),/\.pdf$/i);
   await page.locator('#proof-keep[data-grade-sheet]').waitFor();
@@ -164,6 +166,10 @@ try{
   page.once('dialog',d=>d.dismiss());
   await page.locator('#modal form button').first().click();
   assert.equal(await page.locator('#modal[open] [data-serial][aria-pressed=true]').count(),4);
+  await page.locator('.quick-marks summary').click();
+  await page.locator('[data-quick="1"]').click();
+  await page.locator('[data-picked="2"]').click();
+  await page.locator('.quick-marks summary').click();
   page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
   await page.locator('#sheet-score').filter({hasText:'90점'}).waitFor();
   await page.locator('[data-serial="7"]').click();
@@ -171,7 +177,23 @@ try{
   await page.locator('#sheet-attempt').selectOption('new');
   assert.equal(await page.locator('[data-serial][aria-pressed=true]').count(),5);
   await page.locator('[data-serial="7"]').click();
-  await page.reload();await page.locator('#home-mock').click();
+  await page.reload();
+  await page.locator('#home-query').fill(printedCode.toLowerCase().replace('-',''));
+  await page.locator('#home-search button').click();
+  await page.locator('#sheet-score').filter({hasText:'90점'}).waitFor();
+  await page.locator('[data-sheet-review]').click();
+  await page.locator('.review-solution .review-pick').filter({hasText:'내 답 2번'}).waitFor();
+  await page.locator('[data-review-filter="wrong"]').click();
+  await page.locator('[data-review-next]').click();
+  await page.locator('.review-problem h3').filter({hasText:'영어 1번'}).waitFor();
+  assert.equal(await page.locator('.review-pick').count(),0);
+  await page.locator('[data-review-back]').click();
+  await page.locator('[data-sheet-review]').click();
+  await page.locator('[data-review-filter="wrong"][aria-pressed="true"]').waitFor();
+  await page.locator('.review-problem h3').filter({hasText:'영어 1번'}).waitFor();
+  await page.locator('#modal form button').first().click();
+  await page.locator('#modal').waitFor({state:'hidden'});
+  await page.locator('#home-mock').click();
   await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-miss="21"]').click();
   assert.equal(await shelf.locator('[data-number]').inputValue(),'20');
   assert.equal(await shelf.locator('[data-miss="21"]').innerText(),'행정법 1번');

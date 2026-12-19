@@ -1,7 +1,7 @@
 import {openPdf,textContent} from './pdf.js';
 import {loadLibrary} from './export.js';
 import {A4,MM,pageLabel} from './workbook-layout.js';
-import {policySubject} from './source-review.js';
+import {examSource} from './admin-form.js';
 
 // A regular worksheet may use crops and a completely different layout. Only
 // complete papers, in their original order, have the declared header box.
@@ -154,10 +154,7 @@ export async function storedPrintCopy(file,sheet,docs,signal,{archive,progress=(
   if(archive&&!sheet.daily&&!sheet.training&&!sheet.fromSearch&&
     (sheet.numbering||archive.collectionPlans?.some(p=>p.id===sheet.planId&&p.mode==='mock')||
       /기출\s*재구성\s*모의고사/u.test(sheet.title))&&
-    sheet.refs.some(r=>{
-      const doc=docs.get(r.doc);
-      return policySubject(doc?.subject)&&!doc.generatedItem&&!doc.practicePaper;
-    })){
+    sheet.refs.some(r=>examSource(docs.get(r.doc)))){
     try{
       const {reprintRound}=await import('./round-reprint.js');
       file=await reprintRound(file,sheet,docs,archive,signal||new AbortController().signal,progress);

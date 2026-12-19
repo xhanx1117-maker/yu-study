@@ -183,14 +183,29 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
         left+=width-Math.min(8,width*.05);
       }
     }
-    let totalHeight=labelHeight+tiles.reduce((n,t)=>n+t.part.height*t.scale+2,0);
+    // A scan may need its own number above the body, below a common passage.
+    const numberSpace=t=>t.part.examNumber&&!t.left&&t!==tiles[0]?11:0;
+    const fixed=labelHeight+tiles.reduce((n,t)=>n+numberSpace(t)+2,0);
+    let totalHeight=fixed+tiles.reduce((n,t)=>n+t.part.height*t.scale,0);
     const capacity=bottom-(examCount?46:top);
+    if(examCount&&totalHeight>capacity&&fixed<capacity){
+      const factor=(capacity-fixed)/(totalHeight-fixed);
+      if(factor>=.95){
+        for(const t of tiles)t.scale*=factor;
+        totalHeight=capacity;
+      }
+    }
     // A tall first item that fits a column should not skip the subject heading.
-    if(page.examFirst&&!page.placements.length&&!wide&&totalHeight<=capacity&&totalHeight>bottom-position(wide)){
-      const fixed=labelHeight+2*tiles.length,fit=(bottom-position(wide)-fixed)/(totalHeight-fixed);
-      if(fit>=.9&&fit<1){
-        for(const t of tiles)t.scale*=fit;
-        totalHeight=bottom-position(wide);
+    if(page.examFirst&&!page.placements.length&&tiles.length){
+      const first=tiles[0],whole=totalHeight<=capacity;
+      const image=whole?totalHeight-fixed:first.part.height*first.scale;
+      const heading=whole?fixed:labelHeight;
+      const fit=(bottom-position(wide)-heading)/image;
+      if(heading+image<=capacity+.01&&fit>=.9&&fit<1){
+        if(whole){
+          for(const t of tiles)t.scale*=fit;
+          totalHeight=bottom-position(wide);
+        }else first.scale*=fit;
       }
     }
     if(totalHeight<=capacity)space(wide,totalHeight);
@@ -207,6 +222,11 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
     labels();
     for(const tile of tiles){
       const {part,left,width,scale}=tile;
+      const extra=numberSpace(tile);
+      if(extra){
+        space(wide,Math.min(capacity,extra+part.height*scale));
+        if(position(wide)>46)advance(wide,extra);
+      }
       let from=0;
       if(part.wholePage || part.height*scale<=capacity-labelHeight)space(wide,part.height*scale);
       while(from<part.height-.01){
@@ -239,4 +259,33 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
   // Untagged workbooks keep one continuous sequence, as do any appendices.
   for(const group of bySubject.values())group.forEach((p,i)=>{p.footerText=pageLabel(i+1,group.length)});
   return {pages:printed,margin,top,bottom,gutter,footer,width:sheet.width,height:sheet.height};
+}
+
+// Keep the default type size unless a slightly tighter fit saves a sheet.
+// Evaluate one subject at a time so the other papers keep their layout.
+export function planPrintedExam(items,options,measure){
+  const plan=planWorkbook(items,options,measure);
+  for(const subject of new Set(items.filter(i=>i.examCount).map(i=>i.subject))){
+    const group=plan.pages.filter(p=>p.subject===subject);
+    if(group.length<2||new Set(group.at(-1).placements.map(p=>p.item)).size!==1)continue;
+    const start=plan.pages.indexOf(group[0]);
+    if(plan.pages[start+group.length-1]!==group.at(-1))continue;
+    const rows=items.filter(i=>i.subject===subject);
+    if(!rows.every(i=>i.examCount))continue;
+    // Do not compound the column, heading and sheet adjustments. Compare
+    // the actual crop sizes against the user's original layout.
+    const minimum=new Map();
+    for(const p of group)for(const t of p.placements)if(t.kind==='crop'){
+      minimum.set(t.part,Math.max(minimum.get(t.part)||0,.95*t.scale));
+    }
+    for(const scale of [100,98,96,95]){
+      const tighter=planWorkbook(rows,{...options,gap:5,scale},measure);
+      if(tighter.pages.length>=group.length)continue;
+      if(tighter.pages.some(p=>p.placements.some(t=>t.kind==='crop'&&
+        (t.sourceY>0||t.scale+.00001<minimum.get(t.part)))))continue;
+      plan.pages.splice(start,group.length,...tighter.pages);
+      break;
+    }
+  }
+  return plan;
 }

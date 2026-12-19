@@ -2,7 +2,8 @@ import {originalPapers,practiceBook} from './practice-print.js';
 import {roundPrintCopy} from './round-header.js';
 import {checkSessionOrder} from './session-format.js';
 import {materialKind} from './materials.js';
-import {change} from './db.js';
+import {change,get as readStored} from './db.js';
+import {cachePrintSources} from './print-review.js';
 import {logOutput} from './output-log.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
 import {$,esc,on,modal,notice,markModalSaved,mayLeaveModal} from './ui.js';
@@ -16,6 +17,7 @@ import {wrongPeriods as periodChoices,wrongDateRange,datedNotebookRows,workbookR
 import {studyDay} from './study-events.js';
 import {lifetime} from './practice-dialog.js';
 import {isDrillPack} from './korean-drill-ui.js';
+import {examSource} from './admin-form.js';
 
 const toggles={divider:'중앙 구분선',balance:'마지막 쪽 두 단 높이 맞추기',source:'원본 시험 출처',number:'출처에 원문 번호 표시',serial:'출력 순서로 번호 매기기',theme:'교재 테마',bookPage:'교재 페이지',
   sections:'테마별로 묶고 제목 표시',count:'누적 오답 횟수',memo:'개인 메모',answers:'연결된 정답·해설을 부록에 포함'};
@@ -23,7 +25,7 @@ function select(id,values,current){
   return '<select id="'+id+'">'+Object.entries(values).map(([key,name])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+name+'</option>').join('')+'</select>';
 }
 
-export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title:customTitle,origin,onStored,onGraded,wrongPeriods=false,resources,keepOnOutput=false,blindMock=false,daily,searchArchive}={}){
+export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=true,title:customTitle,origin,onStored,onGraded,wrongPeriods=false,resources,keepOnOutput=false,blindMock=false,daily,searchArchive}={}){
   const excluded=rows.filter(row=>materialKind(row.doc)!=='문제지').length;
   rows=rows.filter(row=>materialKind(row.doc)==='문제지');
   if(!rows.length)return notice(excluded?'현재 선택에는 순수 문제지 문항이 없습니다.':'출력할 문항이 없습니다.');
@@ -33,7 +35,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   const directGrading=Boolean(daily||numbering||(keepOnOutput&&onGraded));
   const batchSize=daily?.batchSize>0&&daily.batchSize<rows.length?daily.batchSize:0;
   const drillFormat=!batchSize&&isDrillPack(daily?.training,rows);
-  const adminFormat=filters.reconstructed&&rows.some(row=>['행정법','행정학'].includes(row.doc.subject));
+  const adminFormat=filters.reconstructed&&rows.some(row=>examSource(row.doc));
   if(numbering)checkSessionOrder(numbering,rows.map(row=>row.doc.subject));
   const originals=originalPapers(rows,numbering),allOriginal=originals.length>0&&originals.length*25===rows.length;
   const fixed=blindMock||Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
@@ -65,7 +67,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     (excluded?'<small>정답·해설 등 다른 자료의 기존 오답 '+excluded+'문항은 본문에서 제외했습니다.</small>':'')+
     (drillFormat?'<label class="tick"><input id="print-korean-drill" type="checkbox" checked>동형모의고사 서식</label>'+
       '<p class="sub">A4 두 단에 지문과 선택지를 구분해 배치해요. 직접 설정하려면 체크를 해제하세요.</p>':'')+
-    (adminFormat?'<label class="tick"><input id="print-admin-form" type="checkbox" checked>행정법·행정학 동형모의고사 서식</label>'+
+    (adminFormat?'<label class="tick"><input id="print-admin-form" type="checkbox" checked>기출 재구성 동형모의고사 서식</label>'+
       '<p class="sub">A4 세로 두 단에 풀이 순서대로 번호를 매겨요. 출처와 원문 번호는 문항 해설에서 확인할 수 있어요.</p>':'')+
     (originals.length?'<label class="tick"><input id="print-authored" type="checkbox" checked>'+esc(originals.map(d=>d.subject).join('·'))+' 원본 배치 유지</label>'+
       '<p id="authored-hint" class="sub">'+(allOriginal?'원본대로 인쇄해요. 배치를 바꾸려면 선택을 해제하세요.':'아래 설정은 기출로 구성한 과목에만 적용돼요.')+'</p>':'')+
@@ -194,7 +196,8 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     if(fixed)Object.assign(selected,{order:'current',serial:true,sections:false,answers:false},hiddenHints);
     const token=++revision;controller=new AbortController();const signal=controller.signal;busy(true);
     try{
-      const config={...filters,blindMock,adminForm:admin?.checked};
+      const config={...filters,blindMock,training:daily?.training,adminForm:admin?.checked};
+      const readFile=cachePrintSources(loadFile||((key)=>readStored('files',key)),signal);
       const book=drill?.checked?await (await import('./korean-drill-print.js')).koreanDrillBook({targets,title,signal,progress}):
         authored?.checked?await practiceBook({archive,targets,filters:config,options:selected,signal,progress,readFile,title}):
         batchSize?await (await import('./review-print.js')).reviewBook({archive,targets,filters:config,
@@ -222,6 +225,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result',section).innerHTML='<div class="row proof-output"><button id="pdfshare" class="primary"></button><button id="pdfsave">PDF 파일 저장</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>'+
         (separateNumbers?.length?'<p class="sub">'+(separateNumbers.length>5?separateNumbers.length+'개 문항':separateNumbers.join('·')+'번')+'은 원문 번호를 유지했어요. 문항 위에 따로 표시한 번호로 채점하세요.</p>':'')+
+        (book.warnings?.length?'<p class="proof-alert" role="status">인쇄 전 확인 · '+esc(book.warnings.join(' · '))+'</p>':'')+
         '<p id="pdf-print-status" class="sub" role="status"></p><div class="proof-store"></div>'+
         '<div class="row proof-companions"></div>'+
         '<div class="proof-paging"><button id="proof-prev">이전 쪽</button><span id="proof-page" aria-live="polite"></span><button id="proof-next">다음 쪽</button></div>'+
@@ -312,7 +316,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
       markModalSaved();
       if(token===revision&&section.isConnected){
         const status=$('#print-status',section);
-        status.textContent=(book.questionCount??book.questionOrder.length)+'문항 · '+proof.numPages+'쪽';
+        status.textContent=(book.questionCount??book.questionOrder.length)+'문항 · '+proof.numPages+'쪽'+(book.code?' · '+book.code:'');
         settings.hidden=Boolean(origin);
         proofStep(true);
       }

@@ -66,6 +66,9 @@ try{
   result.timings=timings;
   await click('[data-upcoming]');
   assert.equal(await el('[data-paper-id][aria-pressed=true]').count(),6);
+  // Bind the downloaded-file path even on hosts with a native share sheet.
+  // The shared-file path is exercised separately by learning-loop-test.
+  await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false}));
   const t=performance.now();
   await click('[data-batch-build]');await el('[data-batch-grade="2"]').waitFor();
   result.pdfAndStoreMs=elapsed(t);

@@ -1,4 +1,5 @@
 import {loadLibrary} from './export.js';
+import {paperCode} from './paper-code.js';
 import {loadPrintFont,printFont} from './print-font.js';
 import {A4,pageLabel} from './workbook-layout.js';
 import {form,planKoreanDrill} from './korean-drill-layout.js';
@@ -19,8 +20,9 @@ function centered(ctx,value,x,y,w,size){
   ctx.font=display(size);ctx.textAlign='center';
   ctx.fillText(value,px(x+w/2),px(y),px(w-4));
 }
-function header(ctx,page,count,subject){
+function header(ctx,page,count,subject,code){
   const first=subject[0];
+  centered(ctx,code,272,11,64,8.4);
   for(const [x,w,label] of [[18,242,'Yu: study     │     '+subject+' 집중 훈련'],[468,104,first+'　　 어'],[595,57,count+'문항'],[675,35,page+'쪽']]){
     rectangle(ctx,x,2,w,17.6,.8);
     centered(ctx,label,x,11,w,8.5);
@@ -99,6 +101,7 @@ export async function koreanDrillBook({targets,title,signal,progress}){
     return {prompt,choices,subject};
   });
   const questionOrder=targets.map(r=>({doc:r.doc.id,number:r.question.number}));
+  const code=paperCode(questionOrder,subject);
   const {PDFDocument,grayscale}=await loadLibrary();
   await loadPrintFont(subject+' 집중 훈련 문항 쪽 번 계속 ①②③④ 〈개요〉 0123456789'+items.flatMap(v=>[v.prompt,...v.choices]).join(''));
   signal.throwIfAborted();
@@ -112,7 +115,7 @@ export async function koreanDrillBook({targets,title,signal,progress}){
     for(let i=0;i<pages;i++){
       signal.throwIfAborted();
       const page=pdf.addPage([A4.width,A4.height]);
-      await stamp(pdf,page,canvas,0,15,728,i?31:70,c=>header(c,i+1,items.length,subject));
+      await stamp(pdf,page,canvas,0,15,728,i?31:70,c=>header(c,i+1,items.length,subject,code));
       page.drawLine({start:{x:A4.width/2,y:A4.height-point(40)},end:{x:A4.width/2,y:A4.height-point(987)},thickness:.32,color:grayscale(.55)});
       for(const [j,x] of form.left.entries()){
         for(const item of columns[2*i+j]||[]){
@@ -126,6 +129,6 @@ export async function koreanDrillBook({targets,title,signal,progress}){
     }
     signal.throwIfAborted();
     const file=new File([await pdf.save()],title.replace(/[\\/:*?"<>|]/g,'_')+' - 동형 서식.pdf',{type:'application/pdf'});
-    return {file,questionOrder,questionCount:items.length};
+    return {file,code,questionOrder,questionCount:items.length};
   }finally{canvas.width=canvas.height=metrics.width=metrics.height=1}
 }

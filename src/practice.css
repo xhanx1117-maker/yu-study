@@ -117,8 +117,12 @@
   .review-top{padding-right:48px}
   .review-controls,.review-answer{justify-content:space-between}
   .review-controls [role=group]{display:flex;gap:5px}
-  .review-controls [role=status]{font-size:.875rem;text-align:center;min-width:4rem}
-  .review-controls button{padding-inline:12px}
+  .review-controls [role=status]{font-size:.875rem;text-align:center;min-width:4rem;font-variant-numeric:tabular-nums;color:var(--muted)}
+  .review-controls button{padding-inline:12px;touch-action:manipulation}
+  .review-top button,.review-controls button,.read-navigation button{min-width:44px;min-height:44px}
+  .review-top,.review-controls{row-gap:6px}
+  .review-split .review-paging button{font-size:.92rem;font-weight:550}
+  .review-page,.review-problem,.review-solution{overscroll-behavior:contain}
   .review-page{display:grid;gap:12px;min-height:0;overflow-wrap:anywhere;font-size:1rem;line-height:1.8}
   .review-split.larger .review-page{font-size:1.1875rem}
   .review-problem,.review-solution{min-width:0;border:1px solid var(--divider);border-radius:14px;padding:clamp(14px,1.9vw,24px)}

@@ -1,7 +1,8 @@
 import {get,digestBytes} from './db.js';
 import {loadLibrary,writeWorkbook} from './export.js';
 import {prepareWorkbook} from './workbook-source.js';
-import {adminSubject,examProducer} from './admin-form.js';
+import {examSource,examProducer} from './admin-form.js';
+import {paperCode} from './paper-code.js';
 import {checkSessionOrder,selectedFormat,sessionPosition} from './session-format.js';
 
 // Only a full authored paper in its original order can reuse the A4 pages.
@@ -46,17 +47,20 @@ export async function practiceBook({archive,targets,filters,options,signal,progr
     }
   }
   const rest=targets.slice(questionOrder.length);
+  let code,warnings,separateNumbers;
   if(rest.length){
     const {numbering}=selectedFormat(rest.map(r=>r.doc.subject));
-    const book=await prepareWorkbook(archive,rest,{...filters,numbering},options,signal,progress,readFile);
-    const {file}=await writeWorkbook(book,title,signal,progress,readFile);
-    await append(file);
+    if(filters.reconstructed)code=paperCode([...questionOrder,...rest.map(r=>({doc:r.doc.id,number:r.question.number}))],null);
+    const book=await prepareWorkbook(archive,rest,{...filters,numbering,paperCode:code},options,signal,progress,readFile);
+    const outputCopy=await writeWorkbook(book,title,signal,progress,readFile);
+    separateNumbers=outputCopy.separateNumbers;warnings=book.warnings;
+    await append(outputCopy.file);
     questionOrder.push(...book.questionOrder);
     references.push(book.references);
   }
   signal.throwIfAborted();
   output.setTitle(title);output.setCreator('Yu: study');output.setSubject(references.join('\n'));
-  if(filters.reconstructed&&rest.some(row=>adminSubject(row.doc.subject)))output.setProducer(examProducer);
+  if(filters.reconstructed&&rest.some(row=>examSource(row.doc)))output.setProducer(examProducer);
   const file=new File([await output.save()],title+'.pdf',{type:'application/pdf'});
-  return {file,questionOrder,questionCount:questionOrder.length};
+  return {file,code,warnings,separateNumbers,questionOrder,questionCount:questionOrder.length};
 }

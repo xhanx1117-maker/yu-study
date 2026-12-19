@@ -33,7 +33,7 @@ export function homeOverview(log,subjects){
     '<button id="home-history">오늘의 학습'+icon('chevron',15)+'</button><dl class="metrics today-metrics">'+
     homeMetrics(log)+'</dl></div><div id="home-daily"></div></section>'+
     '<div class="home-lookup"><form id="home-search" class="home-search" role="search">'+icon('search')+
-    '<input type="search" id="home-query" aria-label="기출문제 검색" enterkeyhint="search" placeholder="시험명, 연도, 과목 검색"><button type="submit">검색</button></form>'+
+    '<input type="search" id="home-query" aria-label="기출문제 검색" enterkeyhint="search" placeholder="시험명, 과목, 시험지 번호"><button type="submit">검색</button></form>'+
     '<section class="home-shelf"><h2 class="sr-only">과목별 서재</h2><div class="subject-shelf">'+
     subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+'</div></section></div>';
 }

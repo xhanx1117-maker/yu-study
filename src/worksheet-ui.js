@@ -23,6 +23,7 @@ import {markFeedback} from './motion.js';
 import {gradeModeButtons,updateGradeMode} from './grade-ui.js';
 import {offerKoreanDrillCopy} from './korean-drill-ui.js';
 import {lifetime} from './practice-dialog.js';
+import {sheetCode} from './paper-code.js';
 
 export async function storeWorksheet(title,file,refs,origin,daily=false,numbering,fromSearch=false){
   const key=await hash(file),identity=origin?[key,refs,origin.planId,origin.volumeNumber]:daily?[key,refs,'daily',studyDay(new Date())]:[key,refs];
@@ -47,16 +48,29 @@ export async function storeWorksheet(title,file,refs,origin,daily=false,numberin
 
 const savedClock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const savedAt=sheet=>studyDay(sheet.created)+(sheet.training?' '+savedClock.format(new Date(sheet.created)):'');
-export function listWorksheets(app,s,refresh){
-  const list=[...(s.worksheets||[])].sort((a,b)=>b.created.localeCompare(a.created));
-  const rows=list.map((w,i)=>{
+function savedSheets(list,docs){
+  return list.map((w,i)=>{
     const last=w.attempts.at(-1);
     const state=!last?'채점 시작':last.confirmed?
       w.attempts.length+'회 · '+Math.round(1000*(1-last.wrong.length/w.refs.length))/10+'점':
       w.attempts.length+'회 · 이어서 채점';
     return '<button class="bank-row saved-sheet" data-sheet="'+i+'"><strong>'+esc(w.title)+'</strong><small>'+
-      savedAt(w)+' · '+w.refs.length+'문항</small><span>'+state+'</span></button>';
+      savedAt(w)+' · '+w.refs.length+'문항 · '+sheetCode(w,docs)+'</small><span>'+state+'</span></button>';
   }).join('');
+}
+export async function openPaperCode(code,refresh,current){
+  const s=await state();
+  if(!current())return;
+  const docs=new Map(s.documents.map(d=>[d.id,d]));
+  const list=(s.worksheets||[]).filter(w=>sheetCode(w,docs)===code).sort((a,b)=>b.created.localeCompare(a.created));
+  if(!list.length)return notice('이 기기에 '+code+' 시험지가 없어요. 번호와 보관 여부를 확인해 주세요.');
+  if(list.length===1)return openSheet(list[0].id,refresh,undefined,current);
+  const panel=modal('<h2>'+esc(code)+' · 시험지 선택</h2><div class="bank-list">'+savedSheets(list,docs)+'</div>');
+  panel.querySelectorAll('[data-sheet]').forEach(b=>b.onclick=guard(()=>openSheet(list[Number(b.dataset.sheet)].id,refresh,undefined,()=>panel.isConnected&&current())));
+}
+export function listWorksheets(app,s,refresh){
+  const list=[...(s.worksheets||[])].sort((a,b)=>b.created.localeCompare(a.created));
+  const rows=savedSheets(list,new Map(s.documents.map(d=>[d.id,d])));
   app.insertAdjacentHTML('beforeend',rows?
     '<section class="stored-sheets"><h2>보관한 문제지</h2><div class="bank-list">'+rows+'</div></section>':
     '<section class="study-empty"><h2>아직 보관한 문제지가 없어요</h2><p>A4 미리보기에서 ‘재출력·채점용으로 보관’을 누르면 출력 번호 그대로 채점할 수 있어요.</p></section>');
@@ -200,7 +214,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   if(canRemoveTraining(s,sheet)){
     const row=document.createElement('div');row.className='row';
     remove=document.createElement('button');remove.id='sheet-delete';remove.className='danger';remove.textContent='훈련지 삭제';
-    const label=document.createElement('small');label.textContent=savedAt(sheet)+' · '+sheet.refs.length+'문항';
+    const label=document.createElement('small');label.textContent=savedAt(sheet)+' · '+sheet.refs.length+'문항 · '+sheetCode(sheet,docs);
     row.append(remove,label);$('.sheet-save',panel).before(row);
     remove.onclick=guard(async()=>{
       if(panel.inert||!active()||dirty())return;
@@ -334,7 +348,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     opener.onclick=guard(async()=>{
       const {openMockReading}=await import('./mock-reading.js');
       if(active()&&!panel.hidden)openMockReading(s,sheet,{owner:panel,opener,answersOnly:id==='sheet-answer-table',
-        attempt:{wrong,uncertain,confirmed:complete&&!dirty()}});
+        attempt:{id:attempt,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
     });
   }
   if(previous&&(previous.wrong.length||previous.uncertain?.length)){

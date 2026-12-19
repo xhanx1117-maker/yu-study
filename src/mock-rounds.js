@@ -21,13 +21,19 @@ export function storedRounds(s,index){
   const questions=new Map((s.questions||[]).map(q=>[q.doc+'#'+q.number,q]));
   const tags=new Map((s.bankTags||[]).map(t=>[t.id,t]));
   const plans=new Map((s.collectionPlans||[]).map(p=>[p.id,p]));
+  const bySource=new Map();
+  function metadata(source){
+    if(!bySource.has(source))bySource.set(source,{paper:index.paperFor(source)});
+    return bySource.get(source);
+  }
   function summarize(item,refs,doc,plan){
     const rows=refs.map(ref=>{
-      const source=docs.get(ref.doc),paper=source&&index.paperFor(source),q=questions.get(ref.doc+'#'+ref.number);
+      const source=docs.get(ref.doc),meta=source&&metadata(source),paper=meta?.paper,q=questions.get(ref.doc+'#'+ref.number);
       const tag=tags.get((paper?.id||source?.officialPaperId)+'-Q'+ref.number);
       const level=q?.difficulty||tag?.difficulty;
       const detail=source?.generatedItem;
-      const hasExplanation=Boolean(source&&!source.deleted&&(source.practicePaper||detail?.solution||index.notesFor(source).has(ref.number)||q?.solution?.text?.trim()));
+      const hasExplanation=Boolean(source&&!source.deleted&&(source.practicePaper||detail?.solution||
+        q?.solution?.text?.trim()||(meta.notes??=index.notesFor(source)).has(ref.number)));
       return {ref,source,paper,question:q,themeIds:unique([q?.theme||tag?.theme,...(q?.secondary||[]),...(tag?.secondary||[])]),
         level:topicLevels.includes(level)?level:'',hasExplanation};
     });
@@ -51,7 +57,7 @@ export function storedRounds(s,index){
   }
   const sheets=(s.worksheets||[]).map(w=>summarize(w,w.refs,null,plans.get(w.planId)));
   const originals=s.documents.filter(d=>!d.deleted&&!d.generatedItem&&!d.practicePaper&&d.type==='모의고사').map(doc=>{
-    const count=index.paperFor(doc)?.count||(doc.countKnown||doc.countLocked?doc.count:0);
+    const count=metadata(doc).paper?.count||(doc.countKnown||doc.countLocked?doc.count:0);
     return summarize(doc,Array.from({length:count},(_,i)=>({doc:doc.id,number:i+1})),doc);
   });
   return [...sheets,...originals].sort((a,b)=>b.created.localeCompare(a.created)||a.title.localeCompare(b.title,'ko')||a.id.localeCompare(b.id));

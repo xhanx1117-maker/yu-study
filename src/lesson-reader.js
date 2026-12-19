@@ -3,6 +3,7 @@ import {icon} from './interface.js';
 import {practicePrompt} from './practice-paper.js';
 import {lessonCaption,optionHtml} from './lesson-text.js';
 import {changePage} from './practice-dialog.js';
+import {stepEvidence} from './step-evidence.js';
 
 const digits='①②③④';
 const paragraphs=v=>v.map(line=>'<p>'+esc(line)+'</p>').join('');
@@ -85,10 +86,9 @@ function detail(c){
 
 // Split the original into non-overlapping intervals. A quotation can cross
 // several underlines or an inline choice without breaking their markup.
-function promptHtml(q,anchor,stem){
+function promptHtml(q,proof,stem){
   const raw=practicePrompt(q),ranges=q.underlines||[];
-  const ends=[0,...ranges.flat(),raw.length];
-  if(anchor)ends.push(anchor.at,anchor.at+anchor.quote.length);
+  const ends=[0,...ranges.flat(),...proof.flat(),raw.length];
   if(stem)ends.push(stem.at,stem.at+stem.quote.length);
   const points=[...new Set(ends)].sort((a,b)=>a-b);
   let html='',heading='';
@@ -98,7 +98,7 @@ function promptHtml(q,anchor,stem){
     if(q.inline)text=text.replace(/[①②③④]/g,n=>'<button class="inline-answer" data-analyze="'+(digits.indexOf(n)+1)+
       '" aria-label="'+(digits.indexOf(n)+1)+'번 선지 분석">'+n+'</button>');
     if(ranges.some(([a,b])=>from>=a&&to<=b))text='<u>'+text+'</u>';
-    if(anchor&&from>=anchor.at&&to<=anchor.at+anchor.quote.length)text='<mark>'+text+'</mark>';
+    if(proof.some(([a,b])=>from>=a&&to<=b))text='<mark>'+text+'</mark>';
     if(stem&&from>=stem.at&&to<=stem.at+stem.quote.length)heading+=text;
     else html+=text;
   }
@@ -124,7 +124,20 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
   const stack=problem.parentNode;
   const paired=()=>getComputedStyle(stack).overflowY==='hidden';
   const tabs=solution.querySelector('.lesson-tabs'),area=solution.querySelector('.lesson-content');
-  let current='core',selected;
+  let current='core',selected,activeProof,steps;
+  if(card)stepEvidence(q,card.steps).then(rows=>{
+    if(!rows||!solution.contains(area))return;
+    steps=rows;
+    area.querySelectorAll('.lesson-steps li').forEach((item,i)=>{
+      const button=document.createElement('button');
+      button.type='button';button.dataset.step=String(i+1);
+      button.title='문제에서 근거 보기';
+      button.setAttribute('aria-pressed','false');
+      button.setAttribute('aria-label',(i+1)+'단계 근거 보기 · '+item.textContent);
+      button.textContent=item.textContent;
+      item.replaceChildren(button);
+    });
+  }).catch(()=>{/* The full explanation still works without the optional index. */});
   function indicate(){
     for(const el of original.querySelectorAll('[data-analyze]'))
       el.setAttribute('aria-pressed',String(current==='choices'&&el.dataset.analyze===selected));
@@ -133,6 +146,7 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
   }
   function activate(next,option){
     if(!keys.includes(next))return;
+    if(activeProof)reveal();
     const direction=Math.sign(keys.indexOf(next)-keys.indexOf(current));
     current=next;selected=option;
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.lesson===next));
@@ -152,14 +166,36 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
     button.textContent=prefs.english?'해석만 보기':'영문 함께 보기';
     for(const el of area.querySelectorAll('.lesson-pair [lang=en]'))el.hidden=!prefs.english;
   }
-  function reveal(anchor){
-    body.innerHTML=promptHtml(q,anchor,card.stem);indicate();
-    const mark=body.querySelector('mark');
-    if(!mark)return;
+  function reveal(button,spans=[]){
     const container=paired()?problem:stack;
-    scrollInside(container,mark,Math.min(110,container.clientHeight*.2));
+    if(activeProof)container.scrollTo({top:container.scrollTop,behavior:'auto'});
+    activeProof?.setAttribute('aria-pressed','false');
+    activeProof=button;
+    button?.setAttribute('aria-pressed','true');
+    const parts=field=>spans.filter(([f])=>f===field).map(([,a,b])=>[a,b]);
+    body.innerHTML=promptHtml(q,parts(0),card.stem);
+    for(const choice of original.querySelectorAll('.review-choice[data-analyze]')){
+      const n=Number(choice.dataset.analyze),text=q.choices[n-1],label=choice.querySelector('span');
+      let html='',offset=0;
+      for(const [a,b] of parts(n)){
+        html+=esc(text.slice(offset,a))+'<mark>'+esc(text.slice(a,b))+'</mark>';
+        offset=b;
+      }
+      label.innerHTML=html+esc(text.slice(offset));
+    }
+    indicate();
+    const marks=original.querySelectorAll('mark');
+    if(!marks.length)return;
+    const first=marks[0],last=marks[marks.length-1];
+    const top=first.getBoundingClientRect().top,bottom=last.getBoundingClientRect().bottom;
+    const box=container.getBoundingClientRect();
+    if(top>=box.top+6&&bottom<=box.bottom-6)return;
+    const room=container.clientHeight-(bottom-top);
+    const offset=Math.max(12,Math.min(100,room/2));
+    container.scrollTo({top:Math.max(0,container.scrollTop+top-box.top-offset),
+      behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   }
-  if(q.inline||card?.stem)body.innerHTML=promptHtml(q,null,card?.stem);
+  if(q.inline||card?.stem)body.innerHTML=promptHtml(q,[],card?.stem);
   english();indicate();
   tabs.onclick=e=>{
     const b=e.target.closest('[data-lesson]');
@@ -174,9 +210,14 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
     if(!b)return;
     if(b.hasAttribute('data-english')){prefs.english=!prefs.english;english()}
     if(b.dataset.lessonGo)activate(b.dataset.lessonGo);
+    if(steps&&b.dataset.step){
+      if(activeProof===b)reveal();
+      else reveal(b,steps[Number(b.dataset.step)-1]);
+    }
     if(card&&b.hasAttribute('data-proof')){
-      const i=Number(b.dataset.proof);
-      reveal(i?card.links[i-1]:card.focus);
+      const i=Number(b.dataset.proof),anchor=i?card.links[i-1]:card.focus;
+      if(activeProof===b)reveal();
+      else reveal(b,[[0,anchor.at,anchor.at+anchor.quote.length]]);
     }
   };
 }

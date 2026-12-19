@@ -255,7 +255,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
          const review=document.createElement('button');
          review.dataset.readerReview='';
          review.textContent='오답·△ 해설 모아보기';
-         const saved={wrong:[...shownAttempt.grading.wrong],uncertain:[...flagBaseline]};
+         const saved={id:shownAttempt.id,details:shownAttempt.grading.details,wrong:[...shownAttempt.grading.wrong],uncertain:[...flagBaseline]};
          review.onclick=guard(async()=>{
            const {reviewSheet}=await import('./practice-review-ui.js');
            if(!review.isConnected||!alive()||links.hidden)return;

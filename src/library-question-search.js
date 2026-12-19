@@ -12,16 +12,19 @@ export async function searchLibraryQuestions(documents,archive,resources,query,{
   const needle=searchKey(query.trim()),hits=new Map(),byId=new Map(),unindexed=new Map(),byDoc=new Map();
   const firstByText=new Map();
   const selectedKeys=new Set(selected.map(ref=>ref.key)),selectedOwners=new Set(selected.map(ref=>ref.owner));
-  for(const q of archive.questions||[]){
-    if(!byDoc.has(q.doc))byDoc.set(q.doc,new Map());
-    byDoc.get(q.doc).set(q.number,q);
-  }
-  const targets=[];
+  const targets=[],needed=new Set();
   for(const owner of documents){
     if(!active())return;
     const p=resources.paperFor(owner),sourceId=p?.id||owner.id,inScope=!scope||scope.has(owner.id);
     if(!inScope&&!selectedOwners.has(sourceId))continue;
-    targets.push({owner,p,sourceId,inScope});
+    const originals=resources.originalsFor(owner);
+    for(const d of originals)needed.add(d.id);
+    targets.push({owner,p,sourceId,inScope,originals});
+  }
+  for(const q of archive.questions||[]){
+    if(!needed.has(q.doc))continue;
+    if(!byDoc.has(q.doc))byDoc.set(q.doc,new Map());
+    byDoc.get(q.doc).set(q.number,q);
   }
   // Fetch a bounded group of papers together. Consume in catalog order even
   // when IndexedDB returns aliases or official question files out of order.
@@ -39,8 +42,8 @@ export async function searchLibraryQuestions(documents,archive,resources,query,{
   return {hits,byId,unindexed};
 
   async function loadPaper(target){
-    const {owner,p}=target;
-    const originals=Promise.all(resources.originalsFor(owner).map(async d=>{
+    const {p}=target;
+    const originals=Promise.all(target.originals.map(async d=>{
       const stored=d.externalRegions||regionKeys?.has('auto-regions:'+d.id+':'+d.hash)?await loadRegions(d):null;
       return {d:stored?{...d,detected:{...stored,...d.detected}}:d,known:byDoc.get(d.id)||new Map()};
     }));

@@ -1,7 +1,9 @@
 import {officialPromptAreas,officialSharedPrompt,officialSharedPrompts} from './official-shared-prompts.js';
 
 export const adminSubject=subject=>subject==='행정법'||subject==='행정학';
-export const examProducer='Yu: study / admin-exam-v1';
+export const examSource=doc=>!!doc&&!doc.generatedItem&&!doc.practicePaper&&
+  (adminSubject(doc.subject)||doc.subject==='국어'||doc.subject==='영어');
+export const examProducer='Yu: study / exam-v2';
 export const adminSettings={mode:'two',orientation:'portrait',scale:100,margin:5,gap:6,divider:true,balance:false,serial:true,
   sections:false,answers:false,theme:false,bookPage:false,count:false,memo:false,source:false,number:false,order:'current'};
 

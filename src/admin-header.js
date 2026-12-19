@@ -2,7 +2,7 @@ import {printFont,loadPrintFont} from './print-font.js';
 
 // Coordinates follow the same 728-point grid as the authored Korean and
 // English papers. Only the small text band is bitmap; rules stay vector.
-export async function adminHeader(output,page,sheet,title,canvas,black){
+export async function adminHeader(output,page,sheet,title,canvas,black,code){
   const {width,height}=page.getSize(),u=width/728;
   const step=sheet.footerText.split(' / ')[0],subject=sheet.subject.split('').join('　');
   const round=title.match(/제\s*(\d{1,4})\s*회/u)?.[1];
@@ -28,6 +28,7 @@ export async function adminHeader(output,page,sheet,title,canvas,black){
   for(const [x,w] of boxes)page.drawRectangle({x:x*u,y:height-34.5*u,width:w*u,height:17.5*u,borderColor:black,borderWidth:.85*u});
   rule(69,20,69,31.5,.7);
   for(const [x,w,text] of labels)await stamp(x,18,w,16,8.6,text);
+  if(code)await stamp(272,18,64,16,8.4,code);
   rule(18,39.7,710,39.7,.84);
   if(sheet.examFirst){
     await stamp(120,48,133,31,17,subject);

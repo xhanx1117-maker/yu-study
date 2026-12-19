@@ -51,7 +51,7 @@ export function shelfMarks(archive,refs){
   for(const session of archive.sessions||[]){
     const g=session.grading,date=session.solvedAt||g?.updated||'';
     if(!wanted.has(session.doc)||session.kind==='worksheet'||g?.total!==25||parts.get(session.doc)?.date>date)continue;
-    parts.set(session.doc,{start:0,a:{wrong:g.wrong,uncertain:[...uncertainNumbers(session)],confirmed:g.confirmed},date});
+    parts.set(session.doc,{start:0,a:{wrong:g.wrong,uncertain:[...uncertainNumbers(session)],confirmed:g.confirmed,details:g.details},date});
   }
   for(const w of archive.worksheets||[]){
     const a=w.attempts?.at(-1);
@@ -67,8 +67,14 @@ export function shelfMarks(archive,refs){
   out.confirmed=refs.length>0&&refs.every(r=>parts.get(r.doc)?.a.confirmed);
   for(const [index,r] of refs.entries()){
     const part=parts.get(r.doc);
-    if(part)for(const mark of ['wrong','uncertain'])
-      if(part.a[mark]?.includes(part.start+r.number))out[mark].push(index+1);
+    if(!part)continue;
+    for(const mark of ['wrong','uncertain']){
+      const source=part.start+r.number;
+      if(!part.a[mark]?.includes(source))continue;
+      out[mark].push(index+1);
+      const choice=part.a.details?.[source]?.choice;
+      if(choice)(out.details??={})[index+1]={choice};
+    }
   }
   return out;
 }

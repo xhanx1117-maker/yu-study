@@ -130,8 +130,8 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
     for(const [i,sheet] of plan.pages.entries()){
       signal.throwIfAborted();
       const paper=output.addPage([plan.width,plan.height]);
-      if(sheet.examCount)await adminHeader(output,paper,sheet,title,labelCanvas,lib.grayscale(0));
-      else await labelImage(output,paper,'Yu: study  ·  '+title,plan.margin,plan.margin-1,11,plan.width-2*plan.margin,plan.height,true,labelCanvas);
+      if(sheet.examCount)await adminHeader(output,paper,sheet,title,labelCanvas,lib.grayscale(0),prepared.code);
+      else await labelImage(output,paper,'Yu: study  ·  '+(prepared.code?prepared.code+'  ·  ':'')+title,plan.margin,plan.margin-1,11,plan.width-2*plan.margin,plan.height,true,labelCanvas);
       const line=(x1,y1,x2,y2)=>paper.drawLine({start:{x:x1,y:plan.height-y1},end:{x:x2,y:plan.height-y2},thickness:.45,color:lib.rgb(.55,.55,.55)});
       if(!sheet.examCount)line(plan.margin,plan.top-6,plan.width-plan.margin,plan.top-6);
       for(const r of sheet.dividers)line(plan.width/2,r.start,plan.width/2,r.end);
@@ -162,7 +162,7 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
         if(key!==p.hash){
           await source?.destroy();originalPdf=null;key=p.hash;blob=await readFile(key);
           if(!blob)throw Error('원본 PDF를 찾을 수 없습니다.');
-          source=await openPdf(blob);
+          source=await openPdf(blob,undefined,signal);
         }
         const original=await source.getPage(p.region.page),view=original.getViewport({scale:1});
         const left=p.x+item.sourceX,top=p.y+item.sourceY,w=item.sourceW,h=item.sourceH;

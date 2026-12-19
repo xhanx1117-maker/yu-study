@@ -286,6 +286,7 @@
   .proof-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding-inline-end:46px}
   .proof-heading>div{min-width:0}
   .proof-heading strong{line-height:1.4;overflow-wrap:anywhere}
+  .proof-alert{font-size:.875rem;color:light-dark(#864208,#ffc380);line-height:1.5;word-break:keep-all;margin:.4rem 0}
   .print-panel[data-step=preview] #print-status{color:var(--muted);font-weight:var(--weight-body);font-size:var(--type-control)}
   #proof-settings{flex-shrink:0;color:var(--accent);background:var(--soft);border-color:transparent}
   #print-status{font-weight:var(--weight-heading);font-variant-numeric:tabular-nums;line-height:1.5}
