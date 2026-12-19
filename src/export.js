@@ -4,6 +4,8 @@ import {renderArea} from './workbook-source.js';
 import {vectorCrops} from './vector-client.js';
 import {loadPrintFont,printFont} from './print-font.js';
 import {labelLineHeight,pageLabel} from './workbook-layout.js';
+import {examProducer} from './admin-form.js';
+import {adminHeader} from './admin-header.js';
 
 let library;
 export async function loadLibrary(){
@@ -23,10 +25,10 @@ async function png(canvas){
   return blob.arrayBuffer();
 }
 
-export async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false,labelCanvas){
+export async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false,labelCanvas,serif=false){
   const factor=4,canvas=labelCanvas||document.createElement('canvas'),ctx=canvas.getContext('2d');
-  const font=(bold?'600 ':'')+size+'px '+printFont;
-  ctx.font=font;
+  const font=(bold?'600 ':'')+size+'px '+(serif?'Batang, "AppleMyungjo", "Noto Serif CJK KR", ':'')+printFont;
+  ctx.font=font;ctx.textAlign='left';ctx.textBaseline='alphabetic';
   const metrics=ctx.measureText(text),boxHeight=labelLineHeight(size);
   const ascent=metrics.actualBoundingBoxAscent,descent=metrics.actualBoundingBoxDescent;
   const left=Math.max(0,metrics.actualBoundingBoxLeft);
@@ -37,7 +39,7 @@ export async function labelImage(output,page,text,x,top,size,maxWidth,height,bol
     // Paint within the exact line box reserved by the planner, including Korean descenders.
     const baseline=(boxHeight+(ascent-descent)*fit)/2;
     ctx.scale(factor,factor);ctx.translate(.5+left*fit,baseline);ctx.scale(fit,fit);
-    ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle=bold?'#171717':'#343434';
+    ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle=serif?'#000':bold?'#171717':'#343434';
     ctx.fillText(text,0,0);
     // Reuse the small, bounded canvas for successive labels without waiting for an extra frame per number.
     const pixels=labelCanvas?canvas.toDataURL('image/png'):await png(canvas);
@@ -117,7 +119,7 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
   const vector=vectorCrops(signal),plain=await output.embedFont(lib.StandardFonts.Helvetica);
   const captions=[],replaced=new Set();
   let digits;
-  output.setTitle(title);output.setCreator('Yu: study');output.setProducer('Yu: study');
+  output.setTitle(title);output.setCreator('Yu: study');output.setProducer(prepared.reconstructed?examProducer:'Yu: study');
   if(prepared.references)output.setSubject(prepared.references);
   await loadPrintFont('Yu: study  ·  '+title);
   const labelCanvas=document.createElement('canvas');
@@ -128,16 +130,24 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
     for(const [i,sheet] of plan.pages.entries()){
       signal.throwIfAborted();
       const paper=output.addPage([plan.width,plan.height]);
-      await labelImage(output,paper,'Yu: study  ·  '+title,plan.margin,plan.margin-1,11,plan.width-2*plan.margin,plan.height,true,labelCanvas);
+      if(sheet.examCount)await adminHeader(output,paper,sheet,title,labelCanvas,lib.grayscale(0));
+      else await labelImage(output,paper,'Yu: study  ·  '+title,plan.margin,plan.margin-1,11,plan.width-2*plan.margin,plan.height,true,labelCanvas);
       const line=(x1,y1,x2,y2)=>paper.drawLine({start:{x:x1,y:plan.height-y1},end:{x:x2,y:plan.height-y2},thickness:.45,color:lib.rgb(.55,.55,.55)});
-      line(plan.margin,plan.top-6,plan.width-plan.margin,plan.top-6);
+      if(!sheet.examCount)line(plan.margin,plan.top-6,plan.width-plan.margin,plan.top-6);
       for(const r of sheet.dividers)line(plan.width/2,r.start,plan.width/2,r.end);
       const footer=sheet.footerText||pageLabel(i+1,plan.pages.length);
       const footerWidth=plain.widthOfTextAtSize(footer,plan.footer.size);
       paper.drawText(footer,{x:(plan.width-footerWidth)/2,y:plan.height-plan.footer.baseline,size:plan.footer.size,font:plain,color:lib.rgb(.2,.2,.2)});
+      const prompts=new Map();
       for(const item of sheet.placements){
         signal.throwIfAborted();
         if(item.kind==='label'){
+          if(item.role==='instruction'){
+            const indent=sheet.examCount?18:0;
+            if(!prompts.has(item.item))prompts.set(item.item,item);
+            await labelImage(output,paper,item.text,item.x+indent,item.y,item.size,item.width-indent,plan.height,false,labelCanvas,true);
+            continue;
+          }
           // Blind drills use a subject label instead of a source caption.
           // If the original number cannot be replaced safely, flag it too.
           const serial=item.role==='source'?/^문항 (\d+)(?: · |$)/u.exec(item.text):
@@ -210,22 +220,32 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
           }finally{canvas.width=canvas.height=1}
           formats.raster++;
         }
+        const firstTile=!item.sourceX&&!item.sourceY;
+        const prompt=p.examNumber&&prompts.get(item.item);
         if(marker){
-          digits??=await output.embedFont(lib.StandardFonts.HelveticaBold);
+          digits??=await output.embedFont(lib.StandardFonts.TimesRoman);
           const text=p.renumber.to+'.',width=digits.widthOfTextAtSize(text,1);
-          const size=Math.min(marker.size,(marker.limit-l)/width,(t-marker.base)/.73);
+          const size=Math.min(marker.size,(marker.limit-l)/width,(t-marker.base)/.73,10.1/item.scale);
           const x=Math.min(marker.l,marker.limit-size*width);
-          paper.drawText(text,{x:item.x+(x-l)*item.scale,y:y+(marker.base-b)*item.scale,
-            size:size*item.scale,font:digits,color:lib.rgb(.1,.1,.1)});
+          paper.drawText(text,{x:prompt?prompt.x+14-width*10:item.x+(x-l)*item.scale,
+            y:prompt?plan.height-prompt.y-10.2:y+(marker.base-b)*item.scale,
+            size:prompt?10:size*item.scale,font:digits});
           replaced.add(item.item);
+        }else if(p.examNumber&&firstTile){
+          // No safe boundary around the original number. A separate label
+          // sits in the inter-question space, never over the original text.
+          const start=prompt||item;
+          await labelImage(output,paper,'채점 '+p.examNumber+'번',start.x,start.y-12,7,80,plan.height,false,labelCanvas);
+          captions.push({fallback:p.examNumber});
         }
         original.cleanup();
         await new Promise(resolve=>setTimeout(resolve,0));
       }
     }
     const separateNumbers=[];
-    for(const {paper,item,number} of captions){
+    for(const {paper,item,number,fallback} of captions){
       signal.throwIfAborted();
+      if(fallback){separateNumbers.push(fallback);continue}
       const inline=replaced.has(item.item),drill=item.role==='exam';
       const text=drill?(inline?item.text:item.text.replace(' · 문항 ',' · 채점 번호 ')):
         inline?item.text.replace(/^문항 \d+(?: · |$)/u,''):item.text;

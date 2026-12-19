@@ -33,6 +33,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   const directGrading=Boolean(daily||numbering||(keepOnOutput&&onGraded));
   const batchSize=daily?.batchSize>0&&daily.batchSize<rows.length?daily.batchSize:0;
   const drillFormat=!batchSize&&isDrillPack(daily?.training,rows);
+  const adminFormat=filters.reconstructed&&rows.some(row=>['행정법','행정학'].includes(row.doc.subject));
   if(numbering)checkSessionOrder(numbering,rows.map(row=>row.doc.subject));
   const originals=originalPapers(rows,numbering),allOriginal=originals.length>0&&originals.length*25===rows.length;
   const fixed=blindMock||Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
@@ -59,11 +60,13 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     '<p id="print-count" role="status"></p>'+
     (batchSize?'<p class="sub">'+batchSize+'문항씩 '+Math.ceil(rows.length/batchSize)+'회분을 한 파일로 만들어요. 각 회는 새 쪽의 1번부터 시작하고 따로 채점할 수 있어요.</p>':
     daily?'<p class="sub">저장하거나 공유하면 맞춤 문제지에 보관돼요. 출력한 번호대로 채점하세요.</p>':
-    numbering?'<p class="sub">'+(subjects.length===1?esc(subjects[0])+' ':'과목마다 ')+'1~'+rows.length/subjects.length+'번으로 표시해요. 문항 위의 굵은 과목명과 번호로 채점하세요.</p>':
+    numbering?'<p class="sub">'+(subjects.length===1?esc(subjects[0])+' ':'과목마다 ')+'1~'+rows.length/subjects.length+'번으로 표시해요. 인쇄된 순서대로 채점하세요.</p>':
     blindMock?'<p class="sub">실전용으로 출력합니다. 교재 테마, 출처, 메모와 정답은 추가하지 않습니다. 출력된 연속 번호로 채점하세요.</p>':'')+
     (excluded?'<small>정답·해설 등 다른 자료의 기존 오답 '+excluded+'문항은 본문에서 제외했습니다.</small>':'')+
     (drillFormat?'<label class="tick"><input id="print-korean-drill" type="checkbox" checked>동형모의고사 서식</label>'+
       '<p class="sub">A4 두 단에 지문과 선택지를 구분해 배치해요. 직접 설정하려면 체크를 해제하세요.</p>':'')+
+    (adminFormat?'<label class="tick"><input id="print-admin-form" type="checkbox" checked>행정법·행정학 동형모의고사 서식</label>'+
+      '<p class="sub">A4 세로 두 단에 풀이 순서대로 번호를 매겨요. 출처와 원문 번호는 문항 해설에서 확인할 수 있어요.</p>':'')+
     (originals.length?'<label class="tick"><input id="print-authored" type="checkbox" checked>'+esc(originals.map(d=>d.subject).join('·'))+' 원본 배치 유지</label>'+
       '<p id="authored-hint" class="sub">'+(allOriginal?'원본대로 인쇄해요. 배치를 바꾸려면 선택을 해제하세요.':'아래 설정은 기출로 구성한 과목에만 적용돼요.')+'</p>':'')+
     '<div id="print-layout"><div class="print-grid"><label>레이아웃'+select('print-mode',fixed?Object.fromEntries(Object.entries(layouts).filter(([key])=>key!=='original')):layouts,opts.mode)+'</label><label>용지 맞춤 기준 배율 (%)<input id="print-scale" type="number" min="50" max="150" value="'+opts.scale+'"></label></div>'+
@@ -86,9 +89,10 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     proofStep(false);
   });
   let controller,proof,url,renderController,revision=0,index=1,readyFile;
-  const authored=$('#print-authored',section),drill=$('#print-korean-drill',section);
+  const authored=$('#print-authored',section),drill=$('#print-korean-drill',section),admin=$('#print-admin-form',section);
   function updateSelection(){
-    $('#print-layout',section).hidden=Boolean(drill?.checked||allOriginal&&authored.checked);
+    $('#print-layout',section).hidden=Boolean(admin?.checked||drill?.checked||allOriginal&&authored.checked);
+    if(admin)admin.closest('label').nextElementSibling.hidden=!admin.checked;
     if(drill)drill.closest('label').nextElementSibling.hidden=!drill.checked;
     if(authored)$('#authored-hint',section).hidden=!authored.checked;
     $('[data-option="balance"]',section).closest('label').hidden=$('#print-mode',section).value!=='two';
@@ -145,7 +149,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
   function optionChanged(e){
     if(e.target.id==='proof-round')return;
     if(readyFile){discard();$('#print-status').textContent='설정이 변경되었습니다. 미리보기를 다시 생성하세요.'}
-    if(['print-period','print-start','print-end','print-repeats','skip-missing','print-mode','print-authored','print-korean-drill'].includes(e.target.id))updateSelection();
+    if(['print-period','print-start','print-end','print-repeats','skip-missing','print-mode','print-authored','print-korean-drill','print-admin-form'].includes(e.target.id))updateSelection();
   }
   function liveInput(e){
     // Engines without a native date picker expose type="date" as text.
@@ -190,7 +194,7 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
     if(fixed)Object.assign(selected,{order:'current',serial:true,sections:false,answers:false},hiddenHints);
     const token=++revision;controller=new AbortController();const signal=controller.signal;busy(true);
     try{
-      const config=blindMock?{...filters,blindMock:true}:filters;
+      const config={...filters,blindMock,adminForm:admin?.checked};
       const book=drill?.checked?await (await import('./korean-drill-print.js')).koreanDrillBook({targets,title,signal,progress}):
         authored?.checked?await practiceBook({archive,targets,filters:config,options:selected,signal,progress,readFile,title}):
         batchSize?await (await import('./review-print.js')).reviewBook({archive,targets,filters:config,
@@ -205,14 +209,19 @@ export function openPrint(archive,rows,filters,{readFile,saveSettings=true,title
         const kept=await storeWorksheet(title,file,book.questionOrder,origin);
         sheetIds=[kept];
         const saved=(await state()).worksheets.find(w=>w.id===kept);
-        file=new File([await get('files',saved.hash)],file.name,{type:'application/pdf'});onStored?.(saved);signal.throwIfAborted();
+        file=new File([await get('files',saved.hash)],file.name,{type:'application/pdf'});
+        if(admin&&archive.worksheets?.some(w=>w.id===kept)){
+          const {storedPrintCopy}=await import('./round-header.js');
+          file=await storedPrintCopy(file,saved,new Map(archive.documents.map(d=>[d.id,d])),signal,{archive,progress});
+        }
+        onStored?.(saved);signal.throwIfAborted();
       }
       const archiveFile=file;
       if(authored?.checked)file=await roundPrintCopy(file,originals,signal);
       proof=await openPdf(file);if(signal.aborted){discard();return}
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result',section).innerHTML='<div class="row proof-output"><button id="pdfshare" class="primary"></button><button id="pdfsave">PDF 파일 저장</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>'+
-        (separateNumbers?.length?'<p class="sub">'+(separateNumbers.length>5?separateNumbers.length+'개 문항':separateNumbers.join('·')+'번')+'은 원본을 유지했어요. 문제 위의 굵은 번호로 채점하세요.</p>':'')+
+        (separateNumbers?.length?'<p class="sub">'+(separateNumbers.length>5?separateNumbers.length+'개 문항':separateNumbers.join('·')+'번')+'은 원문 번호를 유지했어요. 문항 위에 따로 표시한 번호로 채점하세요.</p>':'')+
         '<p id="pdf-print-status" class="sub" role="status"></p><div class="proof-store"></div>'+
         '<div class="row proof-companions"></div>'+
         '<div class="proof-paging"><button id="proof-prev">이전 쪽</button><span id="proof-page" aria-live="polite"></span><button id="proof-next">다음 쪽</button></div>'+

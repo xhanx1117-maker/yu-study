@@ -98,14 +98,22 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
   const sheet=sheetSize(options.orientation),footer={baseline:sheet.height-margin,size:8};
   const top=margin+22,bottom=footer.baseline-footer.size-8,full=sheet.width-2*margin,colWidth=(full-gutter)/2;
   const requested=options.scale/100, pages=[];
-  let page, band, ends, column, subject;
+  let page, band, ends, column, subject,examCount;
   function newPage(){
+    const first=!page||page.subject!==subject;
     page={placements:[],dividers:[],notes:[],subject};pages.push(page);band=top;ends=[top,top];column=0;
+    if(examCount){
+      page.examCount=examCount;page.examFirst=first;
+      // Leave room for the first-column title and for a separate grading
+      // number if a scanned prefix cannot be replaced without losing ink.
+      ends=[first?89:46,46];band=33;
+    }
   }
   function nextSlot(wide){if(!wide&&column===0){column=1}else newPage()}
   function position(wide){return wide?Math.max(...ends):ends[column]}
   function space(wide,needed){
-    while(position(wide)+needed>bottom+.01 && (position(wide)>top+.01 || (!wide&&column===0))) nextSlot(wide);
+    const start=examCount?46:top;
+    while(position(wide)+needed>bottom+.01 && (position(wide)>start+.01 || (!wide&&column===0))) nextSlot(wide);
   }
   function draw(wide,placement){
     const y=position(wide), x=margin+(!wide&&column===1?colWidth+gutter:0);
@@ -129,6 +137,12 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
   function blockLabels(item,width){
     const lines=[];
     for(const label of item.labels||[]){
+      if(label.role==='instruction'){
+        const size=9.2;
+        for(const line of drillLines(label.text.replace(/\s+\(다툼/u,'\n(다툼'),width-20,measure,size))
+          lines.push({kind:'label',text:line,role:label.role,size,h:14});
+        continue;
+      }
       const size=label.role==='section'?11:label.role==='exam'?10:label.role==='memo'?8:7;
       for(const line of wrapLines(label.text,width,measure,size)) lines.push({kind:'label',text:line,role:label.role,size,h:labelLineHeight(size)});
     }
@@ -136,7 +150,7 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
     return lines;
   }
   for(const item of items){
-    subject=item.subject;
+    subject=item.subject;examCount=item.examCount;
     if(!page || subject!==page.subject || ((options.mode==='individual'||options.mode==='original'||item.newPage)&&page.placements.length))newPage();
     // Scale the source sheet to the target paper first. A B4 half-column is
     // consequently still a half-column on A4. View zoom and raster DPI never enter here.
@@ -169,9 +183,18 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
         left+=width-Math.min(8,width*.05);
       }
     }
-    const totalHeight=labelHeight+tiles.reduce((n,t)=>n+t.part.height*t.scale+2,0);
-    if(totalHeight<=bottom-top)space(wide,totalHeight);
-    else space(wide,Math.min(bottom-top,labelHeight+Math.min(tiles[0]?.part.height*tiles[0]?.scale||0,100)));
+    let totalHeight=labelHeight+tiles.reduce((n,t)=>n+t.part.height*t.scale+2,0);
+    const capacity=bottom-(examCount?46:top);
+    // A tall first item that fits a column should not skip the subject heading.
+    if(page.examFirst&&!page.placements.length&&!wide&&totalHeight<=capacity&&totalHeight>bottom-position(wide)){
+      const fixed=labelHeight+2*tiles.length,fit=(bottom-position(wide)-fixed)/(totalHeight-fixed);
+      if(fit>=.9&&fit<1){
+        for(const t of tiles)t.scale*=fit;
+        totalHeight=bottom-position(wide);
+      }
+    }
+    if(totalHeight<=capacity)space(wide,totalHeight);
+    else space(wide,Math.min(capacity,labelHeight+Math.min(tiles[0]?.part.height*tiles[0]?.scale||0,100)));
     function labels(){
       captions.forEach((line,index)=>{
         const first=tiles[0];
@@ -180,12 +203,12 @@ export function planWorkbook(items, input, measure=(text,size)=>[...text].length
       });
     }
     // Keep the source with its first crop when the complete first region fits a fresh slot.
-    if(tiles.length&&labelHeight+tiles[0].part.height*tiles[0].scale<=bottom-top)space(wide,labelHeight+tiles[0].part.height*tiles[0].scale);
+    if(tiles.length&&labelHeight+tiles[0].part.height*tiles[0].scale<=capacity)space(wide,labelHeight+tiles[0].part.height*tiles[0].scale);
     labels();
     for(const tile of tiles){
       const {part,left,width,scale}=tile;
       let from=0;
-      if(part.wholePage || part.height*scale<=bottom-top-labelHeight)space(wide,part.height*scale);
+      if(part.wholePage || part.height*scale<=capacity-labelHeight)space(wide,part.height*scale);
       while(from<part.height-.01){
         let room=(bottom-position(wide))/scale;
         if(room<Math.min(38/scale,part.height-from)){nextSlot(wide);continue}

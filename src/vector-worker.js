@@ -78,6 +78,9 @@ function clip(pageNo,[left,bottom,right,top],number,result){
         mark.objects.delete(obj);
       }else if(r>left&&l<right&&t>bottom&&b<top){
         if((type!==1&&type!==2)||l<left||r>right||b<bottom||t>top)return null;
+        // Rewriting a stroked font can flatten its CTM into the text matrix
+        // without scaling the stroke. Preserve the original painted weight.
+        if(type===1&&api.FPDFTextObj_GetTextRenderMode(obj)!==0)return null;
         kept++;
         continue;
       }

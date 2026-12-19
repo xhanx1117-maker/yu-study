@@ -3,6 +3,7 @@ import {practiceQuestion,practiceEditions,practicePrompt} from './practice-paper
 import {sessionNumbering,sheetPosition} from './session-format.js';
 import {printOriginal} from './original-print.js';
 import {storedPrintCopy} from './round-header.js';
+import {lifetime} from './practice-dialog.js';
 import {markedPrompt} from './lesson-text.js';
 import {policySubject,reviewInfo,setQuestionReview} from './source-review.js';
 import {state,get,hash,entries,change} from './db.js';
@@ -14,6 +15,7 @@ import {roundFolders,storedRounds} from './mock-rounds.js';
 import {icon} from './interface.js';
 import {subjects,themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
+import {officialSharedPrompt,hasPrompt} from './official-shared-prompts.js';
 import {answerHeading,explanationView} from './explanation-presentation.js';
 import {localAnswers,questionAnswer} from './reading-answers.js';
 import {studyDay} from './study-events.js';
@@ -92,13 +94,25 @@ export async function showDraftBatches(box,notes,print){
 }
 
 async function sheetPreview(round,archive){
-  const original=await get('files',round.sheet.hash);
-  if(!original)throw Error('보관한 PDF가 없습니다.');
-  const blob=await storedPrintCopy(original,round.sheet,new Map(archive.documents.map(d=>[d.id,d])));
+  const panel=modal('<h2>'+esc(round.title)+'</h2><p class="sub" role="status">시험지 준비 중…</p><div class="row" hidden><button data-prev>이전 쪽</button><span data-page></span><button data-next>다음 쪽</button><button data-print>인쇄</button></div><canvas class="round-pdf" aria-label="저장한 시험지" hidden></canvas>');
+  const signal=lifetime(panel),status=panel.querySelector('[role=status]');
+  const progress=(label,n,total)=>{status.textContent=label+(total?' · '+n+' / '+total:'')};
+  let blob,pdf,fallback='';
   const {openPdf,paint}=await import('./pdf.js');
-  const pdf=await openPdf(blob);
-  const panel=modal('<h2>'+esc(round.title)+'</h2><div class="row"><button data-prev>이전 쪽</button><span data-page></span><button data-next>다음 쪽</button><button data-print>인쇄</button></div><canvas class="round-pdf" aria-label="저장한 시험지"></canvas>');
-  const dialog=panel.closest('dialog'),abort=new AbortController();
+  try{
+    const original=await get('files',round.sheet.hash);
+    if(!original)throw Error('보관한 PDF가 없습니다.');
+    blob=await storedPrintCopy(original,round.sheet,new Map(archive.documents.map(d=>[d.id,d])),signal,
+      {archive,progress,onFallback:message=>{fallback=message}});
+    pdf=await openPdf(blob,undefined,signal);
+  }catch(error){
+    if(!signal.aborted)status.textContent=error.message||'시험지를 열 수 없어요.';
+    return;
+  }
+  if(signal.aborted){await pdf.destroy();return}
+  signal.addEventListener('abort',()=>void pdf.destroy(),{once:true});
+  status.textContent=fallback;status.hidden=!fallback;
+  panel.querySelector('.row').hidden=false;panel.querySelector('canvas').hidden=false;
   for(const answersOnly of [true,false]){
     const opener=document.createElement('button');
     opener.dataset[answersOnly?'storedKey':'storedReading']='';
@@ -106,22 +120,16 @@ async function sheetPreview(round,archive){
     panel.querySelector('[data-print]').before(opener);
     opener.onclick=guard(async()=>{
       const {openMockReading}=await import('./mock-reading.js');
-      if(!abort.signal.aborted)openMockReading(archive,round.sheet,{owner:panel,opener,answersOnly});
+      if(!signal.aborted)openMockReading(archive,round.sheet,{owner:panel,opener,answersOnly});
     });
   }
-  const watcher=new MutationObserver(()=>{if(!panel.isConnected)close()});
-  function close(){
-    if(abort.signal.aborted)return;
-    abort.abort();watcher.disconnect();dialog.removeEventListener('close',close);void pdf.destroy();
-  }
-  watcher.observe(panel.parentNode,{childList:true});dialog.addEventListener('close',close,{once:true});
   let page=1;
   async function draw(){
     const prev=panel.querySelector('[data-prev]'),next=panel.querySelector('[data-next]');
     prev.disabled=next.disabled=true;
     panel.querySelector('[data-page]').textContent=page+' / '+pdf.numPages+'쪽';
-    try{await paint(pdf,page,panel.querySelector('canvas'),Math.min(1700,Math.max(800,panel.clientWidth*2)),null,abort.signal)}
-    catch(error){if(!abort.signal.aborted)throw error}
+    try{await paint(pdf,page,panel.querySelector('canvas'),Math.min(1700,Math.max(800,panel.clientWidth*2)),null,signal)}
+    catch(error){if(!signal.aborted)throw error}
     prev.disabled=page===1;next.disabled=page===pdf.numPages;
   }
   panel.querySelector('[data-prev]').onclick=guard(async()=>{page--;await draw()});
@@ -230,7 +238,17 @@ export function roundShelf(box,openReader,openPractice){
       const local=!q?.answer&&!generated?await localAnswers(d,materials.groupFor(d.id)).catch(()=>new Map()):new Map();
       if(turn!==generation||!available())return;
       const key=questionAnswer(q,local.get(n),new Set(row.question?.solution?.answer?[row.question.solution.answer]:[]),generated,notes);
-      const prompt=generated?.practice?practicePrompt(generated):q?.parts.slice(0,3).filter(Boolean).join('\n')||row.question?.text||d.detected?.[n]?.text||'원본 시험지에서 확인할 수 있습니다.';
+      let prompt=generated?.practice?practicePrompt(generated):q?.parts.slice(0,3).filter(Boolean).join('\n')||row.question?.text||d.detected?.[n]?.text||'원본 시험지에서 확인할 수 있습니다.';
+      if(!generated&&policySubject(d.subject)){
+        const at=k=>officialSharedPrompt(d,k)||officialSharedPrompt(row.paper,k);
+        const lead=at(n),next=at(n+1);
+        if(lead&&!hasPrompt(prompt,lead))prompt=lead+'\n'+prompt;
+        // Earlier OCR can append the next group's heading to the prior body.
+        if(next&&!lead&&hasPrompt(prompt,next)){
+          const header=/(?:※\s*)?(?:문\s*)?\[\s*(?:문\s*)?(\d+)\s*\.?\s*[~∼–—-]?\s*문\s*\d+\s*\.?\s*\]/u.exec(prompt);
+          if(header&&+header[1]===n+1&&hasPrompt(prompt.slice(header.index),next))prompt=prompt.slice(0,header.index).trimEnd();
+        }
+      }
       const choices=generated?.practice?(generated.inline?[]:generated.choices):q?.parts.slice(3).filter(Boolean)||[];
       const explanations=notes.map(note=>{
         const v=explanationView(note);

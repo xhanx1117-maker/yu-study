@@ -10,6 +10,8 @@ import {sheetSize,MM,planWorkbook,printSettings} from './workbook-layout.js';
 import {regionVersion} from './exam-regions.js';
 import {loadPrintFont,printFont} from './print-font.js';
 import {workbookRowKey} from './workbook-selection.js';
+import {adminSubject,adminSettings,adminInstructions,withInstructions,clearPromptCache} from './admin-form.js';
+import {officialPromptAreas} from './official-shared-prompts.js';
 
 // Cache only compact coordinates/text keyed by the immutable source, never PDF pages or bitmaps.
 const repairedSources=new Map();
@@ -17,7 +19,7 @@ export function printCacheBytes(){
   let bytes=0;for(const map of repairedSources.values())bytes+=new Blob([JSON.stringify(map)]).size;
   return bytes;
 }
-export function clearPrintCache(){repairedSources.clear()}
+export function clearPrintCache(){repairedSources.clear();clearPromptCache()}
 
 export async function renderArea(page, region, scale, signal, maxPixels=7500000){
   signal.throwIfAborted();
@@ -107,7 +109,9 @@ function withoutPassages(region,passages){
   return strips;
 }
 export async function prepareWorkbook(archive,rows,filters,input,signal,progress,readFile=key=>get('files',key)){
-  const options=printSettings(input),seen=new Set(),originalPages=new Map(),partsByDoc=new Map();
+  const reconstructed=!!filters.reconstructed&&rows.some(row=>adminSubject(row.doc.subject));
+  const examForm=reconstructed&&filters.adminForm!==false;
+  const options=printSettings(examForm?adminSettings:input),seen=new Set(),originalPages=new Map(),partsByDoc=new Map();
   const docs=new Map(archive.documents.map(d=>[d.id,d]));
   const resources=archive.officialPapers?.length?await (await import('./resource-store.js')).resourcesFor(archive):null;
   const tags=new Map((archive.bankTags||[]).map(t=>[t.id,t]));
@@ -116,7 +120,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     const key=workbookRowKey(row,resources,tags,filters.preserveSources);
     if(seen.has(key))return false;seen.add(key);return true;
   });
-  const repaired=new Map();
+  const repaired=new Map(),instructions=new Map();
   if(options.mode!=='original'){
     const groups=new Map();
     for(const row of unique){
@@ -125,15 +129,21 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     }
     for(const group of groups.values()){
       const doc=group[0].doc;
-      if(!group.some(row=>needsRepair(regionRecord(doc,row.question))))continue;
+      const repair=group.some(row=>needsRepair(regionRecord(doc,row.question)));
+      const check=adminSubject(doc.subject)&&!doc.generatedItem&&(reconstructed||officialPromptAreas(doc).size>0);
+      if(!repair&&!check)continue;
       signal.throwIfAborted();
       const key=doc.hash+'#'+doc.count;
-      if(!repairedSources.has(key)){
-        const pdf=await openPdf(await readFile(doc.hash));
-        try{repairedSources.set(key,await detect(pdf,doc.count,{signal,progress}))}finally{await pdf.destroy()}
-        if(repairedSources.size>2)repairedSources.delete(repairedSources.keys().next().value);
-      }
-      repaired.set(doc.id,repairedSources.get(key));
+      let pdf;
+      const open=async()=>pdf??=await openPdf(await readFile(doc.hash),undefined,signal);
+      try{
+        if(repair&&!repairedSources.has(key)){
+          repairedSources.set(key,await detect(await open(),doc.count,{signal,progress}));
+          if(repairedSources.size>2)repairedSources.delete(repairedSources.keys().next().value);
+        }
+        if(repair)repaired.set(doc.id,repairedSources.get(key));
+        if(check)instructions.set(doc.id,await adminInstructions(doc,open,signal));
+      }finally{await pdf?.destroy()}
     }
   }
   unique=unique.map(row=>{
@@ -144,6 +154,8 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     return {...row,question:{...row.question,regions:crop.regions||[],reviewed:crop.reviewed,regionVersion:crop.regionVersion,text:crop.text}};
   });
   if(resources)await (await import('./resource-store.js')).verifyPrintCrops(resources,unique,signal);
+  // Keep source verification, stored rectangles and answer references unchanged.
+  if(instructions.size)unique=unique.map(row=>withInstructions(row,instructions.get(row.doc.id)));
   if(options.order!=='current')unique=sortRows(unique,options.order);
   const themeFor=row=>row.linked.find(t=>filters.themeIds?.includes(t.id))||row.linked[0];
   if(options.sections)unique=[...unique].sort((a,b)=>{
@@ -191,14 +203,18 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   }
   const review=filters.blindMock&&!numbering&&knownShared.size?reviewPassages(unique,knownShared):null;
   const passages=numbering?sessionPassageLabels(unique,position,knownShared):review?.labels;
+  const totals=new Map();
+  if(examForm)for(const {doc} of unique)totals.set(doc.subject,(totals.get(doc.subject)||0)+1);
   let lastTheme;
   for(const [i,row] of unique.entries()){
     const {question:q,doc}=row,t=themeFor(row), seq=i+1;
     if(!q.regions?.length)throw Error(doc.title+' '+q.number+'번의 영역을 지정하거나 미지정 문항 제외를 선택하세요.');
     const exam=position(seq);
-    const subject=exam?.subject||(filters.subjectPages?doc.subject:undefined);
-    const labels=exam?[{role:'exam',text:exam.label}]:filters.blindMock?[{role:'exam',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
+    const styled=examForm&&adminSubject(doc.subject);
+    const subject=exam?.subject||((filters.subjectPages||examForm)?doc.subject:undefined);
+    const labels=styled?[]:exam?[{role:'exam',text:exam.label}]:filters.blindMock?[{role:'exam',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
     if(passages?.has(i))labels.push({role:'exam',text:passages.get(i)});
+    if(row.instruction)labels.push({role:'instruction',text:row.instruction});
     if(options.sections&&(t?.id||'none')!==lastTheme){
       labels.unshift({role:'section',text:t?[t.number,t.title].filter(Boolean).join(' '):'테마 미분류'});lastTheme=t?.id||'none';
     }
@@ -224,12 +240,13 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
           const part=register(doc,area,{trim,measured:trim&&q.regionVersion===regionVersion});
           if(firstBody&&!isPassage(r)){
             firstBody=false;
-            if(options.serial&&!doc.scanned)part.renumber={from:q.number,to:exam?.number||seq};
+            if(options.serial&&(!doc.scanned||styled))part.renumber={from:q.number,to:exam?.number||seq};
+            if(styled)part.examNumber=exam?.number||seq;
           }
           parts.push(part);
         }
       }
-      items.push({id:row.printOccurrence||q.id,subject,labels,parts,...(exam?.number===1?{newPage:true}:{})});
+      items.push({id:row.printOccurrence||q.id,subject,labels,parts,examCount:styled?totals.get(subject):undefined,...(exam?.number===1?{newPage:true}:{})});
     }
     if(options.answers&&q.solution&&(q.solution.text||q.solution.doc)){
       const label=[doc.title,'원문 '+q.number+'번',options.serial?'문항 '+seq:''].filter(Boolean).join(' · ');
@@ -282,5 +299,5 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   const measure=(text,size)=>{ctx.font=size+'px '+printFont;return ctx.measureText(text).width};
   const references=options.serial?unique.map((r,i)=>(position(i+1)?.label||i+1)+' = '+[r.doc.year,r.doc.exam,r.doc.title,bookletLabel(r.doc.form),'원문 '+r.question.number+'번'].filter(Boolean).join(' · ')).join('\n'):'';
   const questionOrder=unique.map(r=>({doc:r.doc.id,number:r.question.number,...(r.printOccurrence?{occurrence:r.printOccurrence,wrongDay:r.wrongDay||'',wrongSession:r.wrongSession||''}:{})}));
-  return {options,plan:planWorkbook(items,options,measure),questionCount:unique.length,questionOrder,references};
+  return {options,reconstructed,plan:planWorkbook(items,options,measure),questionCount:unique.length,questionOrder,references};
 }

@@ -137,6 +137,8 @@ try{
   await waitForPreview(page);
   assert.equal((await current()).worksheets?.length||0,0);
   await page.locator('#proof-settings').click();await page.locator('#make-proof').waitFor();
+  assert.ok(await page.locator('#print-admin-form').isChecked());
+  assert.ok(await page.locator('#print-layout').isHidden());
   for(const key of ['theme','bookPage','memo','count','answers','source','number'])
     assert.equal(await page.locator('#modal [data-option="'+key+'"]').count(),0);
   await page.locator('#make-proof').click();await waitForPreview(page);

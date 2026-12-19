@@ -22,7 +22,7 @@ export async function printVolume(plan,volume,range,signal,status,onStored,theme
   const {printable}=await import('./mock-ui.js');
   const kind=plan.mode==='mock'?'기출 재구성 모의고사':'테마별 기출 모음';
   const title=plan.title+(plan.title.includes(kind)?'':' · '+kind)+(plan.refs.length>plan.volume?' · '+volume+'권':'');
-  await printable(items,()=>!signal.aborted&&status.isConnected,status,title,{signal,preserveSources:true,origin:{planId:plan.id,volumeNumber:volume},onStored});
+  await printable(items,()=>!signal.aborted&&status.isConnected,status,title,{signal,preserveSources:true,reconstructed:plan.mode==='mock',origin:{planId:plan.id,volumeNumber:volume},onStored});
 }
 
 export function classificationAdapter(getPage){

@@ -1,6 +1,7 @@
 import {get,digestBytes} from './db.js';
 import {loadLibrary,writeWorkbook} from './export.js';
 import {prepareWorkbook} from './workbook-source.js';
+import {adminSubject,examProducer} from './admin-form.js';
 import {checkSessionOrder,selectedFormat,sessionPosition} from './session-format.js';
 
 // Only a full authored paper in its original order can reuse the A4 pages.
@@ -55,6 +56,7 @@ export async function practiceBook({archive,targets,filters,options,signal,progr
   }
   signal.throwIfAborted();
   output.setTitle(title);output.setCreator('Yu: study');output.setSubject(references.join('\n'));
+  if(filters.reconstructed&&rest.some(row=>adminSubject(row.doc.subject)))output.setProducer(examProducer);
   const file=new File([await output.save()],title+'.pdf',{type:'application/pdf'});
   return {file,questionOrder,questionCount:questionOrder.length};
 }

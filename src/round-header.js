@@ -1,6 +1,7 @@
 import {openPdf,textContent} from './pdf.js';
 import {loadLibrary} from './export.js';
 import {A4,MM,pageLabel} from './workbook-layout.js';
+import {policySubject} from './source-review.js';
 
 // A regular worksheet may use crops and a completely different layout. Only
 // complete papers, in their original order, have the declared header box.
@@ -147,6 +148,23 @@ export async function roundPrintCopy(file,papers,signal){
   return new File([bytes],file.name||'문제지.pdf',{type:'application/pdf'});
 }
 
-export async function storedPrintCopy(file,sheet,docs,signal){
+export async function storedPrintCopy(file,sheet,docs,signal,{archive,progress=()=>{},onFallback=()=>{}}={}){
+  // Some early mock rounds have only a title. Exclude ordinary workbooks,
+  // training and authored-only papers, even when they use subject numbering.
+  if(archive&&!sheet.daily&&!sheet.training&&!sheet.fromSearch&&
+    (sheet.numbering||archive.collectionPlans?.some(p=>p.id===sheet.planId&&p.mode==='mock')||
+      /기출\s*재구성\s*모의고사/u.test(sheet.title))&&
+    sheet.refs.some(r=>{
+      const doc=docs.get(r.doc);
+      return policySubject(doc?.subject)&&!doc.generatedItem&&!doc.practicePaper;
+    })){
+    try{
+      const {reprintRound}=await import('./round-reprint.js');
+      file=await reprintRound(file,sheet,docs,archive,signal||new AbortController().signal,progress);
+    }catch(error){
+      if(signal?.aborted||error.name==='AbortError')throw error;
+      onFallback('새 서식으로 구성할 수 없어 보관본을 열었어요. 공통 발문은 원본 시험지에서 확인해 주세요.');
+    }
+  }
   return roundPrintCopy(file,roundPapers(sheet,docs),signal);
 }

@@ -22,6 +22,7 @@ import {worksheetDraft} from './grade-drafts.js';
 import {markFeedback} from './motion.js';
 import {gradeModeButtons,updateGradeMode} from './grade-ui.js';
 import {offerKoreanDrillCopy} from './korean-drill-ui.js';
+import {lifetime} from './practice-dialog.js';
 
 export async function storeWorksheet(title,file,refs,origin,daily=false,numbering,fromSearch=false){
   const key=await hash(file),identity=origin?[key,refs,origin.planId,origin.volumeNumber]:daily?[key,refs,'daily',studyDay(new Date())]:[key,refs];
@@ -310,14 +311,23 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     for(const paint of painters)paint();
     update();
   });
-  $('#sheet-pdf',panel).onclick=guard(async()=>{
-    const f=await get('files',sheet.hash);
-    if(!f)throw Error('보관한 PDF가 없습니다.');
-    const {storedPrintCopy}=await import('./round-header.js');
-    const file=await storedPrintCopy(f,sheet,docs);
-    if(!active())return;
-    download(file,sheet.title+'.pdf');
-    await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title,sheetIds:[sheet.id]});
+  const exportButton=$('#sheet-pdf',panel);
+  let exportSignal;
+  exportButton.onclick=guard(async()=>{
+    if(exportButton.disabled)return;
+    const signal=exportSignal??=lifetime(panel);
+    exportButton.disabled=true;exportButton.textContent='준비 중…';
+    const progress=(_,n,total)=>{if(total)exportButton.textContent='준비 '+n+' / '+total};
+    try{
+      const f=await get('files',sheet.hash);
+      if(!f)throw Error('보관한 PDF가 없습니다.');
+      const {storedPrintCopy}=await import('./round-header.js');
+      const file=await storedPrintCopy(f,sheet,docs,signal,{archive:s,progress,onFallback:notice});
+      if(signal.aborted||!active()||panel.hidden)return;
+      download(file,sheet.title+'.pdf');
+      await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title,sheetIds:[sheet.id]});
+    }catch(error){if(!signal.aborted)throw error}
+    finally{exportButton.disabled=false;exportButton.textContent='문제지 PDF'}
   });
   for(const id of ['sheet-answer-table','sheet-reading']){
     const opener=$('#'+id,panel);
