@@ -101,6 +101,7 @@ try{
   assert.equal(createHash('sha256').update(await readFile(path)).digest('hex'),before.data.worksheets[0].hash);
   assert.equal(before.active,3);assert.deepEqual(before.hidden,['이미 숨긴 문제지']);
   assert.equal(await queue.locator('[data-queue-open]:visible').count(),2);
+  assert.equal(await queue.locator('details').count(),0,'no archive of previously removed papers on Home');
   const select=queue.locator('[data-queue-select]'),all=queue.locator('[data-queue-all]');
   const picks=queue.locator('[data-queue-pick]'),remove=queue.locator('[data-queue-delete]');
   await select.tap();
@@ -124,6 +125,7 @@ try{
   assert.equal(selected.hidden.length,3);
   assert.deepEqual(selected.data,before.data);
   assert.match(await queue.locator('[data-queue-open]').innerText(),/다음 권/);
+  assert.doesNotMatch(await queue.textContent(),/숨긴 문제지|문항 검색|행정법/);
   await undo.tap();await select.waitFor();
   assert.deepEqual(await snapshot(),before,'undo only the selected original and unfinished sheet');
   await page.setViewportSize({width:1194,height:834});
@@ -133,16 +135,22 @@ try{
   assert.deepEqual(cleared.data,before.data);
   await undo.tap();await clear.waitFor();
   assert.deepEqual(await snapshot(),before,'undo must leave previously hidden sheets hidden');
-  await clear.tap();await undo.waitFor();
-  await page.reload();await ready('#home-queue summary');
+  await select.tap();
+  await queue.locator('label').filter({hasText:'원본'}).tap();
+  await queue.locator('label').filter({hasText:'문항 검색'}).tap();
+  await remove.tap();await undo.waitFor();
+  await page.reload();await ready('[data-queue-remove]');
+  assert.deepEqual(await snapshot(),selected);
+  assert.equal(await queue.locator('.queue-row').count(),1);
+  assert.doesNotMatch(await queue.textContent(),/숨긴 문제지|문항 검색|행정법|실행 취소/);
+  await queue.locator('[data-queue-remove]').tap();await undo.waitFor();
+  assert.equal(await queue.locator('.queue-row,details,h2').count(),0);
+  await queue.waitFor({state:'hidden'});
+  await page.reload();await ready('.recent-outputs');
+  assert.ok(await queue.isHidden());
   assert.deepEqual(await snapshot(),cleared);
   assert.equal(await el('.recent-outputs [data-output-open]').count(),4);
   await el('.recent-outputs .output-unlinked').filter({hasText:'이전 기록만 남은 자료'}).waitFor();
-  await queue.locator('summary').tap();
-  await queue.locator('.queue-row').filter({hasText:'다음 권'}).locator('[data-queue-hide]').tap();
-  await clear.waitFor();
-  const restored=await snapshot();
-  assert.equal(restored.active,1);assert.deepEqual(restored.data,before.data);
 
   await recent('문항 검색').tap();await el('#sheet-confirm').waitFor();
   assert.equal(await el('#sheet-attempt').inputValue(),'draft');
@@ -171,13 +179,13 @@ try{
   await closeSheet();
   await recent('원본 인쇄').tap();await ready('#sessions');
   assert.equal(await el('#sessions').inputValue(),'round-2026');
-  await el('#view-back').tap();await ready('#home-queue');
+  await el('#view-back').tap();await ready('.recent-outputs');
   await recent('이전 검색').tap();
   await el('[data-output-ref]').filter({hasText:'4번'}).tap();await ready('#sessions');
   assert.equal(await el('#sessions').inputValue(),'round-2027');
   assert.equal(await el('#rn').inputValue(),'4');
-  await el('#view-back').tap();await ready('#home-queue');
-  assert.deepEqual(await snapshot(),restored,'recent links must not start a round or unhide a sheet');
+  await el('#view-back').tap();await ready('.recent-outputs');
+  assert.deepEqual(await snapshot(),cleared,'recent links must not start a round or unhide a sheet');
 
   const group=el('.recent-set').first(),numbers=group.locator('.row button');
   assert.ok(await numbers.count()>=2);
@@ -189,7 +197,7 @@ try{
   await numbers.nth(1).tap();await ready('#sessions');
   assert.equal(await el('#rn').inputValue(),String(second));
   await el('#view-back').tap();await ready('.recent-set');
-  assert.deepEqual(await snapshot(),restored,'mistake shortcuts must not create grades or change the archive');
+  assert.deepEqual(await snapshot(),cleared,'mistake shortcuts must not create grades or change the archive');
 
   await page.setViewportSize({width:820,height:1180});
   await el('[data-menu="1"]').tap();await ready('.library-years');
@@ -204,5 +212,5 @@ try{
   await el('[data-card="paper-2014"]').waitFor();
   assert.equal(await el('#library-results [data-card]').count(),1);
   assert.deepEqual(errors,[]);
-  console.log(engine.name()+': queue selection, clear, undo, reload, restore, exact print destinations and year navigation passed');
+  console.log(engine.name()+': queue selection, clear, undo, reload, removal, exact print destinations and year navigation passed');
 }finally{await context?.close();server.close()}

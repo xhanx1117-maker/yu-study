@@ -117,12 +117,12 @@ try{
   assert.equal(await el('[data-serial]').count(),18);
   await page.reload();await el('#home-queue [data-queue-more]').waitFor();
   await click('[data-queue-more]');assert.equal(await el('[data-queue-open]').count(),3);
-  await el('[data-queue-hide]').last().click();await el('#home-queue details').waitFor();
+  await el('[data-queue-remove]').last().click();await el('[data-queue-undo]').waitFor();
   await click('#daily-open');await el('#daily-limit').selectOption('0');
   assert.equal(await el('#daily-total').textContent(),'총 18문항');
   await click('#daily-held');assert.equal(await el('#daily-total').textContent(),'총 58문항');
   await click('#modal form button');await el('#modal').waitFor({state:'hidden'});
-  await click('#home-queue details summary');await click('#home-queue details [data-queue-hide]');
+  await click('[data-queue-undo]');
   await el('[data-queue-more]').waitFor();
   await el('[data-queue-open]').first().click();await el('[data-serial="20"]').waitFor();
   await click('[data-serial="1"]');page.once('dialog',d=>d.accept());await click('#sheet-confirm');
