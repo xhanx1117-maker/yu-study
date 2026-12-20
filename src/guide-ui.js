@@ -2,7 +2,7 @@ import {change,get,digestBytes} from './db.js';
 import {guideSubject} from './b5-types.js';
 import {esc,pick,bookThemeAttr} from './ui.js';
 import {icon} from './interface.js';
-import {guideBooks,guideSubjects,revisedGuideHash,editionSubjects,combinedHash,guidePage,topicName,pageLabel,reviewTopics} from './guide-catalog.js';
+import {guideBooks,guideSubjects,revisedGuideHash,numberedLawHash,editionSubjects,combinedHash,guidePage,topicName,pageLabel,reviewTopics} from './guide-catalog.js';
 import {paperLayer,displayPaper} from './paper-layer.js';
 
 export async function connectBooks(files,required,signal){
@@ -56,7 +56,8 @@ export function mountGuides(host,s){
   host.innerHTML='<details class="box guide-setting" data-settings-panel="guides"><summary>필기노트 연결'+
     '<span class="guide-count">'+count+' / 4</span></summary><p>해설에서 필요한 쪽을 바로 열 수 있어요. PDF는 이 기기와 백업에만 저장돼요.</p>'+
     guideSubjects.map(subject=>'<div class="guide-volume"><span>'+subject+' '+guideBooks[subject].title+
-      (s.studyGuides?.[subject]&&s.studyGuides[subject]===revisedGuideHash[subject]?' · A4 개정판':'')+'</span>'+
+      (s.studyGuides?.[subject]===numberedLawHash?' · A4 쪽번호판':
+        s.studyGuides?.[subject]===revisedGuideHash[subject]?' · A4 개정판':'')+'</span>'+
       (s.studyGuides?.[subject]?'<button type="button" data-browse="'+subject+'">열기 '+icon('chevron',13)+'</button>':'<small>미연결</small>')+'</div>').join('')+
     '<button type="button" data-link-books>'+icon('book',16)+' PDF 또는 ZIP 연결</button><p data-link-status role="status"></p></details>';
   const details=host.querySelector('details');details.open=!!opened;
@@ -67,7 +68,7 @@ export function mountGuides(host,s){
     host.querySelector('[data-link-books]').focus({preventScroll:true});
   });
 }
-async function openGuide(s,t,opener){
+export async function openGuide(s,t,opener){
   const book=guideBooks[t.subject],name=t.subject+' '+book.title;
   const layer=paperLayer(t.number?t.subject+' · '+topicName(t):name,opener);
   const {main,signal}=layer;
@@ -75,7 +76,8 @@ async function openGuide(s,t,opener){
     main.textContent='필기노트를 확인하고 있어요…';
     let file,key;
     try{
-      const ids=[s.studyGuides?.[t.subject],revisedGuideHash[t.subject],book.hash,...(guideSubject(t.subject)?[combinedHash]:[])];
+      const ids=[s.studyGuides?.[t.subject],t.subject==='행정법'&&numberedLawHash,
+        revisedGuideHash[t.subject],book.hash,...(guideSubject(t.subject)?[combinedHash]:[])];
       for(const hash of new Set(ids)){
         if(!hash||!editionSubjects(hash).includes(t.subject))continue;
         signal.throwIfAborted();

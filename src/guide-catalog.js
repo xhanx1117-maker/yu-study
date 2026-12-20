@@ -1,9 +1,11 @@
 // Only page positions and approved edition digests. The actual books stay on the device.
 import {b5ById,guideLookup,guideSubject} from './b5-types.js';
-import {paperGuideIds} from './guide-pins.js';
+import {paperGuideIds,numberedGuideIds,initialGuideTag} from './guide-pins.js';
+import {pdfGuidePosition} from './pdf-guide-pins.js';
+import {printedEdition} from './verified-editions.js';
 
 import {guideBooks,guideSubjects} from './guide-editions.js';
-export {guideBooks,guideSubjects,revisedGuideHash,editionSubjects,combinedHash} from './guide-editions.js';
+export {guideBooks,guideSubjects,revisedGuideHash,numberedLawHash,editionSubjects,combinedHash} from './guide-editions.js';
 export function guidePage(theme){
   if(!theme||theme.enabled===false||!Object.hasOwn(guideBooks,theme.subject))return;
   const {id,subject}=theme,book=guideBooks[subject];
@@ -21,6 +23,21 @@ export function guidePage(theme){
 export const pageLabel=t=>(t.start===t.end?t.start:t.start+'~'+t.end)+'쪽';
 export const topicName=t=>[t.number,t.title].filter(Boolean).join(' ');
 
+// Reuse the resource index's page proof for re-issued, byte-different copies.
+// A filename or an inferred match by year and form is never sufficient.
+export function matchesGuidePaper(doc,paper,resources){
+  if(!doc||!paper||doc.deleted||doc.practicePaper||doc.generatedItem||
+     doc.subject!==paper.subject||doc.count!==paper.count||
+     doc.officialPaperId&&doc.officialPaperId!==paper.id)return false;
+  if(doc.bankOnly)return doc.id===paper.id&&doc.contentHash===paper.contentHash&&doc.hash===paper.pdfHash;
+  if(doc.hash===paper.pdfHash)return !!paper.pdfHash;
+  const match=resources?.local?.get(doc.id);
+  if(match?.p!==paper)return false;
+  const edition=printedEdition(doc.hash);
+  return !!match.verifiedPages||edition?.id===paper.id&&edition.pdfHash===paper.pdfHash&&
+    edition.contentHash===paper.contentHash&&edition.answerHash===paper.answerHash;
+}
+
 // Match the verified paper and the user's own primary tag before considering a bank tag.
 // Never infer a subject or attach another book just because its theme number matches.
 export function topicResolver(s,resources,catalog,{
@@ -32,7 +49,7 @@ export function topicResolver(s,resources,catalog,{
     if(!doc||doc.deleted)return [];
     if(guideSubject(doc.subject))return b5(doc,n,row);
     const q=local.get(doc.id+'#'+n)||row;
-    if(q?.classificationNeedsReview||q?.number!=null&&q.number!==n)return [];
+    if(q?.classificationNeedsReview||q?.number!=null&&q.number!==n||q?.subject&&q.subject!==doc.subject)return [];
     const linked=resources?.paperFor?.(doc);
     const paper=paperId||linked?.id||doc.officialPaperId;
     const tag=paper?tags.get(paper+'-Q'+n):undefined;
@@ -42,14 +59,15 @@ export function topicResolver(s,resources,catalog,{
     const assigned=chosen?[chosen.theme,...(chosen.secondary||[])]:[];
     // A fresh import from the original reviewed catalog has no history or
     // manual fields. Preserve personal revisions, even explicit removals.
-    const original=tag&&tag.group===''&&tag.concept===''&&tag.difficulty===''&&
-      Array.isArray(tag.parents)&&!tag.parents.length&&!tag.secondary?.length&&
-      chosen?.theme===tag.theme&&!chosen?.secondary?.length;
-    const exact=!manual&&(!chosen||original)&&linked&&linked.id===paper&&
-      linked.subject===doc.subject&&doc.hash===linked.pdfHash&&
-      (linked.pdfHash||doc.bankOnly&&doc.id===paper&&doc.contentHash===linked.contentHash)&&
-      (!doc.officialPaperId||doc.officialPaperId===paper)&&doc.count===linked.count;
-    const suggested=exact?paperGuideIds(linked,n,null):null;
+    const original=tag&&chosen?.theme===tag.theme&&!chosen?.secondary?.length&&initialGuideTag(linked,n,tag);
+    let suggested;
+    if(!manual&&(!chosen||original)&&(!linked||linked.id===paper)){
+      if(matchesGuidePaper(doc,linked,resources))suggested=paperGuideIds(linked,n,null);
+      if(!suggested){
+        const cell=pdfGuidePosition(doc,n);
+        if(cell)suggested=numberedGuideIds(doc.subject,cell);
+      }
+    }
     if(suggested?.length===0)return [];
     const ids=suggested?.length&&topics.get(suggested[0])?.enabled!==false&&
       topics.get(suggested[0])?.subject===doc.subject?suggested:assigned;

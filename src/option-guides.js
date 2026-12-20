@@ -1,0 +1,66 @@
+import {guidePage,matchesGuidePaper} from './guide-catalog.js';
+import {paperGuideIds,numberedGuideIds} from './guide-pins.js';
+import {pdfGuidePosition} from './pdf-guide-pins.js';
+
+// Bind to the original slot even in a shuffled practice paper. The displayed
+// serial, answer digit and topic of the question cannot identify an option.
+function optionSource({doc,number,question,paperHash},note,resources){
+  if(!doc||doc.deleted||doc.practicePaper||doc.generatedItem||
+     !['행정법','행정학'].includes(doc.subject)||!Number.isInteger(number)||number<1||
+     question?.classificationNeedsReview||question?.number!=null&&question.number!==number||
+     question?.subject&&question.subject!==doc.subject||
+     note?.kind!=='explanation'||note.hiddenAt||note.editedByUser||
+     note.subject&&note.subject!==doc.subject||
+     note.subjects?.length&&(note.subjects.length!==1||note.subjects[0]!==doc.subject)||
+     !Array.isArray(note.options)||![4,5].includes(note.options.length)||
+     note.options.some((o,i)=>o?.number!==i+1||typeof o.reason!=='string'||!o.reason.trim()))return;
+  const paper=resources?.paperFor?.(doc);
+  if(note.officialIds?.length){
+    if(!matchesGuidePaper(doc,paper,resources)||paperGuideIds(paper,number,null)===null||
+       paperHash!=null&&paperHash!==paper.pdfHash||note.localPaperHash||
+       note.sourceFileHash&&![paper.pdfHash,doc.hash].includes(note.sourceFileHash))return;
+    const id=paper.id+'-Q'+number;
+    if(note.officialIds.length!==1||note.officialIds[0]!==id||
+       note.questionIds?.length!==1||note.questionIds[0]!==id)return;
+    return [paper.id,paper.contentHash];
+  }
+  if(!pdfGuidePosition(doc,number)||note.localPaperHash!==doc.hash||
+     note.sourceFileHash&&note.sourceFileHash!==doc.hash||note.questionIds?.length!==1)return;
+  const id=note.questionIds[0];
+  if(id!==doc.id+'#'+number&&!resources?.originalsFor?.(doc)?.some(d=>
+    d.hash===doc.hash&&d.subject===doc.subject&&id===d.id+'#'+number))return;
+  return ['',doc.hash];
+}
+
+// A suffix is mandatory for a topic spanning multiple printed pages. Reject
+// stale or out-of-range references instead of quietly opening the first page.
+export function optionPages(cell,subject,topics){
+  if(!cell||cell==='-'||!['행정법','행정학'].includes(subject))return [];
+  const out=[];
+  for(const token of cell.split('/')){
+    const parts=/^([1-9]\d{0,2})([abc]?)$/.exec(token);
+    if(!parts)return [];
+    const [id]=numberedGuideIds(subject,parts[1]),t=guidePage(topics.get(id));
+    if(!t||t.id!==id||t.subject!==subject)continue;
+    const index=parts[2]?'abc'.indexOf(parts[2]):0;
+    if(Boolean(parts[2])!==(t.start!==t.end)||t.start+index>t.end)return [];
+    if(!out.some(p=>p.id===id&&p.start===t.start+index))
+      out.push({...t,start:t.start+index,end:t.start+index});
+  }
+  return out;
+}
+
+// No network query contains a file, digest, answer or explanation. The same
+// static table is cached for offline use, and an edited note stays plain text.
+export async function optionGuides(row,note,resources,topics,load=()=>import('./option-guide-pins.js')){
+  const source=optionSource(row,note,resources);
+  if(!source)return [];
+  const subject=row.doc.subject;
+  const options=note.options.map(o=>[o.number,o.ox,o.reason.normalize('NFC').trim()]);
+  const bytes=new TextEncoder().encode(JSON.stringify(['yu.option.v1',subject,...source,row.number,options]));
+  const [hash,{default:pins}]=await Promise.all([crypto.subtle.digest('SHA-256',bytes),load()]);
+  const key=Array.from(new Uint8Array(hash,0,16),n=>n.toString(16).padStart(2,'0')).join('');
+  const cells=pins[key]?.split(' ');
+  if(cells?.length!==options.length)return [];
+  return cells.map(cell=>optionPages(cell,subject,topics));
+}

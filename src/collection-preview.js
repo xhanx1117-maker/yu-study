@@ -19,7 +19,7 @@ export function previewQuestion(s,r,themeMap,openReader){
     '<button data-crop>원본 PDF / 문항 영역 보기</button><div data-original></div>'+(openReader&&r.ready!=='missing'?'<button data-reader>자료실에서 원본·문항 영역 확인</button>':'')+'<details class="box"><summary>정답·해설 확인</summary><p>'+esc(r.answer)+(q?.answer?' · '+esc(q.answer):'')+'</p><p>'+esc(r.explanation?'해설이 연결되어 있습니다.':'해설 미등록')+'</p>'+(r.explanation?'<button data-notes>문항별 해설 열기</button>':'')+'</details>');
   const notes=area.querySelector('[data-notes]');if(notes)notes.onclick=guard(async()=>{
     const {showResource}=await import('./resource-ui.js');
-    await showResource(r.doc||{...r.paper,bankOnly:true},'notes',openReader,r.number);
+    await showResource(r.doc||{...r.paper,bankOnly:true,hash:r.paper.pdfHash,officialPaperId:r.paper.id},'notes',openReader,r.number);
   });
   const reader=area.querySelector('[data-reader]');
   if(reader)reader.onclick=guard(async()=>{

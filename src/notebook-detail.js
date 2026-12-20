@@ -1,5 +1,5 @@
 import {guideLinks,bindGuides} from './guide-ui.js';
-import {bindOxMarks} from './ox-marks.js';
+import {bindReadingTools} from './option-guide-ui.js';
 import {topicResolver} from './guide-catalog.js';
 import {practiceQuestion} from './practice-paper.js';
 import {policySubject,saveSourceReview} from './source-review.js';
@@ -186,7 +186,7 @@ export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}
     const topics=topicResolver(archive,lookup,catalog)(doc,q.number,q,paper?.id);
     reading.innerHTML=guideLinks(topics)+readingHtml(key,notes,explanationState(lookup,doc,group,solution),{original:false,parts,text:q.text||''});
     bindGuides(reading,archive,topics);
-    bindOxMarks(reading,archive,{doc,number:q.number,notes,question:q,topics,paperHash:paper?.pdfHash,answer:key,parts,text:q.text||''});
+    bindReadingTools(reading,archive,{doc,number:q.number,notes,question:q,topics,paperHash:paper?.pdfHash,answer:key,parts,text:q.text||''});
     void detailProblem(cropArea,row,notes,parts,paper,official);
     const direct=(key,mode)=>{const b=section.querySelector(key);b.disabled=false;b.onclick=guard(async()=>{if(!mayLeaveModal())return;const {showResource}=await import('./resource-ui.js');return showResource(doc,mode,(id,anchor,n,page)=>openOriginal(id,page?undefined:n||q.number,anchor||doc.id,page),q.number)})};
     if(!answer&&lookup.paperFor(doc))direct('#goto-answer','answers');

@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+
+// A synthetic five-choice note on an isolated origin. No exam or guide file
+// is required and no real explanation is included in the fixture.
+export async function checkOptionGuides(page,origin){
+  const hash='058b7b6e212b90812bb54d46d73969f8'+'0'.repeat(32);
+  const options=[1,2,3,4,5].map(number=>({number,reason:'가상 선지 '+number,ox:'O'}));
+  const payload=['yu.option.v1','행정법','',hash,3,options.map(o=>[o.number,o.ox,o.reason])];
+  const key=createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0,32);
+  await page.goto(origin+'/seed.html');
+  const url=origin+'/proof-src/option-guide-pins.js';
+  await page.route(url,r=>r.fulfill({contentType:'text/javascript',body:'export default {"'+key+'":"68a 68b/76b 76a - 68b"};'}));
+  await page.evaluate(async({hash,options})=>{
+    const {initial}=await import('/proof-src/model.js');
+    const {bindOptionGuides}=await import('/proof-src/option-guide-ui.js');
+    const {readingHtml}=await import('/proof-src/question-reading.js');
+    const s=initial();
+    s.books=[{id:'law',title:'연습',subject:'행정법',themes:[
+      {number:'68',id:'AL-68',title:'행정심판'},{number:'76',id:'AL-76',title:'정보공개'}]}];
+    const doc={subject:'행정법',hash,id:'example',count:25};
+    const note={kind:'explanation',localPaperHash:hash,questionIds:['example#3'],title:'연습',options};
+    const row={doc,number:3,serial:15,notes:[note]};
+    document.body.innerHTML='<button id="outside">밖</button><section></section>';
+    const box=document.querySelector('section');
+    box.innerHTML=readingHtml({},[note],'');
+    const button=document.createElement('button');
+    button.className='ox-bookmark';button.textContent='OX';
+    button.onclick=e=>{e.stopPropagation();button.textContent='ON'};
+    box.querySelector('li[data-option="1"]').append(button);
+    await bindOptionGuides(box,s,row);
+    await bindOptionGuides(box,s,row);
+  },{hash,options});
+  const button=n=>page.locator('li[data-option="'+n+'"] .option-toggle');
+  const shown=page.locator('.option-pages');
+  const labels=()=>page.locator('[data-option-guide]').evaluateAll(bs=>bs.map(b=>b.dataset.optionGuide+'/'+b.dataset.page));
+  assert.equal(await page.locator('.option-hint').count(),1);
+  assert.equal(await button(4).count(),0);
+  await button(1).tap();
+  assert.deepEqual(await labels(),['AL-68/57']);
+  await button(2).tap();
+  assert.equal(await button(1).getAttribute('aria-expanded'),'false');
+  assert.deepEqual(await labels(),['AL-68/58','AL-76/69']);
+  await page.locator('[data-option-guide="AL-76"]').tap();
+  await page.locator('.paper-connect [data-link-books]').waitFor();
+  assert.match(await page.locator('.paper-connect').innerText(),/69쪽/);
+  await page.locator('.paper-close').tap();
+  await page.locator('.paper-layer').waitFor({state:'detached'});
+  assert.equal(await shown.count(),1);
+  await button(2).tap();
+  assert.equal(await shown.count(),0);
+  await page.locator('li[data-option="5"] .option-verdict').tap();
+  assert.deepEqual(await labels(),['AL-68/58']);
+  await page.locator('#outside').tap();
+  assert.equal(await shown.count(),0);
+  await button(1).tap();await page.locator('.ox-bookmark').tap();
+  assert.equal(await page.locator('.ox-bookmark').innerText(),'ON');
+  assert.equal(await shown.count(),0);
+  await button(3).press('Enter');await page.keyboard.press('Escape');
+  assert.equal(await shown.count(),0);
+  await button(2).tap();await page.locator('.reading-options summary').tap();
+  await shown.waitFor({state:'detached'});
+  await page.unroute(url);
+}

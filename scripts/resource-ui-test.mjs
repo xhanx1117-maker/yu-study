@@ -6,6 +6,7 @@ import {chromium,webkit} from 'playwright';
 import {PDFDocument} from 'pdf-lib';
 import {fixturePaper} from './bulk-fixture.mjs';
 import {testServer} from './test-server.mjs';
+import {checkOptionGuides} from './option-guide-check.mjs';
 
 const server=testServer({sourceModules:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port,webKit=process.env.YU_TEST_ENGINE==='webkit';
@@ -283,5 +284,6 @@ try{
     await page.locator('[data-settings-panel="drive"]>summary').click();await page.locator('#drive-client').scrollIntoViewIfNeeded();await shot('sync');
     for(const name of panels)assert.ok(shots.has(name),name);
   }
-  assert.deepEqual(errors,[]);console.log('PASS resource library, original ID, note and answer PDF, all '+panels.length+' screens, '+sizes.length+' viewports.');
+  await checkOptionGuides(page,origin);
+  assert.deepEqual(errors,[]);console.log('PASS resource library, original ID, option guides, note and answer PDF, all '+panels.length+' screens, '+sizes.length+' viewports.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}

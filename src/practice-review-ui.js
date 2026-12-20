@@ -1,7 +1,7 @@
 import {bookThemeText,esc,guard,modal} from './ui.js';
 import {get} from './db.js';
 import {guideLinks,bindGuides,addReviewList} from './guide-ui.js';
-import {bindOxMarks} from './ox-marks.js';
+import {bindReadingTools} from './option-guide-ui.js';
 import {topicLabel} from './b5-types.js';
 import {readingHtml} from './question-reading.js';
 import {generatedNote} from './sheet-readings.js';
@@ -122,7 +122,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
     else solution.innerHTML=html;
     showMyChoice(solution,attempt.details?.[mark.serial]?.choice,mark.mark==='wrong');
     bindGuides(problem,archive,topics);
-    bindOxMarks(solution,archive,{doc,number,question:local,topics,paperHash:entry.detail.paperHash,answer:reading.answer,notes:reading.notes,parts:official?.parts,text:local?.text||doc.detected?.[number]?.text||''});
+    bindReadingTools(solution,archive,{doc,number,question:local,topics,paperHash:entry.detail.paperHash,answer:reading.answer,notes:reading.notes,parts:official?.parts,text:local?.text||doc.detected?.[number]?.text||''});
     const position=regionRecord(doc,local||{number});
     if(!created&&position?.regions?.length){
       const target=problem.querySelector('.review-original');

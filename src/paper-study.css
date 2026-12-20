@@ -132,6 +132,50 @@
 
 @media screen {
   .reading-options li:has(>.ox-bookmark){grid-template-columns:3.1em minmax(0,1fr) 2.25rem}
+  .reading-options li:has(.option-toggle){
+    cursor:pointer;overflow-anchor:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent
+  }
+  .reading-options .option-hint{
+    display:inline-flex;align-items:center;gap:.27rem;color:var(--muted);
+    font-size:.77rem;font-weight:450;letter-spacing:-.015em;word-break:keep-all
+  }
+  .reading-options:not([open]) .option-hint{display:none}
+  .reading-options button.option-toggle,.reading-options button.option-page{
+    width:100%;min-width:0;min-height:0;margin:0;padding:0;border:none;border-radius:4px;
+    background:none;box-shadow:none;text-align:start;color:inherit;font:inherit;letter-spacing:inherit;
+    overflow-wrap:anywhere;white-space:normal;transition:none;transform:none;-webkit-tap-highlight-color:transparent
+  }
+  .reading-options button.option-toggle{display:block;word-break:inherit}
+  .option-toggle[aria-expanded=true]>span,.reading-options .option-page mark{
+    -webkit-box-decoration-break:clone;box-decoration-break:clone;
+    color:inherit;border-radius:3px;
+    background:linear-gradient(transparent 14%,var(--marker,#ffe67b70) 14% 93%,transparent 93%)
+  }
+  .reading-options .option-toggle[aria-expanded=true]{--marker:light-dark(#ffe57b66,#edc93140)}
+  .reading-options .option-pages{
+    grid-column:2/-1;display:grid;gap:.1rem;min-width:0;scroll-margin-block:.7rem;
+    margin:.22rem 0 -.2rem;cursor:default
+  }
+  .reading-options button.option-page{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+    gap:.6rem;min-height:40px;font-weight:540;font-size:max(.825rem,.93em);line-height:1.52
+  }
+  .reading-options .option-page mark{
+    --marker:light-dark(#ffe582bd,#cda42f78);padding:.06em .19em;word-break:keep-all
+  }
+  .reading-options .option-page b{font-weight:670;font-variant-numeric:tabular-nums}
+  .reading-options .option-page>span:last-child{
+    display:inline-flex;align-items:center;gap:.32rem;white-space:nowrap;font-weight:570
+  }
+  .reading-options .option-page svg:last-child{color:var(--muted)}
+  .reading-options .option-page:is(:hover,:focus-visible)>span:last-child{text-decoration:underline;text-underline-offset:3px}
+  @media (hover:hover){
+    .reading-options button.option-toggle[aria-expanded=false]:hover>span{text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:3px}
+  }
+  @media (max-width:440px){
+    .reading-options .option-pages{grid-column:1/-1}
+    .reading-options .option-hint{font-size:.72rem}
+  }
   button.ox-bookmark {height:38px;min-height:38px;width:36px;position:relative;align-self:start;padding:0;margin:-6px 0;
     background:transparent;border:0;box-shadow:none;color:var(--muted)}
   button.ox-bookmark[aria-pressed=true]{color:var(--ink);background:var(--wash)}

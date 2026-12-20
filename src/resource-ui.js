@@ -1,5 +1,5 @@
 import {guideLinks,bindGuides} from './guide-ui.js';
-import {bindOxMarks} from './ox-marks.js';
+import {bindReadingTools} from './option-guide-ui.js';
 import {topicResolver,guidePage} from './guide-catalog.js';
 import {practiceQuestion} from './practice-paper.js';
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
@@ -142,7 +142,7 @@ export async function showResource(d,mode,open,initial=0){
   for(const el of body.querySelectorAll('.resource-question')){
     const {number,q,items,local,crop,answer,topics}=questionRows[Number(el.dataset.readingNumber)-1];
     bindGuides(el,s,topics);
-    bindOxMarks(el,s,{doc:d,number,notes:items,question:local,topics,paperHash:p?.pdfHash,answer,parts:q?.parts,text:crop?.text||''});
+    bindReadingTools(el,s,{doc:d,number,notes:items,question:local,topics,paperHash:p?.pdfHash,answer,parts:q?.parts,text:crop?.text||''});
   }
   // Decode and paint an original only when its own disclosure is opened.
   for(const original of body.querySelectorAll('.reading-original'))original.ontoggle=guard(async()=>{

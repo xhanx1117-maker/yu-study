@@ -9,6 +9,8 @@ export const guideBooks={
     starts:[5,5,5,5,6,6,7,7,7,7,8,8,8,9,9,10,10,10,10,11,11,11,12,12,12,12,12,13,13,13,13,13,14,14,14,14,14,15,15,15,15,16,16,16,16,17,17,17,17,17,18,18,18,18,18,19,19,19,19,20,20,20,20,21,21,21,22,22,22,23,23,23,24,24,24,24,25,25,25,25,26,26,26,27,27,27,28,28,28,29,29,30,30,31,31,31,31,31,32,32,32,32,33,33,34,34,34,34,35,35,36,36,36,37,37,38,38,39,39,39,39,40,41,42,42,43,43,43,44,44,44,45,45,45,45,46,46,46,47,47,47,48,48,49,49,50,50,50,51,51,51,51,51,52,52,52,53,53,54,55,55,56,56,57,57,58,58,59,60,60,61]}
 };
 export const combinedHash='ea39e1c90bf400522b23f5b7288c331cfbae6895e824ef0c71dce4f07e17c3ed';
+// The numbered A4 law volume adds only a footer. Topic anchors are unchanged.
+export const numberedLawHash='b4ebac9a86c1620e8b992fe562d2998ab40b00fec4e3c0c80121f93f867ef87c';
 export const guideSubjects=Object.keys(guideBooks);
 // Revision PDFs keep the original page numbers. Backups may still refer to the first edition.
 export const revisedGuideHash=Object.freeze({
@@ -18,5 +20,6 @@ export const revisedGuideHash=Object.freeze({
   행정학:'e0ab76e20c24aede26c229ab88c1ecc4cf28071cfbb93742f9037051fce9bf24',
 });
 export function editionSubjects(hash){
+  if(hash===numberedLawHash)return ['행정법'];
   return hash===combinedHash?['국어','영어']:guideSubjects.filter(s=>guideBooks[s].hash===hash||!!hash&&revisedGuideHash[s]===hash);
 }

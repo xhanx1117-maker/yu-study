@@ -1,5 +1,5 @@
 import {guideLinks,bindGuides} from './guide-ui.js';
-import {bindOxMarks} from './ox-marks.js';
+import {bindReadingTools} from './option-guide-ui.js';
 import {topicLabel} from './b5-types.js';
 import {esc,modal} from './ui.js';
 import {icon} from './interface.js';
@@ -74,7 +74,7 @@ function showRow(problem,solution,row,latest,item,sibling,prefs,archive){
   if(practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,warningHtml,extra);
   else solution.innerHTML=warningHtml+extra;
   bindGuides(problem,archive,topics);
-  bindOxMarks(solution,archive,row);
+  bindReadingTools(solution,archive,row);
 }
 
 // Preserve a live grading draft or print canvas by mounting a sibling in the

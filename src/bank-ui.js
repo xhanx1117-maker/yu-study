@@ -1,4 +1,5 @@
 import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
+import {bindOptionGuides} from './option-guide-ui.js';
 import {sourceHtml} from './question-markup.js';
 import {publishedReading} from './published-reading.js';
 import {resourceIndex} from './study-resources.js';
@@ -31,7 +32,7 @@ export async function showRelated(box,p,question,openReader,active=()=>box.isCon
 
 export async function showPaper(p,openReader,initialNumber) {
   const [rows,archive]=await Promise.all([bankQuestions(p,{verifyReading:true}),state()]);
-  const lookup=await resourcesFor(archive),doc=lookup.originalFor(p)||{...p,bankOnly:true},group=materialIndex(archive.documents).groupFor(doc.id);
+  const lookup=await resourcesFor(archive),doc=lookup.originalFor(p)||{...p,bankOnly:true,hash:p.pdfHash,officialPaperId:p.id},group=materialIndex(archive.documents).groupFor(doc.id);
   const dialog=modal('<h2>'+esc(p.title)+'</h2><p class="sub">'+esc(p.sourceExam)+' · '+esc(p.form||'미상')+
     '책형 · 수록 '+p.available+' / '+p.count+'문항</p><div class="row">'+
     (p.pdfHash?'<button id="bank-read" class="primary">시험지 열기·채점</button><button id="bank-pdf">원본 PDF 저장</button>':'<span>원본 문제지 PDF 미확보</span>')+
@@ -46,6 +47,7 @@ export async function showPaper(p,openReader,initialNumber) {
     const notes=[...(lookup.notesFor(doc).get(row.number)?.values()||[])];
     $('#bank-explain',dialog).textContent=notes.length?'이 문항 해설':'해설 원고 등록';
     box.innerHTML=questionView(publishedReading(row,notes))+readingHtml(row,notes,explanationState(lookup,doc,group));void paintReadingOriginal(box,notes);
+    void bindOptionGuides(box,archive,{doc,number:row.number,notes,paperHash:p.pdfHash});
   };
   select.onchange=()=>{draw();$('#related-results',dialog).replaceChildren()};draw();
   $('#bank-related',dialog).onclick=guard(()=>{
