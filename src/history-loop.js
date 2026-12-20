@@ -71,7 +71,7 @@ function masteryView(topics,limit){
 export function mountLoop(host,s,hooks,resources,view){
   let index,scope={},targets=targetMap(s.paceTargets),size=view.paceSize||5,tab=view.loopTab||'scores',limit=12;
   let kind=view.loopKind||'',exposure=view.loopExposure||'',life;
-  host.innerHTML='<details class="learning-loop"><summary>실전 성적과 복습 <span>풀이 시간 · B5 유형 · 약점 훈련</span></summary>'+
+  host.innerHTML='<details class="learning-loop"><summary>실전 성적과 복습 <span>풀이 시간 · 풀이법 유형 · 약점 훈련</span></summary>'+
     '<div class="loop-content"><div class="loop-tabs" role="group" aria-label="실전 성적과 복습">'+
     Object.entries(modes).map(([key,label])=>'<button data-loop-tab="'+key+'">'+label+'</button>').join('')+
     '</div><div class="loop-filters"></div><div class="loop-body"></div></div></details>';

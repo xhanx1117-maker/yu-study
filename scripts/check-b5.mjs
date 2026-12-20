@@ -11,6 +11,13 @@ import {versionOf} from '../src/practice-versions.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const invalid=reason=>{throw Error(reason)};
+// A shared print crop may hold just a Korean instruction for independent
+// English prompts. Keep the mandatory E17 check for even a short shared
+// reading, including a direction followed by any passage text.
+function directionOnly(subject,text){
+  return subject==='영어'&&/^밑줄친부분(?:에들어갈말로가장적절한것은|중어법상옳지않은것은)\?$/.test(
+    text.normalize('NFKC').replace(/\s/g,''));
+}
 export async function checkBundle(data){
   if(data?.format==='yu-study-drill'){
     const notes=await readDrillPack(JSON.stringify(data));
@@ -21,10 +28,11 @@ export async function checkBundle(data){
   const out=[],keys=new Set(),editions=new Set();
   for(const item of data.papers){
     const p=validatePractice(item?.paper);
-    if(p.b5Version!==1)invalid(p.subject+' · 새 시험지는 B5 유형표가 필요합니다.');
+    if(p.b5Version!==1)invalid(p.subject+' · 새 시험지는 풀이법 유형표가 필요합니다.');
     for(const q of p.questions){
       const paired=p.subject==='국어'?'R12':'E17';
-      if(q.passage&&!q.b5.includes(paired))invalid(p.subject+' '+q.number+'번 · 공통 지문 유형 '+paired+'를 연결하세요.');
+      if(q.passage&&!directionOnly(p.subject,q.passage)&&!q.b5.includes(paired))
+        invalid(p.subject+' '+q.number+'번 · 공통 지문 유형 '+paired+'을 연결하세요.');
     }
     if(keys.has(paperKey(p))||data.version===1&&(versionOf(p)>1||editions.size&&!editions.has(editionKey(p))))
       invalid('과목과 회차가 중복되거나 묶음 구성이 다릅니다.');

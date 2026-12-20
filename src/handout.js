@@ -1,6 +1,7 @@
 import {loadLibrary,labelImage} from './export.js';
 import {loadPrintFont,printFont} from './print-font.js';
 import {A4,wrapLines} from './workbook-layout.js';
+import {reviewLocation} from './b5-types.js';
 
 // Print sizes are in points. Keep circles for answer numbers and literal O/X for the choices.
 const styles={
@@ -41,7 +42,7 @@ export async function handout(title,entries){
       if(line)lines.push(line);
       return lines;
     });
-    const explanation=compact(q.solution,10.5,0);
+    const explanation=compact(reviewLocation(q.solution),10.5,0);
     const reasons=q.optionReasons.map(text=>compact(text,10,18));
     const height=22+explanation.length*15.5+4+reasons.reduce((h,r)=>h+r.length*14.5+1.5,0);
     if(height>bottom-64)return false;

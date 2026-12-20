@@ -20,7 +20,7 @@ export function selectOptions(entries, selected='', placeholder='전체'){
   return '<option value="">'+esc(placeholder)+'</option>'+entries.map(([key,label])=>
     '<option value="'+esc(key)+'" '+(key===selected?'selected':'')+'>'+esc(label)+'</option>').join('');
 }
-export const themeName=t=>[t.number,t.title].filter(x=>x!==undefined&&x!=='').join(' ')+(t.guide?' · B5 '+t.page+'쪽':'');
+export const themeName=t=>[t.number,t.title].filter(x=>x!==undefined&&x!=='').join(' ')+(t.guide?' · 풀이법 '+t.page+'쪽':'');
 const close=()=>$('#modal').close();
 
 export function confirmRemoval(events, refresh){

@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {printedNumber} from '../src/printed-number.js';
-import {columnNumbers} from '../src/exam-regions.js';
+import {columnNumbers,markerLines} from '../src/exam-regions.js';
+
+test('a separate 문 before a single digit uses the same margin as 문 10.',()=>{
+  const word=(str,x,right,base)=>({str,x,right,base,h:.014,y:base-.01});
+  const rows=[word('문',.5096,.5244,.17),word('8. 정부',.5376,.79,.17),
+    word('문',.5096,.5244,.28),word('9',.5376,.544,.28),word('. 내용',.545,.89,.28),
+    word('문 10. 정부',.5096,.9,.42),word('11. 예시',.547,.84,.47),word('문 11. 설명',.5096,.89,.68)];
+  assert.deepEqual(columnNumbers(markerLines(rows,20)).map(r=>r.n),[8,9,10,11]);
+  assert.equal(rows[1].x,.5376);
+  for(const prev of [word('문',.5096,.5244,.18),word('문',.463,.48,.17),word('본문',.497,.5244,.17)])
+    assert.equal(markerLines([prev,rows[1]],20)[0].x,.5376);
+  assert.deepEqual(markerLines([word('문 1.5배',.02,.25,.1),word('2.8%',.04,.3,.2)],20),[]);
+});
 
 const line=s=>Array.from(s,(char,i)=>({char,l:4+i*6,r:8+i*6,t:97,b:90,base:90,object:i+1}));
 const bounds=[0,0,250,100];

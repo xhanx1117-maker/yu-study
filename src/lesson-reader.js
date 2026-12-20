@@ -4,6 +4,7 @@ import {practicePrompt} from './practice-paper.js';
 import {lessonCaption,optionHtml} from './lesson-text.js';
 import {changePage} from './practice-dialog.js';
 import {stepEvidence} from './step-evidence.js';
+import {reviewLocation} from './b5-types.js';
 
 const digits='①②③④';
 const paragraphs=v=>v.map(line=>'<p>'+esc(line)+'</p>').join('');
@@ -14,7 +15,7 @@ const compareLink='<button class="lesson-link" data-lesson-go="choices">네 선�
 // Preserve the original text for older papers, even without any headings.
 // Only an entire standalone heading is allowed to split the manuscript.
 function previous(q){
-  const parts=q.solution.split(/^(빠른 풀이|자세히 보기|헷갈릴 때|전체 해석|구문|표현|다음에 떠올릴 한 줄)\r?$/mu);
+  const parts=reviewLocation(q.solution).split(/^(빠른 풀이|자세히 보기|헷갈릴 때|전체 해석|구문|표현|다음에 떠올릴 한 줄)\r?$/mu);
   const sections={core:parts[0].trim()?paragraphs([parts[0].trim()]):'',detail:'',syntax:'',translation:''};
   for(let i=1;i<parts.length;i+=2){
     const label=parts[i],body=parts[i+1].trim(),type=label==='빠른 풀이'?'core':
@@ -79,7 +80,7 @@ function detail(c){
   const sources=c.sources.map(s=>'<section class="lesson-source-note"><a href="'+esc(s.url)+
     '" rel="noreferrer noopener" target="_blank">'+esc(s.publisher)+' · '+esc(s.title)+' ↗</a><p class="lesson-muted">'+
     [s.kind,s.relationship,s.location,s.checked+' 확인'].map(esc).join(' · ')+'</p>'+paragraphs([s.support,s.limit])+'</section>').join('');
-  return '<h4>풀이를 따라가면</h4>'+paragraphs(c.detail)+'<h4>헷갈릴 때</h4>'+paragraphs([c.counter])+
+  return '<h4>풀이를 따라가면</h4>'+paragraphs(c.detail.map(reviewLocation))+'<h4>헷갈릴 때</h4>'+paragraphs([c.counter])+
     '<div class="lesson-tip"><b>다음에 떠올릴 한 줄</b>'+esc(c.takeaway)+'</div>'+
     (sources?'<h4>참고 자료와 확인 범위</h4>'+sources:'');
 }
@@ -124,7 +125,7 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
   const stack=problem.parentNode;
   const paired=()=>getComputedStyle(stack).overflowY==='hidden';
   const tabs=solution.querySelector('.lesson-tabs'),area=solution.querySelector('.lesson-content');
-  let current='core',selected,activeProof,steps;
+  let current='core',selected,activeProof,steps,passageNav,priorTop;
   if(card)stepEvidence(q,card.steps).then(guide=>{
     if(!guide||!solution.contains(area))return;
     steps=guide.spans;
@@ -168,6 +169,8 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
   }
   function reveal(button,spans=[]){
     const container=paired()?problem:stack;
+    passageNav?.remove();passageNav=null;
+    if(!activeProof&&button)priorTop=container.scrollTop;
     if(activeProof)container.scrollTo({top:container.scrollTop,behavior:'auto'});
     activeProof?.setAttribute('aria-pressed','false');
     activeProof=button;
@@ -185,12 +188,42 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
     }
     indicate();
     const marks=original.querySelectorAll('mark');
-    if(!marks.length)return;
+    if(!marks.length){
+      if(paired()&&priorTop!=null)container.scrollTop=priorTop;
+      priorTop=null;
+      return;
+    }
     const first=marks[0],last=marks[marks.length-1];
     const top=first.getBoundingClientRect().top,bottom=last.getBoundingClientRect().bottom;
     const box=container.getBoundingClientRect();
     if(top>=box.top+6&&bottom<=box.bottom-6)return;
     const room=container.clientHeight-(bottom-top);
+    // A long passage and its choices can be more than a screen apart.
+    // Keep a single tap to clear, and offer the jump only when needed.
+    if(paired()&&button?.dataset.step&&room<0&&marks.length>1){
+      const stops=[first];
+      let y=top;
+      for(const node of marks){
+        const rect=node.getBoundingClientRect();
+        if(rect.bottom-y>container.clientHeight-32&&rect.top>y+12){
+          stops.push(node);y=rect.top;
+        }
+      }
+      if(stops.length>1){
+        const jump=passageNav=document.createElement('button');
+        jump.type='button';jump.dataset.clueJump='';
+        let at=0;
+        const label=()=>{jump.textContent=(at===stops.length-1?'첫 근거로':'다음 근거')+'  ·  '+(at+1)+' / '+stops.length};
+        label();
+        jump.onclick=()=>{
+          at=(at+1)%stops.length;
+          container.scrollTo({top:Math.max(0,container.scrollTop+stops[at].getBoundingClientRect().top-container.getBoundingClientRect().top-12),
+            behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+          label();
+        };
+        button.after(jump);
+      }
+    }
     const offset=Math.max(12,Math.min(100,room/2));
     container.scrollTo({top:Math.max(0,container.scrollTop+top-box.top-offset),
       behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});

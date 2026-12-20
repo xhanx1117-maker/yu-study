@@ -2,6 +2,25 @@ import {practiceDocuments} from './practice-paper.js';
 import {guideSubject} from './b5-types.js';
 import {attemptEvidence} from './mock-model.js';
 import {isPsatVerbal} from './psat-scope.js';
+import {passageBlocks} from './session-passages.js';
+import {usableRegion} from './region-records.js';
+
+// Link short shared readings by position or verified crops as well as text.
+function passageInfo(rows){
+  const map=new Map();
+  for(const block of passageBlocks(rows)){
+    const first=block.rows[0],linked=block.rows.length>1;
+    for(const row of block.rows){
+      const group=linked?'block:'+first.id:'';
+      const regions=row.examRegions||row.doc?.detected?.[row.number]?.regions||row.detail?.reviewedRegions||[];
+      const shared=regions.some(r=>r.shared&&usableRegion(r));
+      const passage=row.detail?.parts?.[0]||'';
+      map.set(row,{group,incomplete:block.incomplete,requiresPassage:shared||
+        linked&&['국어','영어'].includes(row.subject)&&simplify(passage).length>=40});
+    }
+  }
+  return map;
+}
 
 const simplify=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 function identifiers({id,signature,group,passage,stem,edition}){
@@ -44,7 +63,8 @@ export function candidateBank(s,resources,index,subject,collection,files){
       const attempted=done.has(id)||printed.has(id)||index.seen.has(desc?.key)||held.has(desc?.key);
       const theme=doc?desc?.theme:'b5-'+note.b5[0];
       add({id,keys,doc,number:1,theme,note,practice:false,rank:4,year:0},attempted,
-        !note.hiddenAt&&!doc?.deleted&&!doc?.libraryHidden&&!doc?.fileMissing);
+        !note.hiddenAt&&!doc?.deleted&&!doc?.libraryHidden&&!doc?.fileMissing&&
+        (!doc||doc.generatedItem.revision===note.revision));
     }
     const latest=new Set(practiceDocuments(s.documents).map(d=>d.id));
     for(const doc of s.documents){
@@ -59,19 +79,24 @@ export function candidateBank(s,resources,index,subject,collection,files){
       }
     }
   }
+  const passages=passageInfo(collection.rows);
   for(const r of collection.rows){
     const doc=r.doc||visible.get(r.paper?.id),paper=r.paper;
     const desc=index.describe(doc,r.number);
     const q=r.detail;
-    const keys=identifiers({id:r.id,signature:r.signature,group:q?.group,passage:q?.parts?.[0],stem:q?.parts?.slice(0,3).join(' ')});
+    const keys=identifiers({id:r.id,signature:r.signature,group:q?.group,passage:q?.parts?.[0],stem:q?.parts?.slice(0,3).join(' ')||r.text});
+    const info=passages.get(r);
+    if(info?.group)keys.push(info.group);
     const local=inspected.get(doc?.id+'#'+r.number);
     const suppressed=local?.guideOverride||!local?.theme&&local?.editVersions?.theme||local?.classificationNeedsReview;
     const theme=desc?.theme||(!suppressed&&r.themeIds[0])||'';
     const blocked=r.done||r.printed||r.sourceIds.some(id=>done.has(id)||printed.has(id))||index.seen.has(desc?.key)||held.has(desc?.key)||r.sourceIds.some(id=>held.has(id));
-    const ok=doc&&!doc.deleted&&!doc.libraryHidden&&!isPsatVerbal(paper)&&r.ready!=='missing'&&r.mockEligible!==false&&
+    const ok=doc&&!doc.deleted&&!doc.libraryHidden&&!isPsatVerbal(paper)&&!info?.incomplete&&r.ready!=='missing'&&r.mockEligible!==false&&
+      (!q?.number||q.number===r.number)&&(!paper?.subject||paper.subject===subject)&&doc.subject===subject&&
       !r.review&&!r.sourceReview?.blocked&&r.answer!=='정답 미등록'&&r.answer!=='검토 필요'&&r.answer!=='미확보'&&
       (!paper||!resources.trashedPapers?.has(paper.id))&&(!guideSubject(subject)||!!q?.parts?.some(Boolean)||!!r.text);
-    add({id:r.id,keys,doc,paper,number:r.number,theme,practice:false,rank:r.sourceReview?.checked?3:r.ready==='ready'?2:1,
+    add({id:r.id,keys,doc,paper,number:r.number,theme,practice:false,requiresPassage:info?.requiresPassage,
+      rank:(r.sourceReview?.checked?3:r.ready==='ready'?2:1)+(r.explanation ? .5 : 0),
       year:Number(r.years.examYear)||0},blocked,ok);
   }
   return pool.filter(r=>!r.keys.some(k=>used.has(k)));
@@ -96,7 +121,7 @@ export function completeDrills(pool){
       for(const key of keys)seen.add(key);
       return true;
     }))continue;
-    result.push({title:rows[0].note.drill.title,hits:rows.map(r=>({key:r.id,note:r.note}))});
+    result.push({title:rows[0].note.drill.title,hits:rows.map(r=>({key:r.id,note:r.note})),reserved:[...seen]});
   }
   return result;
 }
@@ -120,6 +145,7 @@ export function selectTraining(pool,topics,count,{practice=false,random=Math.ran
   // A complete single file also retains its order via the regular picker.
   if(items.length&&items.every(r=>r.note?.drill?.id&&r.note.drill.id===items[0].note.drill.id&&r.note.drill.size===items.length))
     items.sort((a,b)=>a.note.drill.number-b.note.drill.number);
-  const hits=items.map(r=>r.note?{note:r.note,key:r.id}:({doc:r.doc,titleDoc:r.doc,paper:r.paper,number:r.number,key:r.id}));
-  return {hits,plan:groups.map(({title,theme,selected})=>({title,theme,selected})),remaining:count-hits.length};
+  const hits=items.map(r=>r.note?{note:r.note,key:r.id}:({doc:r.doc,titleDoc:r.doc,paper:r.paper,number:r.number,key:r.id,
+    ...(r.requiresPassage?{requiresPassage:true}:{})}));
+  return {hits,reserved:[...chosen],plan:groups.map(({title,theme,selected})=>({title,theme,selected})),remaining:count-hits.length};
 }

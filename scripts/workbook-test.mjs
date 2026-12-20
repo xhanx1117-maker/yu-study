@@ -303,8 +303,27 @@ try{
   await nav('오답노트');await tab('영어');await hasCount(2);
   await nav('자료실');await page.locator('[data-card="older"] [data-card-more]').click();await page.locator('[data-edit="older"]').click();await page.locator('#sub').selectOption('행정법');await click('apply');
   await nav('오답노트');await tab('행정법');await hasCount(8);
-  await click('print');await click('make-proof');await click('stop-print');
-  await page.waitForFunction(()=>document.querySelector('#print-status')?.textContent.includes('취소'));await close();
+  await click('print');
+  // Trigger the stop while opening the finished PDF, a race on fast devices.
+  // This is later than cancellation during data collection or page layout.
+  await page.evaluate(()=>{
+    const read=File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer=async function(...args){
+      if(!this.name.startsWith('Yu-study_오답문제집_'))return read.apply(this,args);
+      File.prototype.arrayBuffer=read;
+      await new Promise(resolve=>{window.resumeProofRead=resolve});
+      return read.apply(this,args);
+    };
+  });
+  await click('make-proof');
+  await page.waitForFunction(()=>Boolean(window.resumeProofRead),null,{timeout:70000});
+  await click('stop-print');await page.evaluate(()=>{window.resumeProofRead();delete window.resumeProofRead});
+  await page.waitForFunction(()=>document.querySelector('#print-status')?.textContent.includes('취소'));
+  assert.equal(await page.locator('#proof-result canvas').count(),0);
+  assert.equal(await page.locator('#make-proof').isEnabled(),true);
+  // A second generation on the same panel can also be stopped immediately.
+  await page.evaluate(()=>{document.querySelector('#make-proof').click();document.querySelector('#stop-print').click()});
+  await page.waitForFunction(()=>document.querySelector('#stop-print').hidden&&document.querySelector('#print-status')?.textContent.includes('취소'));await close();
   await nav('자료실');await page.locator('[data-doc="admin"]').click();
   await page.getByText('문항 영역 검수',{exact:true}).click();await summary('.shared-edit');await click('shared-drag');
   const paper=page.locator('.paper');await paper.evaluate(el=>el.scrollIntoView({block:'start'}));

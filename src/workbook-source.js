@@ -3,7 +3,8 @@ import {checkSessionOrder,sessionPosition} from './session-format.js';
 import {materialKind} from './materials.js';
 import {bookletLabel} from './exam-identity.js';
 import {get} from './db.js';
-import {openPdf,detect} from './pdf.js';
+import {openPdf,detect,textContent,pageText} from './pdf.js';
+import {joinPassageRanges,passageMarker} from './passage-range.js';
 import {cropProblem,needsRepair,regionRecord,usableRegion} from './region-records.js';
 import {sortRows} from './notebook-model.js';
 import {sheetSize,MM,planWorkbook,planPrintedExam,printSettings} from './workbook-layout.js';
@@ -116,7 +117,7 @@ function withoutPassages(region,passages){
 }
 export async function prepareWorkbook(archive,rows,filters,input,signal,progress,readFile=key=>get('files',key)){
   const reconstructed=!!filters.reconstructed&&rows.some(row=>examSource(row.doc));
-  const examForm=reconstructed&&filters.adminForm!==false;
+  const examForm=(reconstructed||!!filters.training)&&filters.adminForm!==false;
   const options=printSettings(examForm?adminSettings:input),seen=new Set(),originalPages=new Map(),partsByDoc=new Map();
   const docs=new Map(archive.documents.map(d=>[d.id,d]));
   const resources=archive.officialPapers?.length?await (await import('./resource-store.js')).resourcesFor(archive):null;
@@ -136,7 +137,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     for(const group of groups.values()){
       const doc=group[0].doc;
       const repair=group.some(row=>needsRepair(regionRecord(doc,row.question)));
-      const check=adminSubject(doc.subject)&&!doc.generatedItem&&(reconstructed||officialPromptAreas(doc).size>0);
+      const check=adminSubject(doc.subject)&&!doc.generatedItem&&(reconstructed||filters.training||officialPromptAreas(doc).size>0);
       if(!repair&&!check)continue;
       signal.throwIfAborted();
       const key=doc.hash+'#'+doc.count;
@@ -220,8 +221,10 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   for(const [i,row] of unique.entries()){
     const {question:q,doc}=row,t=themeFor(row), seq=i+1;
     if(!q.regions?.length)throw Error(doc.title+' '+q.number+'번의 영역을 지정하거나 미지정 문항 제외를 선택하세요.');
+    if(options.mode!=='original'&&row.requiresPassage&&!row.containsPassage&&!row.instruction&&!q.regions.some(r=>knownShared.has(regionId(doc.hash,r))))
+      throw Error(doc.title+' · 원문 '+q.number+'번의 공통 지문이 확인되지 않아요. 자료실에서 지문 영역을 확인해 주세요.');
     const exam=position(seq);
-    const styled=examForm&&examSource(doc);
+    const styled=examForm&&(examSource(doc)||!!filters.training);
     const subject=exam?.subject||((filters.subjectPages||examForm)?doc.subject:undefined);
     const labels=styled?[]:exam?[{role:'exam',text:exam.label}]:filters.blindMock?[{role:'exam',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
     if(passages?.has(i))labels.push({role:'exam',text:passages.get(i)});
@@ -249,6 +252,13 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
         const trim=q.reviewed===false;
         for(const area of trim&&!isPassage(r)?withoutPassages(r,passagesByDoc.get(doc.id)||[]):[r]){
           const part=register(doc,area,{trim,measured:trim&&q.regionVersion===regionVersion});
+          if(styled&&isPassage(r)&&!doc.scanned&&['국어','영어'].includes(doc.subject)){
+            let end=i;
+            const key=regionId(doc.hash,r);
+            while(end+1<unique.length&&unique[end+1].doc.id===doc.id&&
+              unique[end+1].question.regions.some(c=>regionId(doc.hash,c)===key))end++;
+            part.range={original:q.number,first:exam?.number||seq,last:position(end+1)?.number||end+1};
+          }
           if(firstBody&&!isPassage(r)){
             firstBody=false;
             if(options.serial&&(!doc.scanned||styled))part.renumber={from:q.number,to:exam?.number||seq};
@@ -294,6 +304,13 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
           try{pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)}finally{canvas.width=canvas.height=1}
         }
         for(const part of parts)measureArea(part,page,pixels);
+        if(!view.rotation&&parts.some(p=>p.range)){
+          const content=await textContent(page).catch(()=>null);
+          if(content){
+            const lines=joinPassageRanges(pageText(view,content));
+            for(const part of parts)if(part.range)part.prefix=passageMarker(lines,part);
+          }
+        }
         page.cleanup();
       }
     }finally{await pdf.destroy()}
@@ -318,5 +335,5 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   const subject=unique.every(row=>row.doc.subject===unique[0].doc.subject)?unique[0]?.doc.subject:null;
   const code=filters.paperCode||((reconstructed||filters.training)?paperCode(questionOrder,subject):'');
   const plan=(examForm?planPrintedExam:planWorkbook)(items,options,measure);
-  return {options,code,reconstructed,plan,warnings:printWarnings(items),questionCount:unique.length,questionOrder,references};
+  return {options,code,reconstructed,training:!!filters.training,plan,warnings:printWarnings(items),questionCount:unique.length,questionOrder,references};
 }

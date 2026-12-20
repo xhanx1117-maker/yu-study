@@ -6,6 +6,7 @@ import {resourceIndex} from './study-resources.js';
 import {withPublishedAnswers} from './official-corrections.js';
 import {partitionEdition,restorePartition} from './official-law-partition.js';
 import {ratingTableEdition,ratingTableRows} from './official-rating-table.js';
+import {remediesEdition,restoreRemedies} from './official-law-remedies.js';
 import {publishedEdition,bindReadingEvidence,compareReadingOriginals} from './published-reading.js';
 import {isNoticeEntry,matchesNoticeOriginal,validNoticeCatalog} from './official-notice.js';
 
@@ -71,20 +72,23 @@ export async function importBank(file, progress = () => {}) {
 
 const questionCache=new Map();
 export async function bankQuestions(paper,{verifyReading=false,notes}={}){
-  const repair=partitionEdition(paper),rating=ratingTableEdition(paper);
+  const repair=partitionEdition(paper),rating=ratingTableEdition(paper),remedies=remediesEdition(paper);
   const reading=publishedEdition(paper);
-  const key=paper.id+'|'+paper.contentHash+(repair||rating?'|printed':'')+(reading?'|reading':'');
+  const key=paper.id+'|'+paper.contentHash+(repair||rating||remedies?'|printed':'')+(reading?'|reading':'');
   let entry=questionCache.get(key);
   if(entry)questionCache.delete(key);
   else entry=(async()=>{
     const blob=await get('files',paper.contentHash);
     if(!blob)throw Error('저장된 문항 자료가 없습니다. 전체 백업을 확인하세요.');
     const rows=checkQuestions(paper,JSON.parse(await blob.text()));
-    if(repair||rating){
-      const keys=[paper.contentHash,paper.pdfHash,...(repair?[paper.answerHash]:[])];
+    if(repair||rating||remedies){
+      const keys=[paper.contentHash,paper.pdfHash,...(repair||remedies?[paper.answerHash]:[])];
       const assets=[blob,...await Promise.all(keys.slice(1).map(k=>get('files',k)))];
       const verified=await Promise.all(assets.map(async (v,i)=>!!v&&await digestBytes(await v.arrayBuffer())===keys[i]));
-      if(verified.every(Boolean))return repair?restorePartition(rows):ratingTableRows(rating,rows);
+      if(verified.every(Boolean)){
+        if(remedies)return restoreRemedies(paper,rows);
+        return repair?restorePartition(rows):ratingTableRows(rating,rows);
+      }
       if(questionCache.get(key)===entry)questionCache.delete(key);
     }
     const visible=withPublishedAnswers(paper,rows);

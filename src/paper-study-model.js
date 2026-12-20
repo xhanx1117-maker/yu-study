@@ -1,4 +1,4 @@
-import {editionSubjects} from './guide-catalog.js';
+import {editionSubjects} from './guide-editions.js';
 import {versioned} from './replica.js';
 
 // An OX mark is not a new exam attempt. Keep both source and printed order

@@ -1,7 +1,7 @@
 import {joinPassageRanges,passagePrefix} from './passage-range.js';
 import {questionSampler} from './question-sketch.js';
 import {explanationMarkers} from './exam-catalog.js';
-import {examPixels,pageFrame,beforeLine,tightBand,columnNumbers,regionVersion,repeatedPageEdges} from './exam-regions.js';
+import {examPixels,pageFrame,beforeLine,tightBand,columnNumbers,markerLines,regionVersion,repeatedPageEdges} from './exam-regions.js';
 const base=new URL('vendor/',document.baseURI);
 let engine;
 async function pdfEngine(){
@@ -81,8 +81,7 @@ export async function textContent(page){
  finally{reader.releaseLock()}
  return content;
 }
-const numberPrefix=/^\s*(?:문\s*제?\s*(\d{1,3})(?:[.)．]|\s|$)|(\d{1,3})\s*[.)．](?=\s|$|[^\d]))/;
-function pageText(view,tc){
+export function pageText(view,tc){
   return tc.items.filter(t=>t.str?.trim()).map(t=>{
     const [a,b,c,d,x,y]=t.transform, along=Math.hypot(a,b)||1,up=Math.hypot(c,d)||1;
     const height=t.height||up,style=tc.styles[t.fontName]||{};
@@ -95,20 +94,6 @@ function pageText(view,tc){
     const [left,top,right,bottom]=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
     return {x:left,y:top,right,bottom,h:bottom-top,base:view.convertToViewportPoint(x,y)[1]/view.height,str:t.str};
   });
-}
-function markerLines(lines,count){
-  const result=[];
-  for(let i=0;i<lines.length;i++){
-    const l=lines[i];
-    let value=l.str;
-    if(/^\s*(?:문\s*(?:제\s*)?)?\d{1,3}\s*$/.test(value)){
-      const next=lines[i+1];
-      if(next && Math.abs(next.base-l.base)<l.h*.45 && Math.abs(next.x-l.right)<.014)value+=next.str.trimStart();
-    }
-    const m=numberPrefix.exec(value);
-    if(m && +(m[1]||m[2])<=count && +(m[1]||m[2])>0)result.push({...l,n:+(m[1]||m[2])});
-  }
-  return result;
 }
 export async function detect(pdf,count,{signal,progress=()=>{}}={}){
   const pages=[];

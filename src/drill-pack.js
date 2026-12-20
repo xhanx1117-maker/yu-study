@@ -91,7 +91,7 @@ export function drillTopics(topics,notes,subject){
     const t=b5ById.get('b5-'+n.b5[0]);
     if(!t)continue;
     if(!index.has(t.id)){
-      const topic={subject:t.subject,theme:t.id,title:t.number+' '+t.title+' · B5 '+t.page+'쪽',wrong:0,flags:0,priority:0};
+      const topic={subject:t.subject,theme:t.id,title:t.number+' '+t.title+' · 풀이법 '+t.page+'쪽',wrong:0,flags:0,priority:0};
       list.push(topic);index.set(t.id,topic);
     }
     const entry=index.get(t.id);entry.supply=(entry.supply||0)+1;
@@ -104,7 +104,7 @@ export function drillTopics(topics,notes,subject){
 export function drillRequest(subject,topics,count){
   const selection=topics.map(t=>({row:b5ById.get(t.theme),weight:Math.max(.1,t.priority||0),count:0}));
   if(!selection.length||selection.some(t=>t.row?.subject!==subject)||!Number.isInteger(count)||count<1||count>25)
-    throw Error('훈련할 B5 유형과 1~25 사이의 문항 수를 선택하세요.');
+    throw Error('훈련할 풀이법 유형과 1~25 사이의 문항 수를 선택하세요.');
   for(let i=0;i<count;i++)selection.reduce((a,b)=>a.weight/(a.count+1)>=b.weight/(b.count+1)?a:b).count++;
   const plan=selection.filter(t=>t.count).map(({row,count})=>({code:row.code,type:row.number+' '+row.title,count}));
   return ['9급 '+subject+' 약점 훈련용 미공개 창작 '+count+'문항을 아래 유형별로 제작해 주세요.',

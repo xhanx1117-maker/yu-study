@@ -96,7 +96,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
  for(const d of s.documents)if(!/^[a-f0-9]{64}$/.test(d.hash)||!Number.isInteger(d.count)||d.count<1||d.count>300)throw Error('자료 정보 오류');
  for(const a of s.sessions)if(!doc(a.doc)||!validDuration(a.grading?.minutes))throw Error('풀이 회차 오류');
  for(const x of s.questions){if(!doc(x.doc)||!Array.isArray(x.regions)||!Array.isArray(x.secondary)||[x.theme,...x.secondary].filter(Boolean).some(id=>!ts.has(id)))throw Error('문항 연결 오류');
- if((x.guideOverride!==undefined&&typeof x.guideOverride!=='boolean')||[x.theme,...x.secondary].some(id=>b5ById.has(id)&&b5ById.get(id).subject!==doc(x.doc).subject))throw Error('B5 유형 과목을 확인하세요.');
+ if((x.guideOverride!==undefined&&typeof x.guideOverride!=='boolean')||[x.theme,...x.secondary].some(id=>b5ById.has(id)&&b5ById.get(id).subject!==doc(x.doc).subject))throw Error('풀이법 유형 과목을 확인하세요.');
  for(const r of x.regions)if(!Number.isInteger(r.page)||r.page<1||![r.x,r.y,r.w,r.h].every(Number.isFinite)||r.x<0||r.y<0||r.w<=0||r.h<=0||r.x+r.w>1.00001||r.y+r.h>1.00001)throw Error('문항 좌표 오류')}
  for(const e of s.events)if(!q(e.q)||sessions.get(e.session)!==q(e.q).doc)throw Error('오답 연결 오류');
  for(const r of s.reviews)if(!q(r.q))throw Error('복습 연결 오류');

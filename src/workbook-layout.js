@@ -286,8 +286,11 @@ export function planPrintedExam(items,options,measure){
     if(!rows.every(i=>i.examCount))continue;
     const groups=new Map(rows.filter(r=>r.passageGroup!==undefined).map(r=>[r.id,r.passageGroup]));
     const split=dividedPassages(group,groups);
-    const orphan=pages=>new Set(pages.at(-1).placements.map(p=>p.item)).size===1;
-    if(!split.size&&!orphan(group))continue;
+    const lastCount=pages=>new Set(pages.at(-1).placements.map(p=>p.item)).size;
+    // Two or three short questions on the last side can cost an extra sheet.
+    // Only keep a tighter plan if it actually saves a page or reunites a set.
+    const tail=lastCount(group);
+    if(!split.size&&tail>3)continue;
     // Do not compound the column, heading and sheet adjustments. Compare
     // the actual crop sizes against the user's original layout.
     const minimum=new Map();
@@ -296,7 +299,7 @@ export function planPrintedExam(items,options,measure){
     }
     let best=group,remaining=split.size;
     function consider(pages,next){
-      if(pages.length>best.length||(!orphan(group)&&orphan(pages)))return;
+      if(pages.length>best.length||(tail>1&&pages.length>1&&lastCount(pages)===1))return;
       if(next.size>remaining||[...next].some(key=>!split.has(key)))return;
       if(pages.length===best.length&&next.size===remaining)return;
       if(pages.some(p=>p.placements.some(t=>t.kind==='crop'&&

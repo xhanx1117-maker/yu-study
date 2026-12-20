@@ -35,7 +35,8 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
   const directGrading=Boolean(daily||numbering||(keepOnOutput&&onGraded));
   const batchSize=daily?.batchSize>0&&daily.batchSize<rows.length?daily.batchSize:0;
   const drillFormat=!batchSize&&isDrillPack(daily?.training,rows);
-  const adminFormat=filters.reconstructed&&rows.some(row=>examSource(row.doc));
+  const trainingForm=Boolean(daily?.training&&!batchSize&&!drillFormat);
+  const adminFormat=trainingForm||filters.reconstructed&&rows.some(row=>examSource(row.doc));
   if(numbering)checkSessionOrder(numbering,rows.map(row=>row.doc.subject));
   const originals=originalPapers(rows,numbering),allOriginal=originals.length>0&&originals.length*25===rows.length;
   const fixed=blindMock||Boolean(filters.preserveSources),opts=printSettings(archive.printSettings);
@@ -67,7 +68,7 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
     (excluded?'<small>정답·해설 등 다른 자료의 기존 오답 '+excluded+'문항은 본문에서 제외했습니다.</small>':'')+
     (drillFormat?'<label class="tick"><input id="print-korean-drill" type="checkbox" checked>동형모의고사 서식</label>'+
       '<p class="sub">A4 두 단에 지문과 선택지를 구분해 배치해요. 직접 설정하려면 체크를 해제하세요.</p>':'')+
-    (adminFormat?'<label class="tick"><input id="print-admin-form" type="checkbox" checked>기출 재구성 동형모의고사 서식</label>'+
+    (adminFormat?'<label class="tick"><input id="print-admin-form" type="checkbox" checked>'+(trainingForm?'':'기출 재구성 ')+'동형모의고사 서식</label>'+
       '<p class="sub">A4 세로 두 단에 풀이 순서대로 번호를 매겨요. 출처와 원문 번호는 문항 해설에서 확인할 수 있어요.</p>':'')+
     (originals.length?'<label class="tick"><input id="print-authored" type="checkbox" checked>'+esc(originals.map(d=>d.subject).join('·'))+' 원본 배치 유지</label>'+
       '<p id="authored-hint" class="sub">'+(allOriginal?'원본대로 인쇄해요. 배치를 바꾸려면 선택을 해제하세요.':'아래 설정은 기출로 구성한 과목에만 적용돼요.')+'</p>':'')+
@@ -159,7 +160,10 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
   }
   section.addEventListener('change',optionChanged);
   section.addEventListener('input',liveInput);
-  on('stop-print',()=>controller?.abort());
+  on('stop-print',()=>{
+    controller?.abort();
+    renderController?.abort();
+  });
   function busy(active){
     section.setAttribute('aria-busy',String(active));
     section.querySelectorAll('select,input,#make-proof').forEach(el=>el.disabled=active||Boolean(origin&&readyFile));
@@ -209,6 +213,7 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
       let sheetIds;
       if(origin){
         const {storeWorksheet}=await import('./worksheet-ui.js'),{get,state}=await import('./db.js');
+        signal.throwIfAborted();
         const kept=await storeWorksheet(title,file,book.questionOrder,origin);
         sheetIds=[kept];
         const saved=(await state()).worksheets.find(w=>w.id===kept);
@@ -221,7 +226,12 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
       }
       const archiveFile=file;
       if(authored?.checked)file=await roundPrintCopy(file,originals,signal);
-      proof=await openPdf(file);if(signal.aborted){discard();return}
+      // Cancelling during the last PDF read must follow the same path as
+      // cancelling during layout. A closed modal no longer owns the result.
+      signal.throwIfAborted();
+      const opened=await openPdf(file);
+      if(signal.aborted){opened.destroy().catch(()=>{});signal.throwIfAborted()}
+      proof=opened;
       readyFile=file;url=URL.createObjectURL(file);index=1;
       $('#proof-result',section).innerHTML='<div class="row proof-output"><button id="pdfshare" class="primary"></button><button id="pdfsave">PDF 파일 저장</button><a class="btn" id="pdfpreview" rel="noopener" target="_blank">PDF 크게 열기</a></div>'+
         (separateNumbers?.length?'<p class="sub">'+(separateNumbers.length>5?separateNumbers.length+'개 문항':separateNumbers.join('·')+'번')+'은 원문 번호를 유지했어요. 문항 위에 따로 표시한 번호로 채점하세요.</p>':'')+
@@ -313,6 +323,7 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
       on('proof-prev',()=>{index=Math.max(1,index-1);return display()});on('proof-next',()=>{index=Math.min(proof.numPages,index+1);return display()});
       await display();signal.throwIfAborted();
       if(saveSettings&&!fixed){await change(s=>{s.printSettings=selected});archive.printSettings=selected}
+      signal.throwIfAborted();
       markModalSaved();
       if(token===revision&&section.isConnected){
         const status=$('#print-status',section);
@@ -320,7 +331,7 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
         settings.hidden=Boolean(origin);
         proofStep(true);
       }
-    }catch(error){if(token===revision){$('#print-status').textContent=signal.aborted?'출력을 취소했습니다.':error.message;discard()}}
+    }catch(error){if(token===revision){$('#print-status',section).textContent=signal.aborted?'출력을 취소했습니다.':error.message;discard()}}
     finally{if(token===revision)busy(false)}
   });
   // The session picker already fixed the order and numbering. Opening the

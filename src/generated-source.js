@@ -75,6 +75,11 @@ export async function prepareDrills(hits,signal,progress){
         throw Error('문항 묶음이 바뀌었어요. 미풀이 문항을 다시 찾아 주세요.');
       const d=docs.get(n.id),data=rendered.get(n.id);
       if(d){
+        const item=d.generatedItem;
+        if(item.revision!==n.revision||item.prompt!==n.body||String(item.answer)!==String(n.answer)||
+          item.solution!==n.solution||JSON.stringify(item.choices)!==JSON.stringify(n.choices)||
+          JSON.stringify(item.optionReasons)!==JSON.stringify(n.optionReasons))
+          throw Error('훈련 문항과 보관된 정답·해설의 판본이 달라요. 문항 파일을 확인하세요.');
         if(d.deleted||d.libraryHidden||reserved.has(d.id))throw Error('이미 사용하거나 제외한 문항이에요. 다시 찾아 주세요.');
         if(data){
           if(data.key!==d.hash)throw Error('문항 원본이 없어요. 백업을 복원한 후 다시 선택하세요.');

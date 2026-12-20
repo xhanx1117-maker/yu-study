@@ -51,7 +51,7 @@ test('88 B5 entries, subject-local page numbers, every original and every editio
 });
 test('future packets require every code in the correct subject, legacy editions require exact proof',()=>{
   const p={b5Version:1,subject:'국어',questions:[{b5:['L06','A04']},{b5:['R12']}]};
-  validateB5(p);assert.match(topicLabel(b5Types({practicePaper:p,subject:p.subject},1)[0]),/논리 06 전제 보충 · B5 17쪽/);
+  validateB5(p);assert.match(topicLabel(b5Types({practicePaper:p,subject:p.subject},1)[0]),/논리 06 전제 보충 · 풀이법 17쪽/);
   for(const ids of [[],['L06','L06'],['G01'],['L00'],undefined,'A01',null])assert.throws(()=>validateB5({...p,questions:[p.questions[0],{b5:ids}]}));
   assert.throws(()=>validateB5({...p,b5Version:undefined}));
   assert.deepEqual(b5Types({subject:'국어',practicePaper:{series:'같은 이름',round:1},practiceHash:'different'},1),[]);
@@ -109,9 +109,30 @@ test('dashboard and queue give no streak credit for an uncertain retest between 
 import {createHash} from 'node:crypto';
 import {checkBundle} from '../scripts/check-b5.mjs';
 import {practiceFixture,withLessons} from '../scripts/practice-fixture.mjs';
+test('publication check distinguishes repeated directions from shared English reading material',async()=>{
+  const data=await practiceFixture(),item=data.papers[1];
+  data.papers=[item];
+  const p=item.paper;
+  p.b5Version=1;
+  for(const q of p.questions)q.b5=['G01'];
+  const check=line=>{
+    for(const q of p.questions.slice(0,2))q.passage=line;
+    item.paperHash=createHash('sha256').update(JSON.stringify(p)).digest('hex');
+    return checkBundle(data);
+  };
+  for(const line of ['밑줄 친 부분에 들어갈 말로 가장 적절한 것은?', '밑줄 친 부분 중 어법상 옳지 않은 것은？']){
+    assert.equal((await check(line))[0].count,25);
+    await assert.rejects(check(line+'\nOffice open.'),/공통 지문 유형 E17/);
+  }
+  await assert.rejects(check('No entry.'),/공통 지문 유형 E17/);
+  p.questions[0].b5.push('E17');
+  await assert.rejects(check('No entry.'),/2번 · 공통 지문 유형 E17/);
+  p.questions[1].b5.push('E17');
+  assert.equal((await check('No entry.'))[0].count,25);
+});
 test('publication check binds type codes to the right subject, PDF, shared prompts and lessons',async()=>{
   const data=await practiceFixture();
-  await assert.rejects(checkBundle(data),/B5/);
+  await assert.rejects(checkBundle(data),/풀이법/);
   for(const item of data.papers){
     const p=item.paper,ko=p.subject==='국어';
     p.b5Version=1;
@@ -236,7 +257,7 @@ test('final review respects the active notebook and the latest unresolved △, k
   removeEvents(s,s.events.filter(e=>e.number===6));
   const list=finalItems(s,performanceIndex(s),'국어',stamp(4));
   assert.deepEqual(list.map(x=>[x.number,x.level]),[[1,'최우선'],[3,'중요'],[2,'주의'],[7,'주의'],[4,'유지']]);
-  assert.equal(list[0].choice,2);assert.equal(list[0].count,2);assert.match(list[0].topic,/B5/);
+  assert.equal(list[0].choice,2);assert.equal(list[0].count,2);assert.match(list[0].topic,/풀이법/);
   assert.ok(!linesFor(list[0],false).join(' ').includes('숨길 메모'));
   assert.equal(linesFor(list[0],true).at(-1),'숨길 메모');
   assert.deepEqual(finalSelection(list,7,['유지']).map(x=>x.number),[4]);

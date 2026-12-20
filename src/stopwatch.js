@@ -74,6 +74,8 @@ function bindSwipeBack(dialog,back,options){
   },touch);
   dialog.addEventListener('touchend',e=>end(e,e.touches.length?null:e.changedTouches[0]),touch);
   dialog.addEventListener('touchcancel',()=>{start=null},capture);
+  window.addEventListener('blur',()=>{start=null;blockClickUntil=0},options);
+  dialog.addEventListener('close',()=>{start=null},options);
   dialog.addEventListener('pointerdown',e=>{
     if(e.pointerType!=='touch'&&e.isPrimary&&e.button===0)begin(e,e.target);
   },capture);
@@ -113,12 +115,12 @@ export function mountStopwatch(overview,router){
       time.firstChild.textContent=whole;
       time.classList.toggle('long-time',whole.length>5);
     }
-    time.lastChild.textContent=value.slice(-3);
+    if(time.lastChild.textContent!==value.slice(-3))time.lastChild.textContent=value.slice(-3);
   }
   function tick(){
     paint();
     // Refresh at 25 Hz. The key handler always paints the precise final value.
-    timer=setTimeout(tick,40);
+    if(runningHere())timer=setTimeout(tick,40);
   }
   function active(){
     return !events.signal.aborted&&!paused&&!document.hidden&&!folded&&(visible||focus.open);

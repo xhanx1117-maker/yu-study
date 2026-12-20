@@ -2,7 +2,7 @@ import {change,get,digestBytes} from './db.js';
 import {guideSubject} from './b5-types.js';
 import {esc,pick,bookThemeAttr} from './ui.js';
 import {icon} from './interface.js';
-import {guideBooks,guideSubjects,editionSubjects,combinedHash,guidePage,topicName,pageLabel,reviewTopics} from './guide-catalog.js';
+import {guideBooks,guideSubjects,revisedGuideHash,editionSubjects,combinedHash,guidePage,topicName,pageLabel,reviewTopics} from './guide-catalog.js';
 import {paperLayer,displayPaper} from './paper-layer.js';
 
 export async function connectBooks(files,required,signal){
@@ -55,7 +55,8 @@ export function mountGuides(host,s){
   const count=guideSubjects.filter(subject=>s.studyGuides?.[subject]).length;
   host.innerHTML='<details class="box guide-setting" data-settings-panel="guides"><summary>필기노트 연결'+
     '<span class="guide-count">'+count+' / 4</span></summary><p>해설에서 필요한 쪽을 바로 열 수 있어요. PDF는 이 기기와 백업에만 저장돼요.</p>'+
-    guideSubjects.map(subject=>'<div class="guide-volume"><span>'+subject+' '+guideBooks[subject].title+'</span>'+
+    guideSubjects.map(subject=>'<div class="guide-volume"><span>'+subject+' '+guideBooks[subject].title+
+      (s.studyGuides?.[subject]&&s.studyGuides[subject]===revisedGuideHash[subject]?' · A4 개정판':'')+'</span>'+
       (s.studyGuides?.[subject]?'<button type="button" data-browse="'+subject+'">열기 '+icon('chevron',13)+'</button>':'<small>미연결</small>')+'</div>').join('')+
     '<button type="button" data-link-books>'+icon('book',16)+' PDF 또는 ZIP 연결</button><p data-link-status role="status"></p></details>';
   const details=host.querySelector('details');details.open=!!opened;
@@ -74,7 +75,7 @@ async function openGuide(s,t,opener){
     main.textContent='필기노트를 확인하고 있어요…';
     let file,key;
     try{
-      const ids=[s.studyGuides?.[t.subject],book.hash,...(guideSubject(t.subject)?[combinedHash]:[])];
+      const ids=[s.studyGuides?.[t.subject],revisedGuideHash[t.subject],book.hash,...(guideSubject(t.subject)?[combinedHash]:[])];
       for(const hash of new Set(ids)){
         if(!hash||!editionSubjects(hash).includes(t.subject))continue;
         signal.throwIfAborted();
@@ -105,7 +106,7 @@ export function guideLinks(topics,{includeTitle=true}={}){
   const link=(t,i)=>'<button type="button" class="guide-jump" data-guide="'+esc(t.id)+'" aria-label="'+
     esc((i?'보조 · ':'')+t.subject+' '+topicName(t)+' '+label(t))+'">'+
     (includeTitle||i?'<span'+bookThemeAttr(t.subject)+'>'+esc(topicName(t))+'</span>':'')+
-    '<span>'+icon('book',14)+(t.guide?'B5 ':'')+pageLabel(t)+'</span></button>';
+    '<span>'+icon('book',14)+(t.guide?'풀이법 ':'')+pageLabel(t)+'</span></button>';
   return '<div class="guide-links">'+link(rows[0],0)+(rows.length>1?'<details><summary>관련 '+(rows.length-1)+'</summary>'+
     rows.slice(1).map((t,i)=>link(t,i+1)).join('')+'</details>':'')+'</div>';
 }

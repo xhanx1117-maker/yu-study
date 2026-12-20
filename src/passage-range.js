@@ -23,3 +23,23 @@ export function joinPassageRanges(lines){
   }
   return result;
 }
+
+// A selected question can be the only surviving member of [8~9].
+// Cover only the verified, separate prefix at the very start of a shared
+// region. A combined run, overlap or a bracket inside the reading is unsafe.
+export function passageMarker(lines,part){
+  const {pageWidth:w,pageHeight:h,x,y,width,height,range}=part;
+  if(!range)return;
+  const within=lines.filter(l=>l.right*w>x&&l.x*w<x+width&&l.base*h>=y&&l.base*h<y+Math.min(24,height));
+  const first=within.sort((a,b)=>Math.abs(a.base-b.base)<.004?a.x-b.x:a.base-b.base)[0];
+  if(!first||first.x*w<x-.5||first.x*w>x+22||first.right*w>x+width||first.base*h>y+21)return;
+  const match=passagePrefix.exec(first.str.trim());
+  if(!match||match[0]!==first.str.trim()||+match[1]>range.original||+match[2]<range.original||
+     +match[1]>=+match[2]||(+match[1]===range.first&&+match[2]===range.last))return;
+  const left=first.x*w,right=first.right*w,baseline=first.base*h;
+  if(right-left<14||right-left>96||first.h*h>20||first.h*h<6)return;
+  const top=Math.max(y,first.y*h-1),bottom=Math.min(y+height,first.bottom*h+1);
+  if(within.some(l=>l!==first&&l.x*w<right+1.5&&l.right*w>left-1.5&&l.y*h<bottom&&l.bottom*h>top))return;
+  return {left:Math.max(x,left-.75)-x,right:Math.min(x+width,right+.75)-x,
+    top:top-y,bottom:bottom-y,base:baseline-y,text:range.first===range.last?'['+range.first+']':'['+range.first+' - '+range.last+']'};
+}

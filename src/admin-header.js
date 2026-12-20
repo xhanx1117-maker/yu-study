@@ -2,12 +2,12 @@ import {printFont,loadPrintFont} from './print-font.js';
 
 // Coordinates follow the same 728-point grid as the authored Korean and
 // English papers. Only the small text band is bitmap; rules stay vector.
-export async function adminHeader(output,page,sheet,title,canvas,black,code){
+export async function adminHeader(output,page,sheet,title,canvas,black,code,training=false){
   const {width,height}=page.getSize(),u=width/728;
   const step=sheet.footerText.split(' / ')[0],subject=sheet.subject.split('').join('　');
   const round=title.match(/제\s*(\d{1,4})\s*회/u)?.[1];
   const badge=round?'제'+round+'회':'Yu: study';
-  const caption='기출 재구성 모의고사';
+  const caption=training?'취약 유형 집중':'기출 재구성 모의고사';
   const boxes=[[18,242],[468,104],[595,57],[675,35]];
   const labels=[[18,51,badge],[69,191,caption],[468,104,subject],[595,57,sheet.examCount+'문항'],[675,35,step+'쪽']];
   await loadPrintFont(labels.map(a=>a[2]).join(' '));

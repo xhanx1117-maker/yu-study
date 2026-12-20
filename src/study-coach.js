@@ -61,7 +61,7 @@ export function coachPrompt(report){
   const first=report.questions[0];
   return ['제공된 실제 오답과 풀이 회차를 바탕으로 복습 계획을 작성해 주세요. 기록에 없는 선택 선지나 오답 원인은 추정하지 마세요. 원문이나 정답 상태가 불확실하면 그 사유를 표시하세요.',
     '종이 기출을 출력해 풀고 채점한 뒤 오답을 다시 출력하는 학습자입니다. personalStudy의 목표 시험과 우선 복습 목록을 참고하세요. 반복 실수는 기록된 원인과 근거 문항을 들어 설명하고, 다음 풀이에서 확인할 행동과 성공 기준을 구체적으로 적으세요. 숙지 표시와 확인한 정답은 구분하세요.',
-    'audit의 과거 등록 건수와 현재 오답을 구분하세요. learning.attempts만 확정 성적의 분모로 사용하고, 원본과 문제지를 중복 집계하지 마세요. 최초 풀이·재풀이 및 시험 종류를 구분하고, 속도는 문항당 초와 25문항 환산으로 비교하세요. 표본이 적으면 판단을 보류하세요. B5 주 유형과 해당 쪽, 같은 문항에서의 변화(paired), 수동 복습(manualReview), 14일 이상 밀린 복습(overdueAtEnd는 누적 건수, overdue14는 기간 내 오답 ID), 같은 길이의 이전 기간 변화와 다음 약점 훈련 비중을 검토하세요.',
+    'audit의 과거 등록 건수와 현재 오답을 구분하세요. learning.attempts만 확정 성적의 분모로 사용하고, 원본과 문제지를 중복 집계하지 마세요. 최초 풀이·재풀이 및 시험 종류를 구분하고, 속도는 문항당 초와 25문항 환산으로 비교하세요. 표본이 적으면 판단을 보류하세요. 풀이법 주 유형과 해당 쪽, 같은 문항에서의 변화(paired), 수동 복습(manualReview), 14일 이상 밀린 복습(overdueAtEnd는 누적 건수, overdue14는 기간 내 오답 ID), 같은 길이의 이전 기간 변화와 다음 약점 훈련 비중을 검토하세요.',
     '시험지를 추천할 때는 personalStudy.nextCandidates 안에서만 골라야 합니다. 후보가 없으면 paper를 생략하고 새로운 시험지나 문제를 만들어 내지 마세요. 같은 과목의 주추천은 하나만 제시하고 정답을 미리 드러내지 마세요.',
     '아래 정해진 형식의 JSON으로 답하세요. type은 review(복습), weakness(약점 보완), paper(추천 시험지), checklist(체크리스트)입니다. 날짜는 한국 기준 YYYY-MM-DD입니다. review와 weakness는 제공된 오답 ID가 필요합니다. paper는 personalStudy.nextCandidates의 ref를 paperRef로 지정하세요. checklist는 questionIds를 비울 수 있습니다.',
     JSON.stringify({format:'yu-study-coach-plan',version:1,tasks:[{day:report.today,type:first?'review':'checklist',title:'복습 항목',instruction:'실행할 일',questionIds:first?[first.id]:[]}]}),JSON.stringify(report)].join('\n\n');

@@ -44,14 +44,23 @@ export async function printSearchQuestions(hits,query,signal,progress,open,optio
     const stored=await get('meta',cache);
     const source={...doc,hash,detected:{...stored,...(!alternate&&doc.detected)}};
     // Daily sets start from grades, not search hits. Recover reviewed bank
-    // coordinates only when the PDF bytes match and no local crop is present.
+    // coordinates only for matching PDF bytes. An old crop can contain the
+    // question alone, with its shared reading attached only in the bank.
     const paper=items[0].paper;
-    if((options.daily||options.onGraded)&&paper?.pdfHash===hash&&items.some(h=>!source.detected[h.number]?.regions?.length)){
+    const passages=new Map();
+    if((options.daily||options.onGraded)&&paper?.pdfHash===hash&&items.some(h=>{
+      const regions=source.detected[h.number]?.regions;
+      return !regions?.length||h.requiresPassage&&!regions.some(r=>r.shared);
+    })){
       let official=[];
       try{official=await bankQuestions(paper)}catch{signal.throwIfAborted()}
       signal.throwIfAborted();
-      for(const q of official)if(q.reviewedRegions?.length&&!source.detected[q.number])
-        source.detected[q.number]={regions:q.reviewedRegions,reviewed:true,text:q.parts.join(' ')};
+      for(const q of official)if(q.reviewedRegions?.length){
+        const common=q.reviewedRegions.filter(r=>r.shared);
+        if(common.length)passages.set(q.number,common);
+        if(!source.detected[q.number]?.regions?.length)
+          source.detected[q.number]={regions:q.reviewedRegions,reviewed:true,text:q.parts.join(' ')};
+      }
     }
     for(const h of items)if(h.officialCrop&&h.paper?.pdfHash===hash&&!source.detected[h.number]?.regions?.length)source.detected[h.number]=h.officialCrop;
     const qFor=n=>!alternate&&known.get(id+'#'+n)||{id:id+'#'+n,doc:id,number:n,regions:[]};
@@ -75,7 +84,9 @@ export async function printSearchQuestions(hits,query,signal,progress,open,optio
       }
       if(problem){issues.push({hit,id,reason:'원문 영역 확인 필요 · '+(analysisError||problem)});continue}
       const row=index.byId.get(q.id)||{id:q.id,linked:[],events:[],count:0,latest:''};
-      ready.push({key:hit.key,row:{...row,doc:source,question:q}});
+      const bankPassages=hit.requiresPassage&&hit.paper?.id===paper?.id&&paper?.pdfHash===hash&&passages.get(hit.number);
+      ready.push({key:hit.key,row:{...row,doc:source,question:q,...(hit.requiresPassage?{requiresPassage:true}:{}),
+        ...(bankPassages?{bankPassages}:{})}});
     }
   }
   signal.throwIfAborted();

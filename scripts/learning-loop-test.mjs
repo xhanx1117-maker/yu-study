@@ -71,7 +71,7 @@ try{
   await el('[data-loop=size]').selectOption('10');
   await el('[data-loop=kind]').selectOption('national');await waitText('.loop-body','확정 채점이 없어요');
   await el('[data-loop=kind]').selectOption('creative');
-  await tab('mastery');await waitText('.mastery-list','논리 06 전제 보충 · B5 17쪽');
+  await tab('mastery');await waitText('.mastery-list','논리 06 전제 보충 · 풀이법 17쪽');
   assert.equal(await el('.mastery-list details').count(),2);
   await el('.mastery-list summary').filter({hasText:'논리 06'}).click();
   for(const width of [320,390,834])await widthCheck(width);
@@ -144,7 +144,7 @@ try{
   const log=JSON.parse(await download('#study-export'));
   assert.deepEqual(log.learning.attempts,coach.learning.attempts);assert.deepEqual(log.audit,coach.audit);
   await click('#modal form button');
-  await click('[data-menu="2"]');await waitText('.theme-line','B5 17쪽');
+  await click('[data-menu="2"]');await waitText('.theme-line','풀이법 17쪽');
   await click('[data-menu="3"]');await click('#history-review');await el('[data-result="이해 완료"]').first().waitFor();
   await el('[data-result="이해 완료"]').first().click();
   await page.waitForFunction(async()=>{const s=await (await import('/proof-src/db.js')).state();return s.reviews.some(r=>r.status==='이해 완료')});
@@ -159,7 +159,7 @@ try{
   await page.waitForFunction(()=>document.querySelector('#paper-minutes')?.value==='48');
   await el('#paper-minutes').fill('46');
   await click('#grading .quick-marks>summary');await click('[data-quick="1"]');
-  await waitText('.quick-title','B5 17쪽');
+  await waitText('.quick-title','풀이법 17쪽');
   await click('[data-cause="단순 실수"]');await click('[data-picked="2"]');
   for(const width of [390,834])await widthCheck(width);
   page.once('dialog',d=>d.accept());await click('#finish-grade');await waitText('#paper-score','46분');
@@ -219,7 +219,7 @@ try{
     assert.ok(key.includes(String(correct))||key.includes('①②③④'[correct-1]),key);
   }
   await click('[data-serial="1"]');await click('.quick-marks>summary');
-  await waitText('.quick-title','B5');assert.equal(await el('[data-picked]').count(),4);
+  await waitText('.quick-title','풀이법');assert.equal(await el('[data-picked]').count(),4);
   page.once('dialog',d=>d.accept());await click('#sheet-confirm');
   await page.waitForFunction(async id=>(await (await import('/proof-src/db.js')).state()).worksheets.find(w=>w.id===id).attempts[0]?.confirmed,ws.id);
   const done=await current();validate(done);
@@ -244,7 +244,7 @@ try{
     assert.equal(createHash('sha256').update(await download('#sheet-pdf')).digest('hex'),ws.hash);
     console.log('PASS Korean drill layout, settings, reprint, saved PDF and grading history');
   }
-  console.log('PASS local request, imported drills, duplicate, pause, PDF, answer keys, record, B5 topic');
+  console.log('PASS local request, imported drills, duplicate, pause, PDF, answer keys, record, 풀이법 topic');
   // An installed tablet can advertise file sharing but never return a result.
   await page.goto(url+'proof.html');await page.goto(url,{waitUntil:'domcontentloaded'});
   await page.setViewportSize({width:1194,height:834});

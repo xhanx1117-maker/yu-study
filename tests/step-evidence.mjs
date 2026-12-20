@@ -118,6 +118,19 @@ test('avoid a single-item tail without reordering or overlapping the shared pass
   assert.ok(b.y>=a.y+a.h+12);
 });
 
+test('recover the last side of a printed exam only when a near-original fit is enough',()=>{
+  const rows=Array.from({length:20},(_,i)=>({id:String(i),subject:'행정학',examCount:20,labels:[],
+    parts:[{examNumber:i+1,width:242,height:177}]}));
+  const original=planWorkbook(rows,adminSettings),reflow=planPrintedExam(rows,adminSettings);
+  assert.equal(original.pages.at(-1).placements.length,2);
+  assert.equal(reflow.pages.length,original.pages.length-1);
+  const crops=reflow.pages.flatMap(p=>p.placements);
+  assert.deepEqual(crops.map(t=>t.item),rows.map(row=>row.id));
+  assert.ok(crops.every(t=>t.scale>=.95&&t.sourceY===0));
+  for(const r of rows)r.parts[0].height=205;
+  assert.deepEqual(planPrintedExam(rows,adminSettings),planWorkbook(rows,adminSettings));
+});
+
 test('a shared reading set stays on one page when a page break or a small adjustment suffices',()=>{
   for(const [heights,expected] of [
     [[307,670,70,237,100], 'move'],

@@ -1,6 +1,32 @@
 // Binary analysis runs on a bounded preview. Results are normalized source-page
 // coordinates; the preview's pixel dimensions never determine the printed size.
-export const regionVersion=4;
+export const regionVersion=5;
+
+// Some two-column exams set "문" and "8." as separate runs but typeset
+// "문 10." in a single run. Anchor both at the same margin. Do not widen
+// the column tolerance: that would promote numbered examples to questions.
+const numberPrefix=/^\s*(?:문\s*제?\s*(\d{1,3})(?:[.)．](?!\d)|\s|$)|(\d{1,3})\s*[.)．](?!\d))/;
+export function markerLines(lines,count){
+  const result=[];
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    let value=line.str;
+    if(/^\s*(?:문\s*(?:제\s*)?)?\d{1,3}\s*$/.test(value)){
+      const next=lines[i+1];
+      if(next&&Math.abs(next.base-line.base)<line.h*.45&&Math.abs(next.x-line.right)<.014)value+=next.str.trimStart();
+    }
+    const match=numberPrefix.exec(value);
+    if(!match)continue;
+    const n=Number(match[1]||match[2]);
+    if(n<1||n>count)continue;
+    const prefix=lines[i-1],gap=line.x-prefix?.right;
+    if(match[2]&&prefix&&/^\s*문(?:\s*제)?\s*$/.test(prefix.str)&&gap>=-.003&&gap<=.023&&
+      Math.abs(prefix.base-line.base)<Math.min(line.h,prefix.h)*.42){
+      result.push({...line,x:prefix.x,y:prefix.y,str:prefix.str+' '+value,n});
+    }else result.push({...line,n});
+  }
+  return result;
+}
 
 // Numbered paragraphs inside an example (e.g. an official letter) are
 // indented. Keep the normal one-digit/two-digit offset at the column edge.

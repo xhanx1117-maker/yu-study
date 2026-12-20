@@ -80,6 +80,8 @@
 .loop-content input[type="checkbox"]{min-height:20px;width:20px;height:20px;accent-color:var(--accent)}
 .training-topics label span,.training-plan p span{flex:1 1 140px}
 .training-topics small{font-size:.8rem;color:var(--muted)}
+.training-topics small strong{font-weight:550;color:var(--ink)}
+.training-topics label:has(input:checked) span{font-weight:550}
 .loop-content .training-opt{border:0;padding:0}
 .training-plan b{font-weight:550}
 .loop-content .row{margin:12px 0}

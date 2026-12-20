@@ -20,7 +20,7 @@ export function mountCollection(root,archive,seed,onMode,openReader){
   let s=archive,index=emptyIndex(),result,sorted=[],byId=new Map(),page=!seed&&draft?.page||0,reviewPage=0,selectedOnly=Boolean(!seed&&draft?.selectedOnly),tab='matches',building,printing,stamp=0,loaded=false;
   const fallback=collectionFilters(subjects.includes('행정법')?'행정법':subjects[0]),f=Object.assign(fallback,!seed&&draft?.filters),
     catalog=themes({schemaVersion:1,books:s.books,guide:true}).filter(t=>t.enabled),themeMap=new Map(catalog.map(t=>[t.id,t]));
-  const books=[...s.books,...['국어','영어'].map(subject=>({id:'b5-'+subject,subject,title:subject+' B5 실전풀이법'}))];
+  const books=[...s.books,...['국어','영어'].map(subject=>({id:'b5-'+subject,subject,title:subject+' 실전 풀이법'}))];
   if(seed){
     Object.assign(f,collectionFilters(seed.subject));
     const chosen=(seed.themeIds||[seed.theme]).map(id=>themeMap.get(id)).filter(t=>t?.subject===seed.subject);

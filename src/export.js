@@ -130,7 +130,7 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
     for(const [i,sheet] of plan.pages.entries()){
       signal.throwIfAborted();
       const paper=output.addPage([plan.width,plan.height]);
-      if(sheet.examCount)await adminHeader(output,paper,sheet,title,labelCanvas,lib.grayscale(0),prepared.code);
+      if(sheet.examCount)await adminHeader(output,paper,sheet,title,labelCanvas,lib.grayscale(0),prepared.code,prepared.training);
       else await labelImage(output,paper,'Yu: study  ·  '+(prepared.code?prepared.code+'  ·  ':'')+title,plan.margin,plan.margin-1,11,plan.width-2*plan.margin,plan.height,true,labelCanvas);
       const line=(x1,y1,x2,y2)=>paper.drawLine({start:{x:x1,y:plan.height-y1},end:{x:x2,y:plan.height-y2},thickness:.45,color:lib.rgb(.55,.55,.55)});
       if(!sheet.examCount)line(plan.margin,plan.top-6,plan.width-plan.margin,plan.top-6);
@@ -221,6 +221,17 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
           formats.raster++;
         }
         const firstTile=!item.sourceX&&!item.sourceY;
+        if(firstTile&&p.prefix&&p.prefix.bottom<=item.sourceH&&p.prefix.right<=item.sourceW){
+          const a=p.prefix,s=item.scale,span=a.right-a.left;
+          digits??=await output.embedFont(lib.StandardFonts.TimesRoman);
+          const size=Math.min(11.5,(a.base-a.top)/.77,(a.bottom-a.base)/.22,(span-1)/digits.widthOfTextAtSize(a.text,1));
+          if(size>=7.8){
+            paper.drawRectangle({x:item.x+a.left*s,y:plan.height-item.y-a.bottom*s,
+              width:span*s,height:(a.bottom-a.top)*s,color:lib.grayscale(1)});
+            paper.drawText(a.text,{x:item.x+(a.left+(span-digits.widthOfTextAtSize(a.text,size))/2)*s,
+              y:plan.height-item.y-a.base*s,size:size*s,font:digits});
+          }
+        }
         const prompt=p.examNumber&&prompts.get(item.item);
         if(marker){
           digits??=await output.embedFont(lib.StandardFonts.TimesRoman);

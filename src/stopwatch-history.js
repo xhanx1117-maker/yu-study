@@ -85,12 +85,11 @@ export function mountStopwatchHistory(panel,face,format,options){
     if(!row.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){
       row.remove();return;
     }
-    const height=row.offsetHeight+'px';
+    const height=row.getBoundingClientRect().height+'px';
     const exit=row.animate([
-      {height,transform:'translateX(0)',opacity:1},
-      {height,transform:'translateX(-12%)',opacity:0,offset:.42},
-      {height:'0px',transform:'translateX(-12%)',opacity:0}
-    ],{duration:260,easing:'cubic-bezier(.32,0,.18,1)',fill:'forwards'});
+      {height,transform:'translate3d(0,0,0)',opacity:1},
+      {height:'0px',transform:'translate3d(-18%,0,0)',opacity:0}
+    ],{duration:235,easing:'cubic-bezier(.22,.69,.22,1)',fill:'forwards'});
     exit.onfinish=exit.oncancel=()=>row.remove();
   }
   clear.addEventListener('click',()=>{
@@ -159,6 +158,12 @@ export function mountStopwatchHistory(panel,face,format,options){
     focusFace();
   }
   for(const type of ['pointerup','pointercancel','lostpointercapture'])list.addEventListener(type,endGesture);
+  function cancelGesture(){
+    if(gesture)endGesture({pointerId:gesture.id,type:'pointercancel'});
+    closeRow();
+  }
+  window.addEventListener('blur',cancelGesture,options);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelGesture()},options);
   function layout(){
     region.hidden=collapsed;
     panel.classList.toggle('with-records',!collapsed);
@@ -176,6 +181,7 @@ export function mountStopwatchHistory(panel,face,format,options){
       panel.prepend(toggle,region);layout();draw();
     },
     close(){
+      cancelGesture();
       toggle.remove();region.remove();panel.classList.remove('with-records');
     },
     record(ms){
