@@ -1,9 +1,11 @@
+import {readingParts} from './official-shared-prompts.js';
 import {esc} from './ui.js';
 import {displayedAnswer,explanationView,answerWarnings,studyText,answerHeading} from './explanation-presentation.js';
 import {splitLocalChoices} from './library-question-search.js';
 import {sourceHtml} from './question-markup.js';
 
-export function originalQuestionHtml(parts,notes,visualNumber){
+export function originalQuestionHtml(parts,notes,visualNumber,source){
+  if(source)parts=readingParts(source.doc,source.number,parts,source.paperHash);
   const hasRegions=notes.some(n=>n.originalRegions?.length);
   const stem=parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t,hasRegions)+'</div>').join('');
   const choices=parts.slice(3).map((t,i)=>t||notes.find(n=>n.originalChoices?.[i])?.originalChoices[i]);

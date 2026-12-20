@@ -54,6 +54,7 @@ try{
   await page.waitForFunction(()=>document.querySelectorAll('#library-results [data-card]').length===2&&document.querySelector('[data-card="paper-0"] [data-card-status]')?.hidden);
   assert.equal(await cards.count(),2);
   assert.equal(await regular.locator('.material-title small').count(),0);
+  if(process.env.YU_PAPER_CAPTURE)await page.screenshot({path:process.env.YU_PAPER_CAPTURE+'/'+engine.name()+'-shelf.png'});
   assert.equal(await regular.locator('.material-title').evaluate(el=>getComputedStyle(el).userSelect),'none');
   assert.equal(await regular.evaluate(el=>getComputedStyle(el).userSelect),'none');
   assert.notEqual(await page.locator('.library-query input').evaluate(el=>getComputedStyle(el).userSelect),'none');

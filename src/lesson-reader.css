@@ -66,7 +66,7 @@
   #modal .mock-reading .review-problem:has(.lesson-source){
     padding:0 0 12px;background:var(--surface);line-height:1.74
   }
-  .mock-reading .lesson-source~*{margin-inline:clamp(.9rem,1.7vw,1.35rem)}
+  .mock-reading .lesson-source~*{margin-inline:var(--review-pad)}
   #modal .review-original button.review-choice{
     width:100%;border:1px solid transparent;background:transparent;color:var(--ink);
     text-align:start;font:inherit;line-height:inherit;letter-spacing:inherit;white-space:pre-wrap;
@@ -81,7 +81,7 @@
   #modal .lesson-stem{display:block;font-weight:620;font-size:1.045em;margin-bottom:.78em}
   #modal .review-original p:has(.lesson-stem)::first-line{font-weight:inherit}
   .review-original mark{
-    background:light-dark(#ffef9c,#665321);color:inherit;
+    background:var(--study-highlight);color:inherit;
     border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone
   }
   #modal .practice-dialog .review-solution{
@@ -160,8 +160,8 @@
     min-height:44px;padding:0 .65em;touch-action:manipulation;font-variant-numeric:tabular-nums
   }
   #modal .lesson-steps button[data-step][aria-pressed=true],
-  #modal .lesson-content .lesson-evidence[aria-pressed=true]{background:light-dark(#fff7d3,#423819)}
-  #modal .lesson-steps button[data-step][aria-pressed=true]::before{background:light-dark(#ffe477,#ffdf6a);color:#302500}
+  #modal .lesson-content .lesson-evidence[aria-pressed=true]{background:var(--study-tint)}
+  #modal .lesson-steps button[data-step][aria-pressed=true]::before{background:var(--study-highlight);color:var(--ink)}
   #modal .lesson-content .lesson-evidence{
     display:grid;grid-template-columns:max-content minmax(0,1fr) 16px;align-items:center;
     gap:.66em;background:var(--lesson-faint);width:100%;padding:.7em .85em;margin:.82em 0;

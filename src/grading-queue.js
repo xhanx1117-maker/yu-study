@@ -25,12 +25,14 @@ export function linkOriginal(s,entry,session){
   }
 }
 
-export function gradingQueue(s,visible){
+export function gradingQueue(s,visible,receipts=[]){
+  const reprints=new Set(receipts.map(item=>item.sheet).filter(Boolean));
   const docs=new Map(visible.filter(d=>!d.deleted&&!d.libraryHidden).map(d=>[d.id,d])),list=[];
   for(const w of s.worksheets||[]){
     const last=w.attempts.at(-1);
-    if(last?.confirmed||!w.refs.length||w.refs.some(r=>!docs.get(r.doc)?.hash||r.number>docs.get(r.doc).count))continue;
-    list.push({id:w.id,kind:'sheet',at:w.created,title:w.title,count:w.refs.length,partial:Boolean(last),
+    if(last?.confirmed&&!reprints.has(w.id)||!w.refs.length||w.refs.some(r=>!docs.get(r.doc)?.hash||r.number>docs.get(r.doc).count))continue;
+    list.push({id:w.id,kind:'sheet',at:w.created,title:w.title,count:w.refs.length,partial:Boolean(last&&!last.confirmed),
+      ...(last?.confirmed?{newRound:true,after:last.id}:{}),
       version:w.queue?.revision,hidden:Boolean(w.queue?.hidden),daily:Boolean(w.daily)});
   }
   const sessions=new Map(s.sessions.map(a=>[a.id,a])),seen=new Set();
@@ -51,15 +53,15 @@ export function gradingQueue(s,visible){
 // Only affect rows shown in this snapshot, including rows behind "more".
 // Validate the entire batch before changing anything, even across other tabs.
 const rowKey=row=>row.kind+'|'+row.id;
-export function changeQueueVisibility(s,visible,rows,hidden){
-  const live=new Map(gradingQueue(s,visible).map(r=>[rowKey(r),r]));
+export function changeQueueVisibility(s,visible,rows,hidden,receipts=[]){
+  const live=new Map(gradingQueue(s,visible,receipts).map(r=>[rowKey(r),r]));
   const items=new Map();
   for(const w of s.worksheets||[])items.set('sheet|'+w.id,w);
   for(const e of s.outputLog||[])items.set('original|'+e.id,e);
   for(const row of rows){
     const current=live.get(rowKey(row));
     if(!current||current.version!==row.version||current.hidden===hidden||
-        current.attempt!==row.attempt||current.doc!==row.doc||current.count!==row.count||current.at!==row.at)
+        current.attempt!==row.attempt||current.after!==row.after||current.doc!==row.doc||current.count!==row.count||current.at!==row.at)
       throw Error('다른 창에서 대기 목록이 바뀌었어요. 홈을 다시 여세요.');
   }
   return rows.map(row=>{

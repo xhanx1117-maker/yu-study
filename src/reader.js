@@ -1,3 +1,6 @@
+import {priorPrint} from './printed-ui.js';
+import {originalKey,editionHint} from './printed-state.js';
+import {paperReview} from './review-place.js';
 import {quickMarks} from './quick-marks.js';
 import {paperEdits} from './mark-details.js';
 import {topicResolver} from './guide-catalog.js';
@@ -135,9 +138,10 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      if(region)region.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
      else jump(app.querySelector('.reader-header'),$('#jump-grade'));
    });
-   on('print-original',()=>printOriginal(d,blob,lifetime.signal,undefined,session));
+   on('print-original',()=>printOriginal(d,blob,lifetime.signal,undefined,session,{edition:editionHint(s.documents,[d])}));
  }
  const lifetime=new AbortController();
+ if(isPaper)priorPrint($('#print-original'),originalKey(d),'',lifetime.signal);
  const workspace=app.querySelector('.workspace'),wideButton=$('#reader-wide',app);
  const column=workspace.lastElementChild;
  column.id='reader-panel';
@@ -255,17 +259,17 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
          const review=document.createElement('button');
          review.dataset.readerReview='';
          review.textContent='오답·△ 해설 모아보기';
-         const saved={id:shownAttempt.id,details:shownAttempt.grading.details,wrong:[...shownAttempt.grading.wrong],uncertain:[...flagBaseline]};
+         const {sheet,attempt:saved}=paperReview(d,shownAttempt);
+         const {refs}=sheet;
          review.onclick=guard(async()=>{
            const {reviewSheet}=await import('./practice-review-ui.js');
            if(!review.isConnected||!alive()||links.hidden)return;
-           const refs=Array.from({length:d.count},(_,i)=>({doc:d.id,number:i+1}));
-           return reviewSheet(v,{title:d.title,refs,reviewHeadings:refs.map(r=>d.subject+' '+r.number+'번')},saved);
+           return reviewSheet(v,sheet,saved);
          });
          const guide=topicResolver(v,resources,themes({schemaVersion:1,books:v.books}));
          const group=document.createElement('div');group.className='grade-review-actions';
          group.append(review);
-         addReviewList(group,v,[...saved.wrong,...saved.uncertain].map(n=>guide(d,n)));
+         addReviewList(group,v,[...saved.wrong,...saved.uncertain].map(n=>guide(d,n)),{attempt:saved,sheet:{refs}});
          links.append(group);
        }
        explain('오답 확인',shownAttempt.grading.wrong,'wrongExplanation');

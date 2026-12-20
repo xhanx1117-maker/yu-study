@@ -123,9 +123,16 @@
   .review-top,.review-controls{row-gap:6px}
   .review-split .review-paging button{font-size:.92rem;font-weight:550}
   .review-page,.review-problem,.review-solution{overscroll-behavior:contain}
-  .review-page{display:grid;gap:12px;min-height:0;overflow-wrap:anywhere;font-size:1rem;line-height:1.8}
+  .review-page{
+    --review-pad:clamp(14px,1.65vw,21px);
+    display:grid;gap:12px;min-height:0;overflow-wrap:anywhere;font-size:1rem;line-height:1.74;
+    scroll-padding-block:12px
+  }
+  .review-page .review-problem :is(.source-block,.review-original>p){text-wrap:pretty;word-break:keep-all}
+  .review-page .review-solution,.review-page .review-problem{scroll-padding-block:12px}
+  .review-page .review-solution:has(>.lesson-tabs){scroll-padding-block-start:56px}
   .review-split.larger .review-page{font-size:1.1875rem}
-  .review-problem,.review-solution{min-width:0;border:1px solid var(--divider);border-radius:14px;padding:clamp(14px,1.9vw,24px)}
+  .review-problem,.review-solution{min-width:0;border:1px solid var(--divider);border-radius:14px;padding:var(--review-pad)}
   .review-problem{background:var(--base)}
   .review-page :is(p,.review-choice,.review-reason){white-space:pre-wrap;margin:0 0 .65em}
   .review-page h3,.review-page h4{margin:0;font-size:1.06em;font-weight:650}
@@ -167,7 +174,7 @@
       width:min(1280px,100% - 40px);max-height:94dvh;height:min(94dvh,1050px);overflow:hidden;padding-block:14px 20px;
     }
     #modal .modal-panel>.review-split{height:100%;grid-template-rows:auto auto minmax(0,1fr);gap:12px}
-    .review-page{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:16px}
+    .review-page{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px}
     .review-page>div{overflow:auto;overscroll-behavior:contain}
   }
   @media(max-width:739px),(orientation:portrait){

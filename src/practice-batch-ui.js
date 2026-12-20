@@ -1,3 +1,5 @@
+import {printMarker} from './printed-ui.js';
+import {printKey,editionHint} from './printed-state.js';
 import {esc,guard,modal} from './ui.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
 import {logOutput} from './output-log.js';
@@ -148,7 +150,11 @@ function showBatch(batch,ids,refresh){
   const signal=lifetime(panel),find=k=>panel.querySelector(k),url=URL.createObjectURL(batch.file);
   find('a').href=url;signal.addEventListener('abort',()=>URL.revokeObjectURL(url),{once:true});
   const log=method=>logOutput('문제지',batch.refs.length,batch.subjects,batch.refs.map(r=>r.doc+'#'+r.number),{title:batch.title,method,sheetIds:ids});
-  const actions=bindPdfPrint(batch.file,find('[data-batch-print]'),find('[role=status]'),log,{preview:find('a'),signal});
+  const parts=batch.rounds.map((r,i)=>({key:printKey(r),sheet:ids[i]}));
+  const docs=batch.rounds.flatMap(r=>r.papers);
+  const record=printMarker(panel,{parts:()=>parts,edition:editionHint(docs,docs),signal,output:log});
+  find('[role=status]').after(panel.querySelector('.paper-receipt'));
+  const actions=bindPdfPrint(batch.file,find('[data-batch-print]'),find('[role=status]'),record,{preview:find('a'),signal});
   find('[data-batch-print]').onclick=guard(actions.start);
   find('[data-batch-save]').hidden=!actions.shareable;
   find('[data-batch-save]').onclick=guard(actions.savePdf);

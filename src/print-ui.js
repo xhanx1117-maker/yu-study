@@ -1,3 +1,5 @@
+import {printMarker} from './printed-ui.js';
+import {printKey,editionHint} from './printed-state.js';
 import {originalPapers,practiceBook} from './practice-print.js';
 import {roundPrintCopy} from './round-header.js';
 import {checkSessionOrder} from './session-format.js';
@@ -273,11 +275,21 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
         const {resourcesFor}=await import('./resource-store.js'),r=await resourcesFor(archive),docs=new Map(archive.documents.map(d=>[d.id,d]));
         const ids=book.questionOrder.flatMap(q=>{const p=r.paperFor(docs.get(q.doc));return [q.doc+'#'+q.number,...(p?[p.id+'-Q'+q.number]:[])]});
         const label=batchSize?title+' · '+book.rounds.length+'회분':title;
-        await logOutput('문제지',book.questionOrder.length,book.questionOrder.map(q=>docs.get(q.doc)?.subject),ids,{method,title:label,sheetIds});
+        return logOutput('문제지',book.questionOrder.length,book.questionOrder.map(q=>docs.get(q.doc)?.subject),ids,{method,title:label,sheetIds});
       };
       const preview=$('#pdfpreview',section),share=$('#pdfshare',section);
       preview.href=url;
-      const actions=bindPdfPrint(file,share,$('#pdf-print-status',section),log,{preview,signal});
+      let onOutput=log;
+      if(saveSettings){
+        const rounds=batchSize?book.rounds:[{refs:book.questionOrder,numbering}];
+        const keys=rounds.map(printKey),sources=new Set(book.questionOrder.map(r=>r.doc));
+        const edition=editionHint(archive.documents,archive.documents.filter(d=>sources.has(d.id)));
+        onOutput=printMarker($('.proof-output',section),{
+          parts:()=>keys.map((key,i)=>({key,sheet:sheetIds?.[i]})),edition,output:log,signal,
+          keep:!sheetIds&&!keepOnOutput?keepForGrading:null
+        });
+      }
+      const actions=bindPdfPrint(file,share,$('#pdf-print-status',section),onOutput,{preview,signal});
       share.hidden=!actions.shareable;
       $('#pdfsave',section).classList.toggle('primary',!actions.shareable);
       on('pdfshare',actions.start);

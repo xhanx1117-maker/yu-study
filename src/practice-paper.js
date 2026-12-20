@@ -73,10 +73,12 @@ export function practiceDocuments(docs){
   return [...latestPractice(docs).values()].filter(d=>!d.deleted&&!d.libraryHidden&&d.subject===d.practicePaper.subject&&d.count===25);
 }
 
-export function practiceEditions(s){
+export function practiceEditions(s,receipts=[]){
   const docs=practiceDocuments(s.documents);
   if(!docs.length)return [];
   const status=new Map(),byKey=new Map();
+  const sheets=new Set(receipts.map(r=>r.sheet).filter(Boolean));
+  const issued=new Set(receipts.map(r=>r.output).filter(Boolean));
   for(const d of docs){
     const item={date:'',label:'사용 전',state:'new',completed:false};
     status.set(d.id,item);byKey.set(paperKey(d.practicePaper),item);
@@ -107,7 +109,7 @@ export function practiceEditions(s){
         else if(past.get(id))past.get(id).previous=true;
       }
       note(id,a?.confirmedAt||a?.updated||w.created,a?.confirmed?'done':a?'draft':'ready',
-        a?.confirmed?(25-part.wrong)*4+'점':a?'채점 중':'채점 전',{sheet:w.id});
+        a?.confirmed?(25-part.wrong)*4+'점'+(sheets.has(w.id)?' · 재출력':''):a?'채점 중':sheets.has(w.id)?'출력함':'채점 전',{sheet:w.id});
     }
   }
   for(const e of s.outputLog||[]){
@@ -117,7 +119,8 @@ export function practiceEditions(s){
       const id=key.split('#')[0];
       if(status.has(id)&&!status.get(id).date)printed.set(id,(printed.get(id)||0)+1);
     }
-    for(const [id,n] of printed)if(n===25)note(id,e.at,'printed','출력함');
+    const label=issued.has(e.id)?'출력함':e.method==='pdf-export'?'PDF 저장':e.method==='pdf-share'?'PDF 공유':e.method==='print-request'?'인쇄 요청':'PDF 준비';
+    for(const [id,n] of printed)if(n===25)note(id,e.at,'printed',label);
   }
   for(const a of s.sessions||[])if(a.kind!=='worksheet'&&a.grading?.total===25)
     note(a.doc,a.solvedAt||a.grading.updated,a.grading.confirmed?'done':'draft',a.grading.confirmed?(25-a.grading.wrong.length)*4+'점':'채점 중',{session:a.id});

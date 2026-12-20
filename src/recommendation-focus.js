@@ -1,3 +1,5 @@
+import {performanceIndex} from './performance.js';
+import {trainingSignals} from './training-signal.js';
 import {notebookIndex} from './notebook-model.js';
 import {diagnosisIndex,rangeFor} from './diagnosis-model.js';
 import {studyDay} from './study-events.js';
@@ -7,12 +9,22 @@ import {compact,gradeOf} from './exam-identity.js';
 // Share a read-only analysis only during one visit to the recommendations page.
 export function recommendationData(s,index){
   const notebook=notebookIndex(s),data=diagnosisIndex(s,notebook,index);
+  let history;
   return (subject,now,range)=>{
     const day=studyDay(now);
     const result=range?data.select(subject,...range):
       data.select(subject,...rangeFor('90일',day),rangeFor('30일',day)[0]);
+    const themes=[...new Set(result.plan.ranked.map(t=>t.theme).filter(Boolean))];
+    // Restrict trends to active topics. A mastery mark or completed review
+    // still closes a question, even with several historical wrong answers.
+    const trends=new Map();
+    if(themes.length){
+      history??=performanceIndex(s,index);
+      const rows=trainingSignals(history,themes.map(theme=>({theme})),{subject,from:result.from,to:result.to});
+      for(const row of rows)if(row.status)trends.set(row.theme,row);
+    }
     let records;
-    return {...result.plan,themeMap:notebook.themeMap,observations:()=>records??=data.observations(subject,result.to)};
+    return {...result.plan,trends,themeMap:notebook.themeMap,observations:()=>records??=data.observations(subject,result.to)};
   };
 }
 
@@ -29,8 +41,21 @@ export function reviewTargets(plan,subject,focusKey){
     target.count+=topic.items.length;
     target.repeat+=topic.repeated;
     target.score+=topic.score;
-    target.urgent=Boolean(target.repeat||target.count>=2);
+    if(!target.last||topic.last>target.last)target.last=topic.last;
+    if(topic.items.some(q=>q.retryMiss))target.retryMiss=true;
     groups.set(key,target);
+  }
+  for(const target of groups.values()){
+    const row=plan?.trends?.get(target.key);
+    const valid=row&&row.signalDay>=target.last&&!(target.retryMiss&&row.improved);
+    target.urgent=Boolean(target.repeat||target.count>=2);
+    if(!valid)continue;
+    target.status=row.status;target.reason=row.label;
+    if(focusKey)continue;
+    target.recovering=row.improved;
+    target.urgent=!row.improved;
+    target.weight=row.improved ? .24 : row.repeat?1.35:1.2;
+    target.score*=target.weight;
   }
   return groups;
 }
@@ -53,11 +78,12 @@ export function matchTopics(plan,subject,focusKey,targets=reviewTargets(plan,sub
       if(!t)return;
       const target=targets.get(t.theme||t.key),primary=kind==='주 테마';
       const direct=primary||kind==='세부 개념';
-      const strength=weight*(1+Math.min(2,primary?target.score:t.score));
+      const strength=weight*(1+Math.min(2,primary?target.score:t.score))*(target.weight||1);
       if(!best||Number(direct)>Number(best.direct)||direct===best.direct&&best.strength<strength)
         best={label:primary||kind==='보조 테마'?t.group.unit.themeTitle:t.label,
           key:target.key,urgent:direct&&target.urgent,direct,kind,strength,
-          repeated:Boolean(primary?target.repeat:t.repeated),pending:primary?target.count:t.items.length};
+          repeated:!target.recovering&&Boolean(primary?target.repeat:t.repeated),pending:primary?target.count:t.items.length,
+          trend:direct&&target.reason||''};
     }
     for(const label of row.concepts){
       const name=comparable(label),byTheme=concepts.get(name);

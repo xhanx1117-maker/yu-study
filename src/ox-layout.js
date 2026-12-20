@@ -35,3 +35,16 @@ export function oxLayout(questions,answers,area){
   }
   return [q,a];
 }
+
+// The question sheet must keep all of its writing room. Only use tighter
+// answer gaps when that saves a whole page, preferring the roomiest tie.
+export function fitOxLayout(questions,answerHeights,area){
+  let best;
+  for(const [spacing,heights] of answerHeights.entries()){
+    if(spacing<answerHeights.length-1&&heights.some(h=>h>area))continue;
+    const pages=oxLayout(questions,heights,area);
+    if(!best||pages[1].length<best.pages[1].length)best={pages,spacing};
+    if(pages[1].length===1)break;
+  }
+  return best;
+}

@@ -2,12 +2,14 @@ import {state,change,hash,get,digestBytes} from './db.js';
 import {modal,esc,guard} from './ui.js';
 import {icon} from './interface.js';
 import {lifetime} from './practice-dialog.js';
-import {oxSources,collectOx,statementKey} from './ox-model.js';
+import {oxPageLinks} from './choice-index.js';
+import {oxSources,collectOx,statementKey,prioritizeOx} from './ox-model.js';
 import {oxSubject,markOx,storeOx} from './paper-study-model.js';
 import {sheetReadings} from './sheet-readings.js';
 import {makeOxPdf,oxFilename} from './ox-pdf.js';
 import {studyDay} from './study-events.js';
 import {paperLayer,displayPaper} from './paper-layer.js';
+import {printMarker} from './printed-ui.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
 
 const selectionLimit=100;
@@ -29,16 +31,18 @@ async function preview(p,key,opener){
     const file=new File([blob],oxFilename(p,key),{type:'application/pdf'});
     footer.innerHTML='<span role="status"></span><button type="button" data-ox-save>PDF 저장</button><button type="button" class="primary" data-ox-print>인쇄</button>';
     const button=footer.querySelector('[data-ox-print]'),save=footer.querySelector('[data-ox-save]');
-    const output=bindPdfPrint(file,button,footer.firstElementChild,()=>{},{signal});
+    const record=printMarker(footer,{parts:()=>[{key:'ox/'+digest}],signal,compact:true});
+    const output=bindPdfPrint(file,button,footer.firstElementChild,record,{signal});
     save.hidden=!output.shareable;
     button.onclick=guard(output.start);save.onclick=guard(output.savePdf);
     await displayPaper(layer,file);
   }catch(error){if(!signal.aborted)main.textContent=error.message}
 }
+const fingerprint=x=>digestBytes(new TextEncoder().encode(statementKey(x)));
 async function createPaper(items,signal,progress){
   const paper={id:crypto.randomUUID(),revision:crypto.randomUUID(),subject:items[0].subject,created:new Date().toISOString()};
   paper.refs=await Promise.all(items.map(async x=>({...x.ref,
-    fingerprint:await digestBytes(new TextEncoder().encode(statementKey(x)))})));
+    fingerprint:await fingerprint(x)})));
   signal.throwIfAborted();
   const problem=await makeOxPdf(items,paper,false,{signal,progress});
   const solution=await makeOxPdf(items,paper,true,{signal,progress});
@@ -113,21 +117,23 @@ export async function openOx(preferred){
       };
     }
   }
-  function choose(result,signal){
+  function choose(result,signal,readings=[]){
     const {items,excluded}=result;
     const options=choiceFilters.filter(([id])=>id==='all'||items.some(x=>x[id]));
     if(!options.some(([id])=>kind===id))kind='all';
     const visible=items.filter(x=>kind==='all'||x[kind]);
-    const selected=new Set(visible.slice(0,10));
+    const selected=new Set(visible.filter(x=>!x.rested||kind==='manual').slice(0,10));
     const skipped=[...excluded.values()].reduce((a,b)=>a+b,0);
     const info=skipped?'<details class="ox-excluded"><summary>제외한 선지 '+skipped+'개</summary>'+
       [...excluded].map(([why,n])=>'<p>'+esc(why)+' · '+n+'개</p>').join('')+'</details>':'';
-    body.innerHTML='<p class="ox-help">오답에 기록한 ‘내 선지’와 해설에 표시한 책갈피를 모았어요. 출제 당시 기준으로 O·X가 분명한 문장만 담아요.</p>'+
+    const rested=visible.filter(x=>x.rested).length;
+    const note=rested&&kind!=='manual'?' 서로 다른 날에 두 번 이상 연속으로 맞힌 '+rested+'개는 기본 선택에서 뺐어요.':'';
+    body.innerHTML='<p class="ox-help">반복 오답을 우선해요. 출제 당시 O·X가 분명한 선지만 담아요.'+note+'</p>'+
       (visible.length?'<div class="ox-pick"><div class="ox-tabs" role="group" aria-label="선지 구분">'+
         options.map(([id,name])=>'<button data-ox-filter="'+id+'" '+pressed(id===kind)+'>'+name+'</button>').join('')+
         '</div><button data-ox-all></button></div><div class="ox-items">'+
         visible.map((x,i)=>'<label><input type="checkbox" value="'+i+'" '+(selected.has(x)?'checked':'')+'><span><small>'+
-          esc([x.repeat?'OX 오답':'',x.manual?'책갈피':'',x.source,x.ref.number+'번 · 선지 '+x.ref.option].filter(Boolean).join('　'))+'</small>'+
+          esc([x.repeat?(x.misses>1?'OX 오답 '+x.misses+'일':'OX 오답'):x.rested?x.streak+'회 연속 정답':'',x.manual?'책갈피':'',x.source,x.ref.number+'번 · 선지 '+x.ref.option].filter(Boolean).join('　'))+'</small>'+
           (x.heading||x.context?'<span class="ox-context">'+esc([x.heading,x.context].filter(Boolean).join(' · '))+'</span>':'')+esc(x.statement)+'</span></label>').join('')+'</div>'+info+
         '<div class="ox-create"><span>A4 세로 · 2단<br><small>문제지와 정답·해설 별도</small></span><button class="primary" data-ox-create></button></div>':
         empty('아직 인쇄할 선지가 없어요. '+subject+' 문항 해설에서 선지 오른쪽의 책갈피를 눌러 보세요.')+info);
@@ -154,14 +160,16 @@ export async function openOx(preferred){
     };
     for(const b of body.querySelectorAll('[data-ox-filter]'))b.onclick=()=>{
       if(b.dataset.oxFilter===kind)return;
-      kind=b.dataset.oxFilter;choose(result,signal);
+      kind=b.dataset.oxFilter;choose(result,signal,readings);
       body.querySelector('[data-ox-filter="'+kind+'"]').focus({preventScroll:true});
     };
     create.onclick=async()=>{
       if(!selected.size||printing||signal.aborted)return;
       busy(true);notify('복습지를 준비하고 있어요…');
       try{
-        const paper=await createPaper(visible.filter(x=>selected.has(x)),signal,notify);
+        const picked=visible.filter(x=>selected.has(x));
+        await oxPageLinks(s,picked,readings,signal);
+        const paper=await createPaper(picked,signal,notify);
         (s.oxPapers??=[]).push(paper);
         if(!signal.aborted){shelf=true;await show(paper.id)}
       }catch(error){
@@ -183,7 +191,8 @@ export async function openOx(preferred){
     try{
       const refs=[...new Map(feed.map(({ref})=>[JSON.stringify([ref.doc,ref.number]),{doc:ref.doc,number:ref.number}])).values()];
       const readings=await sheetReadings(s,{refs},{signal});
-      if(!signal.aborted)choose(collectOx(feed,readings),signal);
+      const result=await prioritizeOx(collectOx(feed,readings),s.oxPapers,subject,fingerprint,signal);
+      if(!signal.aborted)choose(result,signal,readings);
     }catch(error){if(!signal.aborted)body.innerHTML=empty(error.message)}
   }
   lifetimeSignal.addEventListener('abort',()=>job?.abort(),{once:true});

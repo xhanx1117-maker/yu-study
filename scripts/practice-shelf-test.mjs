@@ -327,6 +327,18 @@ try{
     const {state}=await import('/proof-src/db.js');
     return (await state()).outputLog.filter(e=>e.method==='pdf-share').length===n+1;
   },beforeShare);
+  const receipt=el('[data-mark-printed]');
+  assert.equal(await receipt.getAttribute('aria-pressed'),'false');
+  await receipt.tap();
+  await el('[data-mark-printed][aria-pressed=true]').waitFor();
+  const marked=await page.evaluate(async()=>{
+    const {queueReceipts}=await import('/proof-src/printed-state.js');
+    return queueReceipts(await (await import('/proof-src/db.js')).state());
+  });
+  assert.equal(marked.length,1);
+  assert.ok(marked[0].sheet);
+  await receipt.tap();
+  await el('[data-mark-printed][aria-pressed=false]').waitFor();
   const calls=await page.evaluate(()=>window.shareChecks);
   assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);
   await checkFooters(1);

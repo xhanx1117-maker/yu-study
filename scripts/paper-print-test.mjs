@@ -56,6 +56,8 @@ try{
     }});
   });
   const card=page.locator('[data-print-paper="0"]'),action=page.locator('[data-print-pages]');
+  const receipts=()=>page.evaluate(async()=>(await import('/proof-src/printed-state.js')).printMarks());
+  const marker=page.locator('#modal [data-mark-printed]');
   const logs=()=>page.evaluate(async()=>(await (await import('/proof-src/db.js')).state()).outputLog||[]);
   const close=()=>page.locator('#modal form button').tap();
   const cancelShare=async (entry,original)=>{
@@ -72,6 +74,17 @@ try{
     await action.tap();
     await page.waitForFunction(async n=>(await (await import('/proof-src/db.js')).state()).outputLog?.length===n,count);
     assert.equal((await logs()).at(-1).method,'pdf-share');
+    assert.equal(await marker.getAttribute('aria-pressed'),'false');
+    const prior=await receipts();
+    assert.equal(prior.length,count-1,'sharing alone cannot confirm printing');
+    await marker.tap();
+    await page.locator('#modal [data-mark-printed][aria-pressed=true]').waitFor();
+    assert.equal((await receipts()).length,count);
+    assert.equal((await receipts())[0].attempt,(await logs()).at(-1).originalSession);
+    await marker.tap();
+    assert.deepEqual(await receipts(),prior);
+    await marker.tap();
+    assert.equal((await logs()).length,count,'marking must not duplicate the share');
     await page.evaluate(()=>window.ok=false);
     await close();
   };
@@ -81,6 +94,7 @@ try{
   await cancelShare(card,originals[0]);
   assert.equal((await logs()).length,0);
   await retryShare(1);
+  await page.locator('[data-pick="0"] [data-receipt]').filter({hasText:'지난 출력'}).waitFor();
   const [record]=await logs();
   assert.equal(record.originalSession,'trial');
   assert.equal(record.count,20);assert.equal(record.questions.at(-1),'printdoc#20');
@@ -88,7 +102,10 @@ try{
   await cancelShare(card,originals[2]);await close();
   await page.locator('[data-next-subject="행정학"]').tap();
   await page.locator('[data-open="0"]').tap();
-  await cancelShare(page.locator('#print-original'),originals[0]);await close();
+  await page.locator('#print-original .print-history').filter({hasText:'지난 출력'}).waitFor();
+  await cancelShare(page.locator('#print-original'),originals[0]);
+  assert.match(await page.locator('#modal .paper-receipt').innerText(),/지난 출력/);
+  await close();
   assert.equal((await logs()).length,1);
 
   // A cancelled share must not register a virtual paper or start a study session.
@@ -102,6 +119,7 @@ try{
   assert.equal(await bankDoc(),undefined);
   await cancelShare(card,originals[1]);
   assert.equal(await bankDoc(),undefined);
+  assert.equal((await receipts()).length,1);
   assert.equal((await logs()).length,1);
   await retryShare(2);
   const stored=await bankDoc(),records=await logs();

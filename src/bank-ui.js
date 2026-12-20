@@ -1,3 +1,4 @@
+import {readingParts} from './official-shared-prompts.js';
 import {readingHtml,explanationState,paintReadingOriginal} from './question-reading.js';
 import {bindOptionGuides} from './option-guide-ui.js';
 import {sourceHtml} from './question-markup.js';
@@ -13,8 +14,8 @@ import {subjects,themes} from './model.js';
 import {topicLevels} from './topic-model.js';
 import {searchKey} from './search.js';
 
-function questionView(q) {
-  const [passage,stem,extra,...choices] = q.parts;
+function questionView(q,p) {
+  const [passage,stem,extra,...choices] = readingParts(p,q.number,q.parts);
   return '<article class="bank-question"><h3>'+q.number+'번</h3><div class="question-text">'+
       [passage,stem,extra].filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t)+'</div>').join('')+
       '<ol>'+choices.map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol></div>'+
@@ -46,7 +47,7 @@ export async function showPaper(p,openReader,initialNumber) {
     const row=rows.find(q=>q.number===Number(select.value)),box=$('#bank-question',dialog);
     const notes=[...(lookup.notesFor(doc).get(row.number)?.values()||[])];
     $('#bank-explain',dialog).textContent=notes.length?'이 문항 해설':'해설 원고 등록';
-    box.innerHTML=questionView(publishedReading(row,notes))+readingHtml(row,notes,explanationState(lookup,doc,group));void paintReadingOriginal(box,notes);
+    box.innerHTML=questionView(publishedReading(row,notes),p)+readingHtml(row,notes,explanationState(lookup,doc,group));void paintReadingOriginal(box,notes);
     void bindOptionGuides(box,archive,{doc,number:row.number,notes,paperHash:p.pdfHash});
   };
   select.onchange=()=>{draw();$('#related-results',dialog).replaceChildren()};draw();

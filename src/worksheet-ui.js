@@ -1,3 +1,4 @@
+import {readingParts} from './official-shared-prompts.js';
 import {topicResolver} from './guide-catalog.js';
 import {themes} from './model.js';
 import {quickMarks} from './quick-marks.js';
@@ -14,6 +15,8 @@ import {canRemoveTraining,removeTraining} from './training-removal.js';
 import {materialIndex} from './materials.js';
 import {bookletLabel} from './exam-identity.js';
 import {resourcesFor} from './resource-store.js';
+import {priorPrint} from './printed-ui.js';
+import {printKey} from './printed-state.js';
 import {logOutput} from './output-log.js';
 import {studyDay} from './study-events.js';
 import {explanationBlocks,answerNumbers,compactMultiple} from './explanation-presentation.js';
@@ -118,7 +121,7 @@ export async function companionEntries(s,sheet,docs,type,marks){
       const resolved=readingAnswer(official,mappedByDoc.get(d.id)?.get(r.number),question?.solution?.answer,created);
       for(const n of notes?.values()||[]){
         if(n.originalRegions?.length)original=n;
-        lines.push(...explanationBlocks(n,{...official,...resolved}));
+        lines.push(...explanationBlocks(n,{...official,...resolved,parts:readingParts(d,r.number,official?.parts,p?.pdfHash)}));
       }
       const hasText=Boolean(lines.length);
       if(mark&&!hasText&&resolved?.answer)lines.push({kind:'answer',text:[resolved.status,resolved.answer].filter(Boolean).join(' · ')});
@@ -327,6 +330,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   });
   const exportButton=$('#sheet-pdf',panel);
   let exportSignal;
+  priorPrint(exportButton,printKey(sheet));
   exportButton.onclick=guard(async()=>{
     if(exportButton.disabled)return;
     const signal=exportSignal??=lifetime(panel);
@@ -341,14 +345,14 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
       download(file,sheet.title+'.pdf');
       await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title,sheetIds:[sheet.id]});
     }catch(error){if(!signal.aborted)throw error}
-    finally{exportButton.disabled=false;exportButton.textContent='문제지 PDF'}
+    finally{exportButton.disabled=false;exportButton.textContent='문제지 PDF';priorPrint(exportButton,printKey(sheet))}
   });
   for(const id of ['sheet-answer-table','sheet-reading']){
     const opener=$('#'+id,panel);
     opener.onclick=guard(async()=>{
       const {openMockReading}=await import('./mock-reading.js');
       if(active()&&!panel.hidden)openMockReading(s,sheet,{owner:panel,opener,answersOnly:id==='sheet-answer-table',
-        attempt:{id:attempt,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
+        attempt:{id:attempt,revision:previous?.revision,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
     });
   }
   if(previous&&(previous.wrong.length||previous.uncertain?.length)){
@@ -362,7 +366,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     const group=document.createElement('div');group.className='grade-review-actions';
     group.append(explain);
     const marked=[...previous.wrong,...(previous.uncertain||[])].map(n=>sheet.refs[n-1]).filter(Boolean);
-    addReviewList(group,s,marked.map(r=>guide(docs.get(r.doc),r.number)));
+    addReviewList(group,s,marked.map(r=>guide(docs.get(r.doc),r.number)),{attempt:previous,sheet});
     panel.querySelector('.sheet-save').before(group);
     if(dirty())group.querySelector('[data-review-guides]')?.setAttribute('disabled','');
   }

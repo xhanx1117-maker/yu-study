@@ -46,4 +46,5 @@ export async function logOutput(type,count,subjects,questions,info={}){
     (s.outputLog??=[]).push(e);
   });
   globalThis.dispatchEvent?.(new Event('yu-output-saved'));
+  return e;
 }

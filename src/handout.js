@@ -1,11 +1,11 @@
 import {loadLibrary,labelImage} from './export.js';
 import {loadPrintFont,printFont} from './print-font.js';
-import {A4,wrapLines} from './workbook-layout.js';
+import {A4,drillLines,wrapLines} from './workbook-layout.js';
 import {reviewLocation} from './b5-types.js';
 
 // Print sizes are in points. Keep circles for answer numbers and literal O/X for the choices.
 const styles={
-  heading:{size:12,bold:true}, stem:{size:10.5}, answer:{size:9,bold:true,space:3},
+  heading:{size:12,bold:true}, reference:{size:9.25,bold:true}, stem:{size:10.5}, answer:{size:9,bold:true,space:3},
   concept:{size:12.5,bold:true,space:3}, label:{size:10,bold:true,space:4},
   body:{size:10.5}, choice:{size:10,bold:true,space:2}, reason:{size:10,indent:12}, meta:{size:8.5}
 };
@@ -30,18 +30,7 @@ export async function handout(title,entries){
   // question fits a page. Longer or annotated sources use the general flow.
   let previousSubject;
   async function practiceNote({question:q,heading,subject}){
-    const compact=(text,size,indent)=>text.split(/\r?\n/).flatMap(p=>{
-      const capacity=width-indent,lines=[];let line='';
-      for(const token of p.trim().split(/\s+/)){
-        if(line&&measure(line+' '+token,size)>capacity){lines.push(line);line=''}
-        if(measure(token,size)>capacity){
-          const parts=wrapLines(token,capacity,measure,size);
-          line=parts.pop()||'';lines.push(...parts);
-        }else line+=(line?' ':'')+token;
-      }
-      if(line)lines.push(line);
-      return lines;
-    });
+    const compact=(text,size,indent)=>drillLines(text,width-indent,measure,size);
     const explanation=compact(reviewLocation(q.solution),10.5,0);
     const reasons=q.optionReasons.map(text=>compact(text,10,18));
     const height=22+explanation.length*15.5+4+reasons.reduce((h,r)=>h+r.length*14.5+1.5,0);
@@ -69,6 +58,18 @@ export async function handout(title,entries){
     y+=16;
     return true;
   }
+  function textLines(block,size,indent=0){
+    // Keep words and punctuation together in explanations. Preserve the
+    // original spacing of stems, labels and the printed page references.
+    const wrap=['body','choice','reason','concept'].includes(block.kind)&&!/[ \t]{2,}/.test(block.text)?drillLines:wrapLines;
+    return wrap(block.text,width-indent,measure,size);
+  }
+  function choiceSpace(block){
+    if(block?.kind!=='choice')return 0;
+    const {size,space}=styles.choice;
+    const count=textLines(block,size).length;
+    return space+Math.min(4,count)*(size+5.5)+16;
+  }
   async function writeBlock(block,keepAfter=0){
     const style=styles[block.kind]||styles.body;
     const {size,bold=false,indent=0,space=0}=style;
@@ -85,10 +86,12 @@ export async function handout(title,entries){
       await labelImage(pdf,page,'정답 · '+block.label,x+3,y+2,size,width-(x+3-margin),A4.height,true,labelCanvas);
       y+=22;return;
     }
-    const lines=wrapLines(block.text,width-indent,measure,size);
+    const lines=textLines(block,size,indent);
+    const lineHeight=size+(block.kind==='meta'?3.5:5.5);
+    // Short alternatives should not lose their explanation at a page break.
+    if(block.kind==='choice'&&lines.length<=4&&y+lines.length*lineHeight+16>bottom+.01){page=await header();y=64}
     for(const [i,line] of lines.entries()){
-      const nextHeight=i===lines.length-1?(keepAfter||(['label','choice'].includes(block.kind)?16:0)):0;
-      const lineHeight=size+(block.kind==='meta'?3.5:5.5);
+      const nextHeight=i===lines.length-1?(keepAfter||(['label','choice','reference'].includes(block.kind)?16:0)):0;
       if(y+lineHeight+nextHeight>bottom+.01){page=await header();y=64}
       await labelImage(pdf,page,line,margin+indent,y,size,width-indent,A4.height,bold,labelCanvas);
       y+=lineHeight;
@@ -140,7 +143,11 @@ export async function handout(title,entries){
       if(previousSubject){if(y>64){page=await header();y=64}previousSubject=undefined}
       if(y>A4.height-margin-68){page=await header();y=64}
       await drawHeadingAndOriginal(entry.heading,entry.original);
-      for(const line of entry.lines)if(line)await writeBlock(typeof line==='string'?{kind:'body',text:line}:line);
+      for(const [i,line] of entry.lines.entries()){
+        if(!line)continue;
+        const keep=line.kind==='label'?choiceSpace(entry.lines[i+1]):0;
+        await writeBlock(typeof line==='string'?{kind:'body',text:line}:line,keep);
+      }
       y+=9;
     }
   }finally{if(originalPdf)await originalPdf.destroy()}

@@ -36,8 +36,31 @@ export function bindReadingKeys(view,signal,move,enabled=()=>true){
   window.addEventListener('keydown',e=>{
     cancel();
     if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
-    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
     if(!active()||editing(e.target)||e.target?.closest?.('select'))return;
+    const review=view.matches('.review-split,.mock-reading');
+    if(review&&(e.code==='KeyG'||e.key?.toLowerCase()==='g')){
+      // When the selection has no proven page, never open the main topic
+      // as if it were that option's reference.
+      const selected=view.querySelector('.review-solution .reading-options li:has(.option-toggle[aria-expanded=true],.pair-toggle[aria-pressed=true])');
+      const page=selected?selected.querySelector('[data-option-guide]'):view.querySelector('.review-problem .guide-links>[data-guide]');
+      if(page&&page.getClientRects().length){e.preventDefault();if(!e.repeat)page.click()}
+      return;
+    }
+    if(review&&/^[1-5]$/.test(e.key)){
+      const n=e.key;
+      const pair=view.querySelector('.review-problem :is([data-analyze="'+n+'"],[data-pair="'+n+'"][aria-pressed],li[value="'+n+'"][aria-pressed])');
+      if(pair&&!pair.closest('[hidden],[inert]')){
+        e.preventDefault();
+        if(!e.repeat){
+          pair.click();
+          // Enter opens the first verified page. Tab reaches further ones.
+          const pages=view.querySelector('.review-solution [data-option="'+n+'"] .option-pages');
+          pages?.querySelector('button')?.focus({preventScroll:true});
+        }
+      }
+      return;
+    }
+    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
     e.preventDefault();
     move(e.key==='ArrowLeft'?-1:1);
   },options);

@@ -6,7 +6,7 @@ import {oxSources,oxOptions,collectOx,statementKey} from '../src/ox-model.js';
 import {paperStudyHashes,oxKey,changeBookmark,storeOx,validatePaperStudy,mergePaperStudy,markOx} from '../src/paper-study-model.js';
 import {exposureRates} from '../src/performance.js';
 import {recentOutputs} from '../src/output-log.js';
-import {oxLayout} from '../src/ox-layout.js';
+import {oxLayout,fitOxLayout} from '../src/ox-layout.js';
 
 const h='a'.repeat(64),pHash='b'.repeat(64),keyHash='c'.repeat(64),date='2026-10-12';
 const makeTheme=(subject,n)=>({id:(subject==='행정법'?'AL-':'PA-')+String(n).padStart(subject==='행정법'?2:3,'0'),subject,number:String(n),title:'테마 '+n});
@@ -208,4 +208,21 @@ test('paired printing never spends more sheets or drops an item to force alignme
     for(const side of pages)assert.deepEqual(side.flat(2).map(x=>x.i),q.map((_,i)=>i));
   }
   assert.throws(()=>oxLayout([10,101],[15,25],100),/2번/);
+});
+
+test('compact OX keys save a page without squeezing questions or shrinking ties',()=>{
+  const q=Array(12).fill(41),sizes=[45,42,41].map(n=>Array(12).fill(n));
+  const ordinary=fitOxLayout(q,sizes.slice(0,2),249);
+  assert.equal(ordinary.spacing,0);
+  assert.equal(ordinary.pages[1].length,2);
+  const compact=fitOxLayout(q,sizes,249);
+  assert.equal(compact.spacing,2);
+  assert.deepEqual(compact.pages.map(side=>side.length),[1,1]);
+  assert.deepEqual(compact.pages[0].flat(2).map(b=>b.height),q);
+  assert.deepEqual(compact.pages[1].flat(2).map(b=>b.i),q.map((_,i)=>i));
+  const longer=fitOxLayout(Array(12).fill(43),[sizes[0],sizes[2],Array(12).fill(39)],249);
+  assert.equal(longer.spacing,1);
+  assert.deepEqual(longer.pages.map(side=>side.length),[2,1]);
+  assert.ok(longer.pages[0].flat(2).every(b=>b.height>=43));
+  assert.throws(()=>fitOxLayout([20],[[260],[250]],249),/1번/);
 });

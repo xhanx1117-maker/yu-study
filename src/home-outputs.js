@@ -1,6 +1,7 @@
 import {state} from './db.js';
 import {esc,guard,notice} from './ui.js';
 import {icon} from './interface.js';
+import {printMarks,outputPrintLabel} from './printed-state.js';
 import {studyDay} from './study-events.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {homeSources} from './home-recent.js';
@@ -21,14 +22,16 @@ function titleFor(entry,target,s,docs){
 // must resolve independently. Re-read before navigation in case of another tab.
 export function mountOutputs(host,s,docs,entries,{open,refresh,active}){
   if(!host)return;
+  const printed=printMarks();
   const rows=entries.map(entry=>({entry,target:outputTarget(s,entry,docs)}));
   host.innerHTML=rows.map(({entry:e,target},i)=>{
     const title=titleFor(e,target,s,docs);
-    const request=e.method==='print-request',day=studyDay(e.at);
+    const request=e.method==='print-request',day=studyDay(e.at),confirmed=outputPrintLabel(e,printed);
+    const what=confirmed||(e.method==='pdf-share'?'PDF 공유':e.method==='pdf-export'?'PDF 저장':request?'인쇄 요청':'PDF 생성');
     const multi=target?.kind==='batch'||target?.kind==='sources';
-    const label=target?.kind==='batch'?target.ids.length+'권':target?.kind==='sources'?'원문 보기':!target?'연결 정보 없음':'';
-    const content=icon(request?'print':'file',17)+'<span><strong>'+esc(title)+'</strong><small>'+
-      (request?'인쇄 요청':'PDF 생성')+' · '+esc(day)+(label?' · '+label:'')+'</small></span>';
+    const label=target?.kind==='batch'?(confirmed?'':target.ids.length+'권'):target?.kind==='sources'?'원문 보기':!target?'연결 정보 없음':'';
+    const content=icon(confirmed||request?'print':'file',17)+'<span><strong>'+esc(title)+'</strong><small>'+
+      what+' · '+esc(day)+(label?' · '+label:'')+'</small></span>';
     if(!target)return '<li><div class="output-unlinked">'+content+'</div></li>';
     return '<li><button type="button" data-output-open="'+i+'"'+(multi?' aria-expanded="false"':'')+'>'+
       content+icon('chevron',15)+'</button></li>';

@@ -29,6 +29,8 @@ import {changeDocumentSubject,notebookIndex} from './notebook-model.js';
 import {mountQueue} from './home-queue.js';
 import {mountDaily} from './daily-ui.js';
 import {homeSources} from './home-recent.js';
+import {printedStorage,queueReceipts} from './printed-state.js';
+import {mountResume} from './home-review.js';
 import {mountOutputs} from './home-outputs.js';
 import {mountStopwatch} from './stopwatch.js';
 import {studyDay} from './study-events.js';
@@ -273,7 +275,8 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const papers='<div class="home-lower home-papers"><section id="home-queue" hidden></section>'+recentOutput+'</div>';
  const history=lastRead||latest?'<div class="home-lower">'+[lastRead,latest].filter(Boolean).map(group=>'<div>'+group+'</div>').join('')+'</div>':'';
  app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+
-   homeOverview(log,subjects)+homeActions()+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
+   homeOverview(log,subjects)+homeActions()+'<section class="home-resume" hidden></section>'+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
+ const unmountResume=mountResume($('.home-resume',app),s,docs);
  const unmountStopwatch=mountStopwatch($('.home-overview',app),router);
  const latestView=recent[0];
  const refreshHome=()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈');
@@ -291,8 +294,9 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    if(turn!==revision)return;
    const visible=homeSources(next,[],clearedThrough);
    renderOutputs(next,visible.docs,visible.outputs);
+   if(!$('#home-queue [data-queue-pick]',app))queue(next);
  });
- const editions=practiceEditions(s),upcoming=nextPractice(editions);
+ const editions=practiceEditions(s,queueReceipts(s)),upcoming=nextPractice(editions);
  if(upcoming.length){
    const practiceButton=document.createElement('button');
    practiceButton.id='home-practice';
@@ -300,7 +304,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    $('#home-daily').after(practiceButton);
    practiceButton.onclick=guard(async()=>{
      const {openBatch}=await import('./practice-batch-ui.js');
-     if(practiceButton.isConnected)openBatch(editions,refreshHome,{today:true});
+     if(practiceButton.isConnected)openBatch(practiceEditions(s,queueReceipts(s)),refreshHome,{today:true});
    });
  }
  const queue=mountQueue($('#home-queue'),s,docs,{open:openReader,refresh:refreshHome,changed:next=>daily.reload(next)});
@@ -328,8 +332,11 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    }
  });
  const stopClock=observeTarget($('#home-target'),s.targetExam,()=>editTarget(s.targetExam,async target=>{await change(v=>{v.targetExam=target});await show('홈')}),refreshDay);
+ const printChange=e=>{if(!e.key||e.key===printedStorage)updateOutputs()};
+ window.addEventListener('storage',printChange);
+ window.addEventListener('yu-print-mark',updateOutputs);
  window.addEventListener('yu-output-saved',updateOutputs);
- cleanup=()=>{unmountStopwatch();stopClock();daily.stop();window.removeEventListener('yu-output-saved',updateOutputs)};
+ cleanup=()=>{unmountResume();unmountStopwatch();stopClock();daily.stop();window.removeEventListener('storage',printChange);window.removeEventListener('yu-print-mark',updateOutputs);window.removeEventListener('yu-output-saved',updateOutputs)};
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
  $('#home-search').onsubmit=guard(async e=>{
    e.preventDefault();

@@ -28,9 +28,9 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
       printFirst?(plan.flags.length?'△ 헷갈린 정답 다시 풀기':'복습지 만들기'):recent?'이어서 보기':docs.length?'다음 시험지 고르기':'시험지 가져오기';
     const review=count&&!pending&&!resume?shortSet(due):[];
     const hint=pending?size+'문항 · '+pending.title:resume?(draft?'저장 전 · ':'')+paperDisplayTitle(paper):
-      printFirst?(plan.flags.length?plan.flags.length+'문항 중 골라 인쇄':'오답과 △ 정답에서 골라 인쇄'):
+      printFirst?(plan.flags.length?plan.flags.length+'문항 중 선택':'오답·△ 선택 인쇄'):
       recent?paperDisplayTitle(recent.doc):
-      docs.length?'내 기록에 맞춰 추천받기':'PDF 또는 ZIP 파일 선택';
+      docs.length?'학습 기록 기반 추천':'PDF 또는 ZIP';
     const extra=!printFirst&&(pending||resume||!count)&&plan.all.length;
     const symbol=pending||resume?'review':count||printFirst?'print':recent?'book':docs.length?'layers':'plus';
     const content=dailyIcon(symbol,review)+'<span class="daily-label"><strong>'+esc(title)+'</strong><small>'+

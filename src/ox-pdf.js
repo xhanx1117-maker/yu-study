@@ -2,7 +2,7 @@ import {loadPrintFont,printFont} from './print-font.js';
 import {loadLibrary} from './export.js';
 import {topicName,pageLabel} from './guide-catalog.js';
 import {studyDay} from './study-events.js';
-import {oxLayout} from './ox-layout.js';
+import {fitOxLayout} from './ox-layout.js';
 
 const pt=72/25.4,pixelsPerMm=12,W=210,H=297,margin=14,column=85,top=28,limit=277;
 const two=n=>String(n).padStart(2,'0');
@@ -24,7 +24,7 @@ function wrap(text,measure,width){
       let cut=Math.max(1,lo);
       if(cut<rest.length){
         const gap=rest.lastIndexOf(' ',cut);
-        if(gap>cut*.68)cut=gap;
+        if(gap>cut*.60)cut=gap;
         while(cut>1&&(/[.,?!。:;」』”’〉)％%]/u.test(rest[cut])||/[「『“‘〈(]/u.test(rest[cut-1])))cut--;
       }
       lines.push(rest.splice(0,cut).join('').trimEnd());
@@ -39,13 +39,15 @@ function blocksFor(item,key){
     if(text)blocks.push({text,size,line,gap,bold});
   };
   if(key){
-    const guide=item.topic;
-    append(guide?topicName(guide)+'  ·  '+pageLabel(guide):item.heading,9.1,4.6,1.5,true);
-    append(item.reason,9.7,5.25,2);
+    // A mixed question's main topic is not evidence for this statement.
+    if(item.pages?.length){
+      for(const guide of item.pages)append(topicName(guide)+'  ·  '+pageLabel(guide),9.15,4.7,1,true);
+    }else append(item.heading,9.15,4.7,1,true);
+    append(item.reason,9.75,5.35,1.65);
     const form=item.form?.trim()?.replace(/\s*책형$/u,'');
     const source=[item.source,form&&!item.source.includes(form+'책형')?form+'책형':'',
       '원문 '+item.ref.number+'번  ·  선지 '+item.ref.option].filter(Boolean).join('  ·  ');
-    append(source,7.7,4,0);
+    append(source,7.9,4.15,0);
   }else{
     append(item.heading,9.1,4.7,1.35,true);
     append(item.context,9.2,4.95,2.2);
@@ -53,16 +55,17 @@ function blocksFor(item,key){
   }
   return blocks;
 }
-function measureHeights(groups,key,font,measure){
-  return groups.map(blocks=>{
-    let height=6.5;
-    for(const b of blocks){
-      font(b.size,b.bold);
-      b.lines=wrap(b.text,measure,column-.45);
-      height+=b.lines.length*b.line+b.gap;
-    }
-    return height+(key?6:11);
-  });
+// Millimetres. Change only white space, leaving type sizes and line
+// leading unchanged. The rule sits in the blank space between entries.
+const writing={head:6.5,tail:11,trim:0,rule:3.4};
+const keySpaces=[
+  {head:6.5,tail:6,trim:0,rule:3.4},
+  {head:6.1,tail:5.35,trim:.45,rule:2.95},
+  {head:5.8,tail:4.8,trim:.7,rule:2.55}
+];
+const gapAfter=(block,space)=>Math.max(0,block.gap-space.trim);
+function heights(groups,space){
+  return groups.map(blocks=>blocks.reduce((h,b)=>h+b.lines.length*b.line+gapAfter(b,space),space.head+space.tail));
 }
 export async function makeOxPdf(items,paper,key,{signal,progress}={}){
   if(!items.length||items.length>100||items.some(x=>x.subject!==paper.subject))throw Error('같은 과목의 선지를 1~100개 선택해 주세요.');
@@ -89,8 +92,12 @@ export async function makeOxPdf(items,paper,key,{signal,progress}={}){
   }
   const line=(x,y,w,h=.12)=>{ctx.fillStyle='#000';ctx.fillRect(Math.round(x*pixelsPerMm),Math.round(y*pixelsPerMm),Math.max(1,Math.round(w*pixelsPerMm)),Math.max(1,Math.round(h*pixelsPerMm)))};
   try{
-    const q=measureHeights(questions,false,font,measure),a=measureHeights(answers,true,font,measure);
-    const pages=oxLayout(q,a,limit-top)[key?1:0];
+    for(const blocks of [...questions,...answers])for(const b of blocks){
+      font(b.size,b.bold);
+      b.lines=wrap(b.text,measure,column-.45);
+    }
+    const plan=fitOxLayout(heights(questions,writing),keySpaces.map(s=>heights(answers,s)),limit-top);
+    const pages=plan.pages[key?1:0],space=key?keySpaces[plan.spacing]:writing;
     for(const [index,cols] of pages.entries()){
       signal?.throwIfAborted();
       progress?.(subtitle+'  '+(index+1)+' / '+pages.length+'쪽');
@@ -106,19 +113,20 @@ export async function makeOxPdf(items,paper,key,{signal,progress}={}){
         let y=top;
         for(const {i,height} of entries){
           const start=y,blocks=groups[i];
+          if(start>top)line(x,start-space.rule,column,.08);
           write(two(i+1),x,y+1.5,10.2,true);
           if(key){
             write(items[i].verdict,x+8,y+1.5,10.2,true);
             const date=items[i].checkedAt;
             if(date)write('검토 '+date.replaceAll('-','.'),x+column,y+1.5,7.7,false,true);
           }else{
-            write('O',x+column-12.5,y+1.5,9.5);
-            write('X',x+column-4.5,y+1.5,9.5);
+            write('O',x+column-15.5,y+1.5,9.8);
+            write('X',x+column-4.5,y+1.5,9.8);
           }
-          y+=6.5;
+          y+=space.head;
           for(const b of blocks){
             for(const text of b.lines){write(text,x,y+b.line/2,b.size,b.bold);y+=b.line}
-            y+=b.gap;
+            y+=gapAfter(b,space);
           }
           end=Math.max(y,end);
           y=start+height+pad;

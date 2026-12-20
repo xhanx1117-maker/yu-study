@@ -11,7 +11,8 @@ export function clearNotice(){
 }
 export function notice(msg,kind='status'){
   const el=$('#notice');clearTimeout(notice.timer);clearTimeout(notice.hide);
-  const host=$('#modal[open]')||document.body;if(el.parentElement!==host)host.append(el);
+  const host=Array.from(document.querySelectorAll('.paper-layer[open]')).at(-1)||$('#modal[open]')||document.body;
+  if(el.parentElement!==host)host.append(el);
   el.hidden=false;el.setAttribute('role',kind==='error'?'alert':'status');el.dataset.tone=kind;el.removeAttribute('data-leaving');el.textContent=msg;
   notice.timer=setTimeout(()=>{el.dataset.leaving='';notice.hide=setTimeout(()=>{el.hidden=true},180)},5000);
 }

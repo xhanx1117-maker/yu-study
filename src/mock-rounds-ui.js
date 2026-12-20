@@ -1,6 +1,8 @@
 import {practiceShelf,revisionNotice} from './practice-shelf.js';
 import {practiceQuestion,practiceEditions,practicePrompt} from './practice-paper.js';
 import {sessionNumbering,sheetPosition} from './session-format.js';
+import {priorPrint} from './printed-ui.js';
+import {printKey,editionHint,queueReceipts} from './printed-state.js';
 import {printOriginal} from './original-print.js';
 import {storedPrintCopy} from './round-header.js';
 import {lifetime} from './practice-dialog.js';
@@ -15,7 +17,7 @@ import {roundFolders,storedRounds} from './mock-rounds.js';
 import {icon} from './interface.js';
 import {subjects,themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
-import {officialSharedPrompt,hasPrompt} from './official-shared-prompts.js';
+import {officialSharedPrompt,hasPrompt,readingParts} from './official-shared-prompts.js';
 import {answerHeading,explanationView} from './explanation-presentation.js';
 import {localAnswers,questionAnswer} from './reading-answers.js';
 import {studyDay} from './study-events.js';
@@ -134,8 +136,11 @@ async function sheetPreview(round,archive){
   }
   panel.querySelector('[data-prev]').onclick=guard(async()=>{page--;await draw()});
   panel.querySelector('[data-next]').onclick=guard(async()=>{page++;await draw()});
+  const sources=new Set(round.sheet.refs.map(r=>r.doc));
+  const edition=editionHint(archive.documents,archive.documents.filter(d=>sources.has(d.id)));
+  priorPrint(panel.querySelector('[data-print]'),printKey(round.sheet),edition,signal);
   panel.querySelector('[data-print]').onclick=guard(async()=>{
-    return printOriginal({title:round.title,count:round.count},blob,null,{id:round.sheet.id,subjects:round.subjects,refs:round.sheet.refs});
+    return printOriginal({title:round.title,count:round.count},blob,null,{...round.sheet,subjects:round.subjects},undefined,{edition});
   });
   await draw();
 }
@@ -151,7 +156,7 @@ export function roundShelf(box,openReader,openPractice){
     archive=s;resources=index;materials=materialIndex(s.documents);
     themeMap=new Map(themes({schemaVersion:1,books:s.books,guide:true}).map(t=>[t.id,t]));
     const rounds=storedRounds(s,index);
-    folders=roundFolders(subjects,rounds,openPractice?practiceEditions(s):[]);
+    folders=roundFolders(subjects,rounds,openPractice?practiceEditions(s,queueReceipts(s)):[]);
     const selected=rounds.find(r=>r.id===activeId);
     if(selected)detail(selected);else list();
   }
@@ -249,7 +254,7 @@ export function roundShelf(box,openReader,openPractice){
           if(header&&+header[1]===n+1&&hasPrompt(prompt.slice(header.index),next))prompt=prompt.slice(0,header.index).trimEnd();
         }
       }
-      const choices=generated?.practice?(generated.inline?[]:generated.choices):q?.parts.slice(3).filter(Boolean)||[];
+      const choices=generated?.practice?(generated.inline?[]:generated.choices):readingParts(d,n,q?.parts,row.paper?.pdfHash)?.slice(3).filter(Boolean)||[];
       const explanations=notes.map(note=>{
         const v=explanationView(note);
         return '<h4>'+esc(v.title)+'</h4>'+(v.body?'<p>'+esc(v.body)+'</p>':'')+v.options.map(o=>'<p>'+o.number+'번 '+esc(o.ox)+' · '+esc(o.reason)+'</p>').join('');

@@ -26,6 +26,7 @@ export function show(body,{index,s,hooks,subject,from,to,focus,signal,resources}
     if(!subjects.includes(selected))selected=subjects[0];
     const offered=topics.filter(t=>t.subject===selected),single=focus?.subject===selected?focus.theme:'';
     const hasPack=offered.some(t=>t.supply),weak=offered.some(t=>t.priority>0);
+    const pending=offered.filter(t=>t.priority>0&&!t.improved),picks=new Set((pending.length?pending:offered.filter(t=>t.priority>0)).slice(0,6));
     const complete=hasPack?completeDrills(available(candidateBank(s,resources,index,selected,{rows:[]},new Set()))):[];
     body.innerHTML='<div class="loop-controls"><label>과목<select data-train-subject>'+subjects.map(sub=>
       '<option '+(sub===selected?'selected':'')+'>'+esc(sub)+'</option>').join('')+'</select></label>'+
@@ -36,10 +37,10 @@ export function show(body,{index,s,hooks,subject,from,to,focus,signal,resources}
       (complete.length?'<div class="training-whole">'+complete.map((file,i)=>
         '<button data-whole-pack="'+i+'">'+esc(file.title)+' · '+file.hits.length+'문항 순서대로</button>').join('')+
         '<p class="loop-note" data-whole-state role="status">파일 순서대로 한 묶음을 바로 열어요. 아래 유형 선택과 문항 수는 적용하지 않아요.</p></div>':'')+
-      '<p class="loop-note">다시 틀린 유형을 우선하고, 최근 새 문항을 연속으로 맞힌 유형은 적게 배정해요.</p>'+
+      '<p class="loop-note">반복 오답과 최근에 자주 틀린 유형을 먼저 골랐어요.</p>'+
       '<div class="training-topics">'+offered.map((t,i)=>'<label><input type="checkbox" data-weak="'+i+'" '+
-        ((single?t.theme===single:weak?i<6&&t.priority>0:!!t.supply)?'checked':'')+'><span>'+esc(t.title)+'</span><small>'+
-        (t.label?'<strong>'+esc(t.label)+'</strong> · ':'')+'오답 '+t.wrong+' · △ '+t.flags+(t.supply?' · 파일 '+t.supply:'')+'</small></label>').join('')+'</div>'+
+        ((single?t.theme===single:weak?picks.has(t):!!t.supply)?'checked':'')+'><span>'+esc(t.title)+'</span><small>'+
+        (t.label?'<strong>'+esc(t.label)+'</strong>':'오답 '+t.wrong)+(t.flags?' · △ '+t.flags:'')+(t.supply?' · 파일 '+t.supply:'')+'</small></label>').join('')+'</div>'+
       (hasPack?'<label class="training-opt"><input type="checkbox" data-drill-only> 훈련 파일에 담긴 유형만 모두 선택</label>':'')+
       (guideSubject(selected)?'<label class="training-opt"><input type="checkbox" data-practice-ok> 보관 중인 창작 동형도 포함</label>'+
         '<p class="loop-note">훈련 파일의 미풀이 문항을 먼저 찾아요. 동형을 포함하면 다음에 풀 동형의 일부 문항을 먼저 보게 돼요. 기존 오답과 지문이 겹치는 후보는 제외해요.</p>':

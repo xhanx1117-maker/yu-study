@@ -23,10 +23,11 @@ test('one imported pair remains two immutable sources, including equal display n
   assert.deepEqual(practiceSection(k).items.map(x=>x.passageLength).filter(Boolean),[2]);
   for(const doc of s.documents)assert.deepEqual(practiceSection(doc).items.map(x=>x.number),Array.from({length:25},(_,i)=>i+1));
   const refs=s.documents.flatMap(d=>practiceSection(d).items.map(q=>({doc:d.id,number:q.number})));
-  const sheet={refs,numbering:selectedFormat(['영어','국어']).numbering,created:'2026-11-12',attempts:[]};
+  const sheet={id:'pair',refs,numbering:selectedFormat(['영어','국어']).numbering,created:'2026-11-12',attempts:[]};
   assert.deepEqual([1,26].map(n=>sheetPosition(sheet,n).label),['국어 1번','영어 1번']);
   s.worksheets=[sheet];
   assert.match(practiceStatus(practiceEditions(s)[0]),/국어 · 채점 전.*영어 · 채점 전/);
+  assert.match(practiceStatus(practiceEditions(s,[{sheet:sheet.id}])[0]),/국어 · 출력함.*영어 · 출력함/);
   sheet.attempts=[{updated:'2026-11-15',confirmed:true,wrong:[26]}];
   assert.match(practiceStatus(practiceEditions(s)[0]),/국어 · 100점.*영어 · 96점/);
   s.sessions=[{doc:e.id,grading:{total:25,updated:'2026-11-14',confirmed:true,wrong:[]}}];

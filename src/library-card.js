@@ -1,6 +1,6 @@
 import {esc,modal,guard,notice} from './ui.js';
 import {materialKind,answerLabel} from './materials.js';
-import {bookletLabel} from './exam-identity.js';
+import {booklet,bookletLabel} from './exam-identity.js';
 import {paperDisplayTitle,libraryExamCategory,libraryPsatLabel} from './library-labels.js';
 import {brandedAgencyMark} from './agency-marks.js';
 import {publicSolution} from './public-solutions.js';
@@ -98,7 +98,7 @@ export function paperCardStatus(d,group,resources,counts,{detail=false}={}){
   if(lines.length===2&&lines[0]==='정답 미등록'&&lines[1]==='해설 미등록')lines.splice(0,2,'정답·해설 미등록');
   return '<small class="library-resources" data-card-status'+(bankPending?' data-bank-key':'')+(lines.length?'':' hidden')+'>'+lines.map(t=>'<span>'+esc(t)+'</span>').join(' · ')+'</small>';
 }
-export function paperCard(d,group,inTrash,resources,counts,title,{grade='',category='',completed=0}={}){
+export function paperCard(d,group,inTrash,resources,counts,title,{grade='',category='',completed=0,progress=''}={}){
   const id=esc(d.id),kind=materialKind(d),paper=resources?.paperFor(d);
   const original=kind==='문제지',form=bookletLabel(d.form||paper?.form);
   const total=paper?.count||d.count;
@@ -128,9 +128,13 @@ export function paperCard(d,group,inTrash,resources,counts,title,{grade='',categ
   const favorite=d.favorite?'<span class="library-favorite" aria-label="즐겨찾기" title="즐겨찾기">♡</span>':'';
   const stars=completed?'<span class="library-rounds" aria-label="전체 채점 '+completed+'회" title="전체 채점 '+completed+'회">'+('★'.repeat(Math.min(completed,3)))+'</span>':'';
   const cleanTitle=title.replace(/\.pdf$/iu,'').replace(/_+/gu,' ').trim();
+  const headline=esc(cleanTitle).replace(/^((?:19|20)\d{2})(?=년|\s)/u,'<span class="card-year">$1</span>');
+  const showForm=original&&!inTrash&&booklet(form)&&!cleanTitle.includes(form);
+  const meta=(showForm?'<span class="card-form">'+esc(form)+'</span>':'')+
+    (progress&&original&&!inTrash?'<span class="card-progress">'+esc(progress)+'</span>':'');
   return '<article class="item material-card" data-card="'+id+'" data-category="'+esc(category)+'">'+
     (tags.length?'<div class="library-badges">'+tags.join('')+'</div>':'')+
-    '<div class="toolbar">'+emblem+'<button class="material-title" data-doc="'+id+'"><span><strong>'+esc(cleanTitle)+'</strong>'+favorite+stars+'</span>'+
+    '<div class="toolbar">'+emblem+'<button class="material-title" data-doc="'+id+'"><span><strong>'+headline+'</strong>'+meta+favorite+stars+'</span>'+
     ((inTrash||!original)&&details.length?'<small>'+esc([...new Set(details)].join(' · '))+'</small>':'')+'</button></div>'+status+
     (actions?'<div class="row material-actions">'+actions+'</div>':'')+'</article>';
 }

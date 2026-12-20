@@ -62,6 +62,7 @@ try{
   assert.match(await page.locator('.notebook-counts').textContent(),/기간 내 오답 4회.*고유 2문항.*누적 4회/);
   await select('f-period','오늘');await listCount(1);
   assert.match(await page.locator('[data-q="law#1"]').innerText(),/기간 내 2회 · 누적 3회/);
+  if(process.env.YU_PAPER_CAPTURE)await page.screenshot({path:process.env.YU_PAPER_CAPTURE+'/'+engine.name()+'-notebook.png'});
   await select('f-period','직접 기간 지정');await page.locator('#f-start').fill('2026-12-01');await page.locator('#f-end').fill('2026-12-02');await listCount(2);
   await select('f-period','최근 30일');await click('print');await count(2);
   assert.equal(await page.locator('#print-period').inputValue(),'최근 30일');

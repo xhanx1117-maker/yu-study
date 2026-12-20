@@ -41,10 +41,12 @@ function questionCard({question:q,doc,linked,count,matchedEvents}){
   const preview=(q.text||doc.detected?.[q.number]?.text||'').trim().slice(0,120);
   const source=[doc.subject,doc.year,doc.exam].filter(value=>value&&!title.includes(value));
   const detail=[...source,matchedEvents&&'기간 내 '+matchedEvents.length+'회',(count>1||matchedEvents)&&'누적 '+count+'회',q.status].filter(Boolean).join(' · ');
+  const repeated=count>1&&q.status!=='숙지 완료';
+  const summary=repeated?esc(detail).replace('누적 '+count+'회','<b class="repeat-count">누적 '+count+'회</b>'):esc(detail);
   const pick=editing?'<label class="pick-row"><input type="checkbox" data-pick="'+id+'" aria-label="'+esc(title+' '+q.number+'번 선택')+'"></label>':'';
   return '<article class="notebook-card" data-q="'+id+'">'+pick+
     '<button class="open-question" data-detail="'+id+'"><strong>'+esc(title)+' <b>'+q.number+'번</b></strong>'+
-    '<small>'+esc(detail)+'</small>'+
+    '<small>'+summary+'</small>'+
     (linked.length?'<span class="theme-line"'+bookThemeAttr(linked[0].subject)+'>'+esc(linked.map(paperTopic).join(' · '))+'</span>':'')+
     (preview?'<span class="question-text">'+esc(preview)+'</span>':'')+icon('chevron',16)+'</button></article>';
 }

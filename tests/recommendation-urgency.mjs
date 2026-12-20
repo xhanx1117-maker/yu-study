@@ -55,3 +55,24 @@ test('closed priorities are not promoted, focused and hidden exclusions remain s
   assert.deepEqual(specific.map(r=>r.d.id),['wide']);
   assert.equal(specific[0].priorityTotal,0);
 });
+
+test('the same fresh evidence changes automatic priority but keeps explicit training choices available',()=>{
+  const s=sample();
+  const before=rank(s).find(r=>r.d.id==='repeat');
+  assert.equal(before.priorityHits[0].status,'최근 취약');
+  const sheet={id:'short',refs:[1,2,3].map(number=>({doc:'older',number})),attempts:[
+    {id:'attempt',confirmed:true,wrong:[],uncertain:[],date:'2026-12-12',updated:'2026-12-12'}]};
+  // Supply three fresh, unambiguous primary matches for t0.
+  for(const r of sheet.refs)s.questions.find(q=>q.id===r.doc+'#'+r.number).theme='t0';
+  s.worksheets=[sheet];
+  const plan=recommendationData(s,index)(subject,now);
+  assert.equal(plan.trends.get('t0')?.status,'회복 중');
+  const after=rank(s,{plan}).find(r=>r.d.id==='repeat');
+  assert.equal(after.priorityHits.length,0);
+  assert.match(after.links[0].trend,/회복 중/);
+  assert.ok(after.score<before.score);
+  const focusKey=plan.ranked.find(t=>t.theme==='t0').key;
+  const manual=rank(s,{plan,focusKey}).find(r=>r.d.id==='repeat');
+  assert.ok(manual.matches);
+  assert.ok(manual.score>after.score);
+});

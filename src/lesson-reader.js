@@ -118,14 +118,15 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
   content.choices=choices(q,card);
   content.detail+=extra;
   const keys=Object.keys(label).filter(k=>content[k]);
-  const pages=keys.map(k=>'<div class="lesson-section" data-part="'+k+'"'+(k==='core'?'':' hidden')+'>'+content[k]+'</div>').join('');
+  const initial=keys.includes(prefs.tab)?prefs.tab:'core';
+  const pages=keys.map(k=>'<div class="lesson-section" data-part="'+k+'"'+(k===initial?'':' hidden')+'>'+content[k]+'</div>').join('');
   solution.innerHTML='<div class="lesson-tabs" role="group" aria-label="해설 구성">'+keys.map(k=>
-    '<button data-lesson="'+k+'" aria-pressed="'+(k==='core')+'">'+label[k]+'</button>').join('')+'</div>'+
+    '<button data-lesson="'+k+'" aria-pressed="'+(k===initial)+'">'+label[k]+'</button>').join('')+'</div>'+
     '<div class="lesson-content" data-lesson-format="'+(card?'guided':'original')+'">'+warning+pages+'</div>';
   const stack=problem.parentNode;
   const paired=()=>getComputedStyle(stack).overflowY==='hidden';
   const tabs=solution.querySelector('.lesson-tabs'),area=solution.querySelector('.lesson-content');
-  let current='core',selected,activeProof,steps,passageNav,priorTop;
+  let current=initial,selected,activeProof,steps,passageNav,priorTop;
   if(card)stepEvidence(q,card.steps).then(guide=>{
     if(!guide||!solution.contains(area))return;
     steps=guide.spans;
@@ -142,14 +143,18 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
   function indicate(){
     for(const el of original.querySelectorAll('[data-analyze]'))
       el.setAttribute('aria-pressed',String(current==='choices'&&el.dataset.analyze===selected));
-    for(const el of area.querySelectorAll('[data-option]'))
-      el.classList.toggle('is-selected',current==='choices'&&el.dataset.option===selected);
+    for(const el of area.querySelectorAll('.lesson-option')){
+      const active=current==='choices'&&el.dataset.option===selected;
+      el.classList.toggle('is-selected',active);
+      el.querySelector('[data-compare]').setAttribute('aria-pressed',String(active));
+    }
   }
   function activate(next,option){
     if(!keys.includes(next))return;
     if(activeProof)reveal();
     const direction=Math.sign(keys.indexOf(next)-keys.indexOf(current));
     current=next;selected=option;
+    prefs.onTab?.(next);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.lesson===next));
     for(const p of area.querySelectorAll('[data-part]'))p.hidden=p.dataset.part!==next;
     indicate();
@@ -186,6 +191,7 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
       }
       label.innerHTML=html+esc(text.slice(offset));
     }
+    original.dispatchEvent(new Event('lesson-prompt'));
     indicate();
     const marks=original.querySelectorAll('mark');
     if(!marks.length){
@@ -229,6 +235,14 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
       behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   }
   if(q.inline||card?.stem)body.innerHTML=promptHtml(q,[],card?.stem);
+  for(const el of area.querySelectorAll('.lesson-option')){
+    const head=el.querySelector(':scope>div');
+    head.dataset.compare=el.dataset.option;
+    head.setAttribute('role','button');head.tabIndex=0;
+    head.onkeydown=e=>{
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();head.click()}
+    };
+  }
   english();indicate();
   tabs.onclick=e=>{
     const b=e.target.closest('[data-lesson]');
@@ -236,11 +250,21 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
   };
   original.onclick=e=>{
     const b=e.target.closest('[data-analyze]');
-    if(b)activate('choices',b.dataset.analyze);
+    if(!b)return;
+    if(current==='choices'&&b.dataset.analyze===selected){selected=undefined;indicate()}
+    else activate('choices',b.dataset.analyze);
   };
   area.onclick=e=>{
     const b=e.target.closest('button');
-    if(!b)return;
+    if(!b){
+      const option=e.target.closest('.lesson-option')?.dataset.option;
+      if(!option)return;
+      if(activeProof)reveal();
+      selected=selected===option?undefined:option;
+      indicate();
+      if(selected&&paired())original.querySelector('[data-analyze="'+option+'"]')?.scrollIntoView({block:'nearest'});
+      return;
+    }
     if(b.hasAttribute('data-english')){prefs.english=!prefs.english;english()}
     if(b.dataset.lessonGo)activate(b.dataset.lessonGo);
     if(steps&&b.dataset.step){

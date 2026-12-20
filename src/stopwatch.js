@@ -157,7 +157,7 @@ export function mountStopwatch(overview,router){
     if(watch.state!=='running')paint();
     sync();
   }
-  let leaveWatch;
+  let leaveWatch,zoom;
   function setFocusMode(on){
     if(on===focus.open)return;
     if(on){
@@ -177,6 +177,14 @@ export function mountStopwatch(overview,router){
     }
     face.focus({preventScroll:true});
     sync();
+    // Native close, routing and focus are immediate, even during a rapid edge swipe.
+    zoom?.cancel();
+    if(face.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      zoom=face.animate([
+        {transform:on?'translateY(5px) scale(.965)':'translateY(-2px) scale(1.025)',opacity:.72},
+        {transform:'none',opacity:1}
+      ],{duration:on?225:170,easing:'cubic-bezier(.22,.78,.24,1)'});
+    }
   }
   focus.addEventListener('cancel',e=>{e.preventDefault();setFocusMode(false)},options);
   expand.addEventListener('click',()=>setFocusMode(true),options);
@@ -222,7 +230,7 @@ export function mountStopwatch(overview,router){
   observer.observe(card);
   render();
   return ()=>{
-    events.abort();
+    events.abort();zoom?.cancel();
     observer.disconnect();
     if(focus.open){focus.close();leaveWatch?.()}
     sync();

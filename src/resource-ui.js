@@ -151,7 +151,7 @@ export async function showResource(d,mode,open,initial=0){
     const {number,q,items,local,crop}=questionRows[Number(original.closest('[data-reading-number]').dataset.readingNumber)-1];
     const slot=original.querySelector('[data-source-slot]');
     if(q){
-      slot.innerHTML=originalQuestionHtml(q.parts,items,q.visual&&(d.hash||p?.pdfHash)?number:null);
+      slot.innerHTML=originalQuestionHtml(q.parts,items,q.visual&&(d.hash||p?.pdfHash)?number:null,{doc:d,number,paperHash:p?.pdfHash});
     }else if(crop?.regions?.length){
       slot.className='crops';
       const {renderRegions}=await import('./notebook-detail.js');

@@ -12,6 +12,8 @@ import {paperCard,cardDetails,paperCardStatus,linkedCardGroup} from './library-c
 import {paperDisplayTitle,examSuggestions,libraryExamCategory,libraryPsatLabel,isCourtExam} from './library-labels.js';
 import {updateCards} from './library-cards.js';
 import {courtPaperIds} from './material-trash.js';
+import {printMarks,printQueue} from './printed-state.js';
+import {gradingQueue} from './grading-queue.js';
 import {completedPaperRounds} from './paper-grading.js';
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
 import {setBookletPreference} from './booklet-preferences.js';
@@ -101,6 +103,17 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     const sorted=[...values].sort(titleOrder.compare);return reverse?sorted.reverse():sorted;
   };
   const rounds=completedPaperRounds(s.sessions);
+  const progress=new Map();
+  for(const row of printQueue(gradingQueue(s,s.documents),printMarks())){
+    if(row.hidden||row.kind!=='original'||progress.has(row.doc))continue;
+    if(row.partial||row.printed)progress.set(row.doc,row.partial?'채점 중':'출력함');
+  }
+  const activeSessions=new Set(s.documents.map(d=>d.session).filter(Boolean));
+  for(const record of s.sessions){
+    const marks=record.grading;
+    if(activeSessions.has(record.id)&&record.kind!=='worksheet'&&marks&&!marks.confirmed&&(marks.wrong?.length||Object.keys(marks.details||{}).length))
+      progress.set(record.doc,'채점 중');
+  }
   let automatic=[],booklets=bookletGroups(rows,s,resources,counts);
   const coreCategories=['국가직','서울시','지방직'];
   const categories=[...coreCategories,...choices(rows.map(row=>row.category).filter(c=>c!=='법원'&&!coreCategories.includes(c)))];
@@ -262,7 +275,7 @@ export function mountLibrary(app,s,{open,edit,bring,refresh,inventory,resources,
     const owners=new Set([d.id,resources.paperFor(d)?.id,...resources.originalsFor(d).map(doc=>doc.id)]);
     let completed=0;
     for(const id of owners)completed+=rounds.get(id)||0;
-    const card=paperCard(d,groupFor(d.id),f.trash,resources,counts,label,{grade,category,completed});
+    const card=paperCard(d,groupFor(d.id),f.trash,resources,counts,label,{grade,category,completed,progress:progress.get(d.id)});
     if(selectable)return '<div class="library-pick"><input type="checkbox" aria-label="'+esc(d.title)+' 선택" data-select="'+esc(d.id)+'" '+(selected.has(d.id)?'checked':'')+'>'+card+'</div>';
     if(!displayHits)return card;
     const owner=(d.resourceOwner||d).id;

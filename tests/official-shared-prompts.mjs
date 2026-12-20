@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hasPrompt,officialSharedPrompt,officialPromptAreas,sharedPromptsFromLines} from '../src/official-shared-prompts.js';
+import {readingParts,hasPrompt,officialSharedPrompt,officialPromptAreas,sharedPromptsFromLines} from '../src/official-shared-prompts.js';
 
 const hash='bff50267bc396ce1d1932832ed9e729c5690d2e52c9e9942f7c9e1e582a749ca';
 const correct='다음 사례에 대한 설명으로 옳은 것을 고르시오. (다툼이 있는 경우 판례에 의함)';
@@ -55,4 +55,22 @@ test('explicit other ranges work without an edition digest, no inferred or confl
   const conflicting=sharedPromptsFromLines([[head,body],[run('[3~4] 다음 설명으로 옳지 않은 것은?'),body]],{areas});
   assert.equal(conflicting.size,0);
   assert.equal(areas.size,0);
+});
+
+test('display-only shared stems stay on the right questions, never the preceding choice',()=>{
+  for(const [first,lead] of [[11,incorrect],[19,correct]]){
+    const parts=Object.freeze(['','사례','','가','나','다','라']);
+    const suffix=' ※ [문 '+first+'. ～ 문 '+(first+1)+'.] '+lead;
+    const prev=Object.freeze([...parts.slice(0,-1),'라'+suffix]);
+    assert.deepEqual(readingParts({hash},first-1,prev),parts);
+    assert.equal(readingParts({hash},first-1,[...prev.slice(0,-1),'라'+suffix+' 새 조건']).at(-1),'라'+suffix+' 새 조건');
+    for(const n of [first,first+1]){
+      const copy=readingParts({},n,parts,hash);
+      assert.deepEqual(copy,[lead,...parts.slice(1)]);
+      assert.equal(readingParts({hash},n,copy),copy);
+      assert.equal(readingParts({hash:'other'},n,parts,hash),parts);
+      assert.equal(readingParts({hash},n,['',lead.split(' (')[0],'사례'])[0],'');
+    }
+    assert.equal(parts[0],'');
+  }
 });

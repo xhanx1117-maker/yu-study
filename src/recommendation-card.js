@@ -11,6 +11,8 @@ function reason(item,challenge,plan){
     return item.challengeReason+' · '+(item.challengeTier===3?'직접 평가를 우선했어요.':'문항 구조로 추정했어요.');
   }
   if(item.selective&&item.quick.length)return '이미 푼 문항이 많아요. 추천한 '+numbered(item.quick.length)+'만 골라 풀어도 좋아요.';
+  const first=item.priorityHits.find(t=>t.reason);
+  if(first)return first.label+' · '+first.reason;
   if(item.priorityHits.length)return '집중 보완 주제 '+item.priorityHits.length+'개를 새 문제로 다시 확인해 보세요.';
   if(item.directCount)return '복습이 필요한 '+item.directCount+'개 주제를 다른 문제에 적용해 보세요.';
   if(item.checks.length){
@@ -54,14 +56,15 @@ function basis(item,challenge){
   };
   if(challenge)for(const q of item.challenges)add(q.number,q.label||q.reason,q.kind+(q.label?' · '+q.reason:''));
   else{
-    for(const q of item.links)add(q.number,q.label,(q.urgent?'집중 보완 · ':'')+q.kind+(q.pending?' · 복습 대상 '+numbered(q.pending):''),q.urgent);
+    for(const q of item.links)add(q.number,q.label,q.trend?q.kind+' · '+q.trend:
+      (q.urgent?'집중 보완 · ':'')+q.kind+(q.pending?' · 복습 대상 '+numbered(q.pending):''),q.urgent);
     for(const q of [...item.checks,...item.gaps])add(q.number,q.topic.label,rowLabel(q)+' · '+(q.clue?'발문 단서':q.topic.kind)+
       (q.frequency>=2?' · 다른 기출 '+q.frequency+'회':''));
   }
   const fit=item.fit;
   const note=txt=>'<p>'+txt+'</p>';
   let detail=lines.size?'<ul>'+[...lines.entries()].sort(([a],[b])=>a-b).map(([,html])=>html).join('')+'</ul>':'';
-  if(!challenge&&item.priorityHits.length)detail+=note('집중 보완은 반복 오답이 있거나 재확인할 오답이 두 개 이상인 주제예요.');
+  if(!challenge&&item.priorityHits.length&&!item.priorityHits.some(t=>t.reason))detail+=note('다시 틀리거나 오답이 두 개 이상 남은 주제를 먼저 골랐어요.');
   if(!challenge&&item.checks.length)detail+=note('△는 정답으로 유지해요. 틀렸다가 복습으로 맞힌 문제는 3일 뒤부터 다른 문제로 확인해요.');
   if(!challenge&&item.common.length)detail+=note('보유한 최근 5개 연도의 국가직·지방직 9급 중 다른 시험 2회 이상에서 같은 주제나 표현이 나왔어요. 같은 시험의 여러 책형은 한 번만 세요.');
   if(!challenge&&(item.links.some(t=>t.kind==='발문 단서')||[...item.checks,...item.gaps].some(t=>t.clue)))
@@ -76,7 +79,7 @@ function basis(item,challenge){
   return '<details class="practice-details"><summary>'+label+(teaser?'<span class="next-teaser">'+teaser+'</span>':'')+'</summary>'+detail+'</details>';
 }
 
-export function recommendationCard(item,i,challenge,fallback,plan,title,meta,canPrint){
+export function recommendationCard(item,i,challenge,fallback,plan,title,meta,canPrint,receipt){
   const label=fallback?'일반 기출 대안':challenge?challengeNames[item.challengeTier]:(i?'대안 '+i:'주추천');
   const quick=canPrint&&item.quick.length>0&&item.quick.length<item.d.count;
   const counts=facts(item,challenge);
@@ -87,7 +90,7 @@ export function recommendationCard(item,i,challenge,fallback,plan,title,meta,can
   return '<article class="reading-note practice-panel next-card" data-pick="'+i+'" tabindex="-1">'+
     '<div class="practice-kicker"><b>'+label+(item.selective?' · 선별 풀이 권장':item.status==='부분 풀이'?' · 부분 풀이':'')+'</b>'+
     (item.goal?'<span>목표 · '+esc(item.goal)+'</span>':'')+'</div><h3>'+esc(title)+'</h3>'+
-    '<p class="practice-meta">'+summary+esc(meta)+'</p>'+counts+
+    '<p class="practice-meta">'+summary+esc(meta)+'<span data-receipt>'+(receipt?' · '+esc(receipt):'')+'</span></p>'+counts+
     '<p>'+esc(reason(item,challenge,plan))+'</p>'+
     (caution?'<p class="law-reminder">'+esc(caution)+'</p>':'')+
     (item.coachTitle?'<p class="practice-meta">저장한 학습 계획 · '+esc(item.coachTitle)+'</p>':'')+

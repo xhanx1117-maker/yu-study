@@ -1,3 +1,4 @@
+import {originalKey,printMarks,recentPrint} from './printed-state.js';
 import {automaticBooklets} from './automatic-booklet-store.js';
 import {bookletGroups} from './booklet-views.js';
 import {practiceAlternatives,reservePapers} from './recommendation-ranking.js';
@@ -176,13 +177,14 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     const pin=includeReserved&&reserve.reserved.find(r=>r.id===reservedId);
     if(pin)ranked.unshift(...ranked.splice(ranked.indexOf(pin),1));
     const excluded=prefs.filter(r=>r.mode!=='available'&&r.subject===source.subject);
+    const receipts=printMarks();
     const cards=ranked.slice(0,more?3:1).map((item,i)=>{
       const {d,notes}=item,group=groups.groupFor(d.id),p=index.paperFor(d),title=paperDisplayTitle(d,p);
       const details=[!title.includes(item.heldYear)&&item.heldYear+'년 시행',bookletLabel(d.form),d.round&&'제'+d.round+'회',d.date,
         p?.answerHash&&files.has(p.answerHash)||group?.answers.some(a=>files.has(a.hash))||index.hasManualAnswers(d)||index.hasNoteAnswers(d)?'정답 자료 보유':'정답 보유 미확인',
         notes?'해설 '+notes+'문항':group?.solutions.length?'해설 PDF 보유':'해설 미등록'].filter(Boolean);
       return recommendationCard(item,i,challenge,fallback,plan,title,details.join(' · '),
-        Boolean(remember));
+        Boolean(remember),recentPrint(receipts,[originalKey(d)]));
     }).join('');
     const manager=!excluded.length?'':'<details data-manager '+(managing?'open':'')+'><summary>제외한 시험 관리 · '+excluded.length+'개</summary>'+
       excluded.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' · '+(r.mode==='solved'?'이미 푼 시험':'추천 제외')+'</span><button data-restore="'+i+'">제외 해제</button></div>').join('')+'</details>';
@@ -287,6 +289,11 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
           await printOriginal(doc,blob,undefined,undefined,doc.session,{
             title:paperDisplayTitle(doc,paper),
             onOutput:method=>record(item,method==='pdf-export'?'save':'print'),
+            onPrintMark:()=>{
+              const label=b.closest('[data-pick]')?.querySelector('[data-receipt]');
+              const receipt=recentPrint(printMarks(),[originalKey(doc)]);
+              if(label)label.textContent=receipt?' · '+receipt:'';
+            },
             resolve:doc.bankOnly?async()=>{
               const id=await registerBankPaper(paper);
               return (await state()).documents.find(d=>d.id===id);

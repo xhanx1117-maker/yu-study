@@ -4,7 +4,7 @@ import {reviewInfo} from './source-review.js';
 import {oxSubject,oxKey} from './paper-study-model.js';
 import {guidePage} from './guide-catalog.js';
 import {paperDisplayTitle} from './library-labels.js';
-import {validDay} from './study-events.js';
+import {validDay,studyDay} from './study-events.js';
 
 const space=v=>String(v??'').replace(/\s+/gu,' ').trim();
 const simple=v=>space(v).normalize('NFC').replace(/\s/gu,'');
@@ -120,7 +120,10 @@ export function oxSources(s,subject){
     const doc=docs.get(ref.doc);
     if(!doc||doc.deleted||doc.subject!==subject||doc.hash!==ref.hash||!ref.option||!oxSubject(doc.subject))return;
     const key=oxKey(ref),item=rows.get(key)||{ref,date:'',count:0};
-    if(kind==='auto')item.count++;
+    if(kind==='auto'){
+      item.count++;
+      if(date>(item.lastError||''))item.lastError=date;
+    }
     item[kind]=true;
     if(date>item.date)item.date=date;
     rows.set(key,item);
@@ -164,7 +167,7 @@ export function collectOx(sources,readings){
     groups.set(JSON.stringify([row.doc.id,row.number]),result);
   }
   const conflict=new Set();
-  for(const {ref,auto,manual,repeat,count,date} of sources){
+  for(const {ref,auto,manual,repeat,count,date,lastError} of sources){
     const result=groups.get(JSON.stringify([ref.doc,ref.number]));
     const found=result?.items.find(x=>oxKey(x.ref)===oxKey(ref));
     const safeAuto=auto&&found&&found.answer!==ref.option;
@@ -176,7 +179,54 @@ export function collectOx(sources,readings){
     if(conflict.has(key)){reason('동일 문장 판정 불일치');continue}
     const item=prior||{...found,date,count:0};
     item.auto||=!!safeAuto;item.manual||=!!manual;item.repeat||=!!repeat;item.count+=safeAuto?count:0;
+    if(safeAuto&&lastError>(item.lastError||''))item.lastError=lastError;
     items.set(key,item);
   }
   return {items:[...items.values()].sort((a,b)=>Number(b.repeat)-Number(a.repeat)||b.count-a.count||b.date.localeCompare(a.date)),excluded};
+}
+
+// A saved OX paper has one current grade. Count a regraded sheet once, and
+// let a new mistake reset the streak even if the previous statement was easy.
+export function oxPractice(history=[],lastError=''){
+  const days=new Map();
+  for(const {when,miss} of history){
+    const day=studyDay(when);
+    if(!day)continue;
+    const previous=days.get(day);
+    if(!previous||Date.parse(when)>Date.parse(previous.when))days.set(day,{when,miss});
+  }
+  let streak=0,misses=0,latest=0,repeat=false;
+  const cutoff=Date.parse(lastError)||0;
+  for(const [day,outcome] of [...days].sort(([a],[b])=>a.localeCompare(b))){
+    latest=Date.parse(outcome.when);
+    repeat=outcome.miss;
+    if(repeat)misses++;
+    streak=outcome.miss||latest<cutoff||day===studyDay(lastError)?0:streak+1;
+  }
+  return {streak,misses,repeat,
+    rested:streak>=2&&latest>=cutoff};
+}
+
+export async function prioritizeOx(result,papers,subject,fingerprint,signal){
+  const history=new Map();
+  for(const paper of papers||[]){
+    if(paper.subject!==subject||!paper.graded)continue;
+    const wrong=new Set(paper.wrong);
+    paper.refs.forEach(({fingerprint:id},i)=>{
+      if(!history.has(id))history.set(id,[]);
+      history.get(id).push({when:paper.graded,miss:wrong.has(i+1)});
+    });
+  }
+  if(!history.size)return result;
+  const items=[];
+  for(const item of result.items){
+    signal?.throwIfAborted();
+    const record=history.get(await fingerprint(item));
+    const score=oxPractice(record,item.lastError);
+    if(!score.repeat&&!item.auto&&!item.manual)continue;
+    items.push({...item,...score});
+  }
+  const weight=x=>x.repeat?4:x.rested?0:x.count>1?3:x.streak?1:2;
+  items.sort((a,b)=>weight(b)-weight(a)||(a.repeat?b.misses-a.misses:0)||b.count-a.count||b.date.localeCompare(a.date));
+  return {...result,items};
 }

@@ -10,7 +10,8 @@ import {latestPractice} from './practice-versions.js';
 import {lifetime,changePage} from './practice-dialog.js';
 import {bindReadingKeys} from './reading-keys.js';
 import {reviewOriginal} from './practice-review-ui.js';
-import {reviewPlace,showMyChoice} from './review-place.js';
+import {compareChoices,separateChoices,scanChoices} from './choice-compare.js';
+import {finishButton,reviewPlace,showMyChoice} from './review-place.js';
 import {readingNavigation,shelfMarks,keyDisplay} from './reading-navigation.js';
 import {mountLesson} from './lesson-reader.js';
 import {sheetReadings} from './sheet-readings.js';
@@ -39,8 +40,10 @@ function showRow(problem,solution,row,latest,item,sibling,prefs,archive){
   const created=!doc.deleted&&practiceQuestion(doc,number);
   const practice=created?.practice;
   const photo=notes.some(n=>n.personalExplanation&&n.sourceFileHash&&n.originalRegions?.length);
+  const parsed=!created&&!parts?.some(Boolean)&&text&&separateChoices(text,notes);
   const original=created?reviewOriginal({detail:{doc,number,created}},latest):
-    parts?.some(Boolean)?originalQuestionHtml(parts,notes):text?'<p>'+esc(text)+'</p>':'';
+    parts?.some(Boolean)?originalQuestionHtml(parts,notes,null,row):
+      parsed?originalQuestionHtml(['',parsed.body,'',...parsed.choices],notes,null,row):text?'<p>'+esc(text)+'</p>':'';
   const graphic=photo?'<div class="crops" data-reading-original>원문을 불러오는 중…</div>':
     !created&&row.crop?'<div class="crops" data-paper-crop></div>':'';
   const source=practice?'<div class="lesson-source"><b>'+esc(item.label)+'</b><span>'+esc(created.kind)+'</span>'+
@@ -74,12 +77,13 @@ function showRow(problem,solution,row,latest,item,sibling,prefs,archive){
   if(practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,warningHtml,extra);
   else solution.innerHTML=warningHtml+extra;
   bindGuides(problem,archive,topics);
+  if(!created&&!problem.querySelector('.question-read li'))scanChoices(problem,notes);
   bindReadingTools(solution,archive,row);
 }
 
 // Preserve a live grading draft or print canvas by mounting a sibling in the
 // same dialog. The reader's controls never participate in that form's values.
-export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=false,attempt=sheet.attempts?.at(-1)}={}){
+export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=false,resume=false,attempt=sheet.attempts?.at(-1)}={}){
   if(!sheet.refs.length||!opener?.isConnected)return;
   const standalone=!owner;
   if(standalone){
@@ -89,8 +93,8 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
   const dialog=owner.closest('dialog'),panel=owner.closest('.modal-panel');
   if(!dialog?.open||owner.hidden||panel.querySelector('.mock-reading'))return;
   const previous={scroll:panel.scrollTop,presentation:dialog.dataset.presentation,label:dialog.getAttribute('aria-labelledby')};
-  const place=!answersOnly&&sheet.id&&reviewPlace(sheet,attempt,'filter');
-  const last=start==null&&place?place.read():null;
+  const place=!answersOnly&&sheet.id?reviewPlace(sheet,attempt,'filter'):null;
+  const last=start==null&&place?place.read(resume):null;
   const nav=readingNavigation(sheet,attempt,start??last?.serial);
   if(last)nav.scope(last.mode);
   const subjects=nav.subjects;
@@ -158,7 +162,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
   lifetime(owner,signal).addEventListener('abort',leave,{once:true,signal});
   const key=find('#mock-answers'),toggle=find('[data-key-toggle]'),tally=find('[data-read-tally]');
   const small=matchMedia('(max-width: 640px), (max-height: 580px)');
-  const prefs={english:true};
+  const prefs={english:true,onTab:tab=>{prefs.tab=tab;place?.tab(tab)}};
   let autoFold=true;
   function keepAnswerVisible(){
     if(key.hidden||key.scrollHeight<=key.clientHeight)return;
@@ -200,7 +204,9 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
         row.doc.practicePaper.questions[r.ref.number-1]?.passage===shared);
       try{
         showRow(problem,solution,row,latest,item,sibling,prefs,archive);
-        if(item.mark)showMyChoice(solution,attempt?.details?.[item.serial]?.choice,item.mark==='오답');
+        const pick=attempt?.details?.[item.serial]?.choice;
+        if(item.mark)showMyChoice(solution,pick,item.mark==='오답');
+        compareChoices(problem,solution,row,pick,item.mark==='오답'?'wrong':item.mark?'flag':'');
       }
       catch{problem.textContent=item.label;solution.textContent='이 문항의 해설을 표시하지 못했어요.'}
     }else{
@@ -209,6 +215,11 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
     }
     page.scrollTop=problem.scrollTop=solution.scrollTop=0;
     jump.textContent='해설로';
+    finish();
+  }
+  function finish(){
+    solution.querySelector('.finish-review')?.remove();
+    if(place&&rows.has(nav.view().item.serial))finishButton(solution,place,next.disabled,leave);
   }
   function fillButton(button,item){
     const {symbol,description,check}=keyDisplay(rows.get(item.serial));
@@ -237,7 +248,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
   }
   function refresh(before){
     const state=nav.view(),{list,index,item,items,filter:mode,subject,wrong,flags}=state;
-    if(place)place.write(item.serial,mode==='오답'?'wrong':mode==='△'?'flag':'',mode);
+    if(place)prefs.tab=place.write(item.serial,mode==='오답'?'wrong':mode==='△'?'flag':'',mode);
     const switched=before?.subject!==subject;
     if(switched){
       if(round)round.value=subject;
@@ -267,6 +278,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
     find('.read-track i').style.transform='scaleX('+((index+1)/list.length)+')';
     find('[data-read-current]').textContent=overview?[subject,items.length+'문항'].filter(Boolean).join(' · '):
       [item.label,item.mark,(index+1)+' / '+list.length].filter(Boolean).join(' · ');
+    if(!overview&&item.serial===before?.item.serial&&mode!==before.filter)finish();
     if(!overview&&item.serial!==before?.item.serial){
       paint();
       if(before)changePage(page,Math.sign(item.serial-before.item.serial));

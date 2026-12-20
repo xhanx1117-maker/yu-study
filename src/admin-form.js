@@ -45,6 +45,21 @@ export function detachInstruction(regions,areas){
   }
   return parts;
 }
+// The same four known cases can also appear as image-only notebook crops.
+export function readingRegions(doc,number,regions){
+  const areas=officialPromptAreas(doc);
+  if(!areas.size||!Number.isInteger(number)||!regions?.length)return regions;
+  const lead=areas.get(number),trailing=areas.get(number+1);
+  if(!lead&&!trailing)return regions;
+  const body=detachInstruction(regions,[lead||trailing]);
+  if(!body.length)return regions;
+  if(!lead)return body;
+  // A saved full-column selection can already contain the entire heading.
+  if(body.some(r=>r.page===lead.page&&r.y<=lead.y&&r.y+r.h>=lead.y+lead.h&&
+    r.x<=lead.x+.03&&r.x+r.w>=lead.x+lead.w-.03))return body;
+  return [{...lead,shared:true},...body];
+}
+
 export function withInstructions(row,info){
   if(!info?.areas.size)return row;
   const q=row.question;

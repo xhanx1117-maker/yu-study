@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adminSettings,withInstructions} from '../src/admin-form.js';
+import {adminSettings,withInstructions,readingRegions} from '../src/admin-form.js';
 import {planWorkbook} from '../src/workbook-layout.js';
 
 const band={page:3,x:.51,y:.32,w:.45,h:.04};
@@ -43,4 +43,15 @@ test('a tall first question stays below the subject heading and the next subject
     assert.ok(prompt.x<30&&body.x===prompt.x&&prompt.y>=89);
     assert.ok(body.y+body.h<=bottom+.01);
   }
+});
+
+test('reading an image crop repeats the shared instruction exactly once, only for the verified edition',()=>{
+  const doc={hash:'bff50267bc396ce1d1932832ed9e729c5690d2e52c9e9942f7c9e1e582a749ca'};
+  const regions=Object.freeze([{page:3,x:.51,y:.61,w:.46,h:.31}]);
+  const first=readingRegions(doc,20,regions);
+  assert.equal(first.length,2);assert.equal(first[0].shared,true);assert.equal(first[1],regions[0]);
+  assert.deepEqual(readingRegions(doc,20,first),first);
+  assert.equal(readingRegions({},20,regions),regions);
+  const previous=readingRegions(doc,18,[{page:3,x:.51,y:.1,w:.46,h:.251}]);
+  assert.equal(previous.length,1);assert.ok(previous[0].h<.22);
 });

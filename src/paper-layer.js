@@ -43,9 +43,17 @@ export function paperLayer(title,opener=document.activeElement){
   const close=()=>panel.close(),signal=owner.signal,main=panel.querySelector('.paper-content');
   panel.querySelector('.paper-close').onclick=close;
   panel.addEventListener('close',()=>{
-    owner.abort();panel.remove();
+    owner.abort();
+    const message=panel.querySelector('#notice');
+    if(message)(document.querySelector('#modal[open]')||document.body).append(message);
+    panel.remove();
     if(opener?.isConnected&&!opener.closest('[hidden],[inert]')){
       opener.focus?.({preventScroll:true});
+      // Keep the return anchor visible without holding the PDF or blocking keyboard input.
+      if(opener.matches?.('button.option-page,button.guide-jump,button[data-guide-topic]')&&
+        opener.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        opener.animate([{backgroundColor:'var(--study-tint)'},{backgroundColor:'transparent'}],{duration:320,easing:'ease-out'});
+      }
       for(const {node,top,left} of offsets)if(node.isConnected)node.scrollTo(left,top);
     }
   },{once:true});
@@ -56,7 +64,44 @@ export function paperLayer(title,opener=document.activeElement){
   return {panel,main,controls:panel.querySelector('.paper-controls'),footer:panel.querySelector('.paper-footer'),close,signal};
 }
 
-export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false}={}){
+// The usual page arrows still turn one physical page. Use the lower pair
+// only for a jump between the specific pages in this review or option.
+function pageTrail({panel,footer,signal},stops,total,go){
+  const pages=[...new Map(stops.filter(s=>Number.isInteger(s.page)&&s.page>0&&s.page<=total).map(t=>[t.page,t])).values()]
+    .sort((a,b)=>a.page-b.page);
+  if(pages.length<2)return;
+  const title=panel.querySelector('h2');
+  const route=document.createElement('div');
+  route.setAttribute('role','group');
+  route.className='guide-trail';route.setAttribute('aria-label','복습 쪽 이동');
+  route.innerHTML='<button type="button" aria-keyshortcuts="Shift+ArrowLeft"></button>'+
+    '<div class="guide-position" aria-live="polite"></div><button type="button" aria-keyshortcuts="Shift+ArrowRight"></button>';
+  footer.append(route);
+  const [back,next]=route.querySelectorAll('button'),progress=route.querySelector('.guide-position');
+  function target(button,dest,prev){
+    button.disabled=!dest;
+    const text=(prev?'이전':'다음')+(dest?' '+dest.page+'쪽':'');
+    button.innerHTML=prev?icon('back',15)+text:text+icon('chevron',15);
+    button.setAttribute('aria-label',(prev?'이전':'다음')+' 복습 쪽'+(dest?' · '+dest.page+'쪽':''));
+    button.onclick=dest?()=>go(dest.page):null;
+  }
+  window.addEventListener('keydown',e=>{
+    if(!panel.open||document.hidden||e.isComposing||e.defaultPrevented||!e.shiftKey||e.metaKey||e.altKey||e.ctrlKey||
+      [...document.querySelectorAll('.paper-layer[open]')].at(-1)!==panel)return;
+    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+    e.preventDefault();(e.key==='ArrowLeft'?back:next).click();
+  },{signal});
+  return number=>{
+    const at=pages.findIndex(t=>t.page===number);
+    const name=pages[at]?.title||'필기노트';
+    title.textContent=name;panel.setAttribute('aria-label',name);
+    progress.textContent=at>=0?'복습 '+(at+1)+' / '+pages.length:'복습 범위 밖';
+    target(back,pages.findLast(t=>t.page<number),true);
+    target(next,pages.find(t=>t.page>number),false);
+  };
+}
+
+export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false,stops=[]}={}){
   const {main,controls,signal}=layer;
   if(signal.aborted)return;
   main.classList.add('paper-page');main.textContent='PDF를 여는 중…';
@@ -80,6 +125,7 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
     '<button aria-label="글자 확대" aria-pressed="false">'+icon('expand',16)+'</button>';
   const [prev,next,zoom]=controls.querySelectorAll('button'),label=controls.querySelector('output');
   let current=start,job,canvas;
+  const trail=guide&&stops.length?pageTrail(layer,stops,total,go):null;
   const release=()=>{if(canvas){canvas.width=canvas.height=0;canvas=null}};
   signal.addEventListener('abort',()=>{
     job?.abort();release();
@@ -88,7 +134,7 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
     if(page<1||page>total||signal.aborted)return;
     job?.abort();job=new AbortController();current=page;
     const request=job.signal,target=document.createElement('canvas');
-    label.textContent=page+' / '+total;
+    label.textContent=page+' / '+total;trail?.(page);
     prev.disabled=page===1;next.disabled=page===total;
     main.setAttribute('aria-busy','true');
     target.setAttribute('aria-label',page+'쪽');
@@ -97,6 +143,7 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
       if(request.aborted){target.width=target.height=0;return}
       release();canvas=target;main.replaceChildren(canvas);main.scrollTo(0,0);
     }catch(error){
+      target.width=target.height=0;
       if(!request.aborted){release();main.textContent='이 쪽을 표시할 수 없어요. '+error.message}
     }finally{if(!request.aborted)main.removeAttribute('aria-busy')}
   }

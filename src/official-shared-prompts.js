@@ -14,6 +14,32 @@ export function hasPrompt(body,lead){
   const key=promptKey(lead);
   return !!key&&promptKey(body).includes(key);
 }
+// Reading views need the instruction independently of the previous question.
+// Return display copies only. Keep the stored text intact for answer, guide and
+// option verification. A different booklet can have the same question numbers.
+export function readingParts(doc,number,parts,paperHash){
+  if(!Array.isArray(parts)||parts.length<3||!Number.isInteger(number))return parts;
+  const source=doc?.hash||doc?.pdfHash?doc:{pdfHash:paperHash};
+  if(!known(source))return parts;
+  const lead=officialSharedPrompt(source,number),next=officialSharedPrompt(source,number+1);
+  if(lead&&!hasPrompt(parts.slice(0,3).join(''),lead.split(' (')[0])){
+    const copy=parts.slice();
+    copy[0]=[lead,copy[0]].filter(Boolean).join('\n');
+    return copy;
+  }
+  if(!lead&&next){
+    const last=parts.findLastIndex((t,i)=>i>=3&&typeof t==='string'&&t.trim());
+    const value=parts[last],header=last>=3&&/(?:※\s*)?\[\s*문\s*(\d+)\s*\.?\s*[~～∼–—-]?\s*문\s*(\d+)\s*\.?\s*\]/u.exec(value);
+    if(header&&+header[1]===number+1&&+header[2]===number+2&&
+      promptKey(value.slice(header.index+header[0].length))===promptKey(next)&&value.slice(0,header.index).trim()){
+      const copy=parts.slice();
+      copy[last]=value.slice(0,header.index).trimEnd();
+      return copy;
+    }
+  }
+  return parts;
+}
+
 export function officialPromptAreas(doc){
   const areas=new Map();
   if(known(doc))for(const [a,b,,area] of verified)for(let n=a;n<=b;n++)areas.set(n,{...area});

@@ -4,6 +4,8 @@ import {topicResolver} from './guide-catalog.js';
 import {practiceQuestion} from './practice-paper.js';
 import {policySubject,saveSourceReview} from './source-review.js';
 import {localAnswers,readingAnswer} from './reading-answers.js';
+import {readingRegions} from './admin-form.js';
+import {readingParts} from './official-shared-prompts.js';
 import {readingHtml,explanationState} from './question-reading.js';
 import {cropProblem,regionRecord,usableRegion} from './region-records.js';
 import {sourceHtml} from './question-markup.js';
@@ -115,6 +117,7 @@ async function detailProblem(box,{doc,question:q},notes=[],parts,paper,official)
   if(!box.isConnected)return;
   const choices=original?.originalChoices||[];
   if(parts?.some(Boolean)){
+    parts=readingParts(doc,number,parts,paper?.pdfHash);
     const options=Array.from({length:Math.max(parts.length-3,choices.length)},(_,i)=>parts[i+3]||choices[i]);
     box.innerHTML='<article class="question-read">'+parts.slice(0,3).filter(Boolean).map(t=>'<div class="source-block">'+sourceHtml(t)+'</div>').join('')+
       '<ol>'+options.map((t,i)=>t?'<li value="'+(i+1)+'">'+sourceHtml(t)+'</li>':'').join('')+'</ol></article>';
@@ -126,7 +129,7 @@ export async function renderRegions(container, row, width=1100, checkInk=false){
   if(!row.question.regions.length){container.textContent='영역 미지정 · 원본에서 문항 영역을 지정하세요.';return}
   const pdf=await openPdf(await get('files',row.doc.hash));
   try{
-    const regions=row.question.regions;
+    const regions=readingRegions(row.doc,row.question.number,row.question.regions);
     const target=checkInk?document.createDocumentFragment():container;
     for(const region of [...regions.filter(r=>r.shared),...regions.filter(r=>!r.shared)]){
       if(!container.isConnected)return;

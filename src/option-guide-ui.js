@@ -1,17 +1,16 @@
-import {themes} from './model.js';
-import {resourcesFor} from './resource-store.js';
+import {pairedOption} from './choice-compare.js';
+import {verifiedPages} from './choice-index.js';
 import {esc} from './ui.js';
 import {icon} from './interface.js';
 import {pageLabel,topicName} from './guide-catalog.js';
 import {openGuide} from './guide-ui.js';
-import {optionGuides} from './option-guides.js';
 import {bindOxMarks} from './ox-marks.js';
 
-const catalogs=new WeakMap();
 let serial=0;
 
 function showPages(li,toggle,pages,s){
-  const group=document.createElement('div'),details=li.closest('details');
+  const group=document.createElement('div'),details=li.closest('details'),partner=pairedOption(li);
+  const expanded=pages.length?'aria-expanded':'aria-pressed';
   group.className='option-pages';group.id='option-pages-'+(++serial);
   group.setAttribute('role','group');
   group.setAttribute('aria-label',li.dataset.option+'번 선지 필기노트');
@@ -22,12 +21,15 @@ function showPages(li,toggle,pages,s){
     button.setAttribute('aria-label',topicName(page)+' · 필기노트 '+pageLabel(page)+' 열기');
     button.innerHTML='<span><mark><b>'+esc(page.number)+'</b> '+esc(page.title)+'</mark></span>'+
       '<span>'+icon('book',14)+pageLabel(page)+icon('chevron',13)+'</span>';
-    button.onclick=e=>{e.stopPropagation();void openGuide(s,page,button)};
+    button.onclick=e=>{e.stopPropagation();void openGuide(s,page,button,pages)};
     group.append(button);
   }
-  toggle.setAttribute('aria-expanded','true');
-  toggle.setAttribute('aria-controls',group.id);
-  li.append(group);
+  toggle.setAttribute(expanded,'true');
+  partner?.setAttribute('aria-pressed','true');
+  if(pages.length){
+    toggle.setAttribute('aria-controls',group.id);
+    li.append(group);
+  }
 
   // Listen only while this single disclosure is visible. A new row, a closed
   // reader or a keyboard page turn can remove the entire old article.
@@ -35,17 +37,18 @@ function showPages(li,toggle,pages,s){
   let fallback;
   function clear(){
     clearTimeout(fallback);controller.abort();observer.disconnect();group.remove();
-    toggle.setAttribute('aria-expanded','false');
+    toggle.setAttribute(expanded,'false');
+    partner?.setAttribute('aria-pressed','false');
     toggle.removeAttribute('aria-controls');
   }
   const observer=new MutationObserver(()=>{
-    if(!group.isConnected||!details.open||li.closest('[hidden],[inert]'))clear();
+    if(!li.isConnected||(pages.length&&!group.isConnected)||!details.open||li.closest('[hidden],[inert]'))clear();
   });
   observer.observe(dialog||document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden','inert']});
   dialog?.addEventListener('close',clear,{signal});
   // Collapse after the tap has a target. On iPad, removing height during
   // touchstart can put the following row under the finger before click.
-  const outside=target=>target instanceof Element&&!target.closest('.paper-layer')&&
+  const outside=target=>target instanceof Element&&!target.closest('.paper-layer')&&!partner?.contains(target)&&
     (!li.contains(target)||!!target.closest('.ox-bookmark'));
   document.addEventListener('click',e=>{
     clearTimeout(fallback);
@@ -63,7 +66,10 @@ function showPages(li,toggle,pages,s){
     e.preventDefault();e.stopPropagation();clear();toggle.focus({preventScroll:true});
   },{capture:true,signal});
   requestAnimationFrame(()=>{
-    if(!signal.aborted&&group.isConnected)group.scrollIntoView({block:'nearest',inline:'nearest'});
+    if(signal.aborted||!li.isConnected)return;
+    const stack=li.closest('.review-page');
+    if(partner&&getComputedStyle(stack).overflowY==='hidden')partner.scrollIntoView({block:'nearest',inline:'nearest'});
+    li.scrollIntoView({block:'nearest',inline:'nearest'});
   });
   return clear;
 }
@@ -71,15 +77,29 @@ function showPages(li,toggle,pages,s){
 function bindOption(li,pages,s){
   const text=li.querySelector('.option-content>p'),toggle=document.createElement('button');
   if(!text||text.querySelector('button'))return;
-  toggle.type='button';toggle.className='option-toggle';
-  toggle.setAttribute('aria-expanded','false');
-  toggle.title=li.dataset.option+'번 선지 필기노트';
+  const partner=pairedOption(li),expanded=pages.length?'aria-expanded':'aria-pressed';
+  toggle.type='button';toggle.className=pages.length?'option-toggle':'pair-toggle';
+  toggle.setAttribute(expanded,'false');
+  toggle.title=li.dataset.option+(pages.length?'번 선지 필기노트':'번 선지 비교');
+  if(partner&&!partner.hasAttribute('aria-pressed')){
+    partner.setAttribute('aria-pressed','false');
+    if(partner.tagName!=='BUTTON'){
+      partner.setAttribute('role','button');partner.tabIndex=0;
+      partner.onkeydown=e=>{
+        if(e.key==='Enter'||e.key===' '){e.preventDefault();partner.click()}
+      };
+    }
+    partner.onclick=()=>{
+      li.closest('details').open=true;
+      toggle.click();
+    };
+  }
   const span=document.createElement('span');
   span.textContent=text.textContent;toggle.append(span);text.replaceChildren(toggle);
   let close;
   li.addEventListener('click',e=>{
     if(e.target.closest('.option-pages,.ox-bookmark'))return;
-    if(toggle.getAttribute('aria-expanded')==='true')close();
+    if(toggle.getAttribute(expanded)==='true')close();
     else close=showPages(li,toggle,pages,s);
   });
 }
@@ -89,15 +109,10 @@ export async function bindOptionGuides(root,s,row){
   const articles=[...root.querySelectorAll('article.reading-note')];
   if(!articles.some(a=>a.querySelector('.reading-options')))return;
   try{
-    if(!catalogs.has(s)){
-      const topics=themes({schemaVersion:1,books:s.books});
-      catalogs.set(s,new Map(topics.map(t=>[t.id,t])));
-    }
-    const resources=await resourcesFor(s);
     await Promise.all(articles.map(async(article,i)=>{
       const details=article.querySelector('.reading-options');
       if(!details||!root.contains(article))return;
-      const pages=await optionGuides(row,row.notes[i],resources,catalogs.get(s));
+      const pages=await verifiedPages(s,row,row.notes[i]);
       const items=details.querySelectorAll('li[data-option]');
       if(!root.contains(article)||!pages.some(list=>list.length)||items.length!==pages.length||
          details.querySelector('.option-toggle'))return;
@@ -118,5 +133,13 @@ export async function bindOptionGuides(root,s,row){
 
 export function bindReadingTools(root,s,row){
   bindOxMarks(root,s,row);
-  void bindOptionGuides(root,s,row);
+  const first=root.querySelector('article.reading-note');
+  void bindOptionGuides(root,s,row).then(()=>{
+    if(!first||!root.contains(first)||!root.closest('.review-page')||row.doc?.practicePaper)return;
+    for(const li of root.querySelectorAll('.reading-options li[data-option]')){
+      const partner=pairedOption(li);
+      if(!partner||li.querySelector('.option-toggle,.pair-toggle'))continue;
+      bindOption(li,[],s);
+    }
+  });
 }

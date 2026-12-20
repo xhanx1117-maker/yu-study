@@ -3,6 +3,8 @@ import {get} from './db.js';
 import {guideLinks,bindGuides,addReviewList} from './guide-ui.js';
 import {bindReadingTools} from './option-guide-ui.js';
 import {topicLabel} from './b5-types.js';
+import {readingRegions} from './admin-form.js';
+import {readingParts} from './official-shared-prompts.js';
 import {readingHtml} from './question-reading.js';
 import {generatedNote} from './sheet-readings.js';
 import {practicePrompt} from './practice-paper.js';
@@ -16,7 +18,8 @@ import {logOutput} from './output-log.js';
 import {regionRecord} from './region-records.js';
 import {lifetime,changePage} from './practice-dialog.js';
 import {bindReadingKeys} from './reading-keys.js';
-import {reviewPlace,showMyChoice} from './review-place.js';
+import {compareChoices,separateChoices,scanChoices} from './choice-compare.js';
+import {finishButton,reviewPlace,showMyChoice} from './review-place.js';
 
 function explanation({reading,created,official,doc,number,question}){
   // The built-in mock lesson already displays its own solution and choices.
@@ -54,12 +57,17 @@ async function crops(host,hash,regions,signal){
 
 export function reviewOriginal(entry,latest){
   const {doc,created:q,number,official,question:local}=entry.detail;
-  const text=q?.practice?practicePrompt(q):official?.parts?.slice(0,3).filter(Boolean).join('\n')||
+  const display=readingParts(doc,number,official?.parts,entry.detail.paperHash);
+  let text=q?.practice?practicePrompt(q):display?.slice(0,3).filter(Boolean).join('\n')||
     q?.prompt||local?.text||doc.detected?.[number]?.text||'원문을 확인해 주세요.';
   // Some scanned papers store the only transcription with the explanation.
   // Keep all choice numbers in place when a single slot is missing.
-  const saved=entry.original?.originalChoices||[],bank=official?.parts?.slice(3)||[];
-  const choices=q?.inline?[]:q?.choices||Array.from({length:Math.max(saved.length,bank.length)},(_,i)=>bank[i]||saved[i]);
+  const saved=entry.original?.originalChoices||[],bank=display?.slice(3)||[];
+  let choices=q?.inline?[]:q?.choices||Array.from({length:Math.max(saved.length,bank.length)},(_,i)=>bank[i]||saved[i]);
+  if(!q&&!bank.some(Boolean)){
+    const parsed=separateChoices(text,entry.detail.reading?.notes||[]);
+    if(parsed){text=parsed.body;choices=parsed.choices}
+  }
   const current=doc.practicePaper&&latest.get(paperKey(doc.practicePaper))?.practicePaper;
   const previous=current&&versionOf(current)>versionOf(doc.practicePaper);
   const change=previous&&current.corrections?.find(c=>c.number===number);
@@ -69,7 +77,7 @@ export function reviewOriginal(entry,latest){
     choices.map((option,i)=>{
       if(!option)return '';
       const text='<b>'+('①②③④⑤'[i]||i+1)+'</b><span>'+esc(option)+'</span>';
-      return q?.practice?'<button class="review-choice" data-analyze="'+(i+1)+'">'+text+'</button>':'<div class="review-choice">'+text+'</div>';
+      return q?.practice?'<button class="review-choice" data-analyze="'+(i+1)+'">'+text+'</button>':'<div class="review-choice" data-pair="'+(i+1)+'">'+text+'</div>';
     }).join('')+'</div>';
 }
 
@@ -96,18 +104,22 @@ export async function reviewSheet(archive,sheet,attempt,back){
   panel.closest('dialog').dataset.presentation='document';
   const signal=lifetime(panel),find=k=>panel.querySelector(k),status=find('[role=status]'),prev=find('[data-review-prev]'),
     next=find('[data-review-next]'),print=find('[data-review-pdf]'),size=find('[data-note-size]'),page=find('.review-page');
-  const prefs={english:true};
+  const prefs={english:true,onTab:place.tab};
   let mode='both',entries=[],index=0,controller,printing=false;
   const selected=()=>entries.filter(e=>mode==='both'||e.detail.mark.mark===mode);
   const filtered=()=>[...panel.querySelectorAll('[data-review-filter]')];
   const active=()=>!signal.aborted&&panel.isConnected;
+  function reviewRange(){
+    const rows=selected().map(({detail:d})=>({...d,...d.reading,serial:d.mark.serial,label:d.mark.heading||d.mark.label}));
+    addReviewList(find('.review-top'),archive,rows.map(r=>r.topics),{attempt,rows});
+  }
   function draw(direction=0){
     const items=selected(),entry=items[index];
     if(!active()||!entry)return;
     controller?.abort();controller=new AbortController();
     const view=controller.signal;
     const {doc,mark,number,created,question:local,official}=entry.detail;
-    place.write(mark.serial,mark.mark,mode);
+    prefs.tab=place.write(mark.serial,mark.mark,mode);
     status.textContent=(index+1)+' / '+items.length;
     prev.disabled=index===0;next.disabled=index===items.length-1;
     print.disabled=printing;
@@ -120,13 +132,19 @@ export async function reviewSheet(archive,sheet,attempt,back){
     const html=explanation(entry.detail);
     if(created?.practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,'',html);
     else solution.innerHTML=html;
-    showMyChoice(solution,attempt.details?.[mark.serial]?.choice,mark.mark==='wrong');
-    bindGuides(problem,archive,topics);
-    bindReadingTools(solution,archive,{doc,number,question:local,topics,paperHash:entry.detail.paperHash,answer:reading.answer,notes:reading.notes,parts:official?.parts,text:local?.text||doc.detected?.[number]?.text||''});
+    const pick=attempt.details?.[mark.serial]?.choice;
+    showMyChoice(solution,pick,mark.mark==='wrong');
     const position=regionRecord(doc,local||{number});
     if(!created&&position?.regions?.length){
+      for(const el of problem.querySelectorAll('[data-pair]'))el.removeAttribute('data-pair');
+      scanChoices(problem,reading.notes);
+    }
+    compareChoices(problem,solution,reading,pick,mark.mark);
+    bindGuides(problem,archive,topics);
+    bindReadingTools(solution,archive,{doc,number,question:local,topics,paperHash:entry.detail.paperHash,answer:reading.answer,notes:reading.notes,parts:official?.parts,text:local?.text||doc.detected?.[number]?.text||''});
+    if(!created&&position?.regions?.length){
       const target=problem.querySelector('.review-original');
-      void crops(target,doc.hash,position.regions,view).catch(()=>{ /* Text remains usable. */ });
+      void crops(target,doc.hash,readingRegions(doc,number,position.regions),view).catch(()=>{ /* Text remains usable. */ });
     }
     if(entry.original?.originalRegions?.length&&entry.original.sourceFileHash){
       const extra=document.createElement('details');
@@ -143,6 +161,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
       problem.append(extra);
       extra.open=!position?.regions?.length;
     }
+    finishButton(solution,place,next.disabled,()=>panel.closest('dialog').close());
     page.scrollTop=problem.scrollTop=solution.scrollTop=0;
     if(direction)changePage(page,direction);
   }
@@ -157,7 +176,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
     const current=selected()[index];
     mode=b.dataset.reviewFilter;index=Math.max(0,selected().indexOf(current));
     find('[data-review-guides]')?.remove();
-    addReviewList(find('.review-top'),archive,selected().map(e=>e.detail.topics));
+    reviewRange();
     draw();
   };
   prev.onclick=()=>{if(index>0){index--;draw(-1)}};
@@ -170,7 +189,11 @@ export async function reviewSheet(archive,sheet,attempt,back){
     print.disabled=printing=true;print.textContent='준비 중…';
     try{
       const {handout}=await import('./handout.js');
-      const file=await handout(title,items);
+      const {handoutReferences}=await import('./choice-index.js');
+      let printable;
+      try{printable=await handoutReferences(archive,items,attempt,signal)}
+      catch(error){if(signal.aborted)return;throw error}
+      const file=await handout(title,printable);
       if(!active())return;
       download(file,file.name);
       await logOutput('문항별 해설',items.length,items.map(e=>e.detail.doc.subject),undefined,
@@ -187,7 +210,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
       index=selected().findIndex(e=>e.detail.mark.serial===last.serial);
       if(index<0){mode='both';index=0}
     }
-    addReviewList(find('.review-top'),archive,selected().map(e=>e.detail.topics));
+    reviewRange();
     draw();
   }catch(error){
     if(active()){status.textContent='열기 실패';throw error}

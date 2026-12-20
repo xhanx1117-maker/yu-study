@@ -1,3 +1,4 @@
+import {queueReceipts} from './printed-state.js';
 import {practiceEditions,practiceSection,practiceStatus} from './practice-paper.js';
 import {chooseSection} from './mock-session.js';
 import {studyDay} from './study-events.js';
@@ -15,7 +16,7 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
   let chosen=formats[0];
   try{chosen=formats.find(f=>f.numbering===localStorage.getItem(key))||chosen}catch{}
   const sourceKey='yu-study:practice-source:'+projectId;
-  const editions=practiceEditions(initial);
+  const editions=practiceEditions(initial,queueReceipts(initial));
   let edition=imported?.key||'',archiveSnapshot=initial,priorSheet;
   if(imported)chosen=selectedFormat(imported.subjects);
   else try{edition=localStorage.getItem(sourceKey)||''}catch{}
@@ -252,7 +253,7 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
     }
     const current=selectedEdition();
     if(!current)return;
-    const latest=new Map(practiceEditions(archiveSnapshot).map(e=>[e.key,e]));
+    const latest=new Map(practiceEditions(archiveSnapshot,queueReceipts(archiveSnapshot)).map(e=>[e.key,e]));
     for(const entry of editions){
       const match=latest.get(entry.key);
       if(match)entry.status=match.status;

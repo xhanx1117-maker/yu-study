@@ -86,10 +86,13 @@ export function mountStopwatchHistory(panel,face,format,options){
       row.remove();return;
     }
     const height=row.getBoundingClientRect().height+'px';
+    // Let the touched line follow the finger before the space closes. Avoid a
+    // frame with the text snapped back to its resting position on a long swipe.
     const exit=row.animate([
-      {height,transform:'translate3d(0,0,0)',opacity:1},
-      {height:'0px',transform:'translate3d(-18%,0,0)',opacity:0}
-    ],{duration:235,easing:'cubic-bezier(.22,.69,.22,1)',fill:'forwards'});
+      {height,transform:'translate3d(0,0,0)',opacity:1,easing:'ease-out'},
+      {height,transform:'translate3d(-10%,0,0)',opacity:.32,offset:.22,easing:'cubic-bezier(.22,.78,.24,1)'},
+      {height:'0px',transform:'translate3d(-22%,0,0)',opacity:0}
+    ],{duration:252,fill:'forwards'});
     exit.onfinish=exit.oncancel=()=>row.remove();
   }
   clear.addEventListener('click',()=>{

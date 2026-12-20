@@ -102,6 +102,18 @@ try{
   assert.equal(before.active,3);assert.deepEqual(before.hidden,['이미 숨긴 문제지']);
   assert.equal(await queue.locator('[data-queue-open]:visible').count(),2);
   assert.equal(await queue.locator('details').count(),0,'no archive of previously removed papers on Home');
+  const mark=queue.locator('[data-queue-print]');
+  const markedTitle=await queue.locator('[data-queue-open] strong').nth(1).innerText();
+  assert.equal(await queue.locator('[data-queue-print][aria-pressed=true]').count(),0);
+  await mark.nth(1).tap();
+  await queue.locator('[data-queue-print][aria-pressed=true]').waitFor();
+  await page.reload();await ready('[data-queue-clear]');
+  assert.equal(await queue.locator('[data-queue-open] strong').first().innerText(),markedTitle);
+  assert.match(await queue.locator('[data-queue-open]').first().innerText(),/출력함/);
+  if(process.env.YU_PAPER_CAPTURE)await page.screenshot({path:process.env.YU_PAPER_CAPTURE+'/'+engine.name()+'-home-queue.png'});
+  await mark.first().tap();
+  await queue.locator('[data-queue-print][aria-pressed=true]').waitFor({state:'hidden'});
+  assert.deepEqual(await snapshot(),before,'confirming a print must not alter study data');
   const select=queue.locator('[data-queue-select]'),all=queue.locator('[data-queue-all]');
   const picks=queue.locator('[data-queue-pick]'),remove=queue.locator('[data-queue-delete]');
   await select.tap();

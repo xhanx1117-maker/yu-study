@@ -40,3 +40,34 @@ test('a short common reading is reserved across numbers, incomplete ranges and i
   assert.equal(chosen.hits[0].number,4);
   assert.ok(chosen.reserved.includes('d#4'));
 });
+
+test('a recent cluster outranks high lifetime volume after fresh successes',()=>{
+  const tries=(name,n,miss,start)=>Array.from({length:n},(_,i)=>item(name,start+i,i<miss));
+  const attempts=[set([...tries('one',45,10,1),...tries('two',5,2,1)],'2026-01-01'),
+    set([...tries('one',5,0,46),...tries('two',5,3,6)],'2026-01-07')];
+  const [b,a]=trainingSignals({attempts},topics,{to:'2026-01-12'});
+  assert.equal(b.theme,'two');assert.equal(b.status,'최근 취약');
+  assert.equal(b.wrong,5);assert.deepEqual(b.recent,{tested:5,misses:3});
+  assert.equal(a.theme,'one');assert.equal(a.wrong,10);assert.equal(a.fresh,5);
+  assert.equal(a.status,'회복 중');assert.ok(a.priority<b.priority);
+  assert.equal(trainingSignals({attempts},topics,{to:'2026-02-08'}).find(t=>t.theme==='two').status,'');
+});
+
+test('a repeat needs an actual miss, one sitting is indivisible, and a flag breaks recovery',()=>{
+  const seven=Array.from({length:7},(_,i)=>item('two',i,i>=4));
+  const attempts=[set([item('one',1,true),item('three',2,true),...seven]),
+    set([item('one',1,true,false),item('three',2,false,false,true)])];
+  const rows=()=>new Map(trainingSignals({attempts},topics).map(t=>[t.theme,t]));
+  assert.equal(rows().get('one').status,'반복 취약');
+  assert.equal(rows().get('three').status,'');
+  assert.deepEqual(rows().get('two').recent,{tested:7,misses:3});
+  attempts[0].entries.reverse();
+  assert.deepEqual(rows().get('two').recent,{tested:7,misses:3});
+  attempts.push(set([item('one',2),item('one',3),item('one',4)]));
+  assert.equal(rows().get('one').status,'회복 중');
+  attempts.push(set([item('one',5,false,true,true)]));
+  assert.equal(rows().get('one').fresh,0);
+  assert.equal(rows().get('one').status,'반복 취약');
+  attempts.push(set([item('one',1,false,false)]));
+  assert.equal(rows().get('one').status,'');
+});

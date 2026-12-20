@@ -68,7 +68,7 @@ export function mountGuides(host,s){
     host.querySelector('[data-link-books]').focus({preventScroll:true});
   });
 }
-export async function openGuide(s,t,opener){
+export async function openGuide(s,t,opener,nearby=[]){
   const book=guideBooks[t.subject],name=t.subject+' '+book.title;
   const layer=paperLayer(t.number?t.subject+' · '+topicName(t):name,opener);
   const {main,signal}=layer;
@@ -88,7 +88,11 @@ export async function openGuide(s,t,opener){
     if(signal.aborted)return;
     if(file){
       const offset=key===combinedHash&&t.subject==='영어'?24:0;
-      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true});
+      // Stay inside this edition. In a mixed review the same printed
+      // number can refer to four unrelated books.
+      const stops=nearby.filter(p=>p.subject===t.subject).map(p=>({page:p.start,
+        title:t.subject+' · '+topicName(p)}));
+      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops});
     }
     layer.panel.classList.add('paper-connect');
     main.innerHTML='<div><strong>'+name+' · '+pageLabel(t)+'</strong><p>종이 교재에서는 이 쪽을 펼쳐 보세요. 원본 PDF를 한 번 연결하면 여기서 바로 읽을 수 있어요.</p>'+
@@ -122,15 +126,61 @@ export function bindGuides(host,s,topics){
     if(t)b.onclick=e=>{e.preventDefault();e.stopPropagation();openGuide(s,t,b)};
   }
 }
-export function addReviewList(host,s,lists,{prepend=false}={}){
+const roleText={wrong:'내 답',flag:'△ 내 답',answer:'정답',main:'문항',related:'관련'};
+function renderPlan(main,s,{primary,extra,missing,unknown}){
+  const entries=[];
+  const sections=rows=>guideSubjects.map(subject=>{
+    const part=rows.filter(r=>r.page.subject===subject);
+    if(!part.length)return '';
+    return '<section><h3>'+subject+' '+guideBooks[subject].title+'</h3>'+part.map(e=>{
+      const id=entries.push(e)-1;
+      const lines=e.topics.map(t=>esc(topicName(t))).join(' · ');
+      const selected=e.refs.filter(r=>r.role!=='related');
+      const refs=selected.length?selected:e.refs;
+      const questions=new Map();
+      for(const r of refs){
+        if(!questions.has(r.serial))questions.set(r.serial,{label:r.label,marks:[]});
+        questions.get(r.serial).marks.push('<em data-ref="'+r.role+'">'+roleText[r.role]+
+          (r.choice?' '+('①②③④⑤'[r.choice-1]||r.choice):'')+'</em>');
+      }
+      const sub=[...questions.values()].map(({label,marks})=>
+        esc(label.replace(subject+' ',''))+' '+marks.join(' · ')).join('　');
+      return '<button class="range-line" data-focus-page="'+id+'" data-page="'+e.page.start+'">'+
+        '<b>'+pageLabel(e.page)+'</b><span>'+lines+'<small>'+sub+'</small></span>'+icon('chevron',14)+'</button>';
+    }).join('')+'</section>';
+  }).join('');
+  main.innerHTML=sections(primary)+(extra.length?'<details class="range-rest"><summary>다른 관련 쪽 <span>'+extra.length+
+    '</span></summary>'+sections(extra)+'</details>':'')+
+    (unknown?'<p class="sub">내가 고른 선지의 쪽수를 확인하지 못한 '+unknown+'문항은 해설에서 확인해 주세요.</p>':'')+
+    (missing?'<p class="sub">필기노트가 연결되지 않은 문항이 '+missing+'개 있어요.</p>':'');
+  for(const b of main.querySelectorAll('[data-focus-page]'))
+    b.onclick=()=>{
+      const item=entries[+b.dataset.focusPage];
+      const siblings=primary.includes(item)?primary:extra;
+      return openGuide(s,item.page,b,siblings.map(row=>row.page));
+    };
+}
+
+export function addReviewList(host,s,lists,{attempt,sheet,rows,prepend=false}={}){
   const pages=reviewTopics(lists);
   if(!pages.length||host.querySelector('[data-review-guides]'))return;
   const button=document.createElement('button');
   button.type='button';button.dataset.reviewGuides='';
   button.innerHTML=icon('book',15)+' 복습 범위';
-  button.onclick=()=>{
-    const {panel,main}=paperLayer('복습 범위',button);
+  button.onclick=async()=>{
+    const {panel,main,signal}=paperLayer('복습 범위',button);
     panel.classList.add('paper-list');
+    if(attempt&&(sheet||rows)&&pages.some(p=>!p.guide)&&
+       (s.officialPapers?.length||s.studyNotes?.some(n=>n.localPaperHash))){
+      main.innerHTML='<p class="sub" role="status">선지별 쪽수를 확인하고 있어요…</p>';
+      try{
+        const {focusPlan,markedRows}=await import('./choice-index.js');
+        const selected=rows||await markedRows(s,sheet,attempt,signal);
+        const plan=await focusPlan(s,selected,attempt,signal);
+        if(signal.aborted)return;
+        if(plan.exact){renderPlan(main,s,plan);return}
+      }catch{if(signal.aborted)return}
+    }
     const missed=lists.filter(rows=>!rows?.some(guidePage)).length;
     main.innerHTML=(missed?'<p class="sub">테마가 연결된 '+(lists.length-missed)+'문항의 복습 범위예요. 나머지 '+missed+'문항은 해설에서 확인해 주세요.</p>':'')+
       guideSubjects.map(subject=>{
