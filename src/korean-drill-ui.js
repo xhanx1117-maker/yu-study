@@ -2,6 +2,8 @@ import {$,guard} from './ui.js';
 import {lifetime} from './practice-dialog.js';
 import {bindPdfPrint} from './pdf-print-actions.js';
 import {logOutput} from './output-log.js';
+import {printKey} from './printed-state.js';
+import {printMarker} from './printed-ui.js';
 
 export function isDrillPack(training,targets){
   return ['국어','영어'].includes(training)&&targets.length>0&&targets.every(({doc,question})=>
@@ -47,7 +49,9 @@ export function offerKoreanDrillCopy(panel,sheet,docs){
       preview.href=url;
       signal.addEventListener('abort',()=>URL.revokeObjectURL(url),{once:true});
       const log=method=>logOutput('문제지',sheet.refs.length,[sheet.training],undefined,{method,title:sheet.title,sheetIds:[sheet.id]});
-      const print=bindPdfPrint(file,share,status,log,{preview,signal});
+      const key=printKey(sheet);
+      const record=printMarker(box,{parts:()=>[{key,sheet:sheet.id}],signal,output:log});
+      const print=bindPdfPrint(file,share,status,record,{preview,signal});
       share.hidden=!print.shareable;save.classList.toggle('primary',!print.shareable);
       share.onclick=guard(print.start);save.onclick=guard(print.savePdf);
       actions.hidden=false;

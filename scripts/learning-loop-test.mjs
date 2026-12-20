@@ -326,15 +326,21 @@ try{
   const lastShareHash=()=>page.evaluate(async()=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',await window.filesShared.at(-1).arrayBuffer()))]);
   await click('#make-proof');await el('#proof-canvas canvas').waitFor();
   const pages=Number((await el('#proof-page').innerText()).split('/')[1]);
-  assert.deepEqual(await el('#proof-result .proof-output button:visible').allTextContents(),['인쇄','PDF 파일 저장']);
+  assert.deepEqual(await el('#proof-result .proof-output button:visible').allTextContents(),['인쇄','PDF 파일 저장','출력 완료 표시']);
+  const mark=el('#proof-result [data-mark-printed]');
+  assert.equal(await mark.getAttribute('aria-pressed'),'false');
   await el('#pdfshare').tap();await waitText('#pdf-print-status','공유가 취소');
   assert.equal(await el('#pdfshare').innerText(),'인쇄');
   assert.equal(await page.evaluate(()=>window.printCalls),0);
   assert.equal(await page.evaluate(()=>window.filesShared.length),1);
+  assert.equal(await mark.getAttribute('aria-pressed'),'false');
   const enPDF=await download('#pdfsave');
   assert.deepEqual(await lastShareHash(),[...createHash('sha256').update(enPDF).digest()]);
   assert.equal((await PDFDocument.load(enPDF)).getPageCount(),pages);
-  console.log('PASS learning history preview shares only the saved PDF, no browser print');
+  assert.equal(await mark.getAttribute('aria-pressed'),'false');
+  await mark.tap();
+  await el('#proof-result [data-mark-printed][aria-pressed=true]').waitFor();
+  console.log('PASS only explicit confirmation marks a saved PDF as printed');
   if(prefix)await (await import('node:fs/promises')).writeFile(prefix+'english.pdf',enPDF);
   await click('#proof-keep[data-grade-sheet]');await el('#sheet-confirm').waitFor();
   const enState=await current(),saved=enState.worksheets.find(s=>s.training==='영어'&&s.refs.length===pack.questions.length&&
@@ -346,13 +352,19 @@ try{
     assert.equal(Number(item.answer),Number(q.answer));assert.deepEqual(item.optionReasons,q.optionReasons);
   }
   await click('#sheet-korean-drill');await el('#sheet-drill-preview').waitFor();
-  assert.deepEqual(await el('#sheet-drill-actions button:visible').allTextContents(),['인쇄','PDF 파일 저장']);
+  assert.deepEqual(await el('#sheet-drill-actions button:visible').allTextContents(),['인쇄','PDF 파일 저장','출력 완료 표시']);
+  await waitText('#sheet-drill-actions .paper-receipt small','지난 출력');
+  const markAgain=el('#sheet-drill-actions [data-mark-printed]');
   await el('#sheet-drill-share').tap();await waitText('#sheet-drill-actions [role=status]','공유가 취소');
   assert.equal(await page.evaluate(()=>window.filesShared.length),2);
   assert.equal(await page.evaluate(()=>window.printCalls),0);
   const reprint=await download('#sheet-drill-save');
   assert.deepEqual(await lastShareHash(),[...createHash('sha256').update(reprint).digest()]);
   assert.equal((await PDFDocument.load(reprint)).getPageCount(),(await PDFDocument.load(enPDF)).getPageCount());
+  assert.equal(await markAgain.getAttribute('aria-pressed'),'false');
+  await markAgain.tap();await el('#sheet-drill-actions [data-mark-printed][aria-pressed=true]').waitFor();
+  await markAgain.tap();await el('#sheet-drill-actions [data-mark-printed][aria-pressed=false]').waitFor();
+  await waitText('#sheet-drill-actions .paper-receipt small','지난 출력');
   assert.deepEqual((await current()).worksheets,enState.worksheets);
   console.log('PASS English drill in mock layout, original sequence, key, option reasons and reprint');
   assert.deepEqual(errors,[]);
