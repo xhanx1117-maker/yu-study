@@ -88,7 +88,7 @@ export async function openGuide(s,t,opener){
     if(signal.aborted)return;
     if(file){
       const offset=key===combinedHash&&t.subject==='영어'?24:0;
-      return displayPaper(layer,file,{start:t.start,offset,total:book.size});
+      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true});
     }
     layer.panel.classList.add('paper-connect');
     main.innerHTML='<div><strong>'+name+' · '+pageLabel(t)+'</strong><p>종이 교재에서는 이 쪽을 펼쳐 보세요. 원본 PDF를 한 번 연결하면 여기서 바로 읽을 수 있어요.</p>'+

@@ -284,6 +284,6 @@ try{
     await page.locator('[data-settings-panel="drive"]>summary').click();await page.locator('#drive-client').scrollIntoViewIfNeeded();await shot('sync');
     for(const name of panels)assert.ok(shots.has(name),name);
   }
-  await checkOptionGuides(page,origin);
+  await checkOptionGuides(page,origin,pdf);
   assert.deepEqual(errors,[]);console.log('PASS resource library, original ID, option guides, note and answer PDF, all '+panels.length+' screens, '+sizes.length+' viewports.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}

@@ -1,7 +1,33 @@
 import {esc} from './ui.js';
 import {icon} from './interface.js';
 import {bindReadingKeys} from './reading-keys.js';
-import {openPdf,paint} from './pdf.js';
+import {paint} from './pdf.js';
+import {readerSession} from './reader-pdf.js';
+
+// A review can jump between many pages of both guides. Keep one PDF.js
+// worker warm across those taps. Each layer's abort signal still disposes
+// its document immediately, and no PDF bytes or canvases are cached here.
+let guideReader,expiry;
+function retireGuides(){
+  clearTimeout(expiry);
+  window.removeEventListener('pagehide',retireGuides);
+  guideReader?.retire();
+  guideReader=undefined;
+}
+function guideSession(signal){
+  if(!guideReader){
+    guideReader=readerSession();
+    window.addEventListener('pagehide',retireGuides);
+  }
+  clearTimeout(expiry);
+  const current=guideReader;
+  signal.addEventListener('abort',()=>{
+    if(current!==guideReader)return;
+    clearTimeout(expiry);
+    expiry=setTimeout(retireGuides,120000);
+  },{once:true});
+  return current;
+}
 
 // Keep the reader beneath this native dialog alive. Rebuilding #modal loses
 // the selected question, open explanations, pending edits and both scroll panes.
@@ -30,18 +56,22 @@ export function paperLayer(title,opener=document.activeElement){
   return {panel,main,controls:panel.querySelector('.paper-controls'),footer:panel.querySelector('.paper-footer'),close,signal};
 }
 
-export async function displayPaper(layer,blob,{start=1,total,offset=0}={}){
+export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false}={}){
   const {main,controls,signal}=layer;
+  if(signal.aborted)return;
   main.classList.add('paper-page');main.textContent='PDF를 여는 중…';
+  const session=guide?guideSession(signal):readerSession();
   let pdf;
   try{
-    pdf=await openPdf(blob,undefined,signal);
-    if(signal.aborted){await pdf.destroy();return}
+    const file=await session.open(blob,signal,guide);
+    if(signal.aborted)return;
+    pdf=file.pdf;
     total??=pdf.numPages;
     if(start<1||start>total||total+offset>pdf.numPages){
-      await pdf.destroy();throw Error('연결한 PDF의 쪽수를 확인해 주세요.');
+      await file.close();throw Error('연결한 PDF의 쪽수를 확인해 주세요.');
     }
   }catch(error){
+    if(!signal.aborted&&session===guideReader)retireGuides();
     if(!signal.aborted)main.textContent='PDF를 열 수 없어요. '+error.message;
     return;
   }
@@ -52,7 +82,7 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0}={}){
   let current=start,job,canvas;
   const release=()=>{if(canvas){canvas.width=canvas.height=0;canvas=null}};
   signal.addEventListener('abort',()=>{
-    job?.abort();release();pdf.destroy().catch(()=>{});
+    job?.abort();release();
   },{once:true});
   async function go(page){
     if(page<1||page>total||signal.aborted)return;

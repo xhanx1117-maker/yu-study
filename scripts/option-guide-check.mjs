@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 
 // A synthetic five-choice note on an isolated origin. No exam or guide file
 // is required and no real explanation is included in the fixture.
-export async function checkOptionGuides(page,origin){
+export async function checkOptionGuides(page,origin,pdf){
   const hash='058b7b6e212b90812bb54d46d73969f8'+'0'.repeat(32);
   const options=[1,2,3,4,5].map(number=>({number,reason:'가상 선지 '+number,ox:'O'}));
   const payload=['yu.option.v1','행정법','',hash,3,options.map(o=>[o.number,o.ox,o.reason])];
@@ -12,6 +12,8 @@ export async function checkOptionGuides(page,origin){
   const url=origin+'/proof-src/option-guide-pins.js';
   await page.route(url,r=>r.fulfill({contentType:'text/javascript',body:'export default {"'+key+'":"68a 68b/76b 76a - 68b"};'}));
   await page.evaluate(async({hash,options})=>{
+    const base=document.createElement('base');
+    base.href='/yu-study/';document.head.append(base);
     const {initial}=await import('/proof-src/model.js');
     const {bindOptionGuides}=await import('/proof-src/option-guide-ui.js');
     const {readingHtml}=await import('/proof-src/question-reading.js');
@@ -61,4 +63,30 @@ export async function checkOptionGuides(page,origin){
   await button(2).tap();await page.locator('.reading-options summary').tap();
   await shown.waitFor({state:'detached'});
   await page.unroute(url);
+
+  // Exercise the real PDF.js worker with a small, generated one-page book.
+  // Every dialog must release its canvas before the next one reuses the worker.
+  const workers=[];
+  const track=w=>{if(w.url().endsWith('/pdf.worker.min.mjs'))workers.push(w)};
+  page.on('worker',track);
+  try{
+    const closed=await page.evaluate(async bytes=>{
+      const {paperLayer,displayPaper}=await import('/proof-src/paper-layer.js');
+      const file=new Blob([new Uint8Array(bytes)],{type:'application/pdf'});
+      const sizes=[];
+      for(let i=0;i<3;i++){
+        const view=paperLayer('연습');
+        await displayPaper(view,file,{start:1,total:1,guide:true});
+        const canvas=view.main.querySelector('canvas[aria-label="1쪽"]');
+        if(!canvas?.width)throw Error(view.main.innerText);
+        const finished=new Promise(r=>view.panel.addEventListener('close',r,{once:true}));
+        view.close();await finished;
+        sizes.push([canvas.width,canvas.height,view.panel.isConnected]);
+      }
+      window.dispatchEvent(new Event('pagehide'));
+      return sizes;
+    },[...pdf]);
+    assert.deepEqual(closed,Array.from({length:3},()=>[0,0,false]));
+    assert.ok(workers.length<=1,'Repeated guide opens should share one PDF worker');
+  }finally{page.off('worker',track)}
 }
