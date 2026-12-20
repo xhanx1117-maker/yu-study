@@ -226,3 +226,14 @@ test('compact OX keys save a page without squeezing questions or shrinking ties'
   assert.ok(longer.pages[0].flat(2).every(b=>b.height>=43));
   assert.throws(()=>fitOxLayout([20],[[260],[250]],249),/1번/);
 });
+
+test('a full fractional second column keeps its split, including at the bottom of the A4 page',()=>{
+  for(const heights of [[112.1,128.3,177.2,71.8],[153.6,160.6,88.4],
+    [68.1,29.099999999999998,33.8,68.94999999999999,61.1,61.7,57.849999999999994,68.35]]){
+    for(const pages of oxLayout(heights,heights,249)){
+      assert.equal(pages.length,1);
+      assert.deepEqual(pages.flat(2).map(x=>x.height),heights);
+      for(const col of pages[0])assert.ok(col.length&&col.reduce((s,b)=>s+b.height,0)<=249);
+    }
+  }
+});

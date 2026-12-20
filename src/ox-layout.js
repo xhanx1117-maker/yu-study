@@ -12,13 +12,16 @@ function pack(heights,area){
     col.push({i,height});used+=height;
   }
   for(const page of pages){
-    const all=page.flat(),sum=all.reduce((s,b)=>s+b.height,0);
-    let left=0,diff=Infinity,pos=all.length;
+    const all=page.flat();
+    // The original split is known to fit. Subtracting left from a rounded
+    // total can turn a full 249 mm right column into 249.00000000000003 mm.
+    let left=0,diff=Infinity,pos=page[0].length;
     for(let j=0;j<all.length;j++){
       left+=all[j].height;
       if(left>area)break;
-      const gap=Math.abs(sum-2*left);
-      if(sum-left<=area&&gap<diff){diff=gap;pos=j+1}
+      const right=all.slice(j+1).reduce((s,b)=>s+b.height,0);
+      const gap=Math.abs(right-left);
+      if(right<=area&&gap<diff){diff=gap;pos=j+1}
     }
     page.splice(0,page.length,all.slice(0,pos),all.slice(pos));
   }
