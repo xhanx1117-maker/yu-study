@@ -49,6 +49,7 @@ function connectButton(host,s,required,onDone,signal){
     }finally{button.disabled=false}
   };
 }
+const volumeTitle=t=>t.subject+' · '+topicName({...t,crossSubject:false});
 const label=t=>guideBooks[t.subject].title+' '+pageLabel(t);
 export function mountGuides(host,s){
   const opened=host.querySelector('details')?.open;
@@ -70,7 +71,7 @@ export function mountGuides(host,s){
 }
 export async function openGuide(s,t,opener,nearby=[]){
   const book=guideBooks[t.subject],name=t.subject+' '+book.title;
-  const layer=paperLayer(t.number?t.subject+' · '+topicName(t):name,opener);
+  const layer=paperLayer(t.number?volumeTitle(t):name,opener);
   const {main,signal}=layer;
   async function load(){
     main.textContent='필기노트를 확인하고 있어요…';
@@ -91,7 +92,7 @@ export async function openGuide(s,t,opener,nearby=[]){
       // Stay inside this edition. In a mixed review the same printed
       // number can refer to four unrelated books.
       const stops=nearby.filter(p=>p.subject===t.subject).map(p=>({page:p.start,
-        title:t.subject+' · '+topicName(p)}));
+        title:volumeTitle(p)}));
       return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops});
     }
     layer.panel.classList.add('paper-connect');
@@ -134,14 +135,14 @@ function renderPlan(main,s,{primary,extra,missing,unknown}){
     if(!part.length)return '';
     return '<section><h3>'+subject+' '+guideBooks[subject].title+'</h3>'+part.map(e=>{
       const id=entries.push(e)-1;
-      const lines=e.topics.map(t=>esc(topicName(t))).join(' · ');
+      const lines=e.topics.map(t=>esc(topicName({...t,crossSubject:false,principleOnly:false}))).join(' · ');
       const selected=e.refs.filter(r=>r.role!=='related');
       const refs=selected.length?selected:e.refs;
       const questions=new Map();
       for(const r of refs){
         if(!questions.has(r.serial))questions.set(r.serial,{label:r.label,marks:[]});
         questions.get(r.serial).marks.push('<em data-ref="'+r.role+'">'+roleText[r.role]+
-          (r.choice?' '+('①②③④⑤'[r.choice-1]||r.choice):'')+'</em>');
+          (r.choice?' '+('①②③④⑤'[r.choice-1]||r.choice):'')+(r.principleOnly?' 원칙':'')+'</em>');
       }
       const sub=[...questions.values()].map(({label,marks})=>
         esc(label.replace(subject+' ',''))+' '+marks.join(' · ')).join('　');

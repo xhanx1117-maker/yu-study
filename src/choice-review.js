@@ -31,7 +31,7 @@ export function printedChoices(row){
     if(!pages.length)continue;
     const who=role==='answer'?'정답':row.keys?.includes(number)?'내 답 · 정답':'내 답';
     const mark='①②③④⑤'[number-1]||number;
-    const key=JSON.stringify(pages.map(p=>[p.subject,p.id,p.start,p.end]).sort());
+    const key=JSON.stringify(pages.map(p=>[p.subject,p.id,p.start,p.end,!!p.principleOnly]).sort());
     if(!groups.has(key))groups.set(key,{pages,labels:[]});
     groups.get(key).labels.push(who+' '+mark);
   }
@@ -53,7 +53,7 @@ export function choicePlan(rows){
     if(role!=='related')entry.direct.add(page.id);
     if(!entry.topics.some(t=>t.id===page.id))entry.topics.push(page);
     if(!entry.refs.some(x=>x.serial===row.serial&&x.role===role&&x.choice===n))
-      entry.refs.push({role,serial:row.serial,label:row.label,choice:n});
+      entry.refs.push({role,serial:row.serial,label:row.label,choice:n,...(page.principleOnly?{principleOnly:true}:{})});
   }
   for(const row of rows){
     const {picked,options=[],keys=[]}=row;

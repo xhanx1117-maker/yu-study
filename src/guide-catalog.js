@@ -21,7 +21,9 @@ export function guidePage(theme){
   return {...theme,start,end:book.ends?.[n]||start};
 }
 export const pageLabel=t=>(t.start===t.end?t.start:t.start+'~'+t.end)+'쪽';
-export const topicName=t=>[t.number,t.title].filter(Boolean).join(' ');
+export const topicNumber=t=>[t.crossSubject&&t.subject,t.number].filter(Boolean).join(' ');
+export const topicTitle=t=>t.principleOnly?t.title+' · 원칙':t.title;
+export const topicName=t=>[topicNumber(t),topicTitle(t)].filter(Boolean).join(' ');
 
 // Reuse the resource index's page proof for re-issued, byte-different copies.
 // A filename or an inferred match by year and form is never sufficient.

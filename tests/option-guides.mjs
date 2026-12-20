@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {guideBooks,topicResolver,numberedLawHash,editionSubjects} from '../src/guide-catalog.js';
+import {choicePlan,printedChoices} from '../src/choice-review.js';
+import {guideBooks,topicName,topicResolver,numberedLawHash,editionSubjects} from '../src/guide-catalog.js';
 import {pdfGuidePosition} from '../src/pdf-guide-pins.js';
 import {optionGuides,optionPages} from '../src/option-guides.js';
 import pins from '../src/option-guide-pins.js';
@@ -116,5 +117,38 @@ test('reviewed references keep distinct option order and contain positions only'
     })),key);
     linked+=cells.filter(c=>c!=='-').length;
   }
-  assert.equal(linked,20271);
+  assert.equal(linked,20364);
+});
+
+test('cross-volume links require a verified administration topic even when a law topic has the same number',()=>{
+  const [page]=optionPages('P36','행정법',topics);
+  assert.deepEqual([page.id,page.subject,page.start],['PA-036','행정학',14]);
+  assert.equal(topicName(page),'행정학 036 Example 036');
+  const copy=new Map(topics);copy.delete(page.id);
+  assert.deepEqual(optionPages('P36','행정법',copy),[]);
+  assert.deepEqual(optionPages('P36','행정학',topics),[]);
+  assert.deepEqual(optionPages('P36a','행정법',topics),[]);
+  assert.deepEqual(optionPages('PP36','행정법',topics),[]);
+  assert.deepEqual(optionPages('~','행정법',topics),[]);
+  const reverse=pins.c2887b37675da055f09e6e4f2699500e.split(' ');
+  assert.deepEqual(reverse.map(token=>optionPages(token,'행정학',topics).map(p=>[p.id,p.start])),
+    [[['AL-53',42]],[],[],[]]);
+  assert.deepEqual(optionPages('A53','행정학',topics),[]);
+  assert.deepEqual(optionPages('A53a','행정법',topics),[]);
+  const row=pins['862d9e4207277a6df709be70bb0ae4fe'].split(' ');
+  assert.deepEqual(row.map(token=>optionPages(token,'행정법',topics).map(p=>[p.id,p.start])),
+    [[['AL-55',46]],[['PA-164',57]],[['AL-09',8]],[]]);
+});
+
+test('the principle marker belongs to a choice, even when two choices share a printed page',()=>{
+  const options=['P144','~P144'].map(cell=>optionPages(cell,'행정법',topics));
+  const row={serial:1,subject:'행정법',label:'행정법 1번',options,picked:2,keys:[1]};
+  const lines=printedChoices(row);
+  assert.equal(lines.length,2);
+  assert.match(lines[0].text,/행정학 144 Example 144 · 원칙 · 49쪽/);
+  assert.doesNotMatch(lines[1].text,/원칙/);
+  const {primary}=choicePlan([row]);
+  assert.equal(primary.length,1);
+  assert.deepEqual(primary[0].refs.map(r=>[r.choice,!!r.principleOnly]),[[2,true],[1,false]]);
+  assert.equal(topicName(optionPages('~74','행정법',topics)[0]),'74 Example 74 · 원칙');
 });

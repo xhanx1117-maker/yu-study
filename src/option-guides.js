@@ -38,14 +38,20 @@ export function optionPages(cell,subject,topics){
   if(!cell||cell==='-'||!['행정법','행정학'].includes(subject))return [];
   const out=[];
   for(const token of cell.split('/')){
-    const parts=/^([1-9]\d{0,2})([abc]?)$/.exec(token);
+    const parts=/^(~?)([PA]?)([1-9]\d{0,2})([abc]?)$/.exec(token);
     if(!parts)return [];
-    const [id]=numberedGuideIds(subject,parts[1]),t=guidePage(topics.get(id));
-    if(!t||t.id!==id||t.subject!==subject)continue;
-    const index=parts[2]?'abc'.indexOf(parts[2]):0;
-    if(Boolean(parts[2])!==(t.start!==t.end)||t.start+index>t.end)return [];
+    const [,principle,cross,number,suffix]=parts;
+    // Only an explicit, reviewed cross-subject pin changes volumes.
+    // A missing theme must not resolve to the same number in the other book.
+    const book=cross==='P'?'행정학':cross==='A'?'행정법':subject;
+    if(cross&&book===subject)return [];
+    const [id]=numberedGuideIds(book,number),t=guidePage(topics.get(id));
+    if(!t||t.id!==id||t.subject!==book)continue;
+    const index=suffix?'abc'.indexOf(suffix):0;
+    if(Boolean(suffix)!==(t.start!==t.end)||t.start+index>t.end)return [];
     if(!out.some(p=>p.id===id&&p.start===t.start+index))
-      out.push({...t,start:t.start+index,end:t.start+index});
+      out.push({...t,start:t.start+index,end:t.start+index,
+        crossSubject:!!cross,principleOnly:!!principle});
   }
   return out;
 }

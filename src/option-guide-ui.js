@@ -2,7 +2,7 @@ import {pairedOption} from './choice-compare.js';
 import {verifiedPages} from './choice-index.js';
 import {esc} from './ui.js';
 import {icon} from './interface.js';
-import {pageLabel,topicName} from './guide-catalog.js';
+import {pageLabel,topicName,topicNumber,topicTitle} from './guide-catalog.js';
 import {openGuide} from './guide-ui.js';
 import {bindOxMarks} from './ox-marks.js';
 
@@ -19,7 +19,7 @@ function showPages(li,toggle,pages,s){
     button.type='button';button.className='option-page';
     button.dataset.optionGuide=page.id;button.dataset.page=page.start;
     button.setAttribute('aria-label',topicName(page)+' · 필기노트 '+pageLabel(page)+' 열기');
-    button.innerHTML='<span><mark><b>'+esc(page.number)+'</b> '+esc(page.title)+'</mark></span>'+
+    button.innerHTML='<span><mark><b>'+esc(topicNumber(page))+'</b> '+esc(topicTitle(page))+'</mark></span>'+
       '<span>'+icon('book',14)+pageLabel(page)+icon('chevron',13)+'</span>';
     button.onclick=e=>{e.stopPropagation();void openGuide(s,page,button,pages)};
     group.append(button);
