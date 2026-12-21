@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {b5ById,b5Catalog} from '../src/b5-types.js';
-import {guidePage} from '../src/guide-catalog.js';
+import {guidePage,topicTitle} from '../src/guide-catalog.js';
 import {guideBooks,combinedHash,revisedGuideHash,numberedLawHash} from '../src/guide-editions.js';
 import {guideRects,guideSteps,optionFocus,guideFocus} from '../src/guide-focus.js';
 import * as lessons from '../src/guide-steps.js';
@@ -103,13 +103,138 @@ test('all option marks use an existing ordered pin and an in-bounds page in the 
   assert.equal(reached.size,lines.length);
   for(const line of lines){
     const [id,start]=line,t=guidePage(topics.get(id));
-    assert.ok(t.start<=start&&start<=t.end);
+    const appendix={'PA-149':65,'PA-168':66,'PA-171':66};
+    assert.ok(t.start<=start&&start<=t.end||appendix[id]===start);
     const p={...t,start,end:start},current=guideRects(revisedGuideHash[t.subject],p,line);
     assert.ok(current?.length);
     if(t.subject==='행정법')assert.deepEqual(guideRects(numberedLawHash,p,line),current);
     const first=guideRects(guideBooks[t.subject].hash,p,line);
     if(line[3]?.length===0)assert.equal(first,undefined);
     else assert.ok(first?.length);
+  }
+});
+
+test('the law index opens first and never replaces the printed reference or a disabled topic',async()=>{
+  for(const [key,i,id,page,body,principle] of [
+    ['34ba567be5c4157d9545f8a222079902',1,'PA-149',65,51,true],
+    ['21e619e34daa9e5a461310484933310b',3,'PA-168',66,59,false],
+    ['f1231beb92ccc1d3dcf261fea8b93bae',1,'PA-171',66,61,false]
+  ]){
+    const catalog=new Map(topics);
+    catalog.set(id,{...catalog.get(id),title:'주제'});
+    const list=reader(key,'행정학',catalog)[i],first=list[0],last=list.at(-1);
+    assert.deepEqual([first.id,first.start,first.end,first.appendix],[id,page,page,true]);
+    assert.equal(topicTitle(first),principle?'주제 · 법령 · 원칙':'주제 · 법령');
+    assert.deepEqual([last.id,last.start,topicTitle(last)],[id,body,'주제']);
+    const printed=optionPages(pins[key].split(' ')[i],'행정학',catalog);
+    assert.deepEqual(printed.map(p=>p.start),[body]);
+    for(const hash of [guideBooks.행정학.hash,revisedGuideHash.행정학]){
+      const focus=await guideFocus(hash,first,list,'option');
+      assert.ok(focus.pages.has(page));
+      assert.ok(!focus.pages.has(body));
+    }
+    catalog.set(id,{...catalog.get(id),enabled:false});
+    assert.deepEqual(reader(key,'행정학',catalog)[i],[]);
+  }
+});
+
+test('unknown or cross-subject appendix pins cannot select an arbitrary page',()=>{
+  const key='key',index=0;
+  assert.deepEqual(optionPages('168@','행정학',topics),[]);
+  for(const [subject,cell,bad] of [['행정학','168',['169@','168a@','168@@','166/168@66']],
+                                 ['행정법','16',['P168@','16@']]]){
+    const base=[optionPages(cell,subject,topics).map(p=>({...p,optionRef:{key,index}}))];
+    for(const token of bad)assert.deepEqual(readingPages(base,subject,topics,{key:token}),base);
+  }
+});
+
+test('look beyond the original heading, but keep similar claims without a sufficient rule plain',async()=>{
+  const subject='행정법',hash=revisedGuideHash[subject];
+  for(const [key,index,page,count] of [
+    ['4296f59b137c278f21716defd2878fa7',2,25,1],
+    ['40efbd65f8de9093ea3c100137753a5b',2,8,3]
+  ]){
+    const list=reader(key,subject)[index];
+    assert.equal(list[0].start,page);
+    assert.equal((await guideFocus(hash,list[0],list,'option')).pages.get(page).length,count);
+  }
+  // A fiscal loss alone and an unlawful financial act are different claims.
+  for(const [key,index] of [
+    ['9944e1e92a414a9847e90da3dcdfcd09',4],
+    ['01026d8b8ccc98a2ee2b69eb66372694',1],
+    ['50bf03dd12de8231fa1b890275766e4a',0]
+  ]){
+    const list=reader(key,subject)[index];
+    assert.deepEqual(list.map(t=>t.start),[39]);
+    assert.equal(await guideFocus(hash,list[0],list,'option'),undefined);
+  }
+});
+
+test('a rule and a direct definition on the same line have distinct highlights and labels',async()=>{
+  const a=reader('bac535846e82fdb8a1e506ed11717460','행정학')[0];
+  const b=reader('dea06304949888f5edc2a88ffbd00f3a','행정학')[0];
+  assert.equal(a.length,1);assert.equal(b.length,1);
+  assert.deepEqual([a[0].principleOnly,b[0].principleOnly],[false,true]);
+  for(const hash of [guideBooks.행정학.hash,revisedGuideHash.행정학]){
+    const rect=async list=>(await guideFocus(hash,list[0],list,'option')).pages.get(58)[0];
+    const x=await rect(a),y=await rect(b);
+    assert.equal(x[1],y[1]);assert.ok(x[2]<y[0]);
+  }
+});
+
+test('a second rule on the same sheet follows the chosen link, not its neighbor',async()=>{
+  const list=reader('9e0e434bd1648b33c95a415be75f7f89','행정학')[3];
+  assert.deepEqual(list.map(t=>t.start),[43,49,43]);
+  for(const hash of [guideBooks.행정학.hash,revisedGuideHash.행정학]){
+    const first=await guideFocus(hash,list[0],list,'option');
+    const last=await guideFocus(hash,list[2],list,'option');
+    assert.equal(first.pages.get(43).length,2);
+    assert.equal(last.pages.get(43).length,4);
+    assert.deepEqual(first.pages.get(49),last.pages.get(49));
+  }
+});
+
+test('supplemental and conflicting references preserve the original law pages',async()=>{
+  const cross=reader('98c75c08579eb88a4cce631d3ad8da3d','행정법')[1];
+  assert.deepEqual(cross.map(t=>[t.subject,t.start,t.principleOnly]),[['행정학',54,true],['행정법',8,false]]);
+  const plain=reader('32fe60bd4f477f8afbf38d64e023dae1','행정법')[1];
+  assert.deepEqual(plain.map(t=>t.start),[60]);
+  for(const hash of [guideBooks.행정법.hash,revisedGuideHash.행정법,numberedLawHash]){
+    assert.equal(await guideFocus(hash,plain[0],plain,'option'),undefined);
+    assert.equal(await guideFocus(hash,cross[1],cross,'option'),undefined);
+    for(const key of ['65818452635272c083d5dc91fb86051a','46cf213241ffb912d64df36ecd61f6dd']){
+      const list=reader(key,'행정법')[0];
+      assert.deepEqual(list.map(t=>t.start),[13,21]);
+      const focus=await guideFocus(hash,list[0],list,'option');
+      assert.equal(focus.pages.get(13).length,2);assert.ok(!focus.pages.has(21));
+    }
+  }
+});
+
+test('the shortened compensation example cannot stand in for the judgment',async()=>{
+  const subject='행정법';
+  // The same case appears alone, with a procedure question, and in sets of
+  // statements about separate claims. Keep the statement-level distinctions.
+  const forms=['a8c933b4d3485a0a42c53b7378d0bcd6','a7a7c2d55709f3ca75aa624885f90cd2',
+               '4db028822594ca44d16f64e59f201668','59de4ad38b56bc4e4d8feff99dbb64dd'];
+  for(const hash of [guideBooks[subject].hash,revisedGuideHash[subject],numberedLawHash]){
+    for(const [j,key] of forms.entries()){
+      const plain=reader(key,subject)[[1,3,3,2][j]];
+      assert.deepEqual(plain.map(t=>t.start),[60]);
+      assert.equal(await guideFocus(hash,plain[0],plain,'option'),undefined);
+    }
+    const rule=reader('50dd4b3f1f472118316fecf54501b5df',subject)[1];
+    assert.equal(rule[0].principleOnly,true);
+    const marks=(await guideFocus(hash,rule[0],rule,'option')).pages.get(60);
+    assert.ok(marks.length&&marks.every(r=>r[3]<6391));
+    const list=reader('0b6792e07d7f259b26f68c2bbf67ef63',subject);
+    assert.deepEqual(list[1].map(t=>t.start),[61,60]);
+    assert.deepEqual(list[2].map(t=>t.start),[60,63,61]);
+    for(const row of lines){
+      if(row[0]!=='AL-71'||row[1]!==60)continue;
+      const rects=guideRects(hash,{subject,id:'AL-71',start:60},row);
+      assert.ok(!rects?.some(([l,y,,b])=>l<4353&&y<6450&&b>6450));
+    }
   }
 });
 

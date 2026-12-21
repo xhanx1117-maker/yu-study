@@ -32,13 +32,23 @@ function optionSource({doc,number,question,paperHash},note,resources){
   return ['',doc.hash];
 }
 
+// Exact entries in the law index at the end of the administration notebook.
+// They supplement a verified topic in the reader only. Never take an
+// arbitrary page number from a pin, a handout, or an imported explanation.
+const lawIndex=new Map([['PA-149',65],['PA-168',66],['PA-171',66]]);
+
+export function optionPages(cell,subject,topics){
+  return parsePages(cell,subject,topics,false);
+}
+
 // A suffix is mandatory for a topic spanning multiple printed pages. Reject
 // stale or out-of-range references instead of quietly opening the first page.
-export function optionPages(cell,subject,topics){
+function parsePages(cell,subject,topics,reading){
   if(!cell||cell==='-'||!['행정법','행정학'].includes(subject))return [];
   const out=[];
   for(const token of cell.split('/')){
-    const parts=/^(~?)([PA]?)([1-9]\d{0,2})([abc]?)$/.exec(token);
+    const appendix=reading&&token.endsWith('@');
+    const parts=/^(~?)([PA]?)([1-9]\d{0,2})([abc]?)$/.exec(appendix?token.slice(0,-1):token);
     if(!parts)return [];
     const [,principle,cross,number,suffix]=parts;
     // Only an explicit, reviewed cross-subject pin changes volumes.
@@ -47,10 +57,12 @@ export function optionPages(cell,subject,topics){
     if(cross&&book===subject)return [];
     const [id]=numberedGuideIds(book,number),t=guidePage(topics.get(id));
     if(!t||t.id!==id||t.subject!==book)continue;
+    if(appendix&&(cross||suffix||!lawIndex.has(id)))return [];
     const index=suffix?'abc'.indexOf(suffix):0;
     if(Boolean(suffix)!==(t.start!==t.end)||t.start+index>t.end)return [];
-    if(!out.some(p=>p.id===id&&p.start===t.start+index))
-      out.push({...t,start:t.start+index,end:t.start+index,
+    const start=appendix?lawIndex.get(id):t.start+index;
+    if(!out.some(p=>p.id===id&&p.start===start))
+      out.push({...t,start,end:start,...(appendix?{appendix:true}:{}),
         crossSubject:!!cross,principleOnly:!!principle});
   }
   return out;
@@ -64,10 +76,14 @@ export function readingPages(pages,subject,topics,priorities){
     const ref=list[0]?.optionRef;
     if(!ref||ref.index!==index)return list;
     const cell=priorities[ref.key]?.split(' ')[index];
-    const first=optionPages(cell,subject,topics);
+    const first=parsePages(cell,subject,topics,true);
     if(!first.length)return list;
     const same=(a,b)=>a.id===b.id&&a.start===b.start;
-    return [...first.map(p=>list.find(t=>same(t,p))||{...p,optionRef:ref}),
+    return [...first.map(p=>{
+      const original=list.find(t=>same(t,p));
+      if(original&&!p.principleOnly)return original;
+      return {...p,optionRef:ref};
+    }),
       ...list.filter(t=>!first.some(p=>same(t,p)))];
   });
 }

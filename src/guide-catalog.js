@@ -22,7 +22,7 @@ export function guidePage(theme){
 }
 export const pageLabel=t=>(t.start===t.end?t.start:t.start+'~'+t.end)+'쪽';
 export const topicNumber=t=>[t.crossSubject&&t.subject,t.number].filter(Boolean).join(' ');
-export const topicTitle=t=>t.principleOnly?t.title+' · 원칙':t.title;
+export const topicTitle=t=>[t.title,t.appendix&&'법령',t.principleOnly&&'원칙'].filter(Boolean).join(' · ');
 export const topicName=t=>[topicNumber(t),topicTitle(t)].filter(Boolean).join(' ');
 
 // Reuse the resource index's page proof for re-issued, byte-different copies.
