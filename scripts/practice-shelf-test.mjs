@@ -158,8 +158,18 @@ try{
   assert.equal(await el('[data-review-number]').inputValue(),'26');
   await see('.lesson-source','영어 1번');
   await click('[data-review-back]');
-  phase='paired grade';
-  await click('[data-batch-grade="0"]');await click('[data-serial="1"]');
+  // Preserve coverage of pre-split archived joint attempts and their cross-subject review PDFs.
+  phase='legacy paired grade';
+  await page.evaluate(async()=>{
+    const {change}=await import('/proof-src/db.js');
+    const {markWorksheet}=await import('/proof-src/worksheet-model.js');
+    await change(s=>{
+      const sheet=s.worksheets.find(w=>w.refs.length===50);
+      markWorksheet(s,sheet.id,'legacy-joint','',[],false);
+    });
+  });
+  const legacy=async()=>{await el('#sheet-attempt').selectOption('legacy-joint');await el('[data-serial="50"]').waitFor()};
+  await click('[data-batch-grade="0"]');await legacy();await click('[data-serial="1"]');
   await click('[data-grade-mode=uncertain]');await click('[data-serial="26"]');
   await grade('98점');
   const saved=await current(),sheet=saved.worksheets.find(w=>w.refs.length===50);validate(saved);
@@ -214,11 +224,11 @@ try{
   assert.equal(await page.evaluate(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',cancelable:true}))),true);
   phase='reopen without reassigning attempts';
   await click('#home-practice');await click('[data-clear]');await el('[data-whole]').first().click();
-  await click('[data-batch-build]');await click('[data-batch-grade="0"]');await see('#sheet-score','98점');await close();
+  await click('[data-batch-build]');await click('[data-batch-grade="0"]');await legacy();await see('#sheet-score','98점');await close();
   assert.deepEqual((await current()).worksheets,saved.worksheets);
   await click('#home-mock');await el('[data-edition]').selectOption('1');await see('[data-edition-status]','채점 전');
   await el('[data-edition]').selectOption('0');await see('[data-edition-status]','국어 · 96점');
-  await click('[data-progress=영어]');await see('#sheet-score','98점');await close();
+  await click('[data-progress=영어]');await legacy();await see('#sheet-score','98점');await close();
   for(const [width,height] of [[320,765],[390,844],[680,900],[768,1024],[834,1194],[1194,834]]){
     await page.setViewportSize({width,height});
     await capture('shelf-graded-'+width);
@@ -272,7 +282,7 @@ try{
     return hash(await get('files',key));
   },original.documents[0].hash),original.documents[0].hash);
   assert.notEqual(amended.documents.at(-1).id,original.documents[0].id);
-  await click('[data-progress=영어]');await see('#sheet-score','98점');await el('[data-revision-alert]').waitFor();
+  await click('[data-progress=영어]');await legacy();await see('#sheet-score','98점');await el('[data-revision-alert]').waitFor();
   await click('[data-serial="3"]');await click('[data-revision-alert] summary');
   await see('[data-revision-alert] .revision-block','예시 정답과 근거 수정');
   assert.equal(await el('[data-serial="3"]').getAttribute('aria-pressed'),'true');

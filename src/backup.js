@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {identity,conflict} from './exam-identity.js';
 import {addLessons} from './practice-lessons.js';
 import {materialKind} from './materials.js';
@@ -179,6 +180,7 @@ function mergeRecords(existing,incoming,choices,map,proofs){
     const groups=new Map();
     const unresolved=worksheetDoubts(w,a);
     for(const [i,r] of w.refs.entries()){
+      if(!covers(w,a,i+1))continue;
       if(!groups.has(r.doc))groups.set(r.doc,{session:a.id+'/source-'+i,wrong:new Set()});
       const wrong=a.wrong.includes(i+1);if(wrong)groups.get(r.doc).wrong.add(r.number);
       sheetReviews.set(a.id+'/q'+(i+1),wrong?'오답':a.confirmed&&!unresolved.has(r.doc+'#'+r.number)?'정답':'');

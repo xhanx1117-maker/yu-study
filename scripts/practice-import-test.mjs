@@ -68,17 +68,40 @@ try{
     }
   }
   await click('[data-review-back]');
-  await click('#proof-keep');await el('[data-serial="50"]').waitFor();
+  await click('#proof-keep');await el('[data-serial="25"]').waitFor();
+  assert.equal(await el('[data-serial]').count(),25);
+  assert.deepEqual(await el('[data-minutes]').evaluateAll(list=>list.map(v=>v.dataset.minutes)),['국어']);
   await click('#sheet-key-toggle');await el('.sheet-key').first().waitFor();
   assert.equal(await el('[data-serial="1"] .sheet-key').innerText(),'1');
+  const misses=[1,6,11,16,25];
+  for(const n of misses)await click('[data-serial="'+n+'"]');
+  page.once('dialog',d=>d.accept());await click('#sheet-confirm');await el('#sheet-score').filter({hasText:'80점'}).waitFor();
+  const korean=await current();validate(korean);
+  assert.equal(korean.worksheets[0].attempts.length,1);
+  assert.equal(korean.worksheets[0].attempts[0].gradedSubject,'국어');
+  assert.deepEqual(korean.worksheets[0].attempts[0].wrong,misses);
+  assert.deepEqual(korean.sessions.filter(a=>a.doc===korean.documents[1].id),before.sessions.filter(a=>a.doc===before.documents[1].id));
+  await el('[data-grade-subject="영어"]').filter({hasText:'미채점'}).waitFor();
+  await click('#modal form button');await el('#modal').waitFor({state:'hidden'});
+  assert.doesNotMatch(await el('[data-practice-state]').innerText(),/영어 · 100점/);
+  await click('[data-print-session]');await el('[data-serial="26"]').waitFor();
+  assert.equal(await el('[data-serial]').count(),25);
+  assert.equal(await el('[data-serial="26"] b').innerText(),'1');
+  await click('#sheet-reading');await el('[data-review-number]').waitFor();
+  assert.equal(await el('[data-review-number]').inputValue(),'26');
+  assert.equal(await el('[data-review-number] option').count(),25);
+  await click('[data-review-back]');
+  await click('#sheet-key-toggle');await el('.sheet-key').first().waitFor();
   assert.equal(await el('[data-serial="26"] .sheet-key').innerText(),'2');
   await click('[data-serial="26"]');
-  page.once('dialog',d=>d.accept());await click('#sheet-confirm');await el('#sheet-score').filter({hasText:'98점'}).waitFor();
+  page.once('dialog',d=>d.accept());await click('#sheet-confirm');await el('#sheet-score').filter({hasText:'96점'}).waitFor();
   await click('#modal form button');await el('#modal').waitFor({state:'hidden'});
   const saved=await current(),sheet=saved.worksheets[0];validate(saved);
-  assert.equal(sheet.numbering,'subjects-3-v1');assert.equal(saved.events.length,1);
-  assert.equal(saved.events[0].q,saved.documents[1].id+'#1');
-  assert.equal(saved.questions.length,1);
+  assert.equal(sheet.numbering,'subjects-3-v1');assert.equal(saved.events.length,6);
+  assert.deepEqual(sheet.attempts[0],korean.worksheets[0].attempts[0]);
+  assert.deepEqual(sheet.attempts[1].wrong,[26]);
+  assert.equal(saved.events.at(-1).q,saved.documents[1].id+'#1');
+  assert.equal(saved.questions.length,6);
   await el('[data-practice-state]').filter({hasText:'영어 · 96점'}).waitFor();
   assert.equal(await el('[data-print-session]').innerText(),'채점 결과 보기 · 재인쇄');
   assert.equal(await el('#session-workspace [data-save-guide]').count(),0);
@@ -86,7 +109,7 @@ try{
   await click('#modal form button');await el('#modal').waitFor({state:'hidden'});
   await load(data);await el('#notice').filter({hasText:'이미 보관한 회차'}).waitFor();
   assert.deepEqual((await current()).worksheets,saved.worksheets);assert.equal((await current()).documents.length,2);
-  assert.match(await el('[data-practice-state]').innerText(),/국어 · 100점.*영어 · 96점/);
+  assert.match(await el('[data-practice-state]').innerText(),/국어 · 80점.*영어 · 96점/);
   await click('#session-workspace [type=submit]');await el('[data-serial="26"][aria-pressed=true]').waitFor();
   await click('#modal form button');await el('#modal').waitFor({state:'hidden'});
   await click('[data-workspace="shelf"]');await click('[data-round="0"]');await click('[data-miss="26"]');
@@ -210,6 +233,26 @@ try{
       pane.querySelector('.resource-navigation').offsetHeight-parseFloat(getComputedStyle(pane).paddingTop);
   });
   await page.waitForFunction(()=>document.querySelector('#res-number').value==='20');
+  // Simulate a different printed round from before per-subject grading.
+  await page.goto(base);await el('#home-mock').waitFor();
+  await page.evaluate(async()=>{
+    const {change}=await import('/proof-src/db.js');
+    const {markWorksheet}=await import('/proof-src/worksheet-model.js');
+    await change(s=>{
+      const w={...s.worksheets[0],id:'c'.repeat(64),attempts:[]};
+      s.worksheets.push(w);
+      markWorksheet(s,w.id,'legacy','',[3],true);
+    });
+  });
+  await page.reload();await click('#home-mock');await click('[data-workspace="shelf"]');
+  await click('[data-progress="영어"]');
+  await el('#sheet-attempt').selectOption('legacy');
+  await page.getByRole('button',{name:'영어 미채점으로 변경'}).click();
+  await el('[data-grade-subject="영어"][aria-pressed=true]').filter({hasText:'미채점'}).waitFor();
+  await click('[data-grade-subject="국어"]');
+  await el('#sheet-score').filter({hasText:'96점'}).waitFor();
+  await el('[data-serial="3"][aria-pressed=true]').waitFor();
+  validate(await current());
   assert.deepEqual(errors,[]);
 }catch(error){
   if(page)console.error(await page.evaluate(()=>[...document.querySelectorAll('#notice,#print-status,[role=status]')].map(n=>n.textContent.slice(0,150))));

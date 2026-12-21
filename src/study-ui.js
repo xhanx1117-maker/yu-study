@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {auditRows,auditNote,learningReport} from './learning-report.js';
 import {state} from './db.js';
 import {effectiveMap,topicLabel} from './b5-types.js';
@@ -73,7 +74,7 @@ export function openStudyLog(refresh,archive,{compact=false,period='오늘',subj
       const inRange=date=>{const day=studyDay(date);return day>=from&&day<=to};
       const wanted=id=>ids.has(id)&&(subject==='전체'||ids.get(id)===subject);
       hasGrades=!rows.length&&(archive.sessions.some(a=>a.kind!=='worksheet'&&a.grading?.confirmed&&wanted(a.doc)&&inRange(a.solvedAt||a.grading.updated||a.date))||
-        archive.worksheets?.some(w=>w.refs.some(r=>wanted(r.doc))&&w.attempts.some(a=>a.confirmed&&inRange(a.confirmedAt||a.updated||a.created))));
+        archive.worksheets?.some(w=>w.attempts.some(a=>a.confirmed&&inRange(a.confirmedAt||a.updated||a.created)&&w.refs.some((r,i)=>wanted(r.doc)&&covers(w,a,i+1)))));
       field('summary').textContent=rows.length?'고유 오답 '+s.unique+'문항 · 신규 '+s.new+'회 · 반복 '+s.repeated+'회'+(s.uncertain?' · 판정 보류 '+s.uncertain+'회':'')+' · 풀이 완료 시험지 '+s.completedPapers+'개':hasGrades?'이 기간에는 확정 채점만 있어요. JSON으로 성적과 시간을 저장할 수 있어요.':'이 기간에 저장된 학습 기록이 없습니다.';
       field('copy').disabled=!rows.length;exportState();showPreview();drawHistory();
     }catch(error){if(n===request){queryKey=null;field('summary').textContent='기록을 읽지 못했습니다. '+error.message}}

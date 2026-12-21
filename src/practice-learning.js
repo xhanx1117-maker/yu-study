@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {practiceDocuments,practiceName} from './practice-paper.js';
 import {uncertainNumbers} from './paper-grading.js';
 import {sheetPosition} from './session-format.js';
@@ -93,7 +94,7 @@ export function practiceWeakness(s){
     for(const a of sheet.attempts){
       if(!a.confirmed)continue;
       const wrong=new Set(a.wrong),flag=new Set(a.uncertain);
-      for(const [i,r] of sheet.refs.entries())remember(r.doc,r.number,a.confirmedAt||a.updated,wrong.has(i+1)?2:flag.has(i+1)?1:0);
+      for(const [i,r] of sheet.refs.entries())if(covers(sheet,a,i+1))remember(r.doc,r.number,a.confirmedAt||a.updated,wrong.has(i+1)?2:flag.has(i+1)?1:0);
     }
   }
   const groups=new Map();

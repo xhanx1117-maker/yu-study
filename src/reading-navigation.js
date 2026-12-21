@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {readingPosition} from './session-format.js';
 import {uncertainNumbers} from './paper-grading.js';
 import {displayedAnswer,answerWarnings,compactMultiple} from './explanation-presentation.js';
@@ -10,11 +11,12 @@ export function readingNavigation(sheet,attempt,start=1){
   const all=sheet.refs.map((ref,index)=>{
     const serial=index+1,{subject,number,label}=readingPosition(sheet,serial);
     const item={serial,subject,number,label,mark:wrong.has(serial)?'오답':flags.has(serial)?'△':'',ref};
+    if(!covers(sheet,attempt,serial))return item;
     if(!groups.has(subject))groups.set(subject,{subject,serial,filter:'',items:[]});
     groups.get(subject).items.push(item);
     return item;
   });
-  const first=all[start-1]||all[0];
+  const first=groups.has(all[start-1]?.subject)?all[start-1]:groups.values().next().value.items[0];
   let current=groups.get(first.subject);
   current.serial=first.serial;
   function view(){
@@ -54,10 +56,11 @@ export function shelfMarks(archive,refs){
     parts.set(session.doc,{start:0,a:{wrong:g.wrong,uncertain:[...uncertainNumbers(session)],confirmed:g.confirmed,details:g.details},date});
   }
   for(const w of archive.worksheets||[]){
-    const a=w.attempts?.at(-1);
-    if(!w.numbering||!a)continue;
-    const date=a.updated||a.confirmedAt||w.created||'';
+    if(!w.numbering)continue;
     for(let start=0;start<w.refs.length;start+=25){
+      const a=w.attempts?.findLast(v=>covers(w,v,start+1));
+      if(!a)continue;
+      const date=a.updated||a.confirmedAt||w.created||'';
       const doc=w.refs[start].doc;
       if(!wanted.has(doc)||parts.get(doc)?.date>date||w.refs.length<start+25)continue;
       if(w.refs.slice(start,start+25).every((r,i)=>r.doc===doc&&r.number===i+1))

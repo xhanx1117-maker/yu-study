@@ -1,3 +1,4 @@
+import {covers,validScope,blankSubject,pairSubjects} from './subject-grading.js';
 import {validAnnotations,visibleAnnotations,sameAnnotations} from './mark-details.js';
 import {validQueue} from './grading-queue.js';
 import {validNumbering,validMinutes} from './session-format.js';
@@ -50,6 +51,7 @@ export function checkWorksheets(sheets,docs) {
       if(!a||typeof a.id!=='string'||attempts.has(a.id)||!a.revision||typeof a.confirmed!=='boolean'||
         a.confirmedAt!==undefined&&(typeof a.confirmedAt!=='string'||!Number.isFinite(Date.parse(a.confirmedAt)))||
         !validAnnotations(a.details,sheet.refs.length)||!validMinutes(sheet.numbering,a.minutes,sheet.training)||!validMarks(a.wrong,a.uncertain===undefined?[]:a.uncertain,sheet.refs.length))invalid();
+      if(!validScope(sheet,a))invalid();
       attempts.add(a.id);
     }
   }
@@ -80,7 +82,17 @@ export function keepWorksheet(s,item){
   sheets.push(item);return item;
 }
 
-export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,minutes,annotations){
+export function releaseBlankSubject(s,id,attemptId,revision,subject){
+  const sheet=s.worksheets?.find(w=>w.id===id);
+  const a=sheet?.attempts.find(v=>v.id===attemptId);
+  if(!a||a.revision!==revision||!subject||blankSubject(sheet,a)!==subject)invalid();
+  a.gradedSubject=pairSubjects.find(name=>name!==subject);
+  a.parents=[...new Set([...(a.parents||[]),a.revision])];
+  a.revision=crypto.randomUUID();
+  const retained=new Set(sheet.refs.filter((r,i)=>covers(sheet,a,i+1)).map(r=>r.doc+'#'+r.number));
+  s.reviews=s.reviews.filter(r=>r.worksheetAttempt!==attemptId||retained.has(r.q));
+}
+export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,minutes,annotations,gradedSubject){
   const sheet=s.worksheets?.find(w=>w.id===id);if(!sheet)invalid();
   const old=sheet.attempts.find(a=>a.id===attemptId);
   if((old?.revision||'')!==expected)throw Error('다른 창에서 이 문제지의 채점 기록이 바뀌었습니다. 다시 여세요.');
@@ -90,8 +102,12 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,min
   const chosen=new Set(wrong),doubt=new Set(uncertain);
   if(!validAnnotations(annotations,sheet.refs.length))throw Error('문항별 원인과 선지를 확인하세요.');
   const details=visibleAnnotations(annotations??old?.details,chosen,doubt);
+  gradedSubject??=old?.gradedSubject;
+  const scope={gradedSubject,wrong,uncertain,minutes,details};
+  if((old&&old.gradedSubject!==gradedSubject)||!validScope(sheet,scope))invalid();
   const time=new Date().toISOString(),docs=new Map(s.documents.map(d=>[d.id,d])),groups=new Map();
   sheet.refs.forEach((r,i)=>{
+    if(!covers(sheet,scope,i+1))return;
     const d=docs.get(r.doc);if(!d||d.deleted||!inRange(r.number,d.count))throw Error('원본 시험지를 복구한 뒤 다시 채점하세요.');
     if(!groups.has(d.id))groups.set(d.id,[]);
     if(chosen.has(i+1))groups.get(d.id).push(r.number);
@@ -125,7 +141,7 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,min
     const grades=active?numbers.filter(n=>!priorWrong.has(doc+'#'+n)||active.has(session+'#'+n)):numbers;
     record(s,docs.get(doc),session,grades,confirmedAt);
   }
-  const value={id:attemptId,created:old?.created||time,updated:time,confirmed,wrong:[...chosen].sort((a,b)=>a-b),
+  const value={id:attemptId,...(gradedSubject?{gradedSubject}:{}),created:old?.created||time,updated:time,confirmed,wrong:[...chosen].sort((a,b)=>a-b),
     ...(Object.keys(details).length||old?.details?{details}:{}),...(confirmedAt?{confirmedAt}:{}),...(minutes?{minutes:{...minutes}}:{}),
     ...(doubt.size||old?.uncertain?{uncertain:[...doubt].sort((a,b)=>a-b)}:{}),
     revision:crypto.randomUUID(),parents:old?[...new Set([...(old.parents||[]),old.revision])]:[]};
@@ -135,6 +151,7 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,min
   // The sheet keeps each marked print position; one grading session records a source question once.
   const positions=new Map(),unresolved=worksheetDoubts(sheet,value);
   sheet.refs.forEach((r,i)=>{
+    if(!covers(sheet,scope,i+1))return;
     const q=r.doc+'#'+r.number;
     if(!positions.has(q)||chosen.has(i+1))positions.set(q,i+1);
   });

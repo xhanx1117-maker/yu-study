@@ -1,3 +1,4 @@
+import {pairStatus,pairSubjects} from './subject-grading.js';
 import {practiceShelf,revisionNotice} from './practice-shelf.js';
 import {practiceQuestion,practiceEditions,practicePrompt} from './practice-paper.js';
 import {sessionNumbering,sheetPosition} from './session-format.js';
@@ -31,7 +32,7 @@ function folderBar(folders,selected){
 
 function roundButton(r,i){
   const last=r.sheet?.attempts.at(-1);
-  const status=!r.sheet?.numbering?'':last?.confirmed?Math.round(1000*(1-last.wrong.length/r.count))/10+'점':last?'채점 중':'채점 전';
+  const status=!r.sheet?.numbering?'':last?.gradedSubject?pairStatus(r.sheet):last?.confirmed?Math.round(1000*(1-last.wrong.length/r.count))/10+'점':last?'채점 중':'채점 전';
   const subject=r.sheet?.numbering===sessionNumbering?'네 과목':r.subjects.join('·')||'과목 미분류';
   // Compact generated labels here only. The saved and printed title stays unchanged.
   const dated=r.sheet?.numbering&&r.title.match(/^(\d{4}-\d\d-\d\d) · (.+)$/u);
@@ -203,11 +204,18 @@ export function roundShelf(box,openReader,openPractice){
   }
   const labelFor=(round,serial)=>sheetPosition(round.sheet,serial)?.label||serial+'번';
   function report(round){
+    if(round.sheet?.attempts.at(-1)?.gradedSubject)return pairSubjects.map(name=>{
+      const attempts=round.sheet.attempts.filter(a=>a.gradedSubject===name);
+      return attempts.length?gradeReport({...round,sheet:{...round.sheet,attempts}},name):'';
+    }).join('');
+    return gradeReport(round);
+  }
+  function gradeReport(round,name=''){
     const result=roundOutcome(round);
     if(!result)return '';
     const {score,first,subjects,attempt,wrong,flags}=result;
     const title=score===null?'표시만 저장':(first!==null?'첫 채점 '+first+'점 → ':'')+(round.sheet.numbering&&subjects.length>1?'평균 ':'')+score+'점';
-    return '<section class="exam-report"><div class="exam-heading"><h3>'+attempt+'회차 채점</h3><strong>'+title+'</strong></div>'+
+    return '<section class="exam-report"><div class="exam-heading"><h3>'+(name?name+' ':'')+attempt+'회차 채점</h3><strong>'+title+'</strong></div>'+
       '<div class="exam-results">'+subjects.map(s=>'<div><strong>'+esc(s.subject)+'</strong><b>'+
         (score===null?'오답 '+s.wrong.length+'개':(s.total-s.wrong.length)+' / '+s.total+' 정답')+'</b>'+
         (score!==null||s.flags||s.minutes?'<small>'+[score!==null?Math.round(1000*(1-s.wrong.length/s.total))/10+'점':'',s.flags?'△ '+s.flags+'개':'',s.minutes?s.minutes+'분':''].filter(Boolean).join(' · ')+'</small>':'')+'</div>').join('')+'</div>'+
@@ -215,7 +223,7 @@ export function roundShelf(box,openReader,openPractice){
         wrong.map(n=>'<button data-miss="'+n+'">'+labelFor(round,n)+'</button>').join('')+'</div>':'')+
       (flags.length?'<div class="row exam-links"><strong>△ 헷갈림</strong>'+
         flags.map(n=>'<button data-doubt="'+n+'">'+labelFor(round,n)+'</button>').join('')+'</div>':'')+
-      (wrong.length||flags.length?'<button data-round-review>오답·△ 해설 모아보기</button>':'')+'</section>';
+      (wrong.length||flags.length?'<button data-round-review="'+name+'">오답·△ 해설 모아보기</button>':'')+'</section>';
   }
   function detail(round){
     activeId=round.id;generation++;
@@ -303,7 +311,7 @@ export function roundShelf(box,openReader,openPractice){
       }
       if(b.hasAttribute('data-round-review')){
         const {reviewSheet}=await import('./practice-review-ui.js');
-        if(available())return reviewSheet(archive,round.sheet,round.sheet.attempts.at(-1));
+        if(available())return reviewSheet(archive,round.sheet,round.sheet.attempts.findLast(a=>(a.gradedSubject||'')===b.dataset.roundReview));
         return;
       }
       if(b.hasAttribute('data-grade')){

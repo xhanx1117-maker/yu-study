@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {versioned} from './replica.js';
 const levels=['기본','표준','고난도'];
 export const topicLevels=levels;
@@ -67,7 +68,7 @@ export function coverage(s,index,today=new Date()){
     else for(const [n,value] of Object.entries(a.grading.details||{}))if(value.state==='정답')for(const g of subjectsFor(docs.get(a.doc),Number(n)))g.answered.add(a.doc+'#'+n);
   }
   for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed){
-    const wrong=new Set(a.wrong);w.refs.forEach((r,i)=>marked(docs.get(r.doc),r.number,!wrong.has(i+1),a.updated));
+    const wrong=new Set(a.wrong);w.refs.forEach((r,i)=>covers(w,a,i+1)&&marked(docs.get(r.doc),r.number,!wrong.has(i+1),a.updated));
   }
   for(const r of s.reviews){
     const q=qs.get(r.q);if(!q||!['오답','정답'].includes(r.outcome))continue;

@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {isPsatVerbal} from './psat-scope.js';
 const clean=s=>String(s||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'');
 export function reviewGenerated(n){
@@ -16,7 +17,7 @@ export function selectGenerated(s,{subjects,per,unseen,excludePrinted,query='',d
   for(const w of s.worksheets||[])for(const [i,r] of w.refs.entries()){
     const id=docs.get(r.doc)?.generatedItem?.noteId;if(!id)continue;
     if(Date.now()-Date.parse(w.created)<=30*86400000)recent.add(id);
-    if(w.attempts.some(a=>a.confirmed||a.wrong.includes(i+1)))attempted.add(id);
+    if(w.attempts.some(a=>covers(w,a,i+1)&&(a.confirmed||a.wrong.includes(i+1))))attempted.add(id);
   }
   const papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const topics=new Map((s.bankTags||[]).map(t=>[t.id,t])),qs=new Map(s.questions.map(q=>[q.id,q])),pool=new Map();

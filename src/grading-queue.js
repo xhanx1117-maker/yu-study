@@ -1,3 +1,4 @@
+import {pendingSubject,latestGrade,pairSubjects} from './subject-grading.js';
 import {materialKind} from './materials.js';
 import {paperDisplayTitle} from './library-labels.js';
 
@@ -30,9 +31,12 @@ export function gradingQueue(s,visible,receipts=[]){
   const docs=new Map(visible.filter(d=>!d.deleted&&!d.libraryHidden).map(d=>[d.id,d])),list=[];
   for(const w of s.worksheets||[]){
     const last=w.attempts.at(-1);
-    if(last?.confirmed&&!reprints.has(w.id)||!w.refs.length||w.refs.some(r=>!docs.get(r.doc)?.hash||r.number>docs.get(r.doc).count))continue;
-    list.push({id:w.id,kind:'sheet',at:w.created,title:w.title,count:w.refs.length,partial:Boolean(last&&!last.confirmed),
-      ...(last?.confirmed?{newRound:true,after:last.id}:{}),
+    const pending=pendingSubject(w),done=last?.confirmed&&!pending;
+    if(done&&!reprints.has(w.id)||!w.refs.length||w.refs.some(r=>!docs.get(r.doc)?.hash||r.number>docs.get(r.doc).count))continue;
+    list.push({id:w.id,kind:'sheet',at:w.created,title:w.title+(pending&&last?.gradedSubject?' · '+pending:''),
+      count:pending&&last?.gradedSubject?w.refs.length/2*pairSubjects.filter(name=>!latestGrade(w,name)?.confirmed).length:w.refs.length,
+      partial:Boolean(last&&!done),
+      ...(done?{newRound:true,after:last.id}:{}),
       version:w.queue?.revision,hidden:Boolean(w.queue?.hidden),daily:Boolean(w.daily)});
   }
   const sessions=new Map(s.sessions.map(a=>[a.id,a])),seen=new Set();

@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {isPsatVerbal,inPracticeScope} from './psat-scope.js';
 import {tagIndex} from './topic-model.js';
 import {resourceIndex} from './study-resources.js';
@@ -18,7 +19,7 @@ export function attemptEvidence(s,resources){
   }
   for(const sheet of s.worksheets||[])for(const [i,r] of sheet.refs.entries()){
     if(now-Date.parse(sheet.created)<=30*86400000)mark(printed,r.doc,r.number);
-    if(sheet.attempts.some(a=>a.confirmed||a.wrong.includes(i+1)))mark(done,r.doc,r.number);
+    if(sheet.attempts.some(a=>covers(sheet,a,i+1)&&(a.confirmed||a.wrong.includes(i+1))))mark(done,r.doc,r.number);
   }
   for(const e of s.outputLog||[])if(now-Date.parse(e.at)<=30*86400000)for(const id of e.questions||[])printed.add(id);
   return {done,printed};

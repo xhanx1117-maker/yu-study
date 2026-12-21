@@ -29,8 +29,11 @@ export function homeSources(s,views=[],clearedThrough=''){
 export function worksheetHistory(sheet,docs){
   const positions=sheet.refs.map((r,i)=>sheetPosition(sheet,i+1)?.subject||docs.get(r.doc)?.subject),totals=new Map();
   for(const sub of positions)totals.set(sub,(totals.get(sub)||0)+1);
-  const subjects=[...totals.keys()];
-  return sheet.attempts.map((a,index)=>{
+  const counts=new Map();
+  return sheet.attempts.map(a=>{
+    const subjects=a.gradedSubject?[a.gradedSubject]:[...totals.keys()];
+    const number=(counts.get(a.gradedSubject)||0)+1;
+    counts.set(a.gradedSubject,number);
     const score=(n,misses)=>a.confirmed?(n-misses)+' / '+n:'부분 채점 · 오답 '+misses+'개';
     const scores=new Map(),subjectFlags=new Map();
     if(subjects.length>1){
@@ -43,6 +46,6 @@ export function worksheetHistory(sheet,docs){
       }
       for(const [sub,total] of totals)scores.set(sub,score(total,wrong.get(sub)||0));
     }
-    return {sheet:sheet.id,attempt:a.id,...(a.minutes?{minutes:a.minutes,timed:Boolean(a.confirmed&&sheet.numbering&&sheet.refs.length===25*subjects.length)}:{}),number:index+1,flags:a.uncertain?.length||0,subjectFlags,date:a.confirmedAt||a.updated,subjects,title:sheet.title,score:score(positions.length,a.wrong.length),scores};
+    return {sheet:sheet.id,attempt:a.id,...(a.minutes?{minutes:a.minutes,timed:Boolean(a.confirmed&&sheet.numbering&&sheet.refs.length===25*totals.size)}:{}),number,flags:a.uncertain?.length||0,subjectFlags,date:a.confirmedAt||a.updated,subjects,title:sheet.title+(a.gradedSubject?' · '+a.gradedSubject:''),score:score(a.gradedSubject?totals.get(a.gradedSubject):positions.length,a.wrong.length),scores};
   });
 }

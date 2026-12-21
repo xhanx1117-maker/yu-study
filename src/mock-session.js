@@ -1,3 +1,4 @@
+import {covers,gradeCount} from './subject-grading.js';
 import {policySubject,reviewInfo} from './source-review.js';
 import {gradeOf} from './exam-identity.js';
 import {libraryExamCategory} from './library-labels.js';
@@ -240,17 +241,19 @@ function sectionEditor(section,selected,reserve){
 }
 
 export function roundOutcome(round){
-  const attempts=round.sheet?.attempts||[],latest=attempts.at(-1);
+  const history=round.sheet?.attempts||[],latest=history.at(-1);
+  const attempts=history.filter(a=>a.gradedSubject===latest?.gradedSubject);
   if(!latest||!round.rows.length)return null;
   const subjects=new Map(),wrong=new Set(latest.wrong),flags=new Set(latest.uncertain);
   round.rows.forEach((row,i)=>{
+    if(!covers(round.sheet,latest,i+1))return;
     const key=sheetPosition(round.sheet,i+1)?.subject||row.source?.subject||'기타';
     if(!subjects.has(key))subjects.set(key,{subject:key,total:0,wrong:[],flags:0,...(latest.minutes?.[key]?{minutes:latest.minutes[key]}:{})});
     const result=subjects.get(key);result.total++;
     if(wrong.has(i+1))result.wrong.push(i+1);
     if(flags.has(i+1))result.flags++;
   });
-  const score=a=>Math.round(1000*(1-a.wrong.length/round.rows.length))/10;
+  const score=a=>Math.round(1000*(1-a.wrong.length/(a.gradedSubject?gradeCount(round.sheet,a):round.rows.length)))/10;
   const confirmed=attempts.filter(a=>a.confirmed);
   return {subjects:[...subjects.values()],wrong:[...wrong],flags:[...flags],attempt:attempts.length,
     score:latest.confirmed?score(latest):null,first:latest.confirmed&&confirmed.length>1?score(confirmed[0]):null};

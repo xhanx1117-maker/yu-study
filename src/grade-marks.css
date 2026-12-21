@@ -35,6 +35,11 @@
     }
   }
   .sheet-mode-bar .grade-modes{margin:0}
+  .grade-subjects{display:flex;gap:4px;background:var(--wash);border-radius:12px;padding:3px}
+  .grade-subjects button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;
+    background:transparent;color:var(--muted);border:1px solid transparent;min-height:44px}
+  .grade-subjects button[aria-pressed=true]{background:var(--surface);color:var(--ink);border-color:var(--edge);font-weight:var(--weight-heading)}
+  .grade-subjects small{font-size:var(--type-control);font-variant-numeric:tabular-nums}
   .sheet-grading :is(h2,#sheet-score){margin:0;line-height:1.5;overflow-wrap:anywhere}
   .sheet-grading :is(.sheet-files,.sheet-save .row){gap:6px}
   .sheet-grading .sheet-files button{flex:1 1 auto;font-size:var(--type-control);padding-inline:6px;word-break:keep-all}

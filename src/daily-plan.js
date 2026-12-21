@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {studyDay} from './study-events.js';
 import {gradeSummary,uncertainNumbers} from './paper-grading.js';
 import {reviewQueue,reviewEvidence} from './review-plan.js';
@@ -82,6 +83,7 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
   for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed){
     const misses=new Set(a.wrong),flags=new Set(a.uncertain||[]);
     w.refs.forEach((r,i)=>{
+      if(!covers(w,a,i+1))return;
       const id=key(r.doc,r.number);
       if(flagged.has(id))setLast(id,misses.has(i+1)?'wrong':flags.has(i+1)?'uncertain':'correct',a.confirmedAt||a.updated);
     });

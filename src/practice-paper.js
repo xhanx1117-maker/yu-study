@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {usableRegion} from './region-records.js';
 import {validateB5} from './b5-types.js';
 import {editionKey,latestPractice,paperKey,validateVersion} from './practice-versions.js';
@@ -97,14 +98,15 @@ export function practiceEditions(s,receipts=[]){
   }
   for(const w of s.worksheets||[]){
     if(!w.numbering)continue;
-    const a=w.attempts.at(-1),wrong=new Set(a?.wrong),totals=new Map();
+    const totals=new Map();
     for(const [index,r] of w.refs.entries())if(status.has(r.doc)||past.has(r.doc)){
-      const part=totals.get(r.doc)||{numbers:new Set(),wrong:0};
-      part.numbers.add(r.number);if(wrong.has(index+1))part.wrong++;
+      const part=totals.get(r.doc)||{numbers:new Set(),wrong:0,start:index+1,grade:w.attempts.findLast(a=>covers(w,a,index+1))};
+      part.numbers.add(r.number);if(part.grade?.wrong.includes(index+1))part.wrong++;
       totals.set(r.doc,part);
     }
     for(const [id,part] of totals)if(part.numbers.size===25){
-      if(w.attempts.some(v=>v.confirmed)){
+      const a=part.grade;
+      if(w.attempts.some(v=>v.confirmed&&covers(w,v,part.start))){
         if(status.has(id))status.get(id).completed=true;
         else if(past.get(id))past.get(id).previous=true;
       }

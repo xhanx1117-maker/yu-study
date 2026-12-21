@@ -1,3 +1,6 @@
+import {pendingSubject,pairStatus} from '../src/subject-grading.js';
+import {worksheetHistory} from '../src/home-recent.js';
+import {gradingQueue} from '../src/grading-queue.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initial,record,validate} from '../src/model.js';
@@ -7,7 +10,7 @@ import {saveGrade} from '../src/paper-grading.js';
 import {gradeDrafts,worksheetDraft} from '../src/grade-drafts.js';
 import {validAnnotations,paperEdits,visibleAnnotations,sourceAnnotations} from '../src/mark-details.js';
 import {notebookIndex,assignTheme,attemptKey,removeEvents} from '../src/notebook-model.js';
-import {keepWorksheet,markWorksheet,checkWorksheets} from '../src/worksheet-model.js';
+import {keepWorksheet,markWorksheet,checkWorksheets,releaseBlankSubject} from '../src/worksheet-model.js';
 import {reviewQueue,reviewEvidence} from '../src/review-plan.js';
 import {performanceIndex,examKind,paceSummary,performanceGroups,mastery,scopedMastery,serializeAttempt,targetMap} from '../src/performance.js';
 import {compareLog,learningReport,allocation} from '../src/learning-report.js';
@@ -398,6 +401,53 @@ test('mark changes keep notes, clear incompatible guesses and never award an unr
   assert.equal(a.solvedAt,at(1));assert.equal(a.grading.details[2].reason,'');assert.equal(a.grading.minutes,undefined);
   assert.equal(a.grading.details[1].note,'keep');assert.equal(serializeAttempt(performanceIndex(s).attempts[0]).entries[0].reason,'');
   validate(s);
+});
+test('a blank legacy result stays valid until explicitly released and can be graded later',()=>{
+  const k=doc('k','국어',25),e=doc('e','영어',25),s=archive(k,e);
+  const w=keepWorksheet(s,sheet([...refs(k),...refs(e)],{numbering:'subjects-3-v1'}));
+  const prior=markWorksheet(s,w.id,'early','',[26],true,[],{}, {},'영어');
+  const old=markWorksheet(s,w.id,'joint','',[3],true,[2],{국어:30});
+  assert.ok(s.reviews.some(r=>r.worksheetAttempt==='joint'&&r.q==='e#1'));
+  assert.equal(pairStatus(w),'국어 96점 · 영어 100점');
+  assert.throws(()=>releaseBlankSubject(s,w.id,old.id,old.revision,'국어'));
+  const rev=old.revision;
+  releaseBlankSubject(s,w.id,old.id,rev,'영어');
+  assert.ok(old.parents.includes(rev));
+  assert.ok(!s.reviews.some(r=>r.worksheetAttempt==='joint'&&r.q==='e#1'));
+  assert.equal(pairStatus(w),'국어 96점 · 영어 96점');
+  assert.deepEqual(prior.wrong,[26]);
+  assert.throws(()=>releaseBlankSubject(s,w.id,old.id,rev,'영어'));
+  assert.deepEqual(old.uncertain,[2]);assert.equal(old.minutes.국어,30);
+  assert.equal(performanceIndex(s).attempts.length,2);
+  validate(s);
+});
+test('separate language grading only records the selected subject, in either order',()=>{
+  for(const first of ['국어','영어']){
+    const k=doc('k','국어',25),e=doc('e','영어',25),s=archive(k,e);
+    const w=keepWorksheet(s,sheet([...refs(k),...refs(e)],{numbering:'subjects-3-v1'}));
+    const other=first==='국어'?'영어':'국어',start=first==='국어'?0:25,second=26-start;
+    const wrong=[1,6,11,16,25].map(n=>start+n);
+    const a=markWorksheet(s,w.id,'one','',wrong,true,[start+2],{[first]:29},{},first);
+    assert.equal(pendingSubject(w),other);
+    assert.ok(pairStatus(w).includes(first+' 80점')&&pairStatus(w).includes(other+' 미채점'));
+    assert.deepEqual(performanceIndex(s).attempts.map(a=>a.subject),[first]);
+    assert.equal(s.sessions.length,1);
+    assert.equal(gradingQueue(s,s.documents)[0].count,25);
+    const one=structuredClone(a);
+    assert.throws(()=>markWorksheet(s,w.id,'bad','',[second],true,[],{}, {},first));
+    assert.throws(()=>markWorksheet(s,w.id,'bad','',[],true,[],{[other]:9},{},first));
+    const b=markWorksheet(s,w.id,'two','',[second],false,[],{}, {},other);
+    assert.equal(performanceIndex(s).attempts.length,1);
+    markWorksheet(s,w.id,'two',b.revision,[],true);
+    assert.equal(gradingQueue(s,s.documents).length,0);
+    assert.ok(pairStatus(w).includes(other+' 100점'));
+    const history=worksheetHistory(w,new Map(s.documents.map(d=>[d.id,d])));
+    assert.deepEqual(history.map(r=>[r.number,r.subjects,r.score]),[[1,[first],'20 / 25'],[1,[other],'25 / 25']]);
+    assert.deepEqual(a,one);
+    assert.equal(s.events.length,5);
+    assert.equal(performanceIndex(s).attempts.length,2);
+    validate(s);
+  }
 });
 test('worksheet marks use the printed serial, persist through a draft and an edit without recreating a trashed error',()=>{
   const k=doc('k','국어',10),e=doc('e','영어',10),s=archive(k,e);

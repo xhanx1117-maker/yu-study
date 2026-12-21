@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {studyDay} from './study-events.js';
 import {isPsatVerbal} from './psat-scope.js';
 import {uncertainNumbers} from './paper-grading.js';
@@ -39,7 +40,7 @@ export function retestHistory(s,docs,resources){
   }
   for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed){
     const wrong=new Set(a.wrong),flags=new Set(a.uncertain);
-    w.refs.forEach(({doc,number},i)=>add(doc,number,a.confirmedAt||a.updated,wrong.has(i+1)?2:flags.has(i+1)?1:0));
+    w.refs.forEach(({doc,number},i)=>covers(w,a,i+1)&&add(doc,number,a.confirmedAt||a.updated,wrong.has(i+1)?2:flags.has(i+1)?1:0));
   }
   for(const [id,date,total] of grades)for(const n of byDoc.get(id)?.keys()||[])if(n<=total)add(id,n,date,0);
   const changes=[];

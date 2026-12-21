@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {searchKey} from './search.js';
 import {identity} from './exam-identity.js';
 const generic=new Set('다음 설명 다음에 해당하는 대한 것은 고르면 옳은 옳지 않은 바르게 나열한 연결한 모두 해당하지 관한 내용 설명으로 우리나라 가장 한다 아닌 다음의'.split(' '));
@@ -62,7 +63,7 @@ export function recoveryEvidence(s,rows,resources){
     for(let n=1;n<=a.grading.total;n++)evidence(d,n,a.grading.updated,!wrong.has(n));
   }
   for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed){
-    const wrong=new Set(a.wrong);w.refs.forEach((r,i)=>evidence(docs.get(r.doc),r.number,a.updated,!wrong.has(i+1)));
+    const wrong=new Set(a.wrong);w.refs.forEach((r,i)=>covers(w,a,i+1)&&evidence(docs.get(r.doc),r.number,a.updated,!wrong.has(i+1)));
   }
   let same=0,transfer=0;
   for(const r of s.reviews){const q=questions.get(r.q),d=q&&docs.get(q.doc);if(d&&!d.deleted&&r.outcome)remember(canonical(d,q.number),r.date,r.outcome==='정답')}

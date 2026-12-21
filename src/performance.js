@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {gradeSummary,uncertainNumbers} from './paper-grading.js';
 import {themes} from './model.js';
 import {effectiveQuestion,topicLabel} from './b5-types.js';
@@ -86,6 +87,7 @@ export function performanceIndex(s,resources){
       if(!a.confirmed)continue;
       const wrong=new Set(a.wrong),flag=new Set(a.uncertain),buckets=new Map();
       for(const [i,r] of w.refs.entries()){
+        if(!covers(w,a,i+1))continue;
         const d=docs.get(r.doc),n=i+1,subject=sheetPosition(w,n)?.subject||d?.subject;
         if(!buckets.has(subject))buckets.set(subject,[]);
         const entry=subject===d?.subject?item(d,r.number,n,wrong.has(n),flag.has(n),a.details?.[n]):null;

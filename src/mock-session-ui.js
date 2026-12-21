@@ -1,3 +1,4 @@
+import {pendingSubject,pairStatus} from './subject-grading.js';
 import {queueReceipts} from './printed-state.js';
 import {practiceEditions,practiceSection,practiceStatus} from './practice-paper.js';
 import {chooseSection} from './mock-session.js';
@@ -247,9 +248,9 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
     if(!box.isConnected)return;
     const print=result.querySelector('[data-stored-id]');
     if(print){
-      const saved=archiveSnapshot.worksheets?.find(w=>w.id===print.dataset.storedId)?.attempts.at(-1);
-      print.textContent=saved?.confirmed?'채점 결과 보기 · 재인쇄':saved?'이어서 채점하기':'지금 채점하기';
-      if(saved)status.textContent=saved.confirmed?'채점을 완료했어요.':'채점 중인 표시를 저장했어요.';
+      const stored=archiveSnapshot.worksheets?.find(w=>w.id===print.dataset.storedId),saved=stored?.attempts.at(-1);
+      print.textContent=saved?.confirmed&&!pendingSubject(stored)?'채점 결과 보기 · 재인쇄':saved?'이어서 채점하기':'지금 채점하기';
+      if(saved)status.textContent=saved.gradedSubject?pairStatus(stored):saved.confirmed?'채점을 완료했어요.':'채점 중인 표시를 저장했어요.';
     }
     const current=selectedEdition();
     if(!current)return;

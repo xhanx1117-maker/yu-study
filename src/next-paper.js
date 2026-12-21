@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {challengeSignal,structuralChallenge,themeSimilarity} from './challenge.js';
 import {recommendationSource} from './recommendation-outcomes.js';
 import {practiceProfile} from './recommendation-profile.js';
@@ -239,8 +240,10 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     }
   }
   for(const sheet of s.worksheets||[]){
-    if(!sheet.attempts?.some(a=>a.confirmed&&!(dayNumber(a.confirmedAt||a.updated)>day)))continue;
-    for(const r of sheet.refs){
+    const grades=sheet.attempts?.filter(a=>a.confirmed&&!(dayNumber(a.confirmedAt||a.updated)>day));
+    if(!grades?.length)continue;
+    for(const [i,r] of sheet.refs.entries()){
+      if(!grades.some(a=>covers(sheet,a,i+1)))continue;
       const d=byDoc.get(r.doc);
       if(d?.subject===source.subject)for(const id of questionKeys(d,r.number,mapping(d).get(r.number)))seen.add(id);
     }

@@ -1,3 +1,4 @@
+import {blankSubject,languagePair,pairSubjects,pairStatus,pendingSubject,subjectStatus,gradeCount} from './subject-grading.js';
 import {readingParts} from './official-shared-prompts.js';
 import {topicResolver} from './guide-catalog.js';
 import {themes} from './model.js';
@@ -10,7 +11,7 @@ import {state,change,get,hash} from './db.js';
 import {download} from './download.js';
 import {$,esc,modal,guard,notice,markModalSaved,mayLeaveModal} from './ui.js';
 import {bankQuestions} from './official-bank.js';
-import {keepWorksheet,markWorksheet} from './worksheet-model.js';
+import {keepWorksheet,markWorksheet,releaseBlankSubject} from './worksheet-model.js';
 import {canRemoveTraining,removeTraining} from './training-removal.js';
 import {materialIndex} from './materials.js';
 import {bookletLabel} from './exam-identity.js';
@@ -54,7 +55,7 @@ const savedAt=sheet=>studyDay(sheet.created)+(sheet.training?' '+savedClock.form
 function savedSheets(list,docs){
   return list.map((w,i)=>{
     const last=w.attempts.at(-1);
-    const state=!last?'채점 시작':last.confirmed?
+    const state=last?.gradedSubject?pairStatus(w):!last?'채점 시작':last.confirmed?
       w.attempts.length+'회 · '+Math.round(1000*(1-last.wrong.length/w.refs.length))/10+'점':
       w.attempts.length+'회 · 이어서 채점';
     return '<button class="bank-row saved-sheet" data-sheet="'+i+'"><strong>'+esc(w.title)+'</strong><small>'+
@@ -153,10 +154,11 @@ function gradingKey({answer,entry}){
 }
 
 // The displayed number can restart. data-serial and all saved marks never do.
-function sheetMarks(sheet,docs,wrong){
+function sheetMarks(sheet,docs,wrong,activeSubject){
   const sections=[];
   for(const [i,r] of sheet.refs.entries()){
     const d=docs.get(r.doc),position=sheetPosition(sheet,i+1),subject=position?.subject||d?.subject||'미분류';
+    if(activeSubject&&activeSubject!==subject)continue;
     if(sections.at(-1)?.subject!==subject)sections.push({subject,buttons:[]});
     const label=[d?.title,bookletLabel(d?.form)].filter(Boolean).join(' · ')+' · 원문 '+r.number+'번';
     sections.at(-1).buttons.push({label,n:i+1,number:position?.number||i+1});
@@ -169,7 +171,7 @@ function sheetMarks(sheet,docs,wrong){
     '</b><small></small></div><div class="sheet-marks">'+s.buttons.map(button).join('')+'</div></div>').join('')+'</div>';
 }
 
-export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true){
+export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,requestedSubject){
   const s=await state();
   if(!isCurrent())return;
   const sheet=s.worksheets?.find(w=>w.id===id),docs=new Map(s.documents.map(d=>[d.id,d]));
@@ -177,22 +179,33 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   const resources=await resourcesFor(s);
   if(!isCurrent())return;
   const guide=topicResolver(s,resources,themes({schemaVersion:1,books:s.books}));
-  const edits=worksheetDraft(sheet,selectedId),{previous,wrong,uncertain,minutes,dirty}=edits;
-  const subjects=sheet.training?[sheet.training]:sessionFormats.find(f=>f.numbering===sheet.numbering)?.subjects;
+  const pair=languagePair(sheet),selected=sheet.attempts.find(a=>a.id===selectedId);
+  // Old joint results stay accessible from the history picker. New attempts
+  // and unsaved marks belong solely to the subject visible on screen.
+  const subject=pair?(selected?selected.gradedSubject:requestedSubject||pendingSubject(sheet)||sheet.attempts.at(-1)?.gradedSubject||'국어'):undefined;
+  const attempts=pair?sheet.attempts.filter(a=>a.gradedSubject===subject):sheet.attempts;
+  const draftSheet=subject?{...sheet,id:id+'/'+subject,attempts}:sheet;
+  const total=gradeCount(sheet,{gradedSubject:subject});
+  const tabs=pair?'<div class="grade-subjects" role="group" aria-label="채점 과목">'+pairSubjects.map(name=>
+    '<button data-grade-subject="'+name+'" aria-pressed="'+(subject===name)+'">'+name+' <small>'+subjectStatus(sheet,name)+'</small></button>').join('')+'</div>':'';
+  const legacy=subject?sheet.attempts.filter(a=>!a.gradedSubject).map((a,i)=>
+    '<option value="'+esc(a.id)+'">기존 통합 '+(i+1)+'회 · '+studyDay(a.created)+'</option>').join(''):'';
+  const edits=worksheetDraft(draftSheet,selectedId),{previous,wrong,uncertain,minutes,dirty}=edits;
+  const subjects=subject?[subject]:sheet.training?[sheet.training]:sessionFormats.find(f=>f.numbering===sheet.numbering)?.subjects;
   const timing=subjects?'<details class="sheet-timing"><summary>풀이 시간 <span></span></summary><div>'+
     subjects.map(name=>'<label>'+name+'<input type="text" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="—" data-minutes="'+name+'" value="'+(minutes[name]||'')+'">분</label>').join('')+
     '</div></details>':'';
   const attempt=previous?.id||crypto.randomUUID();
   const complete=Boolean(previous?.confirmed);
-  const correct=sheet.refs.length-(previous?.wrong.length||0);
-  const score=complete?'채점 완료 · '+correct+' / '+sheet.refs.length+' · '+Math.round(1000*correct/sheet.refs.length)/10+'점':
+  const correct=total-(previous?.wrong.length||0);
+  const score=complete?(pair&&!subject?'기존 통합 채점 · ':'채점 완료 · ')+correct+' / '+total+' · '+Math.round(1000*correct/total)/10+'점':
     previous?'표시 저장됨 · 이어서 채점하세요.':'출력 번호로 채점 · △는 정답에 포함';
   let mode='wrong';
   const companions='<button id="sheet-answer-table">정답표</button><button id="sheet-reading">문항 해설</button>';
-  const panel=modal('<h2>'+esc(sheet.title)+'</h2><div class="row sheet-files"><button id="sheet-pdf">문제지 PDF</button>'+companions+'</div>'+
-    '<label>풀이 회차<select id="sheet-attempt">'+sheet.attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
-    '<option value="new" '+(!previous?'selected':'')+'>새 회차</option></select></label><p id="sheet-score" class="sub">'+score+'</p>'+
-    '<div class="sheet-mode-bar">'+gradeModeButtons()+(sheet.numbering||sheet.training?'<button id="sheet-key-toggle" aria-pressed="false">정답 보기</button>':'')+'</div>'+sheetMarks(sheet,docs,wrong)+timing+
+  const panel=modal('<h2>'+esc(sheet.title)+'</h2>'+tabs+'<div class="row sheet-files"><button id="sheet-pdf">문제지 PDF</button>'+companions+'</div>'+
+    '<label>풀이 회차<select id="sheet-attempt">'+attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
+    (pair&&!subject?'':'<option value="new" '+(!previous?'selected':'')+'>새 회차</option>')+legacy+'</select></label><p id="sheet-score" class="sub">'+score+'</p>'+
+    '<div class="sheet-mode-bar">'+gradeModeButtons()+(sheet.numbering||sheet.training?'<button id="sheet-key-toggle" aria-pressed="false">정답 보기</button>':'')+'</div>'+sheetMarks(sheet,docs,wrong,subject)+timing+
     '<div class="sheet-save"><strong id="sheet-checked" role="status"></strong><div class="row"><button id="sheet-partial">표시만 저장</button><button id="sheet-confirm" class="primary">전체 채점 완료</button></div></div>',{isDirty:dirty,onDiscard:edits.forget});
   panel.classList.add('sheet-grading');
   if(sheet.numbering||sheet.training)panel.classList.add('session-grading');
@@ -202,7 +215,8 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
   let answerRows,showAnswers=false;
   const finishButton=$('#sheet-confirm',panel),partialButton=$('#sheet-partial',panel);
   partialButton.hidden=complete;
-  if(complete)finishButton.textContent='수정한 채점 저장';
+  if(subject)finishButton.textContent=subject+(complete?' 수정 저장':' 채점 완료');
+  else if(complete)finishButton.textContent='수정한 채점 저장';
   const drawDetails=quickMarks($('.sheet-save',panel),{
     marked:()=>({wrong,doubts:uncertain}),
     describe:n=>{
@@ -213,6 +227,21 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     set:(n,v)=>{edits.details[n]=v;edits.remember();update()}
   });
   const active=()=>panel.isConnected&&$('#modal').open;
+  const blank=blankSubject(sheet,previous);
+  const release=blank&&document.createElement('button');
+  if(release){
+    release.textContent=blank+' 미채점으로 변경';
+    release.onclick=guard(async()=>{
+      if(panel.inert||dirty()||!confirm('이 통합 기록에서 '+blank+' 100점을 미채점으로 돌릴까요? 다른 과목의 점수와 오답은 그대로 유지돼요.'))return;
+      panel.inert=true;
+      try{
+        await change(current=>releaseBlankSubject(current,id,attempt,previous.revision,blank));
+        markModalSaved();await refresh();
+        if(active())await openSheet(id,refresh,undefined,active,blank);
+      }finally{panel.inert=false}
+    });
+    $('.sheet-save',panel).before(release);
+  }
   let remove;
   if(canRemoveTraining(s,sheet)){
     const row=document.createElement('div');row.className='row';
@@ -252,6 +281,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     const range=panel.querySelector('.grade-review-actions [data-review-guides]');
     if(range)range.disabled=edited;
     if(remove)remove.disabled=edited;
+    if(release)release.hidden=edited;
     const done=complete&&!edited;
     for(const group of groups.values())groupSummary(group,done);
     finishButton.disabled=done;
@@ -270,10 +300,14 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     edits.remember();update();
   };
   if(dirty())notice('이 탭에서 저장 전 표시를 복구했어요. 확인한 뒤 저장하세요.');
+  for(const b of panel.querySelectorAll('[data-grade-subject]'))b.onclick=guard(async()=>{
+    if(b.dataset.gradeSubject===subject||!mayLeaveModal())return;
+    await openSheet(id,refresh,undefined,active,b.dataset.gradeSubject);
+  });
   $('#sheet-attempt',panel).onchange=guard(async e=>{
     if(!mayLeaveModal()){e.target.value=previous?.id||'new';return}
     const requested=e.target.value;
-    await openSheet(id,refresh,requested,()=>active()&&e.target.value===requested);
+    await openSheet(id,refresh,requested,()=>active()&&e.target.value===requested,subject);
   });
   panel.querySelectorAll('[data-grade-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.gradeMode;update()});
   panel.querySelectorAll('[data-serial]').forEach(b=>{
@@ -352,7 +386,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     opener.onclick=guard(async()=>{
       const {openMockReading}=await import('./mock-reading.js');
       if(active()&&!panel.hidden)openMockReading(s,sheet,{owner:panel,opener,answersOnly:id==='sheet-answer-table',
-        attempt:{id:attempt,revision:previous?.revision,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
+        attempt:{id:attempt,gradedSubject:subject,revision:previous?.revision,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
     });
   }
   if(previous&&(previous.wrong.length||previous.uncertain?.length)){
@@ -384,10 +418,10 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true)
     if(panel.inert)return;
     if(!finish&&(complete||!dirty()))return;
     if(complete&&!dirty())return;
-    if(finish&&!confirm((complete?'이번 회차의 채점 기록을 수정할까요?\n':'')+gradeCheck(sheet,wrong,uncertain,minutes)+'오답 '+wrong.size+'문항, 정답 '+(sheet.refs.length-wrong.size)+'문항'+(uncertain.size?'(△ '+uncertain.size+'개 포함)':'')+'으로 확정할까요?'))return;
+    if(finish&&!confirm((complete?'이번 회차의 채점 기록을 수정할까요?\n':'')+(subject?subject+' '+total+'문항만 채점합니다.\n':gradeCheck(sheet,wrong,uncertain,minutes))+'오답 '+wrong.size+'문항, 정답 '+(total-wrong.size)+'문항'+(uncertain.size?'(△ '+uncertain.size+'개 포함)':'')+'으로 확정할까요?'))return;
     panel.inert=true;panel.setAttribute('aria-busy','true');
     try{
-      await change(current=>{markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish,[...uncertain],subjects?minutes:undefined,edits.details)});
+      await change(current=>{markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish,[...uncertain],subjects?minutes:undefined,edits.details,subject)});
       edits.saved();
       if(!active())return;
       markModalSaved();await refresh();

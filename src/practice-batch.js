@@ -1,3 +1,4 @@
+import {pendingSubject} from './subject-grading.js';
 import {get,hash,change,digestBytes} from './db.js';
 import {loadLibrary} from './export.js';
 import {roundPrintCopy} from './round-header.js';
@@ -95,7 +96,7 @@ export async function storePracticeBatch(batch,signal){
         throw Error('원본 또는 판본이 변경됐어요. 서재에서 다시 선택하세요.');
       const prior=matchPracticeSheet(s.worksheets,papers);
       if(prior){
-        if(!prior.attempts.at(-1)?.confirmed)setQueueHidden(prior,false);
+        if(!prior.attempts.at(-1)?.confirmed||pendingSubject(prior))setQueueHidden(prior,false);
         ids.push(prior.id);continue;
       }
       keepWorksheet(s,{id,title,refs,hash,numbering,created,attempts:[]});

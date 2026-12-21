@@ -1,3 +1,4 @@
+import {latestGrade,pairSubjects,covers} from './subject-grading.js';
 import {guideLinks,bindGuides} from './guide-ui.js';
 import {bindReadingTools} from './option-guide-ui.js';
 import {topicLabel} from './b5-types.js';
@@ -83,7 +84,7 @@ function showRow(problem,solution,row,latest,item,sibling,prefs,archive){
 
 // Preserve a live grading draft or print canvas by mounting a sibling in the
 // same dialog. The reader's controls never participate in that form's values.
-export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=false,resume=false,attempt=sheet.attempts?.at(-1)}={}){
+export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=false,resume=false,attempt}={}){
   if(!sheet.refs.length||!opener?.isConnected)return;
   const standalone=!owner;
   if(standalone){
@@ -93,9 +94,21 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
   const dialog=owner.closest('dialog'),panel=owner.closest('.modal-panel');
   if(!dialog?.open||owner.hidden||panel.querySelector('.mock-reading'))return;
   const previous={scroll:panel.scrollTop,presentation:dialog.dataset.presentation,label:dialog.getAttribute('aria-labelledby')};
-  const place=!answersOnly&&sheet.id?reviewPlace(sheet,attempt,'filter'):null;
+  // The round reader can switch subjects. The grading reader stays on the
+  // selected attempt, including unsaved marks. Never mix their bookmarks.
+  const browse=!attempt&&sheet.attempts?.at(-1)?.gradedSubject;
+  const gradeFor=name=>browse?latestGrade(sheet,name):attempt;
+  attempt??=sheet.attempts?.at(-1);
+  const placeFor=a=>!answersOnly&&sheet.id?reviewPlace(sheet,a,'filter'):null;
+  let place=placeFor(attempt);
   const last=start==null&&place?place.read(resume):null;
-  const nav=readingNavigation(sheet,attempt,start??last?.serial);
+  const marks=browse?{wrong:[],uncertain:[]}:attempt;
+  if(browse)for(const name of pairSubjects){
+    const a=gradeFor(name);
+    for(const kind of ['wrong','uncertain'])for(const n of a?.[kind]||[])
+      if(covers(sheet,{gradedSubject:name},n))marks[kind].push(n);
+  }
+  const nav=readingNavigation(sheet,marks,start??last?.serial);
   if(last)nav.scope(last.mode);
   const subjects=nav.subjects;
   const view=document.createElement('div');
@@ -204,7 +217,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
         row.doc.practicePaper.questions[r.ref.number-1]?.passage===shared);
       try{
         showRow(problem,solution,row,latest,item,sibling,prefs,archive);
-        const pick=attempt?.details?.[item.serial]?.choice;
+        const pick=gradeFor(item.subject)?.details?.[item.serial]?.choice;
         if(item.mark)showMyChoice(solution,pick,item.mark==='오답');
         compareChoices(problem,solution,row,pick,item.mark==='오답'?'wrong':item.mark?'flag':'');
       }
@@ -248,6 +261,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
   }
   function refresh(before){
     const state=nav.view(),{list,index,item,items,filter:mode,subject,wrong,flags}=state;
+    if(browse&&before?.subject!==subject)place=placeFor(gradeFor(subject));
     if(place)prefs.tab=place.write(item.serial,mode==='오답'?'wrong':mode==='△'?'flag':'',mode);
     const switched=before?.subject!==subject;
     if(switched){
@@ -259,7 +273,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
         (wrong?'<option value="오답">오답 '+wrong+'</option>':'')+(flags?'<option value="△">△ '+flags+'</option>':'');
       filter.hidden=!wrong&&!flags;
       select.setAttribute('aria-label',prefix+'문항 선택');
-      tally.textContent=attempt?.confirmed?(items.length-wrong)+' / '+items.length+' 정답':'';
+      tally.textContent=gradeFor(subject)?.confirmed?(items.length-wrong)+' / '+items.length+' 정답':'';
       keyGrid(state);
       key.scrollTop=0;
       if(before)changePage(key,Math.sign(item.serial-before.item.serial));

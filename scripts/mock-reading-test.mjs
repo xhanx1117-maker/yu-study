@@ -187,10 +187,10 @@ try{
     await tap('#proof-keep');
     await tap('#proof-keep[data-grade-sheet]');
   }
-  await tap('[data-serial="1"]');await tap('[data-grade-mode=uncertain]');await tap('[data-serial="26"]');
+  await tap('[data-serial="1"]');await tap('[data-grade-mode=uncertain]');await tap('[data-serial="2"]');
   await tap('.sheet-timing summary');
   await el('[data-minutes="국어"]').fill('32');
-  await tap('#sheet-key-toggle');await el('[data-serial="26"] .sheet-key').waitFor();
+  await tap('#sheet-key-toggle');await el('[data-serial="2"] .sheet-key').waitFor();
   const draft=()=>page.evaluate(()=>({
     attempt:document.querySelector('#sheet-attempt').value,
     marks:[...document.querySelectorAll('[data-serial][aria-pressed=true]')].map(b=>[b.dataset.serial,b.classList.contains('uncertain')]),
@@ -199,29 +199,31 @@ try{
     summary:document.querySelector('#sheet-checked').textContent
   }));
   const pending=await draft(),stored=await state();
-  assert.deepEqual(pending.marks,[['1',false],['26',true]]);
+  assert.deepEqual(pending.marks,[['1',false],['2',true]]);
   assert.equal(pending.minutes,'32');
   assert.equal(stored.worksheets.length,1);
   assert.equal(stored.worksheets[0].attempts.length,0);
   await page.emulateMedia({reducedMotion:'reduce'});
-  await tap('#sheet-reading');await read('[data-read-subject="영어"]').tap();await check(26);
+  await tap('#sheet-reading');assert.equal(await read('[data-read-subject="영어"]').count(),0);await check(1);
   await read('[data-review-back]').tap();await el('#sheet-confirm').waitFor();
   assert.deepEqual(await draft(),pending);
   await tap('#sheet-reading');
-  assert.equal(await read('[data-read-filter] option[value="△"]').count(),0);
-  await read('[data-read-subject="영어"]').tap();
-  assert.equal(await read('[data-read-filter] option[value="오답"]').count(),0);
   await read('[data-read-filter]').selectOption('△');
-  await check(26,[26]);
+  await check(2,[2]);
   await tap('#modal form button');await el('#sheet-confirm').waitFor();
   assert.deepEqual(await draft(),pending);
   assert.deepEqual(await state(),stored);
   page.once('dialog',d=>d.accept());await tap('#sheet-confirm');
-  await el('#sheet-score').filter({hasText:'98점'}).waitFor();
+  await el('#sheet-score').filter({hasText:'96점'}).waitFor();
+  await tap('[data-grade-subject="영어"]');
+  await tap('[data-grade-mode=uncertain]');await tap('[data-serial="26"]');
+  page.once('dialog',d=>d.accept());await tap('#sheet-confirm');
+  await el('#sheet-score').filter({hasText:'100점'}).waitFor();
   await tap('#modal form button');await el('#modal').waitFor({state:'hidden'});
   const scored=await state(),attempt=scored.worksheets[0].attempts[0];
   assert.deepEqual(attempt.wrong,[1]);
-  assert.deepEqual(attempt.uncertain,[26]);
+  assert.deepEqual(attempt.uncertain,[2]);
+  assert.deepEqual(scored.worksheets[0].attempts[1].uncertain,[26]);
   await tap('[data-workspace=shelf]');await tap('[data-round="0"]');
   await el('[data-number]').selectOption('25');
   await tap('[data-round-reading]');await check(26);

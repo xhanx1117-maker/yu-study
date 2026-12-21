@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {learningPlan} from './learning-plan.js';
 import {isPsatVerbal} from './psat-scope.js';
 import {subjects as studySubjects} from './model.js';
@@ -85,6 +86,7 @@ function visitStudyEvents(s,questions,visit,{byPosition=false}={}){
     // question, including any other occurrence on the same sheet.
     const wrong=new Set(a.wrong),first=new Map(),doubts=byPosition?new Set(a.uncertain):worksheetDoubts(w,a);
     w.refs.forEach((r,i)=>{
+      if(!covers(w,a,i+1))return;
       // markWorksheet creates one source session for every document.
       if(!first.has(r.doc))first.set(r.doc,i);
       visit(r.doc,r.number,a.confirmedAt||a.updated,'grade',!wrong.has(i+1),'',null,a.id+'/source-'+first.get(r.doc),undefined,

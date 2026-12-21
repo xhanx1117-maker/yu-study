@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {esc,guard,modal} from './ui.js';
 import {nextPractice} from './practice-learning.js';
 import {editionKey,versionOf,paperKey,latestPractice} from './practice-versions.js';
@@ -40,7 +41,7 @@ export function practiceShelf(host,archive,editions,openPractice,refresh,openRea
   const upcoming=nextPractice(editions);
   const start=editions.some(e=>e.key===remember.key)?remember.key:editions.find(e=>upcoming.some(item=>item.entry===e))?.key;
   const ids=new Set(editions.flatMap(e=>[...e.papers.values()].map(d=>d.id)));
-  const hasGrades=archive.worksheets?.some(w=>w.attempts.some(a=>a.confirmed)&&w.refs.some(r=>ids.has(r.doc)))||
+  const hasGrades=archive.worksheets?.some(w=>w.attempts.some(a=>a.confirmed&&w.refs.some((r,i)=>ids.has(r.doc)&&covers(w,a,i+1))))||
     archive.sessions?.some(a=>a.grading?.confirmed&&ids.has(a.doc));
   const nextLine=upcoming.length?'<div class="shelf-next"><small>다음 실전</small>'+
     upcoming.map(({doc,entry},i)=>'<button data-next-practice="'+i+'" aria-label="'+esc(entry.title)+' '+doc.subject+' 선택">'+doc.subject+' '+doc.practicePaper.round+'회 <span aria-hidden="true">›</span></button>').join('')+'</div>':'';
@@ -72,7 +73,7 @@ export function practiceShelf(host,archive,editions,openPractice,refresh,openRea
         label.onclick=guard(async()=>{
           if(item.link.sheet){
             const {openSheet}=await import('./worksheet-ui.js');
-            return openSheet(item.link.sheet,refresh);
+            return openSheet(item.link.sheet,refresh,undefined,()=>label.isConnected,doc.subject);
           }
           return openReader(doc.id,null,null,null,item.link.session);
         });
