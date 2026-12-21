@@ -56,6 +56,22 @@ export function optionPages(cell,subject,topics){
   return out;
 }
 
+// Some explanations have a broad topic on the handout and a more specific
+// passage elsewhere. Keep both in the reader, without changing the handout,
+// a saved OX card, or a topic the user has disabled.
+export function readingPages(pages,subject,topics,priorities){
+  return pages.map((list,index)=>{
+    const ref=list[0]?.optionRef;
+    if(!ref||ref.index!==index)return list;
+    const cell=priorities[ref.key]?.split(' ')[index];
+    const first=optionPages(cell,subject,topics);
+    if(!first.length)return list;
+    const same=(a,b)=>a.id===b.id&&a.start===b.start;
+    return [...first.map(p=>list.find(t=>same(t,p))||{...p,optionRef:ref}),
+      ...list.filter(t=>!first.some(p=>same(t,p)))];
+  });
+}
+
 // No network query contains a file, digest, answer or explanation. The same
 // static table is cached for offline use, and an edited note stays plain text.
 export async function optionGuides(row,note,resources,topics,load=()=>import('./option-guide-pins.js')){
@@ -68,5 +84,6 @@ export async function optionGuides(row,note,resources,topics,load=()=>import('./
   const key=Array.from(new Uint8Array(hash,0,16),n=>n.toString(16).padStart(2,'0')).join('');
   const cells=pins[key]?.split(' ');
   if(cells?.length!==options.length)return [];
-  return cells.map(cell=>optionPages(cell,subject,topics));
+  return cells.map((cell,index)=>optionPages(cell,subject,topics)
+    .map(page=>({...page,optionRef:{key,index}})));
 }

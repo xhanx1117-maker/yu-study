@@ -4,6 +4,7 @@ import {esc,pick,bookThemeAttr} from './ui.js';
 import {icon} from './interface.js';
 import {guideBooks,guideSubjects,revisedGuideHash,numberedLawHash,editionSubjects,combinedHash,guidePage,topicName,pageLabel,reviewTopics} from './guide-catalog.js';
 import {paperLayer,displayPaper} from './paper-layer.js';
+import {guideFocus} from './guide-focus.js';
 
 export async function connectBooks(files,required,signal){
   const inputs=[],links={},pdfs=new Map();
@@ -69,7 +70,7 @@ export function mountGuides(host,s){
     host.querySelector('[data-link-books]').focus({preventScroll:true});
   });
 }
-export async function openGuide(s,t,opener,nearby=[]){
+export async function openGuide(s,t,opener,nearby=[],selection){
   const book=guideBooks[t.subject],name=t.subject+' '+book.title;
   const layer=paperLayer(t.number?volumeTitle(t):name,opener);
   const {main,signal}=layer;
@@ -92,8 +93,12 @@ export async function openGuide(s,t,opener,nearby=[]){
       // Stay inside this edition. In a mixed review the same printed
       // number can refer to four unrelated books.
       const stops=nearby.filter(p=>p.subject===t.subject).map(p=>({page:p.start,
-        title:volumeTitle(p)}));
-      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops});
+        title:volumeTitle(p.start===t.start?t:p)}));
+      // The link still works if a line was absent from this edition or its
+      // optional offline index could not be read.
+      const focus=await guideFocus(key,t,nearby,selection).catch(()=>undefined);
+      if(signal.aborted)return;
+      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops,focus});
     }
     layer.panel.classList.add('paper-connect');
     main.innerHTML='<div><strong>'+name+' · '+pageLabel(t)+'</strong><p>종이 교재에서는 이 쪽을 펼쳐 보세요. 원본 PDF를 한 번 연결하면 여기서 바로 읽을 수 있어요.</p>'+
@@ -122,10 +127,30 @@ function reviewInOrder(topics){
 }
 export function bindGuides(host,s,topics){
   const pages=new Map(reviewInOrder(topics).map(t=>[t.id,t]));
+  const chosen=new Map();
+  let jump;
   for(const b of host.querySelectorAll('[data-guide]')){
     const t=pages.get(b.dataset.guide);
-    if(t)b.onclick=e=>{e.preventDefault();e.stopPropagation();openGuide(s,t,b)};
+    if(t)b.onclick=e=>{e.preventDefault();e.stopPropagation();openGuide(s,t,b,[],chosen.get(t.id))};
   }
+  // This closure belongs to one reading. Switching questions, clearing the
+  // passage or selecting another step must never carry a highlight forward.
+  return (step,lines=[])=>{
+    jump?.remove();chosen.clear();
+    if(!step?.dataset.step)return;
+    for(const line of lines){
+      const t=pages.get(line[0]);
+      if(t?.guide&&t.start===line[1])chosen.set(t.id,line);
+    }
+    if(!chosen.size)return;
+    const [id,line]=chosen.entries().next().value,t=pages.get(id);
+    jump=document.createElement('button');
+    jump.type='button';jump.dataset.stepGuide=id;
+    jump.innerHTML=icon('book',15)+'풀이법 '+pageLabel(t)+icon('chevron',13);
+    jump.setAttribute('aria-label',step.dataset.step+'단계 근거 · '+topicName(t)+' · 풀이법 '+pageLabel(t)+' 열기');
+    jump.onclick=e=>{e.stopPropagation();void openGuide(s,t,jump,[],line)};
+    step.after(jump);
+  };
 }
 const roleText={wrong:'내 답',flag:'△ 내 답',answer:'정답',main:'문항',related:'관련'};
 function renderPlan(main,s,{primary,extra,missing,unknown}){

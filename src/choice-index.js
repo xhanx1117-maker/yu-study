@@ -1,16 +1,18 @@
 import {resourcesFor} from './resource-store.js';
 import {themes} from './model.js';
-import {optionGuides} from './option-guides.js';
+import {optionGuides,readingPages} from './option-guides.js';
 import {choiceKey,choicePlan,printedChoices} from './choice-review.js';
 
 const catalogs=new WeakMap();
-export async function verifiedPages(s,row,note){
+export async function verifiedPages(s,row,note,priorities){
   if(!['행정법','행정학'].includes(row.doc?.subject)||!note?.options?.length||row.warning)return [];
   if(!catalogs.has(s)){
     const list=themes({schemaVersion:1,books:s.books||[]});
     catalogs.set(s,new Map(list.map(t=>[t.id,t])));
   }
-  return optionGuides(row,note,await resourcesFor(s),catalogs.get(s));
+  const topics=catalogs.get(s);
+  const pages=await optionGuides(row,note,await resourcesFor(s),topics);
+  return priorities?readingPages(pages,row.doc.subject,topics,priorities):pages;
 }
 
 async function firstOptions(s,row){

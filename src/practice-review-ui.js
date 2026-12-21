@@ -130,7 +130,8 @@ export async function reviewSheet(archive,sheet,attempt,back){
       esc(mark.heading||mark.label)+(topic&&!links?' <span class="review-topic">'+bookThemeText(topic,topicLabel(topic))+'</span>':'')+'</h3>'+links+
       '<small>'+esc(doc.title)+' · 원문 '+number+'번</small>'+reviewOriginal(entry,latest);
     const html=explanation(entry.detail);
-    if(created?.practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,'',html);
+    const onStep=bindGuides(problem,archive,topics);
+    if(created?.practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,'',html,onStep);
     else solution.innerHTML=html;
     const pick=attempt.details?.[mark.serial]?.choice;
     showMyChoice(solution,pick,mark.mark==='wrong');
@@ -140,7 +141,6 @@ export async function reviewSheet(archive,sheet,attempt,back){
       scanChoices(problem,reading.notes);
     }
     compareChoices(problem,solution,reading,pick,mark.mark);
-    bindGuides(problem,archive,topics);
     bindReadingTools(solution,archive,{doc,number,question:local,topics,paperHash:entry.detail.paperHash,answer:reading.answer,notes:reading.notes,parts:official?.parts,text:local?.text||doc.detected?.[number]?.text||''});
     if(!created&&position?.regions?.length){
       const target=problem.querySelector('.review-original');

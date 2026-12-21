@@ -159,6 +159,13 @@
     display:block;margin-inline-start:auto;font-size:.86em;font-weight:550;color:var(--lesson-warm);
     min-height:44px;padding:0 .65em;touch-action:manipulation;font-variant-numeric:tabular-nums
   }
+  #modal .lesson-steps button[data-step-guide]{
+    display:flex;align-items:center;gap:.35em;margin-inline-start:auto;font-size:.88em;
+    color:var(--lesson-good);padding:0 .55em;touch-action:manipulation;white-space:nowrap
+  }
+  #modal .lesson-steps li:has([data-clue-jump]){display:flex;flex-wrap:wrap}
+  #modal .lesson-steps li:has([data-clue-jump]) [data-step]{flex:none}
+  #modal .lesson-steps [data-clue-jump]+button[data-step-guide]{margin-inline-start:0}
   #modal .lesson-steps button[data-step][aria-pressed=true],
   #modal .lesson-content .lesson-evidence[aria-pressed=true]{background:var(--study-tint)}
   #modal .lesson-steps button[data-step][aria-pressed=true]::before{background:var(--study-highlight);color:var(--ink)}

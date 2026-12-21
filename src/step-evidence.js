@@ -31,5 +31,5 @@ export async function stepEvidence(q,steps,load=()=>import('./step-evidence-inde
   const labels=key==='dec5a972b4c74361bd365e952bd5ed8c'
     ?steps.map((line,i)=>i===1?'①에서 ‘정한’에 주목한다. 길을 돌아간 것은 미리 정해 둔 약속을 따랐기 때문이다.':line)
     :steps;
-  return {spans,labels};
+  return {spans,labels,key};
 }

@@ -5,6 +5,7 @@ import {lessonCaption,optionHtml} from './lesson-text.js';
 import {changePage} from './practice-dialog.js';
 import {stepEvidence} from './step-evidence.js';
 import {reviewLocation} from './b5-types.js';
+import {guideSteps} from './guide-focus.js';
 
 const digits='①②③④';
 const paragraphs=v=>v.map(line=>'<p>'+esc(line)+'</p>').join('');
@@ -110,7 +111,7 @@ function scrollInside(container,node,top=0){
   const delta=node.getBoundingClientRect().top-container.getBoundingClientRect().top;
   container.scrollTop=Math.max(0,container.scrollTop+delta-top);
 }
-export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
+export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',onStep){
   const original=problem.querySelector('.review-original'),body=original.querySelector('p');
   const label={core:'핵심 풀이',choices:'선지 분석',syntax:'구문·어휘',translation:'전체 해석',detail:'자세히'};
   const content=card?{core:core(q,card),detail:detail(card),syntax:card.syntax?syntax(card):'',
@@ -126,10 +127,11 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
   const stack=problem.parentNode;
   const paired=()=>getComputedStyle(stack).overflowY==='hidden';
   const tabs=solution.querySelector('.lesson-tabs'),area=solution.querySelector('.lesson-content');
-  let current=initial,selected,activeProof,steps,passageNav,priorTop;
-  if(card)stepEvidence(q,card.steps).then(guide=>{
+  let current=initial,selected,activeProof,steps,passageNav,priorTop,manual=[];
+  if(card)Promise.all([stepEvidence(q,card.steps),onStep&&import('./guide-steps.js').catch(()=>null)]).then(([guide,table])=>{
     if(!guide||!solution.contains(area))return;
     steps=guide.spans;
+    manual=guideSteps(guide.key,steps.length,table);
     area.querySelectorAll('.lesson-steps li').forEach((item,i)=>{
       const button=document.createElement('button');
       button.type='button';button.dataset.step=String(i+1);
@@ -180,6 +182,7 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra=''){
     activeProof?.setAttribute('aria-pressed','false');
     activeProof=button;
     button?.setAttribute('aria-pressed','true');
+    onStep?.(button,manual[Number(button?.dataset.step)-1]);
     const parts=field=>spans.filter(([f])=>f===field).map(([,a,b])=>[a,b]);
     body.innerHTML=promptHtml(q,parts(0),card.stem);
     for(const choice of original.querySelectorAll('.review-choice[data-analyze]')){

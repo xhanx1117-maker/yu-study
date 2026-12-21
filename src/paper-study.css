@@ -40,7 +40,26 @@
   .paper-page {background:var(--base);padding:10px}
   .paper-page canvas {width:100%;max-width:none;height:auto;background:white;box-shadow:var(--shadow);display:block;margin:auto}
   .paper-page.paper-zoom canvas {width:148%}
+  .paper-page .paper-sheet {position:relative;width:100%;isolation:isolate}
+  .paper-page.paper-zoom .paper-sheet {width:148%}
+  .paper-page.paper-zoom .paper-sheet canvas {width:100%}
+  .paper-ink {position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply}
+  .paper-ink i {position:absolute;background:rgba(255,219,83,.48);border-radius:2px}
+  .paper-layer .paper-next-mark {
+    font-size:var(--type-meta);font-variant-numeric:tabular-nums;min-height:38px;
+    color:var(--ink);padding:0 .6rem;background:var(--soft);box-shadow:none;border:0;white-space:nowrap
+  }
+  .paper-next-mark[hidden] {display:none}
+  .paper-layer>header:has(.paper-next-mark:not([hidden])) h2 {min-width:4rem}
+  .paper-controls .paper-marker[aria-pressed=true] {background:var(--study-highlight);color:#342907;border-color:transparent}
+  .paper-layer .paper-footer:has(.paper-stages[hidden]),.paper-controls .paper-marker[hidden] {display:none}
+  .paper-layer .paper-footer:has(.paper-stages:not([hidden])) {padding:.24rem .75rem;justify-content:center}
+  .paper-stages {display:flex;align-items:center;gap:.25rem;justify-content:center}
+  .paper-stages b {font-size:var(--type-meta);color:var(--muted);font-weight:500;margin-inline-end:.55rem}
+  .paper-layer .paper-stages button {border:0;box-shadow:none;background:transparent;min-height:40px;min-width:42px;padding:0}
+  .paper-layer .paper-stages button[aria-pressed=true] {background:var(--study-highlight);color:#342907}
   .paper-page[aria-busy=true] canvas {opacity:.35}
+  .paper-page[aria-busy=true] .paper-ink {display:none}
   dialog.paper-layer:is(.paper-connect,.paper-list)[open] {--layer-width:33rem;height:fit-content;max-height:86dvh}
   .paper-connect .paper-content,.paper-list .paper-content {padding:1.2rem}
   .paper-connect .paper-content p {font-size:var(--type-control);color:var(--muted);margin:.65rem 0;word-break:keep-all}

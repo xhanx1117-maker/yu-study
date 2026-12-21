@@ -42,7 +42,8 @@ export function bindReadingKeys(view,signal,move,enabled=()=>true){
       // When the selection has no proven page, never open the main topic
       // as if it were that option's reference.
       const selected=view.querySelector('.review-solution .reading-options li:has(.option-toggle[aria-expanded=true],.pair-toggle[aria-pressed=true])');
-      const page=selected?selected.querySelector('[data-option-guide]'):view.querySelector('.review-problem .guide-links>[data-guide]');
+      const page=selected?selected.querySelector('[data-option-guide]'):
+        view.querySelector('.review-solution [data-step-guide]')||view.querySelector('.review-problem .guide-links>[data-guide]');
       if(page&&page.getClientRects().length){e.preventDefault();if(!e.repeat)page.click()}
       return;
     }

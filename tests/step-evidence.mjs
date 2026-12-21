@@ -17,7 +17,7 @@ test('only the reviewed reading and ordered steps can activate separate prompt a
   const key=createHash('sha256').update(JSON.stringify([raw,q.choices,q.answer,false,steps])).digest('hex').slice(0,32);
   const spans=[[[0,0,5]],[[0,7,11],[0,12,17]],[[2,0,7]]];
   const load=async()=>({default:{[key]:spans}});
-  assert.deepEqual(await stepEvidence(q,steps,load),{spans,labels:steps});
+  assert.deepEqual(await stepEvidence(q,steps,load),{spans,labels:steps,key});
   assert.equal(await stepEvidence(q,steps.toReversed(),load),null);
   for(const changes of [{prompt:'Beta'},{passage:''},{answer:'4'},{inline:true},{choices:q.choices.toReversed()}])
     assert.equal(await stepEvidence({...q,...changes},steps,load),null);

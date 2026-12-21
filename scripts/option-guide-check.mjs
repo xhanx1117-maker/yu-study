@@ -73,14 +73,33 @@ export async function checkOptionGuides(page,origin,pdf){
     const closed=await page.evaluate(async bytes=>{
       const {paperLayer,displayPaper}=await import('/proof-src/paper-layer.js');
       const file=new Blob([new Uint8Array(bytes)],{type:'application/pdf'});
+      const sample=[[1000,1800,4200,2000],[2300,2100,4200,2300]];
+      const ensure=(ok,msg)=>{if(!ok)throw Error(msg)};
       const sizes=[];
       for(let i=0;i<3;i++){
         const view=paperLayer('연습');
-        await displayPaper(view,file,{start:1,total:1,guide:true});
+        const focus=i===0?{pages:new Map([[1,sample]])}:i===1?{page:1,choices:[sample,sample.slice(1),sample]}:undefined;
+        await displayPaper(view,file,{start:1,total:1,guide:true,focus});
         const canvas=view.main.querySelector('canvas[aria-label="1쪽"]');
         if(!canvas?.width)throw Error(view.main.innerText);
+        const count=()=>view.main.querySelectorAll('.paper-ink i').length;
+        const marker=view.controls.querySelector('.paper-marker');
+        if(i===0){
+          ensure(count()===2&&marker.getAttribute('aria-pressed')==='true','missing ink');
+          marker.click();
+          ensure(count()===0&&marker.getAttribute('aria-pressed')==='false','clear ink');
+          marker.click();
+          ensure(count()===2&&view.main.querySelector('canvas')===canvas,'unexpected document reload');
+        }else if(i===1){
+          const actions=view.footer.querySelectorAll('.paper-stages button');
+          ensure(count()===0&&actions.length===3&&marker.hidden,'must wait for a stage');
+          actions[0].click();ensure(count()===2,'first stage');
+          actions[1].click();ensure(count()===1&&actions[0].getAttribute('aria-pressed')==='false','switch stages');
+          actions[1].click();ensure(count()===0,'toggle off');
+        }else ensure(count()===0&&!marker,'mark leaked to another dialog');
         const finished=new Promise(r=>view.panel.addEventListener('close',r,{once:true}));
         view.close();await finished;
+        ensure(count()===0,'marks must be cleared on close');
         sizes.push([canvas.width,canvas.height,view.panel.isConnected]);
       }
       window.dispatchEvent(new Event('pagehide'));

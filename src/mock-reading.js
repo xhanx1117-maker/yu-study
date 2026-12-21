@@ -75,9 +75,9 @@ function showRow(problem,solution,row,latest,item,sibling,prefs,archive){
   const warningHtml=warning?'<p class="reading-warning">'+esc(warning)+'</p>':'';
   const extra=!practice||own.length?(practice?'<h4>함께 보관한 해설</h4>':'')+
     readingHtml(row.answer,own,row.emptyState,{parts,text,original:false}):'';
-  if(practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,warningHtml,extra);
+  const onStep=bindGuides(problem,archive,topics);
+  if(practice)mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,warningHtml,extra,onStep);
   else solution.innerHTML=warningHtml+extra;
-  bindGuides(problem,archive,topics);
   if(!created&&!problem.querySelector('.question-read li'))scanChoices(problem,notes);
   bindReadingTools(solution,archive,row);
 }

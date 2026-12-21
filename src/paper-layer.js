@@ -3,6 +3,7 @@ import {icon} from './interface.js';
 import {bindReadingKeys} from './reading-keys.js';
 import {paint} from './pdf.js';
 import {readerSession} from './reader-pdf.js';
+import {paperMarks} from './paper-marks.js';
 
 // A review can jump between many pages of both guides. Keep one PDF.js
 // worker warm across those taps. Each layer's abort signal still disposes
@@ -50,7 +51,7 @@ export function paperLayer(title,opener=document.activeElement){
     if(opener?.isConnected&&!opener.closest('[hidden],[inert]')){
       opener.focus?.({preventScroll:true});
       // Keep the return anchor visible without holding the PDF or blocking keyboard input.
-      if(opener.matches?.('button.option-page,button.guide-jump,button[data-guide-topic]')&&
+      if(opener.matches?.('button.option-page,button.guide-jump,button[data-guide-topic],button[data-step-guide]')&&
         opener.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
         opener.animate([{backgroundColor:'var(--study-tint)'},{backgroundColor:'transparent'}],{duration:320,easing:'ease-out'});
       }
@@ -101,7 +102,7 @@ function pageTrail({panel,footer,signal},stops,total,go){
   };
 }
 
-export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false,stops=[]}={}){
+export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false,stops=[],focus}={}){
   const {main,controls,signal}=layer;
   if(signal.aborted)return;
   main.classList.add('paper-page');main.textContent='PDF를 여는 중…';
@@ -126,13 +127,14 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
   const [prev,next,zoom]=controls.querySelectorAll('button'),label=controls.querySelector('output');
   let current=start,job,canvas;
   const trail=guide&&stops.length?pageTrail(layer,stops,total,go):null;
+  const marks=guide?paperMarks(layer,focus):null;
   const release=()=>{if(canvas){canvas.width=canvas.height=0;canvas=null}};
   signal.addEventListener('abort',()=>{
     job?.abort();release();
   },{once:true});
   async function go(page){
     if(page<1||page>total||signal.aborted)return;
-    job?.abort();job=new AbortController();current=page;
+    job?.abort();marks?.clear();job=new AbortController();current=page;
     const request=job.signal,target=document.createElement('canvas');
     label.textContent=page+' / '+total;trail?.(page);
     prev.disabled=page===1;next.disabled=page===total;
@@ -142,6 +144,7 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
       await paint(pdf,offset+page,target,1700,null,request,'display',4300000);
       if(request.aborted){target.width=target.height=0;return}
       release();canvas=target;main.replaceChildren(canvas);main.scrollTo(0,0);
+      marks?.show(canvas,page);
     }catch(error){
       target.width=target.height=0;
       if(!request.aborted){release();main.textContent='이 쪽을 표시할 수 없어요. '+error.message}

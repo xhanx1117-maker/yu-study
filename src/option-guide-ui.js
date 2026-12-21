@@ -4,6 +4,7 @@ import {esc} from './ui.js';
 import {icon} from './interface.js';
 import {pageLabel,topicName,topicNumber,topicTitle} from './guide-catalog.js';
 import {openGuide} from './guide-ui.js';
+import {priorities} from './guide-priorities.js';
 import {bindOxMarks} from './ox-marks.js';
 
 let serial=0;
@@ -21,7 +22,7 @@ function showPages(li,toggle,pages,s){
     button.setAttribute('aria-label',topicName(page)+' · 필기노트 '+pageLabel(page)+' 열기');
     button.innerHTML='<span><mark><b>'+esc(topicNumber(page))+'</b> '+esc(topicTitle(page))+'</mark></span>'+
       '<span>'+icon('book',14)+pageLabel(page)+icon('chevron',13)+'</span>';
-    button.onclick=e=>{e.stopPropagation();void openGuide(s,page,button,pages)};
+    button.onclick=e=>{e.stopPropagation();void openGuide(s,page,button,pages,'option')};
     group.append(button);
   }
   toggle.setAttribute(expanded,'true');
@@ -34,6 +35,19 @@ function showPages(li,toggle,pages,s){
   // Listen only while this single disclosure is visible. A new row, a closed
   // reader or a keyboard page turn can remove the entire old article.
   const controller=new AbortController(),{signal}=controller,dialog=li.closest('dialog');
+  // Opening the same topic from the question header should honor the
+  // selected option (and its specific page for a multi-page topic).
+  const scope=li.closest('.review-page,.resource-question,#detail-reading');
+  const related=new Set();
+  for(const link of scope?.querySelectorAll('.guide-jump[data-guide]')||[]){
+    const match=pages.find(p=>p.id===link.dataset.guide);
+    if(!match)continue;
+    related.add(link);
+    link.addEventListener('click',e=>{
+      e.preventDefault();e.stopImmediatePropagation();
+      void openGuide(s,match,link,pages,'option');
+    },{capture:true,signal});
+  }
   let fallback;
   function clear(){
     clearTimeout(fallback);controller.abort();observer.disconnect();group.remove();
@@ -49,6 +63,7 @@ function showPages(li,toggle,pages,s){
   // Collapse after the tap has a target. On iPad, removing height during
   // touchstart can put the following row under the finger before click.
   const outside=target=>target instanceof Element&&!target.closest('.paper-layer')&&!partner?.contains(target)&&
+    !related.has(target.closest('.guide-jump'))&&
     (!li.contains(target)||!!target.closest('.ox-bookmark'));
   document.addEventListener('click',e=>{
     clearTimeout(fallback);
@@ -112,7 +127,7 @@ export async function bindOptionGuides(root,s,row){
     await Promise.all(articles.map(async(article,i)=>{
       const details=article.querySelector('.reading-options');
       if(!details||!root.contains(article))return;
-      const pages=await verifiedPages(s,row,row.notes[i]);
+      const pages=await verifiedPages(s,row,row.notes[i],priorities);
       const items=details.querySelectorAll('li[data-option]');
       if(!root.contains(article)||!pages.some(list=>list.length)||items.length!==pages.length||
          details.querySelector('.option-toggle'))return;
