@@ -34,6 +34,21 @@ export function columnNumbers(candidates){
   const anchor=Math.min(...candidates.map(l=>l.x));
   return candidates.filter(l=>l.x<=anchor+(/^\s*문/u.test(l.str) ? .045 : .014));
 }
+
+// A final "25." may be part of a date or a numbered example. Only accept a
+// longer booklet when all its pages agree on a single run of question numbers
+// and each of the four standard choice markers occurs once per question.
+export function printedQuestionCount(pages){
+  let total=0;
+  const choices=[0,0,0,0];
+  for(const lines of pages){
+    const ns=markerLines(lines,300).map(l=>l.n).sort((a,b)=>a-b);
+    if(!ns.length||ns.some((n,i)=>n!==total+i+1))return 0;
+    total+=ns.length;
+    for(const {str} of lines)for(const mark of str.match(/[①-④]/g)||[])choices[mark.charCodeAt(0)-0x2460]++;
+  }
+  return (total===25||total===40)&&choices.every(n=>n===total)?total:0;
+}
 const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
 export function examPixels({data,width,height}){
   const ink=new Uint8Array(width*height);

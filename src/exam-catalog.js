@@ -42,7 +42,7 @@ export function explanationMarkers(text){
   return /【\s*해설\s*】|\[\s*해설\s*\]|정답\s*[:：]\s*[①-⑤1-5]\s*(?:해설|풀이)|\bAnswer\s*:\s*[A-E1-5][.)\s]+Explanation\s*:/i.test(text)||
     (text.match(/(?:해설|Explanation)\s*[:：】\]]/gi)||[]).length>=2;
 }
-export function classifyExam(path,{heading='',sample='',tailSample='',pages=0,scanned=false,explicitCount=0}={},examTypes=[]){
+export function classifyExam(path,{heading='',sample='',tailSample='',pages=0,scanned=false,explicitCount=0,numberedCount=0}={},examTypes=[]){
   const normalized=path.normalize('NFC'),filename=normalized.split('/').at(-1),title=filename.replace(/\.pdf$/i,'');
   const custom=examTypes.filter(name=>name&&name!=='기타'&&!commonExams.includes(name)&&!exams.some(([base])=>base===name));
   const parts=[title,heading,normalized.split('/').slice(0,-1).join(' / ')].map((text,i)=>extract(text,custom,i===0)),reasons=[];
@@ -69,6 +69,7 @@ export function classifyExam(path,{heading='',sample='',tailSample='',pages=0,sc
   const hasNotes=bodyExplanation||evidence.some(v=>v==='해설지'||v===mixedType);
   const mixed=evidence.includes(mixedType)||bodyExplanation&&!evidence.includes('해설지')&&folder!=='해설지';
   const type=hasNotes?(mixed?mixedType:'해설지'):evidence[0]||folder||'기출문제지';
+  if(!explicitCount&&type==='기출문제지')explicitCount=numberedCount;
   if(new Set(evidence).size>1&&!(type===mixedType&&evidence.every(v=>v==='기출문제지'||v===mixedType)))reasons.push('자료 유형 불일치');
   const isAnswer=type==='정답지',possible=unique(parts.flatMap(p=>p.subjects));
   const combined=isAnswer&&parts.some(p=>p.combined||p.subjects.length>1);

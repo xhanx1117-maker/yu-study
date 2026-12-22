@@ -2,6 +2,7 @@ import {initial,validate} from './model.js';
 import {upgradeStudy,flushStudy,revisionKey} from './study-store.js';
 import {databaseName} from './project-context.js';
 import {captureEdits,markEdits} from './replica.js';
+import {reconcilePaperCounts} from './paper-counts.js';
 const opening=new Promise((resolve,reject)=>{
   const r=indexedDB.open(databaseName,2);
   const status=message=>window.dispatchEvent(new CustomEvent('yu-storage-progress',{detail:message}));
@@ -15,12 +16,22 @@ const opening=new Promise((resolve,reject)=>{
 });
 export async function get(store,key){const db=await opening;return new Promise((res,rej)=>{const r=db.transaction(store).objectStore(store).get(key);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 export async function state(){return await get('meta','archive')||initial()}
+async function checkedView(){
+  const snapshot=await state();
+  if(!reconcilePaperCounts(snapshot))return snapshot;
+  // The first view after an upgrade or a note import can uncover old defaults.
+  // Recheck the live archive inside the write lock, including manual overrides.
+  return transaction(['meta'],'readwrite',({meta},read,done)=>read(meta.get('archive'),live=>{
+    if(live&&reconcilePaperCounts(live))meta.put(live,'archive');
+    done(live||initial());
+  }));
+}
 // Overlapping navigations can share an outstanding readonly transaction. Only
 // the winning route can consume it; writes never inherit an earlier snapshot.
 let readingView;
 export function readViewState(){
   if(!readingView){
-    const read=state();readingView=read;
+    const read=checkedView();readingView=read;
     const release=()=>{if(readingView===read)readingView=undefined};read.then(release,release);
   }
   return readingView;

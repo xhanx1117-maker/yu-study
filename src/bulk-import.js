@@ -9,6 +9,7 @@ import {classifyExam,possibleDuplicate,identityBucket} from './exam-catalog.js';
 import {batchWorker,probePdf,openPdf,detect} from './pdf.js';
 import {importError} from './import-pdf.js';
 import {protectedRegion} from './region-records.js';
+import {reconcilePaperCounts} from './paper-counts.js';
 
 const activeKey='bulk:active',prefix=id=>'bulk:'+id+':',rowKey=(id,i)=>prefix(id)+String(i).padStart(6,'0');
 const MiB=1048576, defaults={skip:true,classify:true,link:true,analyse:true};
@@ -146,7 +147,7 @@ export async function register(job,rows,control,report){
             result.status='registered';result.doc=id;known.set(row.hash,s.documents.at(-1));changed=true;
           }
           updates.push([row,result]);meta.put(result,rowKey(job.id,row.i));
-          if(updates.length===batch.length&&changed)meta.put(s,'archive');
+          if(updates.length===batch.length&&changed){reconcilePaperCounts(s);meta.put(s,'archive')}
         });
       });
     }));
@@ -175,7 +176,7 @@ export async function analyse(job,control,report,{retry=false}={}){
         if(nums.length){
           meta.put(map,mapKey(current));current.externalRegions=true;current.analysisBytes=new Blob([JSON.stringify(map)]).size;
           for(const q of s.questions)if(q.doc===current.id&&map[q.number]&&!protectedRegion(q)&&!protectedRegion(current.detected?.[q.number]))Object.assign(q,map[q.number]);
-          if(!current.countLocked&&nums.every((v,i)=>v===i+1)&&!s.questions.some(q=>q.doc===current.id&&q.number>nums.length)){
+          if(!current.countLocked&&!current.countKnown&&nums.every((v,i)=>v===i+1)&&!s.questions.some(q=>q.doc===current.id&&q.number>nums.length)){
             current.count=nums.length;current.countKnown=true;
           }
         }

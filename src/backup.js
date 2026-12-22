@@ -1,4 +1,5 @@
 import {covers} from './subject-grading.js';
+import {reconcilePaperCounts} from './paper-counts.js';
 import {identity,conflict} from './exam-identity.js';
 import {addLessons} from './practice-lessons.js';
 import {materialKind} from './materials.js';
@@ -308,6 +309,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
           });
         }
         for(const k of keys)meta.delete(stage+k);
+        reconcilePaperCounts(next);
         restoreStudy(studyLog,read,next,incoming,studyRows,merge,remap,()=>{meta.put(crypto.randomUUID(),revisionKey);meta.put(next,'archive')});
       }));
       if(!merge)paperDrafts.clear();

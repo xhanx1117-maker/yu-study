@@ -1,4 +1,5 @@
 import {change} from './db.js';
+import {reconcilePaperCounts} from './paper-counts.js';
 
 export function pdfPicker(content='<span>＋ PDF·ZIP 가져오기</span>'){
   return '<label id="import" class="btn primary file-picker">'+content+'<input id="pdf-files" type="file" accept=".pdf,.zip,application/pdf,application/zip" multiple aria-label="PDF·ZIP 가져오기"></label>';
@@ -68,6 +69,7 @@ export async function savePdf(file,metadata,{signal,onProgress,inferMetadata}){
       ?'이미 휴지통에 있는 PDF입니다. 자료실 → 휴지통에서 복구하세요.'
       :'이미 등록된 PDF입니다. 자료실에서 기존 자료를 열어 주세요.');
     archive.documents.push({...metadata,id,hash:key,filename:file.name,size:blob.size,session,created,favorite:false});
+    reconcilePaperCounts({documents:[archive.documents.at(-1)],officialPapers:archive.officialPapers});
     archive.sessions.push({id:session,doc:id,date:created});
     if(metadata.exam&&!archive.examTypes.includes(metadata.exam))archive.examTypes.push(metadata.exam);
   },[[key,blob]]);

@@ -210,7 +210,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
        '<small>'+summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+tag+(duration?' · '+duration+'분':'')+'</small>';
    }else{
      score.textContent=dirty?(partial.hidden?'저장 전 · 이번 회차만 수정해요.':'저장 전 · 전체 채점은 점수까지 기록해요.'):
-       summary?'문항 수가 달라졌어요. 채점을 다시 확인하세요.':
+       summary?'기존 '+summary.total+'문항 기록은 유지돼요. 전체 '+d.count+'문항을 확인한 뒤 채점을 저장해 주세요.':
        (selected.size||uncertain.size||Object.keys(shownAttempt?.grading?.details||{}).length?'부분 풀이'+tag+' · ':'')+'전체 채점을 완료하면 점수가 표시됩니다.';
    }
    $('#wrong-explanations').hidden=dirty;$('#next-after-grade').hidden=dirty;
@@ -408,7 +408,8 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  function editNumber(n){
    if(!Number.isInteger(n)||n<1||n>d.count)throw Error('문항 번호를 확인하세요.');
    const current={...shownAttempt?.grading?.details?.[n],...annotations[n]};
-   const state=selected.has(n)?'오답':uncertain.has(n)||baseline.has(n)||shownAttempt?.grading?.confirmed?'정답':current?.state||'미채점';
+   const previouslyGraded=summary&&n<=summary.total;
+   const state=selected.has(n)?'오답':uncertain.has(n)||baseline.has(n)||previouslyGraded?'정답':current?.state||'미채점';
    editMark(n,{reason:'',choice:0,note:'',...current,state,uncertain:uncertain.has(n)},value=>gradeAction(async()=>{
      const complete=summary?.total===d.count,graded=value.state==='정답'||value.state==='오답';
      if(complete&&!graded){
@@ -492,7 +493,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }));
  on('finish-grade',()=>gradeAction(async()=>{
    if(summary?.total===d.count&&!paperDrafts.read(d,shownAttempt))return;
-   const prompt=summary?'이번 회차의 채점 기록을 수정할까요?':'전체 '+d.count+'문항을 모두 풀고 채점했나요?';
+   const prompt=summary&&summary.total===d.count?'이번 회차의 채점 기록을 수정할까요?':'전체 '+d.count+'문항을 모두 풀고 채점했나요?';
    if(!confirm(prompt+'\n정답 '+(d.count-selected.size)+'개'+(uncertain.size?' (△ '+uncertain.size+'개 포함)':'')+' · 오답 '+selected.size+'개'))return;
    await saveMarks(true);if(!alive())return;notice('이번 회차 채점을 완료했습니다.');
  }));

@@ -1,7 +1,7 @@
 import {joinPassageRanges,passagePrefix} from './passage-range.js';
 import {questionSampler} from './question-sketch.js';
 import {explanationMarkers} from './exam-catalog.js';
-import {examPixels,pageFrame,beforeLine,tightBand,columnNumbers,markerLines,regionVersion,repeatedPageEdges} from './exam-regions.js';
+import {examPixels,pageFrame,beforeLine,tightBand,columnNumbers,markerLines,printedQuestionCount,regionVersion,repeatedPageEdges} from './exam-regions.js';
 const base=new URL('vendor/',document.baseURI);
 let engine;
 async function pdfEngine(){
@@ -30,32 +30,50 @@ export async function probePdf(data,worker,path='',signal,collectQuestions=false
     const heading=lines.filter(l=>l.y<first-.001).sort((a,b)=>a.y-b.y||a.x-b.x).slice(0,40).map(l=>l.str).join(' ');
     const sample=lines.slice(0,320).map(l=>l.str).join(' ');
     page.cleanup();
-    let tailSample='';
+    let tailSample='',lastLines;
     // A question paper may append explanations after the last question. Inspect
     // one additional text page without rendering or scanning the whole file.
     signal?.throwIfAborted();
     const namedCompanion=/정답지|정답표|해설지|해설집|answer[\s_-]*key|solutions?/i.test(path.split('/').at(-1)+' '+heading);
     if(pdf.numPages>1&&!namedCompanion&&!explanationMarkers(sample)){
       const last=await pdf.getPage(pdf.numPages);
-      try{tailSample=(await textContent(last)).items.slice(0,240).map(item=>item.str||'').join(' ').slice(0,6500)}
+      try{
+        const content=await textContent(last);
+        tailSample=content.items.slice(0,240).map(item=>item.str||'').join(' ').slice(0,6500);
+        lastLines=pageText(last.getViewport({scale:1}),content);
+      }
       finally{last.cleanup()}
     }
-    let sketch=[];
-    if(collectQuestions){
-      const sampler=questionSampler();
-      for(let n=1;n<=pdf.numPages&&sampler.size<300;n++){
+    const explicitCount=heading.match(/(?:총|전체)\s*(\d{1,3})\s*문항/);
+    const checkCount=!explicitCount&&!namedCompanion&&pdf.numPages<=40&&!explanationMarkers(sample)&&!explanationMarkers(tailSample)&&
+      markerLines(lastLines||lines,300).some(l=>l.n===25||l.n===40)&&markerLines(lines,300).some(l=>l.n===1);
+    let sketch=[],numberedCount=0;
+    if(collectQuestions||checkCount){
+      const sampler=collectQuestions?questionSampler():null,pages=[];
+      for(let n=1;n<=pdf.numPages&&(checkCount||sampler?.size<300);n++){
         signal?.throwIfAborted();
         let linesOnPage=lines;
-        if(n!==1){
-          const next=await pdf.getPage(n);
-          try{linesOnPage=pageText(next.getViewport({scale:1}),await textContent(next))}finally{next.cleanup()}
+        if(n===pdf.numPages&&lastLines)linesOnPage=lastLines;
+        else if(n!==1){
+          let next;
+          try{
+            next=await pdf.getPage(n);
+            linesOnPage=pageText(next.getViewport({scale:1}),await textContent(next));
+          }
+          catch(error){
+            signal?.throwIfAborted();
+            if(collectQuestions)throw error;
+            // An unreadable middle page must not block an otherwise valid import.
+            pages.length=0;break;
+          }finally{next?.cleanup()}
         }
-        sampler.addPage(linesOnPage,markerLines(linesOnPage,300));
+        if(checkCount)pages.push(linesOnPage);
+        if(sampler&&sampler.size<300)sampler.addPage(linesOnPage,markerLines(linesOnPage,300));
       }
-      sketch=sampler.finish();
+      if(sampler)sketch=sampler.finish();
+      if(checkCount)numberedCount=printedQuestionCount(pages);
     }
-    const explicitCount=heading.match(/(?:총|전체)\s*(\d{1,3})\s*문항/);
-    return {heading,sample,tailSample,questionSketch:sketch,pages:pdf.numPages,scanned:!sample.trim(),explicitCount:explicitCount&&+explicitCount[1]<=300?+explicitCount[1]:0};
+    return {heading,sample,tailSample,questionSketch:sketch,pages:pdf.numPages,scanned:!sample.trim(),numberedCount,explicitCount:explicitCount&&+explicitCount[1]<=300?+explicitCount[1]:0};
   }finally{await pdf.destroy()}
 }
 export async function paint(pdf,page,canvas,width=1100,region=null,signal,intent='display',maxPixels=Infinity){
