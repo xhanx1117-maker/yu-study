@@ -29,6 +29,29 @@ const printedTotals=new Map([
   ['713bb70b48c5f54ba69fed2827d4a1da',25],
   ['d5f2c075945137bda0d8da678c1218f8',40],
   ['6007a5cc8e0ef419da92710cd43ef475',25],
+  // Re-importing the original without its saved metadata. These PDFs include
+  // scans, trailing blank pages and extra circled numbers in the question text.
+  ['d236eb94535135ca14dccec899af2acd',25],
+  ['17cfadf2320d743d043ea600d4367f29',25],
+  ['b351bf9e413ce718b1d1af5f76aaa872',25],
+  ['9a043a14a0c5ab790b6f18a8dce2a17f',25],
+  ['1dbf8677d785568c420fb60c5c501890',25],
+  ['416c8eb7bc5d3e41186dd7f67bbc296a',25],
+  ['058b7b6e212b90812bb54d46d73969f8',25],
+  ['88678dca961c19690015ce2b42249e7c',25],
+  ['93443f2e0b51f750e3085fcdbb25c151',25],
+  ['08ce26f4a1d0831fce82f461ad6aee77',40],
+  ['3069767a7950708f024d34c8f5a53740',25],
+  ['b8aeb09dfcbc4ac3c5c161f227c23637',25],
+  ['d7e98a54213390b8bf429d599c0eb7c3',25],
+  ['451bd786a0e6644616014892e3bdf915',25],
+  ['03ef17e76c35304319b2547031a30422',25],
+  ['bd6f685683b70114ceb0bc0685fde45d',25],
+  ['1f0378af85509cd681f99a3cce5e8fb4',25],
+  ['4c162df5bbbfd1cd3c47bbca29433ea0',25],
+  ['5b0c5b6dfec1c38085886518165c0be6',25],
+  ['94ac8e9b0a9884a4fb2d9952142bf6e7',25],
+  ['cbe1079170e8f90eb33d54802830840d',25],
 ]);
 
 function eligible(d){

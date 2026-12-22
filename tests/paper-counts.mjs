@@ -48,6 +48,18 @@ test('a complete matching set of local explanations or an exact official origina
   assert.equal(reconcilePaperCounts({documents:[d,second],officialPapers,studyNotes:all}),2);
   assert.deepEqual([d.count,second.count],[25,40]);
 });
+test('fresh imports of verified scans and booklets with a blank last page retain the printed total',()=>{
+  const examples=[
+    ['058b7b6e212b90812bb54d46d73969f8c5b9bc99f23d32b13c01b7cec2999e10',25],
+    ['08ce26f4a1d0831fce82f461ad6aee77d7c3d447b887c7405a0e642de0e32bce',40],
+  ];
+  for(const [hash,expected] of examples){
+    const d={...classifyExam('기출문제지.pdf',{scanned:true}),id:'fresh',hash};
+    assert.equal(reconcilePaperCounts({documents:[d]}),1);
+    assert.equal(d.count,expected);
+    assert.equal(d.countKnown,true);
+  }
+});
 test('new imports require a single sequence of numbers and matching choice counts',()=>{
   const rows=n=>Array.from({length:n},(_,i)=>({str:(i+1)+'. 질문 ① 가 ② 나 ③ 다 ④ 라'}));
   const page=rows(25);
