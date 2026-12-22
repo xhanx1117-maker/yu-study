@@ -125,16 +125,17 @@ async function detailProblem(box,{doc,question:q},notes=[],parts,paper,official)
   else box.textContent='원본 시험지에서 '+number+'번 문항을 확인하세요.';
 }
 
-export async function renderRegions(container, row, width=1100, checkInk=false){
+export async function renderRegions(container, row, width=1100, checkInk=false, borrowed){
   if(!row.question.regions.length){container.textContent='영역 미지정 · 원본에서 문항 영역을 지정하세요.';return}
-  const pdf=await openPdf(await get('files',row.doc.hash));
+  const pdf=borrowed?.pdf||await openPdf(await get('files',row.doc.hash));
   try{
     const regions=readingRegions(row.doc,row.question.number,row.question.regions);
     const target=checkInk?document.createDocumentFragment():container;
     for(const region of [...regions.filter(r=>r.shared),...regions.filter(r=>!r.shared)]){
       if(!container.isConnected)return;
       const canvas=document.createElement('canvas');
-      await paint(pdf,region.page,canvas,width,region);
+      if(borrowed)await borrowed.draw(canvas,region,width);
+      else await paint(pdf,region.page,canvas,width,region);
       if(!container.isConnected){canvas.width=canvas.height=1;return}
       if(checkInk){
         const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
@@ -146,7 +147,7 @@ export async function renderRegions(container, row, width=1100, checkInk=false){
       target.append(canvas);
     }
     if(checkInk&&container.isConnected)container.replaceChildren(target);
-  }finally{await pdf.destroy()}
+  }finally{if(!borrowed)await pdf.destroy()}
 }
 
 export function openDetail(archive,index,row,{refresh,openOriginal,neighbors=[]}){

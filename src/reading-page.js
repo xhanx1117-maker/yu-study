@@ -4,6 +4,7 @@ import {bookThemeText,esc} from './ui.js';
 import {topicLabel} from './b5-types.js';
 import {icon} from './interface.js';
 import {bookletLabel} from './exam-identity.js';
+import {paperDisplayTitle} from './library-labels.js';
 import {practiceQuestion,practicePrompt} from './practice-paper.js';
 import {paperKey,versionOf} from './practice-versions.js';
 import {markedPrompt} from './lesson-text.js';
@@ -11,6 +12,7 @@ import {mountLesson} from './lesson-reader.js';
 import {mountNoteLesson} from './note-lesson.js';
 import {readingHtml,originalQuestionHtml,paintReadingOriginal} from './question-reading.js';
 import {compareChoices,separateChoices,scanChoices} from './choice-compare.js';
+import {withScannedOriginal} from './reading-scans.js';
 import {showMyChoice} from './review-place.js';
 
 function createdOriginal(doc,number,q,latest){
@@ -31,7 +33,7 @@ function createdOriginal(doc,number,q,latest){
 
 function sourceLine(row,item,created,sibling){
   const {doc,number}=row;
-  const meta=created?.practice?created.kind:[doc.title,bookletLabel(doc.form),row.direct?'':'원문 '+number+'번'].filter(Boolean).join(' · ');
+  const meta=created?.practice?created.kind:[paperDisplayTitle(doc),bookletLabel(doc.form),row.direct?'':'원문 '+number+'번'].filter(Boolean).join(' · ');
   return '<div class="lesson-source"><div class="mock-source"><h3><b>'+esc(item.label)+'</b></h3>'+
     (meta?'<span>'+(created?.practice?' ':' · ')+esc(meta)+'</span>':'')+'</div>'+
     (item.mark?'<em class="review-mark" data-mark="'+(item.mark==='오답'?'wrong':'flag')+'">'+esc(item.mark)+'</em>':'')+
@@ -77,7 +79,7 @@ async function recoverOriginal(problem,row,signal){
       });
     }
     const crop={doc:row.doc,question:{number:row.number,regions:record.regions}};
-    showOriginal(problem,{...row,crop},paired,false,!paired);
+    showOriginal(problem,{...row,crop},paired,false,signal,!paired);
     if(group&&!paired)problem.append(group);
     status.remove();
   }catch{
@@ -96,7 +98,7 @@ async function recoverOriginal(problem,row,signal){
 
 // Only paint the current question. Keep a selectable transcription in place
 // when the PDF loads, so the two sides never lose their option pairing.
-function showOriginal(problem,row,original,photo,open=!original||!row.parts?.some(Boolean)||row.visual||photo){
+function showOriginal(problem,row,original,photo,signal,open=!original||!row.parts?.some(Boolean)||row.visual||photo){
   const graphic=photo?'<div class="crops" data-reading-original>원문을 불러오는 중…</div>':
     row.crop?'<div class="crops" data-paper-crop>원문을 불러오는 중…</div>':'';
   if(!graphic){
@@ -113,10 +115,11 @@ function showOriginal(problem,row,original,photo,open=!original||!row.parts?.som
     if(photo)return paintReadingOriginal(details,row.notes);
     const box=details.querySelector('[data-paper-crop]');
     try{
-      const {renderRegions}=await import('./notebook-detail.js');
-      if(!box.isConnected)return;
-      box.replaceChildren();
-      await renderRegions(box,row.crop,1200,true);
+      const [{renderRegions},{originalPaint}]=await Promise.all([import('./notebook-detail.js'),import('./reading-origin.js')]);
+      if(!box.isConnected||signal?.aborted)return;
+      const source=signal&&await originalPaint(row.crop.doc.hash,signal);
+      if(!box.isConnected||source?.signal.aborted)return;
+      await renderRegions(box,row.crop,1550,true,source);
     }catch{if(box.isConnected)box.textContent='원본을 표시할 수 없어요. 문제지에서 확인해 주세요.'}
   };
   details.ontoggle=paint;
@@ -124,6 +127,7 @@ function showOriginal(problem,row,original,photo,open=!original||!row.parts?.som
 }
 
 export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,pick){
+  row=withScannedOriginal(row);
   const {doc,number,parts,notes,text,warning,topics=[]}=row;
   const created=!doc.deleted&&practiceQuestion(doc,number);
   const practice=created?.practice;
@@ -136,7 +140,7 @@ export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,p
   if(!created){
     const photo=notes.some(n=>n.personalExplanation&&n.sourceFileHash&&n.originalRegions?.length);
     if(!original&&!photo&&!row.crop&&doc.hash&&prefs.signal)void recoverOriginal(problem,row,prefs.signal);
-    else showOriginal(problem,row,original,photo);
+    else showOriginal(problem,row,original,photo,prefs.signal);
     if(!problem.querySelector('.question-read li'))scanChoices(problem,notes);
   }
   const warningHtml=[warning,row.keyHint].filter(Boolean).map(line=>'<p class="reading-warning">'+esc(line)+'</p>').join('');

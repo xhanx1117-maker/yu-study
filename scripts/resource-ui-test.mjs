@@ -323,7 +323,7 @@ try{
   // rows while the PDF loads must not attach the preceding item's crop.
   await page.goto(origin+'/yu-study/proof.html');
   const recovery=await page.evaluate(async hash=>{
-    const {findOriginal,originalChoices}=await import('/proof-src/reading-origin.js');
+    const {findOriginal,originalChoices,originalPaint}=await import('/proof-src/reading-origin.js');
     const {get}=await import('/proof-src/db.js');
     const doc={id:'old-import',hash,count:5,analysisState:'off'};
     const notes=[{options:[1,2,3,4].map(number=>({number}))}];
@@ -332,12 +332,23 @@ try{
     const parse=(text,regions=two.regions)=>originalChoices(row,{text,regions})?.choices;
     const old=await findOriginal({...row,question:{reviewed:true}},life.signal);
     const text='2. Test prompt ? ① One ② Two ③ Three ④ Four';
+    const first=await originalPaint(hash,life.signal);
+    const scratch=document.createElement('canvas');
+    const previous=first.draw(scratch,one.regions[0],720).then(()=>false,e=>e.name==='AbortError');
+    const next=await originalPaint(hash,life.signal);
+    const reused=first.pdf===next.pdf&&first.signal.aborted&&!next.signal.aborted;
+    const fresh=document.createElement('canvas');
+    await next.draw(fresh,two.regions[0],720);
+    const pixels=fresh.getContext('2d').getImageData(0,0,fresh.width,fresh.height).data;
+    const painted=fresh.width>0&&fresh.height>0&&pixels.some((v,i)=>i%4===0&&v<160&&pixels[i+3]);
+    const cancelled=await previous;
     life.abort();
     return [one?.text.includes('for question 1'),two?.text.includes('for question 2'),
       !old,!await findOriginal(row,life.signal),!await get('meta','auto-regions:'+doc.id+':'+hash),
-      parse(text),!parse(text.replace('2.','1.')),!parse(text.replace('②','③')),!parse(text,[{shared:true}])];
+      parse(text),!parse(text.replace('2.','1.')),!parse(text.replace('②','③')),!parse(text,[{shared:true}]),
+      reused,next.signal.aborted,cancelled,painted];
   },p.pdfHash);
-  assert.deepEqual(recovery,[true,true,true,true,true,['One','Two','Three','Four'],true,true,true]);
+  assert.deepEqual(recovery,[true,true,true,true,true,['One','Two','Three','Four'],true,true,true,true,true,true,true]);
   await checkOptionGuides(page,origin,pdf);
   assert.deepEqual(errors,[]);console.log('PASS resource library, original ID, option guides, note and answer PDF, all '+panels.length+' screens, '+sizes.length+' viewports.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}
