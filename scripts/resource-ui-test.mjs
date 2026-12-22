@@ -70,10 +70,11 @@ try{
         assert.equal(await active.locator('.correct-number').textContent(),'1');
         assert.deepEqual(await page.locator('.option-verdict b').allTextContents(),['O','X','X','X']);
         const note=page.locator('.reading-note');
-        const font=await note.evaluate(el=>['h3','p'].map(tag=>parseFloat(getComputedStyle(el.querySelector(tag)).fontSize)));
-        assert.ok(Math.abs(font[0]-16)<.02&&Math.abs(font[1]-44/3)<.02);
+        await active.locator('[data-lesson="choices"]').click();
+        const font=await active.evaluate(el=>['.reading-concept h3','.option-content p'].map(q=>parseFloat(getComputedStyle(el.querySelector(q)).fontSize)));
+        assert.ok(font[0]>=15&&font[1]>=14&&font[0]>font[1]);
         assert.equal(await note.locator('.source-line').count(),0);
-        assert.ok(await active.evaluate(el=>el.querySelector('h3').getBoundingClientRect().top>=document.querySelector('.resource-navigation').getBoundingClientRect().bottom-1));
+        assert.ok(await active.evaluate(el=>el.getBoundingClientRect().top>=document.querySelector('.mock-tools').getBoundingClientRect().bottom-1));
         assert.equal(await note.locator('.option-source').count(),0);
         const starts=await note.locator('.option-content').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().x));
         assert.ok(Math.max(...starts)-Math.min(...starts)<1);
@@ -83,7 +84,7 @@ try{
             line:style('.reading-options li+li').borderTopColor,body:style('.option-content p').fontSize};
         });
         assert.equal(new Set([appearance.yes,appearance.no,appearance.line]).size,3);
-        assert.ok(Math.abs(parseFloat(appearance.body)-40/3)<.02);
+        assert.ok(parseFloat(appearance.body)>=14);
         assert.ok(await page.locator('.modal-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
         await page.screenshot({path:path.join(directory,'explanation-'+device+'-'+mode+'.png'),animations:'disabled'});
       }
@@ -127,9 +128,11 @@ try{
     assert.equal(entry.pdfHash,p.pdfHash);assert.equal(entry.bankPdfHash,p.pdfHash);
     assert.deepEqual(report.unlistedBankPapers,[]);assert.deepEqual(report.solutionFiles,[]);
     assert.deepEqual(entry.explanationNumbers,[2]);assert.deepEqual(entry.reviewNumbers,[4,5]);await close();
-    await page.locator('[data-resource="answers"]').first().click();await page.locator('.answer-grid button').first().waitFor();
+    await page.locator('[data-resource="answers"]').first().click();await page.locator('#res-number').waitFor();
+    if(!await page.locator('#mock-answers').isVisible())await page.locator('[data-key-toggle]').click();
+    await page.locator('.resource-key button').first().waitFor();
     const keyButtons=page.locator('.answer-grid.resource-key button');
-    assert.deepEqual(await keyButtons.allTextContents(),['1번1','2번1','3번1','4번1','5번1']);
+    assert.deepEqual(await keyButtons.allTextContents(),['11','21','31','41','51']);
     assert.match(await keyButtons.nth(3).getAttribute('aria-label'),/4번 · 가답안/);
     assert.match(await keyButtons.nth(4).getAttribute('aria-label'),/5번 · 검토 필요/);
     const keySources=page.locator('.resource-originals');
@@ -139,39 +142,64 @@ try{
     assert.doesNotMatch(await keySources.textContent(),/가상 정답표|https?:\/\//);
     assert.equal(await page.locator('.answer-grid [data-key-grade="final"]').count(),3);
     assert.deepEqual(await page.locator('.answer-grid button strong').allTextContents(),['1','1','1','1','1']);
-    const legible=await page.locator('.answer-grid button strong').evaluateAll((keys,ink)=>keys.every(key=>{
-      const style=getComputedStyle(key);
-      return style.color===ink&&getComputedStyle(key.previousElementSibling).color!==ink&&
-        parseFloat(style.fontSize)>=20&&Number(style.fontWeight)>=650;
-    }),scheme==='dark'?'rgb(46, 211, 183)':'rgb(8, 117, 100)');
-    assert.ok(legible,'bold answer numbers use a distinct color in both themes');
+    const legible=await keyButtons.evaluateAll(buttons=>buttons.every(button=>{
+      const answer=getComputedStyle(button.querySelector('strong')),label=getComputedStyle(button.querySelector('small'));
+      const active=button.hasAttribute('aria-current');
+      return (active?answer.color===label.color&&answer.color!==getComputedStyle(button).backgroundColor:answer.color!==label.color)&&
+        parseFloat(answer.fontSize)>=20&&Number(answer.fontWeight)>=650;
+    }));
+    assert.ok(legible,'current key has reversed colors and other answers stand out from question numbers');
+    assert.equal(await page.locator('#mock-answers [aria-current]').getAttribute('data-number'),'1');
     await shot('answers');
+    await page.locator('.resource-originals > summary').click();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('#res-number').inputValue(),'1','source menu owns focus');
+    await page.keyboard.press('Escape');
+    await page.locator('.resource-originals:not([open])').waitFor();
+    assert.ok(await page.locator('#modal').isVisible());
     if(width===820&&scheme==='dark'){
       await page.locator('.resource-originals > summary').click();
       const dl=await saved(page,'#res-print');
       assert.ok((await PDFDocument.load(await readFile(await dl.path()))).getPageCount()>0);
       await page.locator('.resource-originals > summary').click();
     }
-    await page.locator('[data-number="2"]').click();await page.locator('#res-number').waitFor();assert.match(await page.locator('#res-body').innerText(),/정책효과와 비교 조건/);
-    const active=page.locator('[data-reading-number="2"]'),original=active.locator('.reading-original');
+    if(!await keyButtons.first().isVisible())await page.locator('[data-key-toggle]').click();
+    await keyButtons.nth(1).click();
+    const active=page.locator('[data-reading-number="2"]'),original=active.locator('.review-problem');
+    assert.match(await active.innerText(),/정책효과와 비교 조건/);
     const themeStyle=await active.locator('.section-meta [data-book-theme]').evaluate(el=>{
       const style=getComputedStyle(el),parent=getComputedStyle(el.parentElement);
       return [el.textContent,style.color,style.fontSize===parent.fontSize,style.fontWeight===parent.fontWeight,style.opacity];
     });
     assert.deepEqual(themeStyle,['01 정책평가',scheme==='dark'?'rgb(255, 159, 67)':'rgb(152, 68, 0)',true,true,'1']);
-    assert.deepEqual(await page.locator('.resource-question > h3').allTextContents(),['1번','2번','3번','4번','5번']);
+    assert.equal(await page.locator('[data-reading-number]').count(),1);
     assert.equal(await page.locator('#res-number').inputValue(),'2');
-    assert.equal(await original.evaluate(el=>el.open),false);
-    assert.deepEqual(await page.locator('.option-verdict span').allTextContents(),['1.','2.','3.','4.']);
-    await original.locator('summary').click();await original.locator('.question-read').waitFor();
-    await original.locator('summary').click();await original.locator('.question-read').waitFor({state:'hidden'});
+    assert.equal(await page.locator('#mock-answers [aria-current]').getAttribute('data-number'),'2');
+    assert.match(await original.innerText(),/정책 시행 전후의 변화/);
     assert.equal(await active.locator('.reading-answer').isVisible(),true);
+    assert.deepEqual(await active.locator('[data-lesson]').allTextContents(),['핵심 해설','선지 분석','관련 개념']);
+    assert.equal(await active.locator('[data-lesson=core]').getAttribute('aria-pressed'),'true');
+    const left=original.locator('.question-read li[value="2"]');
+    await original.locator('.question-read li[value="2"][aria-pressed]').waitFor();
+    await left.click();
+    assert.equal(await active.locator('[data-lesson=choices]').getAttribute('aria-pressed'),'true');
+    assert.deepEqual(await active.locator('.option-verdict span').allTextContents(),['1.','2.','3.','4.']);
+    const paired=active.locator('li[data-option="2"] .pair-toggle');
+    assert.equal(await left.getAttribute('aria-pressed'),'true');
+    assert.equal(await paired.getAttribute('aria-pressed'),'true');
+    await paired.click();
+    assert.equal(await left.getAttribute('aria-pressed'),'false');
+    await paired.click();
+    assert.equal(await left.getAttribute('aria-pressed'),'true');
+    await active.locator('[data-lesson=law]').click();
+    await active.locator('.reading-law').waitFor();
+    await page.waitForFunction(()=>document.querySelector('.question-read li[value="2"]').getAttribute('aria-pressed')==='false');
+    await active.locator('[data-lesson=choices]').click();
     assert.equal(await active.locator('.option-source').count(),0);
     const optionType=await active.locator('.option-content p').first().evaluate(el=>{
       const reason=getComputedStyle(el);return [reason.fontSize,reason.fontWeight];
     });
-    assert.ok(Math.abs(parseFloat(optionType[0])-40/3)<.02);
-    assert.equal(optionType[1],'500');
+    assert.ok(parseFloat(optionType[0])>=14&&Number(optionType[1])>=450);
     await shot('explanations');
     if(width===820&&scheme==='dark'){
       await page.evaluate(()=>{
@@ -190,21 +218,25 @@ try{
       assert.equal(await page.locator('#res-related,[data-note-card],#res-exchange,[data-move],.reading-sources').count(),0);
       await page.locator('.resource-originals > summary').click();
     }
-    // Scrolling alone follows the next printed question, including the last uncovered one.
-    for(const n of [2,3,5]){
-      await page.locator('[data-reading-number="'+n+'"]').evaluate(el=>{
-        const pane=el.closest('.modal-panel'),toolbar=pane.querySelector('.resource-navigation');
-        pane.scrollTop+=el.getBoundingClientRect().top-pane.getBoundingClientRect().top-toolbar.offsetHeight+2;
-      });
-      await page.waitForFunction(n=>document.querySelector('#res-number').value===String(n),n);
-    }
+    // Only the active question is mounted. When a tab is absent the next
+    // item shows its answer and missing-coverage notice, never stale text.
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('#res-number').inputValue(),'3');
+    assert.equal(await page.locator('[data-reading-number="2"]').count(),0);
+    assert.equal(await page.locator('[data-lesson=core]').getAttribute('aria-pressed'),'true');
+    await page.locator('#res-number').selectOption('5');
+    assert.ok(await page.locator('[data-review-next]').isDisabled());
     await page.locator('#res-number').selectOption('2');
-    await page.waitForFunction(()=>document.querySelector('#res-number').value==='2');
+    assert.equal(await active.locator('[data-lesson=choices]').getAttribute('aria-pressed'),'true');
     await close();
     await page.locator('[data-doc="paper-old"]').click();await page.locator('[data-n="2"]').waitFor();await page.locator('.paper canvas').waitFor();await shot('reader');
     await page.locator('[data-reader-review]').click();
     const review=page.locator('.review-split'),solution=review.locator('.review-solution');
-    await solution.locator('.reading-note').waitFor();
+    await solution.locator('.reading-concept').waitFor();
+    const resumed=sizes[0][0]!==width||sizes[0][2]!==scheme;
+    assert.equal(await solution.locator('[data-lesson][aria-pressed=true]').getAttribute('data-lesson'),resumed?'choices':'core');
+    assert.equal(await review.locator('#mock-answers button').count(),2);
+    await solution.locator('[data-lesson=choices]').click();
     assert.equal(await review.locator('[data-book-theme]').textContent(),'01 정책평가');
     assert.equal(await solution.locator('.correct-number').textContent(),'1');
     assert.equal(await solution.locator('.reading-concept h3').textContent(),'정책효과와 비교 조건');
@@ -217,7 +249,7 @@ try{
     assert.notEqual(appearance[0],appearance[1]);assert.notEqual(appearance[2],'0px');
     const options=solution.locator('.reading-options'),law=solution.locator('.reading-law');
     assert.ok(await options.evaluate(el=>el.open));
-    assert.ok(!await law.evaluate(el=>el.open));
+    assert.equal(await law.isVisible(),false);
     if(width<740||height>width)await solution.scrollIntoViewIfNeeded();
     await shot('wrong-review');
     const size=()=>solution.locator('.option-content p').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
@@ -225,11 +257,14 @@ try{
     await review.locator('[data-note-size]').click();assert.ok(await size()>initial);
     assert.ok(await solution.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await options.locator('summary').click();assert.ok(!await options.evaluate(el=>el.open));
-    await law.locator('summary').click();assert.match(await law.innerText(),/평가 기준의 변경/);
+    await solution.locator('[data-lesson=law]').click();assert.match(await law.innerText(),/평가 기준의 변경/);
     await review.locator('[data-review-next]').click();
     assert.equal(await solution.locator('.reading-note').count(),0);
-    assert.match(await solution.innerText(),/저장한 문항 해설 없음/);
-    await review.locator('[data-review-prev]').click();assert.ok(await options.evaluate(el=>el.open));
+    assert.match(await solution.innerText(),/해설 자료 미보유/);
+    assert.equal(await solution.locator('[data-lesson=choices],[data-lesson=law],.option-pages').count(),0);
+    await review.locator('[data-review-prev]').click();
+    assert.equal(await solution.locator('[data-lesson=law]').getAttribute('aria-pressed'),'true');
+    await solution.locator('[data-lesson=choices]').click();assert.ok(await options.evaluate(el=>el.open));
     await close();
     await page.locator('#edit-mark').click();await page.locator('#mark-reason').waitFor();await shot('grading');await close();
     await nav(2);await page.getByRole('heading',{name:'오답노트',exact:true}).waitFor();await shot('notebook');

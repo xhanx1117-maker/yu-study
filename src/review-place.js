@@ -6,7 +6,7 @@ import {uncertainNumbers} from './paper-grading.js';
 // for Home. A bookmark has no text, answers, PDF data or personal grading.
 const places=new Map();
 export const reviewStorage='yu-study:review:v1:'+projectId;
-const tabs=['core','choices','syntax','translation','detail'];
+const tabs=['core','choices','syntax','translation','law','detail'];
 const recordKey=(sheet,a,scope)=>JSON.stringify([scope,sheet.id||'',sheet.id?'':sheet.refs[0]?.doc,a.id,a.revision||'']);
 export function bookmark(){
   try{

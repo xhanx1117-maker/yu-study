@@ -12,15 +12,13 @@ import {policySubject,reviewInfo,setQuestionReview} from './source-review.js';
 import {state,get,hash,entries,change} from './db.js';
 import {esc,guard,modal} from './ui.js';
 import {resourcesFor} from './resource-store.js';
-import {materialIndex,lawFlags} from './materials.js';
+import {lawFlags} from './materials.js';
 import {roundOutcome} from './mock-session.js';
 import {roundFolders,storedRounds} from './mock-rounds.js';
 import {icon} from './interface.js';
 import {subjects,themes} from './model.js';
 import {bankQuestions} from './official-bank.js';
 import {officialSharedPrompt,hasPrompt,readingParts} from './official-shared-prompts.js';
-import {answerHeading,explanationView} from './explanation-presentation.js';
-import {localAnswers,questionAnswer} from './reading-answers.js';
 import {studyDay} from './study-events.js';
 
 function folderBar(folders,selected){
@@ -148,13 +146,13 @@ async function sheetPreview(round,archive){
 
 export function roundShelf(box,openReader,openPractice){
   let selectedSubject='',selectedLevel='',activeId='',generation=0;
-  let archive,resources,materials,folders,themeMap,limit=24;
+  let archive,folders,themeMap,limit=24;
   const remembered=new Map();
   const available=()=>box.isConnected&&!box.hidden;
   async function refresh(){
     const turn=++generation,s=await state(),index=await resourcesFor(s);
     if(turn!==generation||!available())return;
-    archive=s;resources=index;materials=materialIndex(s.documents);
+    archive=s;
     themeMap=new Map(themes({schemaVersion:1,books:s.books,guide:true}).map(t=>[t.id,t]));
     const rounds=storedRounds(s,index);
     folders=roundFolders(subjects,rounds,openPractice?practiceEditions(s,queueReceipts(s)):[]);
@@ -247,10 +245,8 @@ export function roundShelf(box,openReader,openPractice){
       if(!d||d.deleted){slice.textContent='원본이 휴지통에 있거나 연결되지 않았습니다.';return}
       slice.textContent='문항을 여는 중…';
       const q=row.paper?(await bankQuestions(row.paper)).find(q=>q.number===n):null;
-      const notes=[...(resources.notesFor(d).get(n)?.values()||[])],generated=practiceQuestion(d,n);
-      const local=!q?.answer&&!generated?await localAnswers(d,materials.groupFor(d.id)).catch(()=>new Map()):new Map();
+      const generated=practiceQuestion(d,n);
       if(turn!==generation||!available())return;
-      const key=questionAnswer(q,local.get(n),new Set(row.question?.solution?.answer?[row.question.solution.answer]:[]),generated,notes);
       let prompt=generated?.practice?practicePrompt(generated):q?.parts.slice(0,3).filter(Boolean).join('\n')||row.question?.text||d.detected?.[n]?.text||'원본 시험지에서 확인할 수 있습니다.';
       if(!generated&&policySubject(d.subject)){
         const at=k=>officialSharedPrompt(d,k)||officialSharedPrompt(row.paper,k);
@@ -263,15 +259,11 @@ export function roundShelf(box,openReader,openPractice){
         }
       }
       const choices=generated?.practice?(generated.inline?[]:generated.choices):readingParts(d,n,q?.parts,row.paper?.pdfHash)?.slice(3).filter(Boolean)||[];
-      const explanations=notes.map(note=>{
-        const v=explanationView(note);
-        return '<h4>'+esc(v.title)+'</h4>'+(v.body?'<p>'+esc(v.body)+'</p>':'')+v.options.map(o=>'<p>'+o.number+'번 '+esc(o.ox)+' · '+esc(o.reason)+'</p>').join('');
-      }).join('')+(!notes.length&&row.question?.solution?.text?.trim()?'<p>'+esc(row.question.solution.text)+'</p>':'')+(generated&&!generated.practice?'<p>'+esc(generated.solution)+'</p>'+generated.optionReasons.map((r,i)=>'<p>'+(i+1)+'번 · '+esc(r)+'</p>').join(''):'');
       slice.innerHTML='<p class="quiet">'+esc(d.title)+' · 원문 '+n+'번</p><p class="round-stem">'+markedPrompt(prompt,generated?.practice?generated.underlines:undefined)+'</p>'+
         (choices.length?'<ol>'+choices.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ol>':'')+
-        '<details class="round-explanation"><summary>정답·해설</summary><p>'+esc([answerHeading(key?.status),key?.answer].filter(Boolean).join(' · ')||'정답 미확인')+'</p>'+
-        (explanations?'<button data-enlarge aria-pressed="false">해설 글자 확대</button><div class="round-note">'+explanations+'</div>':'<p>문항 해설 미등록</p>')+
-        (generated?.practice?'':'<button data-original-note>원본의 정답·해설 열기</button>')+'</details><button data-source>원문 위치 열기</button>';
+        '<div class="row"><button data-question-reading>정답·해설</button>'+
+        (generated?.practice||!round.sheet?'':'<button data-original-note>원본의 정답·해설 열기</button>')+
+        '<button data-source>원문 위치 열기</button></div>';
       if(policySubject(d.subject)){
         const source=d.id+'#'+n,archive=await state();
         if(turn!==generation||!available())return;
@@ -304,7 +296,12 @@ export function roundShelf(box,openReader,openPractice){
         return;
       }
       if(b.hasAttribute('data-paper'))return round.sheet?sheetPreview(round,archive):openReader(round.doc.id);
-      if(b.hasAttribute('data-round-reading')){
+      if(b.hasAttribute('data-round-reading')||b.hasAttribute('data-question-reading')){
+        if(round.doc){
+          const {showResource}=await import('./resource-ui.js');
+          if(available())return showResource(round.doc,'notes',openReader,round.rows[Number(number.value)].ref.number);
+          return;
+        }
         const {openMockReading}=await import('./mock-reading.js');
         if(available())openMockReading(archive,round.sheet,{opener:b,start:Number(number?.value||0)+1});
         return;
@@ -317,10 +314,6 @@ export function roundShelf(box,openReader,openPractice){
       if(b.hasAttribute('data-grade')){
         if(round.doc)return openReader(round.doc.id);
         const {openSheet}=await import('./worksheet-ui.js');return openSheet(round.sheet.id,refresh);
-      }
-      if(b.hasAttribute('data-enlarge')){
-        const larger=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(larger));
-        b.textContent=larger?'기본 글자 크기':'해설 글자 확대';slice.querySelector('.round-note').classList.toggle('large',larger);return;
       }
       const row=number&&round.rows[Number(number.value)];if(!row?.source)return;
       if(b.hasAttribute('data-source'))return openReader(row.source.id,null,row.ref.number);

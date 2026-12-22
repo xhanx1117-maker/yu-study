@@ -254,9 +254,8 @@ try{
   assert.deepEqual(await page.locator('[data-hit-doc="official"]').evaluateAll(nodes=>nodes.map(n=>n.dataset.hitNumber)),['1','2','3']);
   await page.locator('[data-hit-doc="official"][data-hit-number="2"]').click();await page.locator('#res-number').waitFor();
   assert.equal(await page.locator('#res-number').inputValue(),'2');
-  const original=page.locator('[data-reading-number="2"] .reading-original');
-  assert.equal(await original.evaluate(n=>n.open),false);
-  await original.locator('summary').click();
+  const original=page.locator('[data-reading-number="2"] .review-problem');
+  assert.equal(await original.isVisible(),true);
   assert.ok((await original.locator('.question-read').innerText()).includes('가상 조건 B'));
   await page.locator('dialog form button').click();
   await page.locator('#clear-quick-library').click();await page.waitForFunction(()=>document.querySelector('#lib-question')?.value==='');
@@ -274,7 +273,6 @@ try{
   await page.locator('[data-search-view="papers"]').click();
   await page.locator('[data-hit-doc="sample-58"][data-hit-number="2"]').click();await page.locator('#res-number').waitFor();
   assert.equal(await page.locator('#res-number').inputValue(),'2');
-  await original.locator('summary').click();
   await original.getByText('외부 저장 문항 본문',{exact:true}).waitFor();
   await page.locator('dialog form button').click();
   assert.equal(await page.locator('[data-favorite]').count(),0);

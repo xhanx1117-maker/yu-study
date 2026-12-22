@@ -1,0 +1,114 @@
+import {guideLinks,bindGuides} from './guide-ui.js';
+import {bindReadingTools} from './option-guide-ui.js';
+import {bookThemeText,esc} from './ui.js';
+import {topicLabel} from './b5-types.js';
+import {icon} from './interface.js';
+import {bookletLabel} from './exam-identity.js';
+import {practiceQuestion,practicePrompt} from './practice-paper.js';
+import {paperKey,versionOf} from './practice-versions.js';
+import {markedPrompt} from './lesson-text.js';
+import {mountLesson} from './lesson-reader.js';
+import {mountNoteLesson} from './note-lesson.js';
+import {readingHtml,originalQuestionHtml,paintReadingOriginal} from './question-reading.js';
+import {compareChoices,separateChoices,scanChoices} from './choice-compare.js';
+import {showMyChoice} from './review-place.js';
+
+function createdOriginal(doc,number,q,latest){
+  const text=q.practice?practicePrompt(q):q.prompt;
+  const choices=q.inline?[]:q.choices;
+  const current=doc.practicePaper&&latest.get(paperKey(doc.practicePaper))?.practicePaper;
+  const previous=current&&versionOf(current)>versionOf(doc.practicePaper);
+  const change=previous&&current.corrections?.find(c=>c.number===number);
+  const message=previous?'<div class="review-version">인쇄 당시 판본입니다. 최신 '+versionOf(current)+'판'+
+    (change?' 정오표 · '+esc(change.note):'은 창작 서재에서 확인하세요.')+'</div>':'';
+  return message+'<div class="review-original"><p>'+markedPrompt(text,q?.practice?q.underlines:undefined)+'</p>'+
+    choices.map((option,i)=>{
+      if(!option)return '';
+      const text='<b>'+('①②③④⑤'[i]||i+1)+'</b><span>'+esc(option)+'</span>';
+      return q?.practice?'<button class="review-choice" data-analyze="'+(i+1)+'">'+text+'</button>':'<div class="review-choice" data-pair="'+(i+1)+'">'+text+'</div>';
+    }).join('')+'</div>';
+}
+
+function sourceLine(row,item,created,sibling){
+  const {doc,number}=row;
+  const meta=created?.practice?created.kind:[doc.title,bookletLabel(doc.form),row.direct?'':'원문 '+number+'번'].filter(Boolean).join(' · ');
+  return '<div class="lesson-source"><div class="mock-source"><h3><b>'+esc(item.label)+'</b></h3>'+
+    (meta?'<span>'+(created?.practice?' ':' · ')+esc(meta)+'</span>':'')+'</div>'+
+    (item.mark?'<em class="review-mark" data-mark="'+(item.mark==='오답'?'wrong':'flag')+'">'+esc(item.mark)+'</em>':'')+
+    (created?.practice?'<span class="read-round">제'+doc.practicePaper.round+'회</span>':'')+
+    (sibling?'<button data-to="'+sibling.serial+'">같은 지문 '+sibling.number+'번'+icon('chevron',15)+'</button>':'')+'</div>';
+}
+
+function sourceText(row){
+  const {parts,notes,text,number}=row;
+  if(parts?.some(Boolean))return originalQuestionHtml(parts,notes,row.direct&&row.visual?number:null,row);
+  const parsed=text&&separateChoices(text,notes);
+  if(parsed)return originalQuestionHtml(['',parsed.body,'',...parsed.choices],notes,null,row);
+  const saved=notes.find(n=>n.originalChoices?.some(Boolean))?.originalChoices;
+  if(saved)return originalQuestionHtml(['',text||'','',...saved],notes,null,row);
+  return text?'<p class="source-plain">'+esc(text)+'</p>':'';
+}
+
+// Only paint the current question. Keep a selectable transcription in place
+// when the PDF loads, so the two sides never lose their option pairing.
+function showOriginal(problem,row,original,photo){
+  const graphic=photo?'<div class="crops" data-reading-original>원문을 불러오는 중…</div>':
+    row.crop?'<div class="crops" data-paper-crop>원문을 불러오는 중…</div>':'';
+  if(!graphic){
+    if(!original)problem.insertAdjacentHTML('beforeend','<p>이 문항의 원문을 찾지 못했어요. 문제지에서 확인해 주세요.</p>');
+    return;
+  }
+  const open=!original||!row.parts?.some(Boolean)||row.visual||photo;
+  const details=document.createElement('details');
+  details.className='source-picture reading-original';
+  details.innerHTML='<summary>'+(photo?'원본 지문·그림':'인쇄한 원문 보기')+'</summary>'+graphic;
+  problem.append(details);
+  const paint=async()=>{
+    if(!details.isConnected||!details.open)return;
+    details.ontoggle=null;
+    if(photo)return paintReadingOriginal(details,row.notes);
+    const box=details.querySelector('[data-paper-crop]');
+    try{
+      const {renderRegions}=await import('./notebook-detail.js');
+      if(!box.isConnected)return;
+      box.replaceChildren();
+      await renderRegions(box,row.crop,1200,true);
+    }catch{if(box.isConnected)box.textContent='원본을 표시할 수 없어요. 문제지에서 확인해 주세요.'}
+  };
+  details.ontoggle=paint;
+  if(open){details.open=true;void paint()}
+}
+
+export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,pick){
+  const {doc,number,parts,notes,text,warning,topics=[]}=row;
+  const created=!doc.deleted&&practiceQuestion(doc,number);
+  const practice=created?.practice;
+  const original=created?createdOriginal(doc,number,created,latest):sourceText(row);
+  const links=guideLinks(topics);
+  const labels=row.labels||(!links?topics.map(t=>bookThemeText(t,topicLabel(t))):[]);
+  const guide=links||labels.length?'<div class="read-guide">'+links+
+    (labels.length?'<span class="section-meta">'+labels.join(' · ')+'</span>':'')+'</div>':'';
+  problem.innerHTML=sourceLine(row,item,created,sibling)+guide+original;
+  if(!created){
+    const photo=notes.some(n=>n.personalExplanation&&n.sourceFileHash&&n.originalRegions?.length);
+    showOriginal(problem,row,original,photo);
+    if(!problem.querySelector('.question-read li'))scanChoices(problem,notes);
+  }
+  const warningHtml=[warning,row.keyHint].filter(Boolean).map(line=>'<p class="reading-warning">'+esc(line)+'</p>').join('');
+  const onStep=bindGuides(problem,archive,topics);
+  const reference=row.reference?'<p class="sub">'+esc(row.reference)+'</p>':'';
+  if(practice){
+    const own=notes.filter(n=>n.id!=='practice-note-'+doc.id+'#'+number);
+    const extra=(own.length?'<h4>함께 보관한 해설</h4>'+
+      readingHtml(row.answer,own,row.emptyState,{parts,text,original:false}):'')+reference;
+    mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,warningHtml,extra,onStep);
+  }else{
+    const info=created?[...created.sources,created.asOf&&'기준일 '+created.asOf].filter(Boolean):[];
+    const sources=info.length?'<h4>자료와 기준일</h4>'+info.map(line=>'<p>'+esc(line)+'</p>').join(''):'';
+    mountNoteLesson(solution,row,prefs,warningHtml,reference+sources);
+  }
+  const wrong=item.mark==='오답';
+  if(item.mark)showMyChoice(solution,pick,wrong);
+  compareChoices(problem,solution,row,pick,wrong?'wrong':item.mark?'flag':'');
+  return bindReadingTools(solution,archive,row);
+}

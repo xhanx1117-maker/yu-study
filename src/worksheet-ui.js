@@ -1,4 +1,5 @@
 import {blankSubject,languagePair,pairSubjects,pairStatus,pendingSubject,subjectStatus,gradeCount} from './subject-grading.js';
+import {readingBookletRows} from './reading-booklet.js';
 import {readingParts} from './official-shared-prompts.js';
 import {topicResolver} from './guide-catalog.js';
 import {themes} from './model.js';
@@ -91,7 +92,10 @@ export async function companionEntries(s,sheet,docs,type,marks){
     if(selected&&!mark)continue;
     const d=docs.get(r.doc);if(!d)throw Error('문항의 원본 자료를 찾을 수 없습니다.');
     const p=resources.paperFor(d);
-    if(p&&!cache.has(p.id))cache.set(p.id,new Map((await bankQuestions(p,{verifyReading:!!marks,notes:s.studyNotes})).map(q=>[q.number,q])));
+    if(p&&!cache.has(p.id)){
+      const rows=await bankQuestions(p,{verifyReading:!!marks,notes:s.studyNotes});
+      cache.set(p.id,new Map((marks?readingBookletRows(rows):rows).map(q=>[q.number,q])));
+    }
     const official=cache.get(p?.id)?.get(r.number),lines=[];
     let original,digit,reading;
     if(official?.status==='공개 정답'&&!official.warnings?.length)digit=official.answer;

@@ -94,10 +94,14 @@ try{
   assert.equal(scope.answers,expectedQuestions);assert.equal(scope.linkedNotes,expectedNotes);
   const picked=papers.find(p=>zip.file('notes/'+p.id+'.json'));
   const cardFor=p=>page.locator('.material-card').filter({has:page.getByRole('button',{name:p.title,exact:false})}).first();
+  async function showKeys(){
+    await page.locator('#res-number').waitFor();
+    if(!await page.locator('#mock-answers').isVisible())await page.locator('[data-key-toggle]').click();
+  }
   const card=cardFor(picked);
-  await card.locator('[data-resource="answers"]').click();await page.locator('.answer-grid button').first().waitFor();assert.equal(await page.locator('.answer-grid button').count(),picked.count);
+  await card.locator('[data-resource="answers"]').click();await showKeys();await page.locator('.answer-grid button').first().waitFor();assert.equal(await page.locator('.answer-grid button').count(),picked.count);
   const noteRow=JSON.parse(await zip.file('notes/'+picked.id+'.json').async('string'))[0],first=noteRow.number;
-  await page.locator('.answer-grid [data-number="'+first+'"]').click();await page.locator('.reading-note').first().waitFor();
+  await page.locator('.answer-grid [data-number="'+first+'"]').click();await page.locator('.reading-concept').first().waitFor();
   assert.ok((await page.locator('#res-body').innerText()).includes(noteRow.title));
   await page.locator('.resource-originals > summary').click();
   const dl=page.waitForEvent('download',{timeout:120000});
@@ -121,9 +125,9 @@ try{
   }
   const printPages=(await PDFDocument.load(await readFile(await file.path()))).getPageCount();assert.ok(printPages>0);
   const current=page.locator('[data-reading-number="'+first+'"]');
-  assert.equal(await current.locator('.reading-original').evaluate(el=>el.open),false);
-  assert.equal(await page.locator('[data-reading-original] canvas').count(),0);
-  await current.locator('.reading-original > summary').click();
+  await page.locator('.resource-originals > summary').click();
+  assert.equal(await current.locator('.reading-original').evaluate(el=>el.open),true);
+  assert.equal(await page.locator('[data-reading-number]').count(),1);
   await page.locator('[data-reading-original] canvas').first().waitFor();
   await current.locator('[data-original-number]').click();await page.locator('.paper canvas').waitFor();await page.locator('[data-n="'+first+'"]').click();
   page.once('dialog',d=>d.accept());await page.locator('#finish-grade').click();await page.locator('#paper-score').waitFor();
@@ -133,6 +137,7 @@ try{
     for(const p of papers){
       const card=cardFor(p);
       await card.locator('[data-resource="answers"]').click();
+      await showKeys();
       const buttons=page.locator('.answer-grid button');await buttons.first().waitFor();assert.equal(await buttons.count(),p.count);
       await page.locator('.resource-originals > summary').click();
       if(p.officialEvidenceHash){const event=page.waitForEvent('download');await page.locator('#res-evidence').click();const evidence=await event;

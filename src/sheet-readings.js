@@ -89,9 +89,14 @@ async function readPaper(context,doc,slots){
     const crop=q?.regions?.length?q:detected?.regions?.length?detected:q?.text?q:detected;
     const warning=warnings.join(' ')||(paper&&!raw.has(number)?'문제은행에 이 문항이 없어요.':'');
     const source=q&&crop===q?context.docs.get(q.doc):doc;
-    return {...slot,answer,notes,question:q,paperHash:paper?.pdfHash,topics:context.guide(doc,number,q,paper?.id),parts:parts.get(number),text:crop?.text||q?.text||stored?.text||'',
+    const solution=q?.solution?.doc&&context.docs.get(q.solution.doc);
+    const empty=explanationState(index,doc,group,q?.solution?.doc);
+    const reference=solution?['연결한 해설 원본',solution.title,q.solution.page&&q.solution.page+'쪽'].filter(Boolean).join(' · '):
+      !notes.length&&group?.solutions?.length?'연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+number+'번':'';
+    return {...slot,answer,notes,question:q,paperHash:paper?.pdfHash,topics:context.guide(doc,number,q,paper?.id),visual:raw.get(number)?.visual,parts:parts.get(number),text:crop?.text||q?.text||stored?.text||'',
       crop:source&&crop?.regions?.length?{doc:source,question:{number,regions:crop.regions}}:null,
-      emptyState:explanationState(index,doc,group,q?.solution?.doc),warning};
+      reference:group?.status?.solutions?.needsReview?'':reference,
+      emptyState:q?.solution?.text?.trim()||empty,warning};
   });
 }
 

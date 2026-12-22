@@ -180,11 +180,22 @@ try{
   await capture('graded');
   phase='filtered review';
   await click('[data-sheet-review]');await see('.review-problem h3','국어 1번');await see('.review-solution','예시 해설 0-1');
+  const checkSubject=async (name,serial)=>{
+    assert.equal(await el('[data-review-subject]').inputValue(),name);
+    assert.deepEqual(await el('[data-review-number] option').evaluateAll(nodes=>nodes.map(n=>n.value)),[serial]);
+    assert.deepEqual(await el('#mock-answers button').evaluateAll(nodes=>nodes.map(n=>n.dataset.to)),[serial]);
+    assert.equal(await el('#mock-answers [aria-current]').getAttribute('data-to'),serial);
+    assert.ok((await el('#mock-answers [aria-current]').boundingBox()).width<90);
+  };
+  await checkSubject('국어','1');
   assert.equal(await el('.review-problem u').count(),2);
   assert.ok(await el('[data-review-prev]').isDisabled());
   const split=await el('.review-page').evaluate(n=>n.firstElementChild.getBoundingClientRect().right<n.lastElementChild.getBoundingClientRect().left);
   assert.equal(split,true);
   await capture('review');await click('[data-review-next]');await see('.review-problem h3','영어 1번');
+  await checkSubject('영어','26');
+  await el('[data-review-subject]').selectOption('국어');await checkSubject('국어','1');
+  await el('[data-review-subject]').selectOption('영어');await checkSubject('영어','26');
   await see('.review-answer','정답 2번');await see('.review-solution','예시 해설 1-1');
   assert.ok(await el('[data-review-next]').isDisabled());
   phase='review keyboard after focus leaves a disabled button';
@@ -208,8 +219,11 @@ try{
   };
   await click('[data-note-size]');
   const flag=await reviewPdf('flag');await see('.review-problem h3','영어 1번');
+  assert.equal(await el('[data-review-subject]').isVisible(),false);
+  await checkSubject('영어','26');
   assert.match(flag.getSubject(),/^△ · 영어 1번/);assert.doesNotMatch(flag.getSubject(),/국어/);
   const wrong=await reviewPdf('wrong');await see('.review-problem h3','국어 1번');
+  await checkSubject('국어','1');
   assert.match(wrong.getSubject(),/^오답 · 국어 1번/);assert.doesNotMatch(wrong.getSubject(),/영어/);
   assert.equal((await reviewPdf('both')).getSubject().split('\n').length,2);
   await page.emulateMedia({reducedMotion:'reduce',colorScheme:'light'});

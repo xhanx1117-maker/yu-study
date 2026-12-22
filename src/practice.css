@@ -29,13 +29,10 @@
     background-image:linear-gradient(45deg,transparent 48%,var(--muted) 51%),linear-gradient(135deg,var(--muted) 48%,transparent 51%);
     background-size:5px 5px;background-position:right 15px center,right 10px center;background-repeat:no-repeat
   }
-  .shelf-tools,.shelf-line,.shelf-next,.shelf-line [data-edition-status],.batch-tools,.review-top,.weak-actions,.batch-grades button {
+  .shelf-tools,.shelf-line,.shelf-next,.shelf-line [data-edition-status],.batch-tools,.weak-actions,.batch-grades button {
     display:flex;align-items:center;gap:8px;flex-wrap:wrap;
   }
-  .review-top h2{font-size:var(--type-section);margin:0 auto 0 0;font-weight:var(--weight-heading)}
   .weak-types h3 span{font-size:.875rem;margin-left:4px;font-weight:500;color:var(--muted)}
-  .review-top [data-review-back]{background:none;border-color:transparent;padding:5px 9px;font-weight:550;color:var(--accent)}
-  .review-top [data-review-pdf]{background:var(--wash);color:var(--accent);border-color:transparent}
   .shelf-tools{gap:6px}
   .shelf-tools button,.shelf-line button{border:0;background:transparent;box-shadow:none;padding:0 7px;font-size:.845rem;font-weight:500;color:var(--ink)}
   .shelf-tools button[data-use-edition]{padding-inline:12px;background:var(--accent);color:var(--on)}
@@ -62,7 +59,6 @@
   .revision-block p{display:grid;grid-template-columns:44px 1fr;gap:8px;overflow-wrap:anywhere;white-space:pre-wrap}
   .revision-block b{color:var(--accent)}
   .practice-dialog :is(h2,h3,p){margin:0}
-  .practice-dialog .review-top h2{margin-right:auto}
   .practice-dialog :is(.sub,h2,h3){word-break:keep-all;overflow-wrap:anywhere}
   .practice-dialog [hidden],.practice-dialog [role=status]:empty{display:none}
   .practice-dialog :is(.sub,small){color:var(--muted)}
@@ -113,15 +109,9 @@
   .weak-options{grid-template-columns:auto minmax(0,1fr) minmax(0,1.3fr);margin-bottom:12px}
   .weak-actions strong{margin-right:auto}
   .weak-selection [role=status]{margin-top:6px}
-  .review-top,.review-controls,.review-paging,.review-answer{display:flex;align-items:center;flex-flow:row wrap;gap:8px}
-  .review-top{padding-right:48px}
-  .review-controls,.review-answer{justify-content:space-between}
-  .review-controls [role=group]{display:flex;gap:5px}
-  .review-controls [role=status]{font-size:.875rem;text-align:center;min-width:4rem;font-variant-numeric:tabular-nums;color:var(--muted)}
-  .review-controls button{padding-inline:12px;touch-action:manipulation}
-  .review-top button,.review-controls button,.read-navigation button{min-width:44px;min-height:44px}
-  .review-top,.review-controls{row-gap:6px}
-  .review-split .review-paging button{font-size:.92rem;font-weight:550}
+  .review-paging,.review-answer{display:flex;align-items:center;flex-flow:row wrap;gap:8px}
+  .review-answer{justify-content:space-between}
+  .read-navigation button{min-width:44px;min-height:44px}
   .review-page,.review-problem,.review-solution{overscroll-behavior:contain}
   .review-page{
     --review-pad:clamp(14px,1.65vw,21px);
@@ -137,13 +127,11 @@
   .review-page :is(p,.review-choice,.review-reason){white-space:pre-wrap;margin:0 0 .65em}
   .review-page h3,.review-page h4{margin:0;font-size:1.06em;font-weight:650}
   .review-page h4{margin:1.1em 0 .6em;font-size:1em}
-  .review-split .review-problem h3{display:flex;flex-wrap:wrap;align-items:center;gap:.25em .55em}
   .review-mark{
     color:var(--lesson-warm);background:color-mix(in srgb,currentColor 9%,var(--surface));
     border-radius:7px;font-size:.8em;padding:.07em .6em;white-space:nowrap
   }
   .review-mark[data-mark=wrong]{color:light-dark(#8a373f,#efa6ae)}
-  .review-topic{font-size:.81em;font-weight:500;color:var(--muted)}
   .review-split .review-solution>.reading-answer{margin:0 0 .8rem}
   .review-split .review-solution>.sub{margin-block:.65em;font-size:.92em}
   .review-split .explanation-note{word-break:keep-all}
@@ -170,10 +158,6 @@
     #modal[data-presentation] .modal-panel:has(.practice-dialog.batch-select){width:min(720px,100% - 48px)}
   }
   @media(min-width:740px) and (orientation:landscape) and (min-height:490px){
-    #modal[data-presentation=document] .modal-panel:has(.review-split){
-      width:min(1280px,100% - 40px);max-height:94dvh;height:min(94dvh,1050px);overflow:hidden;padding-block:14px 20px;
-    }
-    #modal .modal-panel>.review-split{height:100%;grid-template-rows:auto auto minmax(0,1fr);gap:12px}
     .review-page{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px}
     .review-page>div{overflow:auto;overscroll-behavior:contain}
   }
@@ -202,13 +186,8 @@
     .shelf-line{gap:0}
     .shelf-next{flex:1 1 100%;justify-content:flex-end;border-top:1px solid var(--divider)}
     .shelf-next small{margin-right:auto}
-    .review-controls{gap:6px;justify-content:center}
-    .review-top{gap:4px;padding-right:46px}
-    .review-top h2{flex-basis:100%}
-    .review-top button,.review-controls button,.weak-actions button{padding:5px 9px}
+    .weak-actions button{padding:5px 9px}
     .review-paging{justify-content:space-between;width:100%}
-    .review-controls [role=group]{width:100%}
-    .review-controls [role=group] button{flex:1}
     .review-page{max-height:max(210px,calc(93dvh - 258px))}
     .batch-end{grid-template-columns:1fr}
     .batch-tools button{padding-inline:4px;font-size:.8rem}

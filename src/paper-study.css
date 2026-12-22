@@ -1,3 +1,4 @@
+@import './reading-screen.css';
 /* Printed references are secondary controls. Keep the question and the verdict first. */
 @media screen {
   .guide-links {display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .6rem;max-width:100%;min-width:0}
@@ -12,8 +13,6 @@
   .guide-links>details[open] .guide-jump {display:flex}
   .guide-links>details>summary {font-size:.78rem}
   .guide-links .guide-jump:is(:hover,:focus-visible) span:last-child {text-decoration:underline;text-underline-offset:3px}
-  .resource-question>.guide-links {display:inline-flex;margin-inline:.72rem .5rem;vertical-align:middle}
-  .resource-question>.guide-links:has(details[open]) {display:flex;margin-inline:0}
   #study-guides>.guide-setting {margin-top:.4rem}
   .guide-count {margin-inline-start:auto;padding-inline:.75rem;font-size:var(--type-meta);font-weight:450;color:var(--muted)}
   .guide-volume {display:flex;justify-content:space-between;align-items:center;min-height:38px;border-bottom:1px solid var(--edge);font-size:var(--type-control)}

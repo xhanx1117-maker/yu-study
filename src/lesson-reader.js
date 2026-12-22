@@ -107,10 +107,20 @@ function promptHtml(q,proof,stem){
   return heading?'<strong class="lesson-stem">'+heading+'</strong>'+html.trim():html;
 }
 
-function scrollInside(container,node,top=0){
+export function scrollInside(container,node,top=0){
   const delta=node.getBoundingClientRect().top-container.getBoundingClientRect().top;
   container.scrollTop=Math.max(0,container.scrollTop+delta-top);
 }
+export function lessonPanels(solution,label,content,prefs,format,intro=''){
+  const keys=Object.keys(label).filter(k=>content[k]);
+  const initial=keys.includes(prefs.tab)?prefs.tab:'core';
+  const pages=keys.map(k=>'<div class="lesson-section" data-part="'+k+'"'+(k===initial?'':' hidden')+'>'+content[k]+'</div>').join('');
+  solution.innerHTML='<div class="lesson-tabs" role="group" aria-label="해설 구성">'+keys.map(k=>
+    '<button data-lesson="'+k+'" aria-pressed="'+(k===initial)+'">'+label[k]+'</button>').join('')+'</div>'+
+    '<div class="lesson-content" data-lesson-format="'+format+'">'+intro+pages+'</div>';
+  return {keys,initial,tabs:solution.querySelector('.lesson-tabs'),area:solution.querySelector('.lesson-content')};
+}
+
 export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',onStep){
   const original=problem.querySelector('.review-original'),body=original.querySelector('p');
   const label={core:'핵심 풀이',choices:'선지 분석',syntax:'구문·어휘',translation:'전체 해석',detail:'자세히'};
@@ -118,15 +128,9 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',on
     translation:card.translation?translation(q,card):''}:previous(q);
   content.choices=choices(q,card);
   content.detail+=extra;
-  const keys=Object.keys(label).filter(k=>content[k]);
-  const initial=keys.includes(prefs.tab)?prefs.tab:'core';
-  const pages=keys.map(k=>'<div class="lesson-section" data-part="'+k+'"'+(k===initial?'':' hidden')+'>'+content[k]+'</div>').join('');
-  solution.innerHTML='<div class="lesson-tabs" role="group" aria-label="해설 구성">'+keys.map(k=>
-    '<button data-lesson="'+k+'" aria-pressed="'+(k===initial)+'">'+label[k]+'</button>').join('')+'</div>'+
-    '<div class="lesson-content" data-lesson-format="'+(card?'guided':'original')+'">'+warning+pages+'</div>';
+  const {keys,initial,tabs,area}=lessonPanels(solution,label,content,prefs,card?'guided':'original',warning);
   const stack=problem.parentNode;
   const paired=()=>getComputedStyle(stack).overflowY==='hidden';
-  const tabs=solution.querySelector('.lesson-tabs'),area=solution.querySelector('.lesson-content');
   let current=initial,selected,activeProof,steps,passageNav,priorTop,manual=[];
   if(card)Promise.all([stepEvidence(q,card.steps),onStep&&import('./guide-steps.js').catch(()=>null)]).then(([guide,table])=>{
     if(!guide||!solution.contains(area))return;

@@ -78,7 +78,8 @@ export async function oxPageLinks(s,items,readings,signal){
 
 export async function markedRows(s,sheet,attempt,signal){
   const {sheetReadings,sheetLabel}=await import('./sheet-readings.js');
-  const serials=[...new Set([...attempt.wrong,...(attempt.uncertain||[])])].sort((a,b)=>a-b);
+  const serials=[...new Set([...(attempt.wrong||[]),...(attempt.uncertain||[])])]
+    .filter(n=>Number.isInteger(n)&&n>0&&n<=sheet.refs.length).sort((a,b)=>a-b);
   const rows=await sheetReadings(s,{refs:serials.map(n=>sheet.refs[n-1])},{signal});
   return rows.map((row,i)=>({...row,serial:serials[i],label:sheetLabel(sheet,serials[i])}));
 }

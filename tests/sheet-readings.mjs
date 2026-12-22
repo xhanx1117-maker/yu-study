@@ -18,9 +18,24 @@ globalThis.indexedDB={open:()=>request({
   }
 })};
 const {sheetLabel,sheetReadings}=await import('../src/sheet-readings.js');
+const {markedRows}=await import('../src/choice-index.js');
 const doc=(id,extras={})=>({id,title:id,hash:id,type:'시험지',subject:'행정학',year:'2026',exam:'국가직',grade:'9급',form:'가',count:3,...extras});
 const ref=(doc,number)=>({doc,number});
 const note=(id,q,body,extra={})=>({id,kind:'explanation',questionIds:[q],body,...extra});
+
+test('a marked review reuses the source reading even for an external-only crop and repeated slots',async()=>{
+  const source=doc('external',{externalRegions:true}),sheet={refs:[ref('external',2),ref('external',1),ref('external',2)]};
+  const s={documents:[source],questions:[],studyNotes:[note('n','external#2','설명')]};
+  const regions=[{page:2,x:0,y:0,w:.55,h:.2}];
+  files.set('auto-regions:external:external',{2:{text:'둘째 문항',regions}});
+  const expected=await sheetReadings(s,sheet);
+  const rows=await markedRows(s,sheet,{wrong:[3,1,3,22],uncertain:[3,0]});
+  assert.deepEqual(rows,[expected[0],expected[2]]);
+  assert.deepEqual(rows[1].crop.question.regions,regions);
+  assert.equal(rows[0].text,'둘째 문항');
+  assert.deepEqual((await markedRows(s,sheet,{uncertain:[2]})).map(r=>r.serial),[2]);
+  files.delete('auto-regions:external:external');
+});
 
 test('search reader recognizes stored 0.25.0 worksheets without changing unrelated exports',()=>{
   for(const title of ['문항 검색 · 주민참여','검색 선택 문항']){

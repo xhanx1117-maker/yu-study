@@ -1,11 +1,15 @@
-import {guideLinks,bindGuides} from './guide-ui.js';
-import {bindReadingTools} from './option-guide-ui.js';
+import {readingFrame} from './reading-frame.js';
+import {showRow} from './reading-page.js';
+import {siblingQuestion} from './reading-position.js';
+import {latestPractice} from './practice-versions.js';
+import {generatedNote} from './sheet-readings.js';
+import {lifetime,changePage} from './practice-dialog.js';
 import {topicResolver,guidePage} from './guide-catalog.js';
 import {practiceQuestion} from './practice-paper.js';
 import {bookletGroups,collapseBooklets} from './booklet-views.js';
 import {localAnswers,printedAnswerTable,questionAnswer} from './reading-answers.js';
 import {printedSolutionPages} from './printed-pages.js';
-import {readingHtml,explanationState,paintReadingOriginal,originalQuestionHtml} from './question-reading.js';
+import {explanationState} from './question-reading.js';
 import {bookThemeText,esc,modal,guard,notice} from './ui.js';
 import {state,get,transaction} from './db.js';
 import {logOutput} from './output-log.js';
@@ -16,7 +20,6 @@ import {resourcesFor,summaries,fillSummaries,verifyOrders} from './resource-stor
 import {materialIndex,materialKind} from './materials.js';
 import {explanationBlocks,screenText,answerNumbers} from './explanation-presentation.js';
 import {readingBookletRows} from './reading-booklet.js';
-import {bindReadingPosition} from './reading-position.js';
 import {linkedCardGroup} from './library-card.js';
 import {bookletLabel} from './exam-identity.js';
 import {paperDisplayTitle} from './library-labels.js';
@@ -104,9 +107,8 @@ export async function showResource(d,mode,open,initial=0){
     return {number,q,items,local,crop,labels,answer,topics};
   });
   const caption=[p?.date,d.schedule,p?.section,p?.agency,bookletLabel(form)].filter(Boolean).join(' · ');
-  const panel=modal('<h2>'+esc(paperDisplayTitle(d,p))+'</h2>'+(caption?'<p class="section-meta">'+esc(caption)+'</p>':'')+
-    '<div id="res-body"></div>',{swipeClose:true}),body=panel.querySelector('#res-body');
-  panel.closest('dialog').dataset.presentation='document';
+  const panel=modal('',{swipeClose:true}),signal=lifetime(panel);
+  panel.id='res-body';panel.classList.add('library-reading');
   const keyDetails=questionRows.flatMap(({number,answer})=>{
     const warnings=[answer.status==='검토 필요'&&answer.status,answer.status==='가답안'&&answer.status,
       /충돌|불일치|오류|취소|정답 변경/.test(answer.crosscheck||'')&&screenText(answer.crosscheck)].filter(Boolean);
@@ -122,59 +124,64 @@ export async function showResource(d,mode,open,initial=0){
       return page?'<button data-printed-number="'+n+'" aria-label="'+esc(n+'번 정답 '+value+' · 해설 PDF '+page+'쪽 열기')+'">'+cell+'</button>':'<div>'+cell+'</div>';
     }).join('')+
     '</div></section>':'';
-  body.innerHTML=(dataError?'<p role="status">문항 데이터 확인 필요 · '+esc(dataError)+'</p>':'')+
-    (checkHint?'<p class="sub">정답 연결 확인 · '+esc(checkHint)+'</p>'+candidateList:'')+
-    printedGrid+(printed?'<details><summary>기존 자료실 번호와 정답</summary>':'')+
-    '<h3>'+(printed?'자료실 번호':'정답표')+'</h3><div class="answer-grid resource-key">'+
-    questionRows.map(({number,answer})=>resourceAnswerCell(number,answer)).join('')+
-    '</div>'+(printed?'</details>':'')+'<details class="resource-originals"><summary>원본 및 인쇄</summary>'+
+  const actions='<details class="resource-originals"><summary>'+(printed?'원문 정답·인쇄':'원본 및 인쇄')+'</summary>'+
+    '<div class="resource-files"><h3>'+esc(paperDisplayTitle(d,p))+'</h3>'+
+    (caption?'<p class="section-meta">'+esc(caption)+'</p>':'')+
     '<div class="row"><button id="res-print">정답표 A4 PDF</button>'+
     (readable.size?'<button id="res-print-notes">해설집 A4 PDF</button>':'')+fileButtons+solutionFiles+
     (keyFile?'<button id="res-original">공식 정답 원본 PDF</button>':p?.officialEvidenceHash?'<button id="res-evidence">공식 정답 공고 원문 저장</button>':
-      keyHash?'<small>기기에 공식 정답 PDF 원본 없음</small>':'')+'</div>'+keyDetails+'</details>'+
-    (available.length?'<div class="resource-navigation"><label>문항 선택<select id="res-number">'+available.map(n=>
-      '<option value="'+n+'">'+n+'번'+(readable.has(n)?' · 해설 있음':'')+'</option>').join('')+'</select></label>'+
-      (d.practicePaper?'<button data-practice-reading>문제와 함께 보기</button>':'')+'</div>':'')+
-    questionRows.map(({number,q,items,local,crop,labels,answer,topics})=>'<section class="resource-question" data-reading-number="'+number+'" aria-labelledby="res-question-'+number+'">'+
-      '<h3 id="res-question-'+number+'">'+number+'번</h3>'+guideLinks(topics)+(labels.length?'<p class="section-meta">'+labels.join(' · ')+'</p>':'')+
-      readingHtml(answer,items,explanationState(index,d,group,local?.solution?.doc),{originalContent:'<div data-source-slot></div>',parts:q?.parts,text:crop?.text||''})+'</section>').join('');
+      keyHash?'<small>기기에 공식 정답 PDF 원본 없음</small>':'')+'</div>'+printedGrid+candidateList+keyDetails+'</div></details>';
 
-  for(const el of body.querySelectorAll('.resource-question')){
-    const {number,q,items,local,crop,answer,topics}=questionRows[Number(el.dataset.readingNumber)-1];
-    bindGuides(el,s,topics);
-    bindReadingTools(el,s,{doc:d,number,notes:items,question:local,topics,paperHash:p?.pdfHash,answer,parts:q?.parts,text:crop?.text||''});
+  const frame=readingFrame(panel,signal,{actions,move:by=>goTo(current+by),go:goTo});
+  const {find,select,key,page,problem,solution,back}=frame;
+  const documents=new Map(s.documents.map(doc=>[doc.id,doc]));
+  const latest=latestPractice(s.documents);
+  const prefs={english:true,onTab:tab=>{prefs.tab=tab}};
+  const prefix=d.subject?d.subject+' ':'';
+  const items=available.map(number=>({serial:number,number,label:prefix+number+'번',ref:{doc:d.id,number}}));
+  const warning=[dataError&&'문항 데이터 확인 필요 · '+dataError,checkHint&&'정답 연결 확인 · '+checkHint].filter(Boolean).join(' · ');
+  const menu=find('.resource-originals');
+  back.onclick=()=>panel.closest('dialog').close();
+  panel.addEventListener('click',e=>{if(menu.open&&!menu.contains(e.target))menu.open=false});
+  panel.closest('dialog').addEventListener('cancel',e=>{
+    if(!menu.open)return;
+    e.preventDefault();e.stopImmediatePropagation();menu.open=false;menu.querySelector('summary').focus({preventScroll:true});
+  },{signal,capture:true});
+  select.id='res-number';
+  select.setAttribute('aria-label',prefix+'문항 선택');
+  select.innerHTML=items.map(item=>'<option value="'+item.serial+'">'+esc(item.label)+
+    (!readable.has(item.number)&&readable.size?' · 해설 없음':'')+'</option>').join('');
+  key.classList.add('answer-grid','resource-key');
+  key.setAttribute('aria-label',prefix+(printed?'자료실 번호 정답표':'정답표'));
+  frame.setKeyCount(items.length);
+  key.innerHTML=questionRows.map(({number,answer})=>resourceAnswerCell(number,answer,prefix+number+'번',true)).join('');
+  let current=0;
+  function goTo(n){
+    if(signal.aborted||!items[n-1]||current===n)return;
+    const old=current,item=items[n-1];
+    current=n;
+    frame.release();frame.mark(item,n-1,items.length);
+    page.dataset.readingNumber=n;
+    const {number,q,items:stored,local,crop,answer,topics,labels}=questionRows[n-1];
+    const created=practiceQuestion(d,n);
+    const notes=created&&!created.practice?[...stored,generatedNote(created)]:stored;
+    const source=crop===local?documents.get(local?.doc)||d:d;
+    const row={doc:d,direct:true,number,notes,answer,topics,labels,keyHint:warning,question:local,paperHash:p?.pdfHash,
+      visual:q?.visual&&(d.hash||p?.pdfHash),parts:q?.parts,text:crop?.text||local?.text||'',
+      crop:crop?.regions?.length?{doc:source,question:{number,regions:crop.regions}}:null,
+      emptyState:local?.solution?.text?.trim()||explanationState(index,d,group,local?.solution?.doc)};
+    showRow(problem,solution,row,latest,item,siblingQuestion(row,items,n),prefs,s);
+    page.scrollTop=problem.scrollTop=solution.scrollTop=0;
+    if(old)changePage(page,Math.sign(n-old));
   }
-  // Decode and paint an original only when its own disclosure is opened.
-  for(const original of body.querySelectorAll('.reading-original'))original.ontoggle=guard(async()=>{
-    if(!original.open||!original.isConnected)return;
-    original.ontoggle=null;
-    const {number,q,items,local,crop}=questionRows[Number(original.closest('[data-reading-number]').dataset.readingNumber)-1];
-    const slot=original.querySelector('[data-source-slot]');
-    if(q){
-      slot.innerHTML=originalQuestionHtml(q.parts,items,q.visual&&(d.hash||p?.pdfHash)?number:null,{doc:d,number,paperHash:p?.pdfHash});
-    }else if(crop?.regions?.length){
-      slot.className='crops';
-      const {renderRegions}=await import('./notebook-detail.js');
-      if(slot.isConnected)await renderRegions(slot,{doc:s.documents.find(doc=>doc.id===local?.doc)||d,question:{...crop,number}});
-    }else slot.textContent=crop?.text||'문제 원문은 연결된 PDF에서 확인하세요.';
-    await paintReadingOriginal(original,items);
-  });
-  const select=body.querySelector('#res-number');
-  const goTo=select?bindReadingPosition(panel,select):()=>{};
   panel.onclick=guard(async e=>{
     const b=e.target.closest('button');
     if(!b)return;
-    if(b.hasAttribute('data-practice-reading')){
-      const number=Number(select.value);
-      const {readSinglePaper}=await import('./mock-reading.js');
-      return readSinglePaper(s,d,b,panel,number);
-    }
     if(b.dataset.printedNumber){
       const page=printedSolution?.pages.get(Number(b.dataset.printedNumber));
       if(!page)return;
       panel.closest('dialog').close();return open(printedSolution.id,d.id,undefined,page);
     }
-    if(b.dataset.number)return goTo(Number(b.dataset.number));
     const fileId=b.dataset.answerFile||b.dataset.linkedFile;
     if(fileId){
       const owner=material.parents.get(fileId)?.find(parent=>index.originalsFor(d).some(copy=>copy.id===parent.id));
@@ -213,7 +220,12 @@ export async function showResource(d,mode,open,initial=0){
       return printEntries(edition+' · '+[title,form].filter(Boolean).join(' '),entries,'문항별 해설',readable.size,d);
     }
   });
-  if(mode==='notes'&&available.includes(Number(initial)))goTo(Number(initial));
+  if(items.length)goTo(available.includes(Number(initial))?Number(initial):1);
+  else{
+    frame.prev.disabled=frame.next.disabled=select.disabled=true;
+    problem.textContent='문항 수를 확인해 주세요.';
+    solution.textContent=warning||'자료실에서 문제지와 정답 연결을 확인해 주세요.';
+  }
 }
 
 export async function showResourceAudit(refresh){

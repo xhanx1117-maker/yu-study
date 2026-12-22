@@ -37,7 +37,7 @@ function showPages(li,toggle,pages,s){
   const controller=new AbortController(),{signal}=controller,dialog=li.closest('dialog');
   // Opening the same topic from the question header should honor the
   // selected option (and its specific page for a multi-page topic).
-  const scope=li.closest('.review-page,.resource-question,#detail-reading');
+  const scope=li.closest('.review-page,#detail-reading');
   const related=new Set();
   for(const link of scope?.querySelectorAll('.guide-jump[data-guide]')||[]){
     const match=pages.find(p=>p.id===link.dataset.guide);
@@ -105,6 +105,7 @@ function bindOption(li,pages,s){
       };
     }
     partner.onclick=()=>{
+      if(li.closest('[data-part="choices"]')?.hidden)li.closest('.review-solution').querySelector('[data-lesson="choices"]')?.click();
       li.closest('details').open=true;
       toggle.click();
     };
@@ -149,7 +150,7 @@ export async function bindOptionGuides(root,s,row){
 export function bindReadingTools(root,s,row){
   bindOxMarks(root,s,row);
   const first=root.querySelector('article.reading-note');
-  void bindOptionGuides(root,s,row).then(()=>{
+  return bindOptionGuides(root,s,row).then(()=>{
     if(!first||!root.contains(first)||!root.closest('.review-page')||row.doc?.practicePaper)return;
     for(const li of root.querySelectorAll('.reading-options li[data-option]')){
       const partner=pairedOption(li);

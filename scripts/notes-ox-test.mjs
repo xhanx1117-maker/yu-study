@@ -78,6 +78,7 @@ try{
   await click('[data-card="demo"] [data-resource]');
   await el('[data-reading-number="1"] [data-guide="AL-68"]').waitFor();
   const first=el('[data-reading-number="1"]');
+  await first.locator('[data-lesson="choices"]').click();
   await first.locator('.reading-options button.ox-bookmark').nth(2).click();
   await first.locator('.ox-bookmark[aria-pressed=true]').waitFor();
   await first.locator('.guide-links summary').click();
@@ -89,7 +90,7 @@ try{
   await shot('reading');
   const pos=()=>el('#modal .modal-panel').evaluate(b=>b.scrollTop);
   const before=await pos();
-  const navBox=await el('.resource-navigation').boundingBox(),linkBox=await first.locator('[data-guide="AL-68"]').boundingBox();
+  const navBox=await el('.mock-tools').boundingBox(),linkBox=await first.locator('[data-guide="AL-68"]').boundingBox();
   assert.ok(linkBox.y+linkBox.height/2>navBox.y+navBox.height,'고정 메뉴가 필기노트 링크를 가리지 않는다');
   await first.locator('[data-guide="AL-68"]').click();
   await el('.paper-connect [data-link-books]').waitFor();
@@ -196,6 +197,10 @@ try{
     assert.equal(await el('.paper-list [data-guide="AL-68"]').count(),1);
     await hide();
     await click('[data-review-filter=both]');
+    // Retain the selected flag when widening the filter. Explicitly move
+    // to the first marked question before checking nested reader keys.
+    assert.equal(await el('[data-review-number]').inputValue(),'2');
+    await click('#mock-answers [data-to="1"]');
     await click('#modal [data-review-guides]');
     assert.equal(await el('.paper-list .guide-jump').count(),2);
     await click('.paper-list [data-guide="AL-68"]');

@@ -115,8 +115,11 @@ try{
   await click('[data-workspace="shelf"]');await click('[data-round="0"]');await click('[data-miss="26"]');
   await el('.round-stem').filter({hasText:'Sample prompt 1 / 1'}).waitFor();
   assert.deepEqual(await el('.round-stem u').allTextContents(),['Sample','Sample']);
-  await click('.round-explanation summary');
-  assert.match(await el('.round-explanation').innerText(),/예시 해설 1-1/);
+  await click('[data-question-reading]');
+  await el('#modal .review-solution').filter({hasText:'예시 해설 1-1'}).waitFor();
+  assert.equal(await el('[data-review-number]').inputValue(),'26');
+  assert.equal(await el('#mock-answers button').count(),25);
+  await click('[data-review-back]');await el('#modal').waitFor({state:'hidden'});
   page.once('dialog',d=>d.accept());
   await page.evaluate(async()=>{
     const {transferPackage,restore}=await import('/proof-src/backup.js');
@@ -207,32 +210,20 @@ try{
   assert.equal(await picker.inputValue(),'20');
   await page.keyboard.press('ArrowLeft');
   assert.equal(await picker.inputValue(),'19');
-  // WebKit can nudge the sheet as the sticky action receives focus.
-  // Reproduce it even on engines that keep the scroll position unchanged.
-  await el('button[data-practice-reading]').evaluate(button=>{
-    button.addEventListener('pointerdown',()=>{
-      const pane=button.closest('.modal-panel');
-      pane.scrollTop-=24;
-      pane.dispatchEvent(new Event('scroll'));
-    },{once:true});
-  });
-  await click('button[data-practice-reading]');
+  // The library now opens the same guided question directly, including
+  // keyboard focus repair, tab memory and subject-specific numbering.
   await guidedRow.waitFor();
   assert.equal(await view.locator('.lesson-source b').textContent(),'영어 19번');
+  assert.equal(await view.locator('#mock-answers button').count(),25);
+  assert.equal(await view.locator('#mock-answers [aria-current]').getAttribute('data-number'),'19');
+  await view.locator('[data-lesson=choices]').click();
   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await page.keyboard.press('ArrowRight');
   assert.equal(await view.locator('.lesson-source b').textContent(),'영어 20번');
+  assert.equal(await view.locator('[data-lesson=choices]').getAttribute('aria-pressed'),'true');
+  assert.equal(await picker.inputValue(),'20');
   await view.locator('[data-review-back]').click();
-  assert.equal(await picker.inputValue(),'19');
-  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  assert.equal(await picker.inputValue(),'19');
-  await picker.evaluate(select=>{
-    const pane=select.closest('.modal-panel');
-    pane.dispatchEvent(new WheelEvent('wheel',{deltaY:100}));
-    pane.scrollTop=pane.querySelector('[data-reading-number="20"]').offsetTop-
-      pane.querySelector('.resource-navigation').offsetHeight-parseFloat(getComputedStyle(pane).paddingTop);
-  });
-  await page.waitForFunction(()=>document.querySelector('#res-number').value==='20');
+  await view.waitFor({state:'hidden'});
   // Simulate a different printed round from before per-subject grading.
   await page.goto(base);await el('#home-mock').waitFor();
   await page.evaluate(async()=>{
