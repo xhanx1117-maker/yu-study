@@ -15,6 +15,7 @@
   .mock-reading .question-read>ol{padding-inline-start:1.55em}
   .mock-reading .question-read>ol>li{padding:.15em .25em}
   .mock-reading .question-read>ol>li::marker{font-weight:550;color:var(--ink)}
+  #modal .review-original button.review-choice[data-pair][aria-pressed=true]{background:var(--read-marker)}
   .mock-reading .source-plain{white-space:pre-wrap}
   .mock-reading .source-picture>.crops{padding:0;margin:0}
   .mock-reading .source-picture canvas{display:block;max-width:100%;height:auto}

@@ -66,7 +66,7 @@ export async function showResource(d,mode,open,initial=0){
   }
   let dataError='';
   const keyHash=p?.answerHash||supplementaryKeyHash(p);
-  const [rows,external,keyFile]=await Promise.all([p?bankQuestions(p,{verifyReading:true,notes:s.studyNotes}).catch(error=>{dataError=error.message;return []}):[],!p&&d.externalRegions?get('meta','auto-regions:'+d.id+':'+d.hash):null,
+  const [rows,external,keyFile]=await Promise.all([p?bankQuestions(p,{verifyReading:true,notes:s.studyNotes}).catch(error=>{dataError=error.message;return []}):[],!p&&d.hash?get('meta','auto-regions:'+d.id+':'+d.hash):null,
     keyHash?transaction(['files'],'readonly',({files},read,done)=>read(files.getKey(keyHash),done)):null]);
   const byNum=new Map(readingBookletRows(rows).map(q=>[q.number,q]));
   const rawByNum=new Map(rows.map(q=>[q.number,q]));
@@ -136,7 +136,7 @@ export async function showResource(d,mode,open,initial=0){
   const {find,select,key,page,problem,solution,back}=frame;
   const documents=new Map(s.documents.map(doc=>[doc.id,doc]));
   const latest=latestPractice(s.documents);
-  const prefs={english:true,onTab:tab=>{prefs.tab=tab}};
+  const prefs={signal,english:true,onTab:tab=>{prefs.tab=tab}};
   const prefix=d.subject?d.subject+' ':'';
   const items=available.map(number=>({serial:number,number,label:prefix+number+'번',ref:{doc:d.id,number}}));
   const warning=[dataError&&'문항 데이터 확인 필요 · '+dataError,checkHint&&'정답 연결 확인 · '+checkHint].filter(Boolean).join(' · ');

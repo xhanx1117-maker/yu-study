@@ -319,6 +319,25 @@ try{
     await page.locator('[data-settings-panel="drive"]>summary').click();await page.locator('#drive-client').scrollIntoViewIfNeeded();await shot('sync');
     for(const name of panels)assert.ok(shots.has(name),name);
   }
+  // A bulk import may have notes but no saved text or coordinates. Switching
+  // rows while the PDF loads must not attach the preceding item's crop.
+  await page.goto(origin+'/yu-study/proof.html');
+  const recovery=await page.evaluate(async hash=>{
+    const {findOriginal,originalChoices}=await import('/proof-src/reading-origin.js');
+    const {get}=await import('/proof-src/db.js');
+    const doc={id:'old-import',hash,count:5,analysisState:'off'};
+    const notes=[{options:[1,2,3,4].map(number=>({number}))}];
+    const row={doc,number:2,notes},life=new AbortController();
+    const [one,two]=await Promise.all([findOriginal({...row,number:1},life.signal),findOriginal(row,life.signal)]);
+    const parse=(text,regions=two.regions)=>originalChoices(row,{text,regions})?.choices;
+    const old=await findOriginal({...row,question:{reviewed:true}},life.signal);
+    const text='2. Test prompt ? ① One ② Two ③ Three ④ Four';
+    life.abort();
+    return [one?.text.includes('for question 1'),two?.text.includes('for question 2'),
+      !old,!await findOriginal(row,life.signal),!await get('meta','auto-regions:'+doc.id+':'+hash),
+      parse(text),!parse(text.replace('2.','1.')),!parse(text.replace('②','③')),!parse(text,[{shared:true}])];
+  },p.pdfHash);
+  assert.deepEqual(recovery,[true,true,true,true,true,['One','Two','Three','Four'],true,true,true]);
   await checkOptionGuides(page,origin,pdf);
   assert.deepEqual(errors,[]);console.log('PASS resource library, original ID, option guides, note and answer PDF, all '+panels.length+' screens, '+sizes.length+' viewports.');
 }finally{await browser.close();await new Promise(r=>server.close(r))}

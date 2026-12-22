@@ -34,7 +34,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
     tabsHtml:'<select data-review-subject aria-label="복습 과목" hidden></select>'});
   const {find,problem,solution,key,page,next,select}=frame;
   const group=find('[data-review-subject]'),status=find('.review-paging [role=status]'),print=find('[data-review-pdf]');
-  const prefs={english:true,onTab:tab=>{prefs.tab=tab;place.tab(tab)}};
+  const prefs={signal,english:true,onTab:tab=>{prefs.tab=tab;place.tab(tab)}};
   let mode='both',index=0,printing=false,items=[],currentGroup;
   const selected=()=>marked.filter(m=>mode==='both'||m.mark===mode);
   const filtered=()=>[...panel.querySelectorAll('[data-review-filter]')];

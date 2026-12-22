@@ -49,16 +49,60 @@ function sourceText(row){
   return text?'<p class="source-plain">'+esc(text)+'</p>':'';
 }
 
+const missingOriginal='이 문항의 원문을 찾지 못했어요. 문제지에서 확인해 주세요.';
+
+// Preserve the same buttons (including any active highlight, grade and
+// keyboard focus) if the missing local PDF finishes loading after a tap.
+async function recoverOriginal(problem,row,signal){
+  const status=document.createElement('p');
+  status.className='sub';status.setAttribute('role','status');
+  status.textContent='문제지에서 원문을 찾고 있어요.';
+  problem.append(status);
+  try{
+    const {findOriginal,originalChoices}=await import('./reading-origin.js');
+    if(signal.aborted||!status.isConnected)return;
+    const record=await findOriginal(row,signal);
+    if(!record||signal.aborted||!status.isConnected)return;
+    const group=problem.querySelector('.scan-choices');
+    const buttons=group?.querySelectorAll('button[data-pair]');
+    const parsed=buttons&&originalChoices(row,record);
+    const paired=parsed&&buttons.length===parsed.choices.length;
+    if(paired){
+      group.className='review-original';
+      const intro=document.createElement('p');intro.textContent=parsed.body;
+      group.querySelector('small').replaceWith(intro);
+      buttons.forEach((button,i)=>{
+        button.className='review-choice';
+        button.innerHTML='<b>'+('①②③④⑤'[i])+'</b><span>'+esc(parsed.choices[i])+'</span>';
+      });
+    }
+    const crop={doc:row.doc,question:{number:row.number,regions:record.regions}};
+    showOriginal(problem,{...row,crop},paired,false,!paired);
+    if(group&&!paired)problem.append(group);
+    status.remove();
+  }catch{
+    // A missing file or PDF renderer must leave the answer and notes usable.
+  }finally{
+    if(status.isConnected&&!signal.aborted){
+      status.textContent=missingOriginal;
+      if(row.direct){
+        const open=document.createElement('button');
+        open.dataset.originalNumber=row.number;open.textContent='원본 문제지 열기';
+        status.after(open);
+      }
+    }
+  }
+}
+
 // Only paint the current question. Keep a selectable transcription in place
 // when the PDF loads, so the two sides never lose their option pairing.
-function showOriginal(problem,row,original,photo){
+function showOriginal(problem,row,original,photo,open=!original||!row.parts?.some(Boolean)||row.visual||photo){
   const graphic=photo?'<div class="crops" data-reading-original>원문을 불러오는 중…</div>':
     row.crop?'<div class="crops" data-paper-crop>원문을 불러오는 중…</div>':'';
   if(!graphic){
-    if(!original)problem.insertAdjacentHTML('beforeend','<p>이 문항의 원문을 찾지 못했어요. 문제지에서 확인해 주세요.</p>');
+    if(!original)problem.insertAdjacentHTML('beforeend','<p>'+missingOriginal+'</p>');
     return;
   }
-  const open=!original||!row.parts?.some(Boolean)||row.visual||photo;
   const details=document.createElement('details');
   details.className='source-picture reading-original';
   details.innerHTML='<summary>'+(photo?'원본 지문·그림':'인쇄한 원문 보기')+'</summary>'+graphic;
@@ -91,7 +135,8 @@ export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,p
   problem.innerHTML=sourceLine(row,item,created,sibling)+guide+original;
   if(!created){
     const photo=notes.some(n=>n.personalExplanation&&n.sourceFileHash&&n.originalRegions?.length);
-    showOriginal(problem,row,original,photo);
+    if(!original&&!photo&&!row.crop&&doc.hash&&prefs.signal)void recoverOriginal(problem,row,prefs.signal);
+    else showOriginal(problem,row,original,photo);
     if(!problem.querySelector('.question-read li'))scanChoices(problem,notes);
   }
   const warningHtml=[warning,row.keyHint].filter(Boolean).map(line=>'<p class="reading-warning">'+esc(line)+'</p>').join('');

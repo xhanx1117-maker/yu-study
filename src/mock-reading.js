@@ -74,7 +74,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
     controls:'<select data-read-filter aria-label="해설 범위"></select>'});
   const {find,back,select,key,heading,problem,solution,page,next,jump,release,tally,keepAnswerVisible,keyGrid,fillButton,legend}=frame;
   const tabs=[...view.querySelectorAll('[data-read-subject]')],round=find('[data-read-round]'),filter=find('[data-read-filter]');
-  const prefs={english:true,tab:last?.tab,onTab:tab=>{prefs.tab=tab;place?.tab(tab)}};
+  const prefs={signal,english:true,tab:last?.tab,onTab:tab=>{prefs.tab=tab;place?.tab(tab)}};
   function leave(){
     if(signal.aborted)return;
     abort.abort();view.remove();
