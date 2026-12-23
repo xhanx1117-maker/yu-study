@@ -561,4 +561,9 @@ export const priorities={
   "d6ca617cde0b4bf82a3abafb175f3e0b":"- - ~106 -",
   "d981a6e2be6c4d30b0128bd1b962c4c9":"- - - ~72",
   "db561ce8bd4217a0cdab11ee0d70280f":"~112 - - -",
+  "2996cfd8b559ab03cb7361dc13c87360":"~27a - - -",
+  "6a8672eabe0b0320872ca4817e2e764c":"~27a - - -",
+  "7de15b2f4b21cb6caa5095b9c4f7666c":"- - - ~66",
+  "abb1c067c52875fab294c42596b99f17":"~107 - - -",
+  "f82757f1c90f9249e6efec3cfcdfaaad":"- - - ~16",
 };

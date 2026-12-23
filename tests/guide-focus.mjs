@@ -121,6 +121,36 @@ test('recall links follow the decisive contrast in the printed notes',async()=>{
   assert.equal(budget[2][0].principleOnly,false);
 });
 
+test('national level 9 recall distinguishes the tested clause from the adjacent definition',async()=>{
+  const cancellation=reader('bb7fb7577075ea323ff9de1693c59e1f','행정법');
+  const agents=reader('369a652c377a36d399cbf69d3fe4bbaa','행정학');
+  const reduction=reader('8db837ea642ff5cf10b9c85a1266ec3c','행정법');
+  const penalty=reader('753f7a40a7818e56d57136a42ef3cb7d','행정법');
+  for(const [list,page,ys] of [
+    [cancellation[1],24,[4600,5690]], // retroactivity and separate administrative action
+    [reduction[2],41,[1840,2020]], // which decision starts the filing period
+    [penalty[2],12,[4600,5330]], // internal rule and the judicial standard
+    [agents[1],8,[5700,6080]], // reputation and monitoring
+    [agents[3],8,[5340,5890]] // screening and multiple agents
+  ]){
+    const first=list[0],s=first.subject;
+    assert.equal(first.start,page);
+    for(const hash of new Set([guideBooks[s].hash,revisedGuideHash[s],s==='행정법'?numberedLawHash:revisedGuideHash[s]])){
+      const rects=(await guideFocus(hash,first,list,'option')).pages.get(page);
+      assert.equal(rects.length,ys.length);
+      assert.ok(ys.every(y=>rects.some(([,top,,bottom])=>top<y&&y<bottom)));
+    }
+  }
+  const validity=reader('7de15b2f4b21cb6caa5095b9c4f7666c','행정학')[3];
+  assert.equal(validity[0].principleOnly,true);
+  const contrast=optionFocus(revisedGuideHash.행정학,validity[0],validity,{options,lines});
+  assert.ok(contrast.pages.get(21)[0][2]>9100);
+  for(const key of ['2996cfd8b559ab03cb7361dc13c87360','6a8672eabe0b0320872ca4817e2e764c']){
+    const [rule]=reader(key,'행정법')[0];
+    assert.deepEqual([rule.id,rule.start,rule.principleOnly],['AL-27',20,true]);
+  }
+});
+
 test('all option marks use an existing ordered pin and an in-bounds page in the same book',()=>{
   for(const key of Object.keys(priorities))assert.ok(options[key]);
   const reached=new Set();
