@@ -95,6 +95,32 @@ test('review shortcuts keep the correct contrast, underlying rule and option sco
   }
 });
 
+test('recall links follow the decisive contrast in the printed notes',async()=>{
+  const pa=reader('3f4f0c9bf311dde398d10866fb814af8','행정학');
+  const chaos=reader('4cb135a122c58099d0b4d6ef5c5493db','행정학');
+  const police=reader('f2d22f414b71ab01f87980d7de402768','행정법');
+  const budget=reader('ce5e8f617fd54adb79ef0b9d6be37b7e','행정학');
+  // The two theorists occupy opposite columns. The four chaos choices use
+  // the same principle, not the unrelated learning-organization paragraph.
+  for(const [list,page,points]of [
+    [pa[0],28,[[800,6800],[5400,2010],[5400,2200],[5400,2400]]],
+    [pa[3],29,[[800,3120],[800,3680]]],
+    ...chaos.map(list=>[list,25,[[5400,5150]]]),
+    [police[2],33,[[800,6800],[1000,6980],[1000,7350],[1000,7540]]]
+  ]){
+    const first=list[0],subject=first.subject;
+    assert.equal(first.start,page);
+    for(const hash of [guideBooks[subject].hash,revisedGuideHash[subject]]){
+      const rects=(await guideFocus(hash,first,list,'option')).pages.get(page);
+      assert.equal(rects.length,points.length);
+      for(const [x,y]of points)assert.ok(rects.some(([l,t,r,b])=>l<x&&x<r&&t<y&&y<b));
+    }
+  }
+  assert.deepEqual(budget[1].map(t=>[t.id,t.start,t.principleOnly]),[['PA-140',47,true],['PA-142',48,true]]);
+  assert.equal(budget[2][0].id,'PA-142');
+  assert.equal(budget[2][0].principleOnly,false);
+});
+
 test('all option marks use an existing ordered pin and an in-bounds page in the same book',()=>{
   for(const key of Object.keys(priorities))assert.ok(options[key]);
   const reached=new Set();

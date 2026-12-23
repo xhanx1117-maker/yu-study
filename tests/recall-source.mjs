@@ -126,6 +126,22 @@ test('multi-theme selection deduplicates one option, no representative fallback,
   assert.deepEqual(d,newDeck());
 });
 
+test('card search handles numeric paper keys, unrelated rows, cases and exact topic labels',async()=>{
+  const items=raw();
+  items[2].context='담당자가 보관한 기록';
+  const candidates=await build(items);
+  const index=recallIndex(newDeck(),candidates,subjects);
+  const v=listView('all',law);
+  const find=query=>{v.query=query;return filtered({index,library:candidates},v)};
+  assert.deepEqual(find('없는 검색어'),[]);
+  assert.deepEqual(find('보관한 기록'),[await fingerprint(items[2])]);
+  assert.deepEqual(find('회의 록을 남겼다'),[await fingerprint(items[3])]);
+  assert.equal(find('68 행정심판').length,4);
+  const ox={...candidates.values().next().value,answer:759,source:'',reason:''};
+  assert.equal(matchesEntry(ox,'759'),false);
+  assert.equal(matchesEntry({...ox,kind:'short',answer:'759'},'759'),true);
+});
+
 test('pilot cards and manual cards use the correct local topic, page, edition and answer form',async()=>{
   assert.equal(topics.size,252);
   const library=buildLibrary(newDeck(),new Map(),topics);

@@ -121,8 +121,11 @@ export function buildLibrary(deck,candidates,topics){
 export const searchText=s=>normalize(s).toLowerCase().replace(/\s+/gu,'');
 export function matchesEntry(e,query){
   if(!query)return true;
-  return [e.front,e.heading,e.source,e.extra,e.reason,e.answer,...e.pages.map(t=>t.number+t.title)]
-    .some(t=>t&&searchText(t).includes(query));
+  // An OX card's answer field is the original multiple-choice key, not
+  // searchable text. Search the case and the exact option-level topics.
+  return [e.front,e.heading,e.context,e.source,e.extra,e.reason,e.kind==='ox'?'':e.answer,
+    ...e.pages.map(t=>t.number+(t.title||''))]
+    .some(t=>typeof t==='string'&&searchText(t).includes(query));
 }
 
 // Look up just the references needed to resume a small session. Browsing themes
