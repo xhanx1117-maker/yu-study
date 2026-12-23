@@ -53,7 +53,11 @@ try{
   assert.equal(await panel.locator('.rc-guide[data-ink]').count(),0);
   await tap('back');await tap('back');await tap('back');
   assert.equal((await deck())?.cards.length||0,0);
-  await submitCard('행정학','기억할 [[두 글자]]');
+  await submitCard('행정학','기억할 [[두 글자]], 확인할 [[다음 말]]까지.');
+  await tap('go','mine');await tap('start');await question();
+  assert.deepEqual(await panel.locator('.rc-question .rc-gap').allTextContents(),[',','까지.']);
+  assert.doesNotMatch(await panel.locator('.rc-question').innerHTML(),/두 글자|다음 말/);
+  await tap('back');await tap('back');
   await submitCard('행정법','다음에 할 일','다시 확인');
   await tap('today');await question();
   await key('Space');await result();await key('1');await panel.locator('.rc-verdict').waitFor({state:'hidden'});

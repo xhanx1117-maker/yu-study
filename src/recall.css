@@ -111,7 +111,8 @@
   .rc-question,.rc-context,.rc-solution p,.rc-verdict b {overflow-wrap:anywhere;word-break:keep-all;white-space:pre-line}
   .rc-question {font-size:1.29em;line-height:1.88;letter-spacing:-.028em;font-weight:520;text-wrap:pretty}
   .rc-context {padding:1.05em 1.15em;border-radius:12px;background:var(--rc-well);font-size:1em;color:var(--ink);margin:0 0 1.2em;line-height:1.84}
-  .rc-blank {display:inline-block;min-width:3.6em;height:1.12em;vertical-align:-.12em;border-bottom:1.5px solid var(--muted)}
+  .rc-gap {display:inline-block;white-space:nowrap}
+  .rc-blank {display:inline-block;width:3.6em;height:1.12em;vertical-align:-.12em;border-bottom:1.5px solid var(--muted)}
   .rc-large .rc-session {font-size:1.18rem}
   .rc-solution {margin-top:1.65em;border-top:1px solid var(--rc-thin);padding-top:1.4em}
   .rc-verdict {display:flex;align-items:baseline;gap:.55em;font-size:1em}

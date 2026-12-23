@@ -38,8 +38,13 @@ export function hintLinks(item){
     icon('chevron',14)+'</small>','data-index="'+i+'" class="rc-guide"')).join('');
 }
 export function displayPrompt(item){
+  // A blank can wrap, but a trailing comma or short Korean particle belongs
+  // on its line. The hidden answer must never appear in the front-side DOM.
+  const question=esc(item.front);
+  const body=item.kind==='cloze'?question.replace(/\[\[[^\[\]\n]+\]\]((?:[가-힣]{1,4}(?![가-힣]))?[,\.!?…。]?)/gu,
+    '<span class="rc-gap"><span class="rc-blank" aria-label="빈칸"></span>$1</span>'):question;
   return heading(item)+(item.context?'<p class="rc-context">'+esc(item.context)+'</p>':'')+
-    '<div class="rc-question">'+(item.kind==='cloze'?esc(item.front).replace(/\[\[[^\[\]\n]+\]\]/gu,'<span class="rc-blank" aria-label="빈칸"></span>'):esc(item.front))+'</div>';
+    '<div class="rc-question">'+body+'</div>';
 }
 function solution(item,v){
   const ox=item.kind==='ox',answer=getAnswer(item);
