@@ -75,6 +75,7 @@ export function change(fn,files=[],replace=false){
         throw Error('창작 모의고사의 과목·문항 수·자료 유형은 바꿀 수 없습니다.');
       if(replace){
         validate(v);blobs.clear();
+        meta.delete('recall:v1');
         clearRecommendationHistory(meta);
       }
       for(const [key,file] of files)blobs.put(file,key);

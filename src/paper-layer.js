@@ -102,7 +102,7 @@ function pageTrail({panel,footer,signal},stops,total,go){
   };
 }
 
-export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false,stops=[],focus}={}){
+export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false,stops=[],focus,onRecall}={}){
   const {main,controls,signal}=layer;
   if(signal.aborted)return;
   main.classList.add('paper-page');main.textContent='PDF를 여는 중…';
@@ -126,6 +126,13 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
     '<button aria-label="글자 확대" aria-pressed="false">'+icon('expand',16)+'</button>';
   const [prev,next,zoom]=controls.querySelectorAll('button'),label=controls.querySelector('output');
   let current=start,job,canvas;
+  let cards;
+  if(onRecall){
+    cards=document.createElement('button');cards.type='button';
+    cards.className='paper-recall';cards.innerHTML=icon('cards',18);
+    cards.title='이 쪽의 테마별 암기';cards.setAttribute('aria-label',cards.title);
+    cards.onclick=()=>onRecall(current,cards);controls.append(cards);
+  }
   const trail=guide&&stops.length?pageTrail(layer,stops,total,go):null;
   const marks=guide?paperMarks(layer,focus):null;
   const release=()=>{if(canvas){canvas.width=canvas.height=0;canvas=null}};
@@ -139,11 +146,13 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
     label.textContent=page+' / '+total;trail?.(page);
     prev.disabled=page===1;next.disabled=page===total;
     main.setAttribute('aria-busy','true');
+    if(cards)cards.disabled=true;
     target.setAttribute('aria-label',page+'쪽');
     try{
       await paint(pdf,offset+page,target,1700,null,request,'display',4300000);
       if(request.aborted){target.width=target.height=0;return}
       release();canvas=target;main.replaceChildren(canvas);main.scrollTo(0,0);
+      if(cards)cards.disabled=false;
       marks?.show(canvas,page);
     }catch(error){
       target.width=target.height=0;

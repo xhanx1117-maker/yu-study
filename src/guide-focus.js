@@ -65,6 +65,9 @@ export async function guideFocus(hash,topic,nearby,selection){
     const {stages,lines}=await import('./guide-steps.js');
     const choices=stages[topic.code]?.map(i=>guideRects(hash,topic,lines[i]));
     if(choices?.length===3&&choices.every(Boolean))return {page:topic.start,choices};
+  }else if(selection?.recallLine){
+    const rects=guideRects(hash,topic,selection.recallLine);
+    if(rects)return {pages:new Map([[topic.start,rects]])};
   }else if(selection==='option'&&topic.optionRef){
     const [{options},{lines}]=await Promise.all([
       import('./guide-option-markers.js'),import('./guide-notelines.js')

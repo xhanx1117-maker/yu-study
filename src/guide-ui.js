@@ -98,7 +98,12 @@ export async function openGuide(s,t,opener,nearby=[],selection){
       // optional offline index could not be read.
       const focus=await guideFocus(key,t,nearby,selection).catch(()=>undefined);
       if(signal.aborted)return;
-      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops,focus});
+      const onRecall=!guideSubject(t.subject)&&!document.querySelector('.recall-layer[open]')?
+        async (page,button)=>{
+          const {openRecall}=await import('./recall-ui.js');
+          if(!signal.aborted)await openRecall(button,{subject:t.subject,page,topic:t.start===page?t.id:null});
+        }:null;
+      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops,focus,onRecall});
     }
     layer.panel.classList.add('paper-connect');
     main.innerHTML='<div><strong>'+name+' · '+pageLabel(t)+'</strong><p>종이 교재에서는 이 쪽을 펼쳐 보세요. 원본 PDF를 한 번 연결하면 여기서 바로 읽을 수 있어요.</p>'+

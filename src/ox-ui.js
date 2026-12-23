@@ -57,6 +57,13 @@ async function createPaper(items,signal,progress){
   return paper;
 }
 
+export async function printRecall(items,opener,signal,progress){
+  if(!items.length||items.length>selectionLimit||items.some(x=>x.kind!=='ox'||x.subject!==items[0].subject))
+    throw Error('한 과목의 기출 선지를 1~100개 선택해 주세요.');
+  const paper=await createPaper(items,signal,progress);
+  if(!signal.aborted)await preview(paper,false,opener);
+}
+
 export async function openOx(preferred){
   const s=await state(),subjects=['행정법','행정학'];
   const sources=()=>new Map(subjects.map(name=>[name,oxSources(s,name)]));

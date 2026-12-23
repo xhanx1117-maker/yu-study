@@ -31,6 +31,7 @@
 !src/library-search.css
 !src/theme-history.css
 !src/paper-study.css
+!src/recall.css
 !scripts/*.mjs
 !scripts/build-official-bank.py
 !tests/*.mjs

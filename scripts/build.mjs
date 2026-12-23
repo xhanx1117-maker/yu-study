@@ -27,6 +27,8 @@ export async function buildApp(portable=true){
     await copy(path.join(root,'index.html'),'index.html');
   }
   const mods=process.env.YU_DEPENDENCIES||path.join(root,'node_modules');
+  await copy(path.join(mods,'ts-fsrs/dist/index.mjs'),'vendor/ts-fsrs.mjs');
+  await copy(path.join(mods,'ts-fsrs/LICENSE'),'vendor/ts-fsrs-LICENSE.txt');
   const fontDir=path.join(mods,'@fontsource/noto-sans-kr'),printDir=path.join(dist,'vendor/print-font');
   const hasFont=await access(path.join(fontDir,'400.css')).then(()=>true,()=>false);
   if(hasFont){

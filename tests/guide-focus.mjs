@@ -75,6 +75,26 @@ test('a different edition, page or topic and incomplete rectangles cannot acquir
   assert.ok(guideRects(hash,t,newOnly));
 });
 
+test('review shortcuts keep the correct contrast, underlying rule and option scope',async()=>{
+  const tests=[
+    ['6ba61aa29d67e8fa8de23d028e7e1b40',1,['PA-107','PA-099'],2],
+    ['2b350487b671332ea626363afc0b4461',0,['PA-006','PA-107','PA-099'],1],
+    ['1c6b888709d5fd511ec40dfa6ab3e9e1',3,['PA-012'],4],
+    ['50052d3b0055f2f733518b64a5f859e8',1,['PA-135','PA-133'],3],
+    ['e77eec2748dd479f98cde17b957ed293',2,['AL-18'],4,true],
+    ['d3f7e2ce10b85374b0ca9d994b897adf',1,['PA-100'],0]
+  ];
+  for(const [key,n,ids,count,rule=false]of tests){
+    const subject=ids[0].startsWith('PA')?'행정학':'행정법',list=reader(key,subject)[n];
+    assert.deepEqual(list.map(t=>t.id),ids);
+    assert.equal(!!list[0].principleOnly,rule);
+    for(const hash of [guideBooks[subject].hash,revisedGuideHash[subject]]){
+      const mark=optionFocus(hash,list[0],list,{options,lines});
+      assert.equal(mark?.pages.get(list[0].start)?.length||0,count);
+    }
+  }
+});
+
 test('all option marks use an existing ordered pin and an in-bounds page in the same book',()=>{
   for(const key of Object.keys(priorities))assert.ok(options[key]);
   const reached=new Set();

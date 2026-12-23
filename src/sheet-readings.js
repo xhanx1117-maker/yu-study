@@ -100,7 +100,7 @@ async function readPaper(context,doc,slots){
   });
 }
 
-export async function sheetReadings(s,sheet,{signal,onRows}={}){
+export async function sheetReadings(s,sheet,{signal,onRows,bulkCards=false}={}){
   signal?.throwIfAborted();
   let index,indexWarning='';
   try{index=await readSource(()=>resourcesFor(s),signal)}
@@ -121,8 +121,8 @@ export async function sheetReadings(s,sheet,{signal,onRows}={}){
     groups.get(ref.doc).push({serial,label:sheetLabel(sheet,serial),doc:doc||{id:ref.doc,title:'원본 자료 없음'},
       number:ref.number,answer:{},notes:[],emptyState:'해설 자료 미보유',parts:undefined,text:'',warning:''});
   }
-  // Resolve two papers at a time. A paper can occupy disjoint slots or recur
-  // in multiple printed rounds, so only the printed serial selects a slot.
+  // A reader needs at most two papers in flight. For indexing a whole
+  // collection, use a bounded pool and still place each row by serial.
   const context={s,index,indexWarning,guide:topicResolver(s,index,themes({schemaVersion:1,books:s.books||[]})),materials:materialIndex(documents),questions,signal,docs};
   const pending=groups.entries();
   async function worker(){
@@ -138,6 +138,6 @@ export async function sheetReadings(s,sheet,{signal,onRows}={}){
       onRows?.(batch);
     }
   }
-  await Promise.all([worker(),worker()]);
+  await Promise.all(Array.from({length:Math.min(groups.size,bulkCards?8:2)},worker));
   return rows;
 }

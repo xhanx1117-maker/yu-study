@@ -31,6 +31,7 @@ import {mountDaily} from './daily-ui.js';
 import {homeSources} from './home-recent.js';
 import {printedStorage,queueReceipts} from './printed-state.js';
 import {mountResume} from './home-review.js';
+import {mountRecall} from './recall-home.js';
 import {mountOutputs} from './home-outputs.js';
 import {mountStopwatch} from './stopwatch.js';
 import {studyDay} from './study-events.js';
@@ -278,6 +279,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    homeOverview(log,subjects)+homeActions()+'<section class="home-resume" hidden></section>'+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
  const unmountResume=mountResume($('.home-resume',app),s,docs);
  const unmountStopwatch=mountStopwatch($('.home-overview',app),router);
+ const unmountRecall=mountRecall($('.home-resume',app),s);
  const latestView=recent[0];
  const refreshHome=()=>section==='홈'&&!readerRoute&&!app.inert&&show('홈');
  const outputHost=$('.home-output',app);
@@ -336,7 +338,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  window.addEventListener('storage',printChange);
  window.addEventListener('yu-print-mark',updateOutputs);
  window.addEventListener('yu-output-saved',updateOutputs);
- cleanup=()=>{unmountResume();unmountStopwatch();stopClock();daily.stop();window.removeEventListener('storage',printChange);window.removeEventListener('yu-print-mark',updateOutputs);window.removeEventListener('yu-output-saved',updateOutputs)};
+ cleanup=()=>{unmountRecall();unmountResume();unmountStopwatch();stopClock();daily.stop();window.removeEventListener('storage',printChange);window.removeEventListener('yu-print-mark',updateOutputs);window.removeEventListener('yu-output-saved',updateOutputs)};
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
  $('#home-search').onsubmit=guard(async e=>{
    e.preventDefault();

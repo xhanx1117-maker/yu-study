@@ -1,6 +1,17 @@
 // Local edition anchors only. Rectangles are x0, y0, x1, y1 in 1/10000 of the printed page.
 // For reading only. Bring the direct source to the front, retaining the existing references.
 export const priorities={
+  "1f53a58f89bc6f6819601e251ff90739":"- - ~18 -",
+  "2b350487b671332ea626363afc0b4461":"6/107 - - -",
+  "33a7fa1dd9e026814b1a9c375b716a25":"- 107 - -",
+  "356ac0003227ac4869e23ef725dbcc78":"- - - 6/107",
+  "39907701bbf6c4119dfa3afbb873da88":"- 107 - -",
+  "50052d3b0055f2f733518b64a5f859e8":"- 135 - -",
+  "6ba61aa29d67e8fa8de23d028e7e1b40":"- 107 - -",
+  "6c43ac864417612b9dd8e3478791c1b4":"- 107 - -",
+  "ace69d0352c1a9131b8dafc47d26b158":"- 107 - -",
+  "e29bf490b8165c05d9709ee3882b7426":"- - - 6/107",
+  "e77eec2748dd479f98cde17b957ed293":"- - ~18 -",
   "01f6c350d1f5e5daf6c012084482305c":"- - - ~13",
   "022580ff9a6cad985787b8baa474fd22":"- - - 38",
   "0244c5bc7bb6bd07604d80d86b973df8":"42 - - -",

@@ -56,24 +56,25 @@ export async function focusPlan(s,rows,attempt,signal){
 
 // Use the same hash, note and option order as the on-screen highlight. An
 // unverified statement may still be valid OX practice, without a page claim.
-export async function oxPageLinks(s,items,readings,signal){
+export async function oxPageLinks(s,items,readings,signal,priorities){
   const groups=new Map(readings.map(r=>[JSON.stringify([r.doc.id,r.number]),r]));
   const done=new Map();
-  for(const item of items){
+  async function resolve(item){
     signal?.throwIfAborted();
     item.pages=[];
     const {doc,number,option,hash}=item.ref;
     const row=groups.get(JSON.stringify([doc,number])),note=row?.notes?.[item.noteIndex];
-    if(!note||row.doc.hash!==hash)continue;
+    if(!note||row.doc.hash!==hash)return;
     if(!done.has(row))done.set(row,new Map());
     const cache=done.get(row);
-    let pages=cache.get(note);
-    if(!pages){
-      pages=await verifiedPages(s,row,note).catch(()=>[]);
-      cache.set(note,pages);
-    }
+    // Share the in-flight digest for siblings. Awaiting each independently
+    // serializes thousands of WebKit callbacks when opening the card library.
+    if(!cache.has(note))cache.set(note,verifiedPages(s,row,note,priorities).catch(()=>[]));
+    const pages=await cache.get(note);
+    signal?.throwIfAborted();
     item.pages=pages[option-1]||[];
   }
+  for(let i=0;i<items.length;i+=160)await Promise.all(items.slice(i,i+160).map(resolve));
 }
 
 export async function markedRows(s,sheet,attempt,signal){

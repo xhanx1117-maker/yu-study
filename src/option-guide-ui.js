@@ -114,7 +114,7 @@ function bindOption(li,pages,s){
   span.textContent=text.textContent;toggle.append(span);text.replaceChildren(toggle);
   let close;
   li.addEventListener('click',e=>{
-    if(e.target.closest('.option-pages,.ox-bookmark'))return;
+    if(e.target.closest('.option-pages,.ox-bookmark,.recall-save'))return;
     if(toggle.getAttribute(expanded)==='true')close();
     else close=showPages(li,toggle,pages,s);
   });
