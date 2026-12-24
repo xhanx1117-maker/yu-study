@@ -5,6 +5,7 @@ import {lessonCaption,optionHtml} from './lesson-text.js';
 import {changePage} from './practice-dialog.js';
 import {stepEvidence} from './step-evidence.js';
 import {reviewLocation} from './b5-types.js';
+import {startCue} from './lesson-starts.js';
 import {guideSteps} from './guide-focus.js';
 
 const digits='①②③④';
@@ -15,7 +16,7 @@ const compareLink='<button class="lesson-link" data-lesson-go="choices">네 선�
 
 // Preserve the original text for older papers, even without any headings.
 // Only an entire standalone heading is allowed to split the manuscript.
-function previous(q){
+function previous(q,cue,pick){
   const parts=reviewLocation(q.solution).split(/^(빠른 풀이|자세히 보기|헷갈릴 때|전체 해석|구문|표현|다음에 떠올릴 한 줄)\r?$/mu);
   const sections={core:parts[0].trim()?paragraphs([parts[0].trim()]):'',detail:'',syntax:'',translation:''};
   for(let i=1;i<parts.length;i+=2){
@@ -28,7 +29,8 @@ function previous(q){
     const first=['detail','syntax','translation'].find(name=>sections[name]);
     if(first){sections.core=sections[first];sections[first]=''}
   }
-  sections.core=title(q)+sections.core+compareLink;
+  const trap=Number.isInteger(pick)&&pick!==Number(q.answer)?rejection(pick,q.optionReasons?.[pick-1],true):'';
+  sections.core=title(q)+cue+sections.core+trap+compareLink;
   return sections;
 }
 
@@ -43,11 +45,26 @@ function evidence(anchor,index){
   return '<button class="lesson-evidence" data-proof="'+index+'" title="문제에서 근거 보기"><b>근거</b><span>'+
     esc(anchor.quote)+'</span>'+icon('arrow',16)+'</button>';
 }
-function core(q,c){
-  const other=digits[c.rival-1],{note,goal}=lessonCaption(c.caption);
-  const body=title(q,c.title)+'<ol class="lesson-steps">'+c.steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+
+export function openerLine(topic,subject){
+  const cue=startCue(topic,subject);
+  return cue?'<p class="lesson-start"><b>출발점</b> <span>'+esc(cue)+'</span></p>':'';
+}
+
+// A chosen answer and a statement's O/X verdict mean different things.
+// Use a recorded number only when it differs from the actual answer key.
+export function rejection(n,reason,mine){
+  const label='①②③④⑤'[n-1];
+  if(!label||!reason)return '';
+  return '<button class="lesson-trap" type="button" data-reject="'+n+'"><span><b>'+
+    (mine?'내 답 ':'')+label+' 탈락</b> '+esc(reason.replace(new RegExp('^'+label+'(?:은|는)? '),''))+
+    '</span>'+icon('chevron',15)+'</button>';
+}
+function core(q,c,cue,pick){
+  const mine=Number.isInteger(pick)&&pick>=1&&pick<=4&&pick!==Number(q.answer);
+  const {note,goal}=lessonCaption(c.caption);
+  const body=title(q,c.title)+cue+'<ol class="lesson-steps">'+c.steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+
     picture(c.diagram)+evidence(c.focus,0)+
-    '<div class="lesson-trap"><b>'+other+' 비교</b> '+esc(c.why.replace(new RegExp('^'+other+'(?:은|는)? '),''))+'</div>'+
+    rejection(mine?pick:c.rival,mine?c.reasons[pick-1]:c.why,mine)+
     (note?'<p class="lesson-muted">'+esc(note)+'</p>':'');
   if(!goal)return body+compareLink;
   return '<div>'+body+'</div><div class="lesson-footer">'+compareLink+
@@ -118,23 +135,46 @@ export function lessonPanels(solution,label,content,prefs,format,intro=''){
   solution.innerHTML='<div class="lesson-tabs" role="group" aria-label="해설 구성">'+keys.map(k=>
     '<button data-lesson="'+k+'" aria-pressed="'+(k===initial)+'">'+label[k]+'</button>').join('')+'</div>'+
     '<div class="lesson-content" data-lesson-format="'+format+'">'+intro+pages+'</div>';
-  return {keys,initial,tabs:solution.querySelector('.lesson-tabs'),area:solution.querySelector('.lesson-content')};
+  const tabs=solution.querySelector('.lesson-tabs'),area=solution.querySelector('.lesson-content');
+  // A tab's position belongs to this question only. On a phone, measure from
+  // the start of the explanation because the passage shares its scroll box.
+  const stack=solution.parentNode,positions=new Map();
+  let active=initial;
+  function select(next){
+    if(!keys.includes(next))return;
+    const paired=getComputedStyle(stack).overflowY==='hidden',box=paired?solution:stack;
+    const origin=()=>paired?0:stack.scrollTop+solution.getBoundingClientRect().top-stack.getBoundingClientRect().top;
+    const top=origin(),direction=Math.sign(keys.indexOf(next)-keys.indexOf(active));
+    positions.set(active,Math.max(0,box.scrollTop-top));
+    active=next;
+    prefs.onTab?.(next);
+    for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.lesson===next));
+    for(const p of area.querySelectorAll('[data-part]'))p.hidden=p.dataset.part!==next;
+    box.scrollTop=origin()+(positions.get(next)||0);
+    if(direction)changePage(area.querySelector('[data-part="'+next+'"]'),direction);
+  }
+  return {keys,initial,tabs,area,select};
 }
 
-export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',onStep){
+export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',onStep,{topic,subject,pick}={}){
   const original=problem.querySelector('.review-original'),body=original.querySelector('p');
   const label={core:'핵심 풀이',choices:'선지 분석',syntax:'구문·어휘',translation:'전체 해석',detail:'자세히'};
-  const content=card?{core:core(q,card),detail:detail(card),syntax:card.syntax?syntax(card):'',
-    translation:card.translation?translation(q,card):''}:previous(q);
+  const cue=openerLine(topic,subject);
+  const content=card?{core:core(q,card,cue,pick),detail:detail(card),syntax:card.syntax?syntax(card):'',
+    translation:card.translation?translation(q,card):''}:previous(q,cue,pick);
   content.choices=choices(q,card);
   content.detail+=extra;
-  const {keys,initial,tabs,area}=lessonPanels(solution,label,content,prefs,card?'guided':'original',warning);
+  const {keys,initial,tabs,area,select}=lessonPanels(solution,label,content,prefs,card?'guided':'original',warning);
   const stack=problem.parentNode;
   const paired=()=>getComputedStyle(stack).overflowY==='hidden';
   let current=initial,selected,activeProof,steps,passageNav,priorTop,manual=[];
   if(card)Promise.all([stepEvidence(q,card.steps),onStep&&import('./guide-steps.js').catch(()=>null)]).then(([guide,table])=>{
     if(!guide||!solution.contains(area))return;
     steps=guide.spans;
+    const start=area.querySelector('.lesson-start span');
+    if(start)import('./lesson-start-index.js').then(({default:index})=>{
+      if(solution.contains(start))start.textContent=startCue(topic,subject,index[guide.key]);
+    }).catch(()=>{});
     manual=guideSteps(guide.key,steps.length,table);
     area.querySelectorAll('.lesson-steps li').forEach((item,i)=>{
       const button=document.createElement('button');
@@ -158,19 +198,13 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',on
   function activate(next,option){
     if(!keys.includes(next))return;
     if(activeProof)reveal();
-    const direction=Math.sign(keys.indexOf(next)-keys.indexOf(current));
     current=next;selected=option;
-    prefs.onTab?.(next);
-    for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.lesson===next));
-    for(const p of area.querySelectorAll('[data-part]'))p.hidden=p.dataset.part!==next;
+    select(next);
     indicate();
-    if(paired())solution.scrollTop=0;
-    else scrollInside(stack,solution);
     if(option){
       const target=area.querySelector('[data-option="'+option+'"]');
       if(target)scrollInside(paired()?solution:stack,target,tabs.offsetHeight+12);
     }
-    if(direction)changePage(area,direction);
   }
   function english(){
     const button=area.querySelector('[data-english]');
@@ -273,7 +307,18 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',on
       return;
     }
     if(b.hasAttribute('data-english')){prefs.english=!prefs.english;english()}
-    if(b.dataset.lessonGo)activate(b.dataset.lessonGo);
+    if(b.dataset.lessonGo){
+      activate(b.dataset.lessonGo);
+      tabs.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+    }
+    if(b.dataset.reject){
+      const n=b.dataset.reject;
+      activate('choices',n);
+      const head=area.querySelector('[data-compare="'+n+'"]');
+      head?.focus({preventScroll:true});
+      const proof=area.querySelector('[data-proof="'+n+'"]');
+      if(proof&&paired())proof.click();
+    }
     if(steps&&b.dataset.step){
       if(activeProof===b)reveal();
       else reveal(b,steps[Number(b.dataset.step)-1]);

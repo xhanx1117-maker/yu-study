@@ -1,5 +1,6 @@
 @import './reading-screen.css';
 @import './recall.css';
+@import './choice-ink.css';
 /* Printed references are secondary controls. Keep the question and the verdict first. */
 @media screen {
   .guide-links {display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .6rem;max-width:100%;min-width:0}

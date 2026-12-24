@@ -6,6 +6,17 @@ import {newDeck,recallKey} from './recall-model.js';
 
 export async function loadDeck(){return await get('meta',recallKey)||newDeck()}
 
+// Other windows receive only an invalidation, never a deck or source text.
+// A browser without BroadcastChannel rechecks on focus and before a write.
+let peers;
+export function recallChanges(){
+  if(peers===undefined){
+    try{peers=new BroadcastChannel(databaseName+':recall-changes')}
+    catch{peers=null}
+  }
+  return peers;
+}
+
 // Keep grading a card independent of the large document archive. Changing the
 // review and the resume point is a single transaction, guarded across tabs.
 export async function saveDeck(previous,next){
@@ -20,6 +31,8 @@ export async function saveDeck(previous,next){
     });
   });
   window.dispatchEvent(new CustomEvent('yu-recall',{detail:saved}));
+  // A closed or unavailable channel must not report a committed save as failed.
+  try{recallChanges()?.postMessage('changed')}catch{}
   return saved;
 }
 

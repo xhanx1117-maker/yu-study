@@ -9,7 +9,10 @@ export function errorInk(item,text){
      !item.reason||item.statement!==item.front)return;
   const data=reviewedInk.get(reviewKey(item,text));
   if(!data)return;
-  const [ranges,fix]=data;
+  return markedInk(text,...data);
+}
+
+export function markedInk(text,ranges,fix){
   if(!ranges.length||ranges.length%2||!fix.trim())return;
   let last=0,html='';
   for(let i=0;i<ranges.length;i+=2){
@@ -18,5 +21,31 @@ export function errorInk(item,text){
     html+=esc(text.slice(last,a))+'<mark class="rc-error">'+esc(text.slice(a,b))+'</mark>';
     last=b;
   }
-  return {html:html+esc(text.slice(last)),fix};
+  return {html:html+esc(text.slice(last)),fix,ranges};
+}
+
+// The card sometimes supplies a missing subject or rephrases the stem.
+// Highlights in a reader must land on the unmodified exam option. Only
+// unchanged text can cross that boundary. Never guess between occurrences.
+export function originalInk(item,text){
+  const ink=errorInk(item,text);
+  if(!ink)return;
+  const raw=item.statement;
+  if(text===raw)return ink;
+  let left=0,right=0;
+  while(left<raw.length&&raw[left]===text[left])left++;
+  while(right<raw.length&&raw.at(-1-right)===text.at(-1-right))right++;
+  let end=0;
+  const ranges=[];
+  for(let i=0;i<ink.ranges.length;i+=2){
+    const a=ink.ranges[i],b=ink.ranges[i+1],word=text.slice(a,b);
+    let from;
+    if(b<=left&&a<text.length-right)from=a;
+    else if(a>=text.length-right&&b>left)from=a+raw.length-text.length;
+    else if(raw.indexOf(word)===raw.lastIndexOf(word))from=raw.indexOf(word);
+    if(from==null||from<end||raw.slice(from,from+word.length)!==word)return;
+    end=from+word.length;
+    ranges.push(from,end);
+  }
+  return markedInk(raw,ranges,ink.fix);
 }

@@ -1,3 +1,4 @@
+import {offerExam} from './recall-suggest.js';
 import {esc} from './ui.js';
 import {icon} from './interface.js';
 import {canResume,cardTypes,modes,misses,uncertainPick,isDue,todayPlan} from './recall-model.js';
@@ -185,4 +186,5 @@ export function listFooter(ctx,v){
     (counts.fresh.length?btn('enroll',icon('plus',15)+'복습 등록 '+counts.fresh.length+'장'):'')+
     picker('mode','학습 방식',options,v.mode)+btn('start',n+'장 '+(enrol?'등록 후 ':'')+'시작','class="primary" '+disabled(!n))+'</div>'+
     '<small>'+hint+'</small></div>';
+  void offerExam(ctx,v,ids);
 }

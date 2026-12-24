@@ -100,7 +100,7 @@ async function readPaper(context,doc,slots){
   });
 }
 
-export async function sheetReadings(s,sheet,{signal,onRows,bulkCards=false}={}){
+export async function sheetReadings(s,sheet,{signal,onRows,bulkCards=false,consume}={}){
   signal?.throwIfAborted();
   let index,indexWarning='';
   try{index=await readSource(()=>resourcesFor(s),signal)}
@@ -110,7 +110,7 @@ export async function sheetReadings(s,sheet,{signal,onRows,bulkCards=false}={}){
     indexWarning='보관한 원본 대조 기록을 읽지 못했어요.';
   }
   const documents=[...s.documents,...index.virtual],docs=new Map(documents.map(d=>[d.id,d]));
-  const questions=new Map(),groups=new Map(),rows=new Array(sheet.refs.length);
+  const questions=new Map(),groups=new Map(),rows=consume?null:new Array(sheet.refs.length);
   for(const q of s.questions||[]){
     if(!questions.has(q.doc))questions.set(q.doc,[]);
     questions.get(q.doc).push(q);
@@ -124,6 +124,8 @@ export async function sheetReadings(s,sheet,{signal,onRows,bulkCards=false}={}){
   // A reader needs at most two papers in flight. For indexing a whole
   // collection, use a bounded pool and still place each row by serial.
   const context={s,index,indexWarning,guide:topicResolver(s,index,themes({schemaVersion:1,books:s.books||[]})),materials:materialIndex(documents),questions,signal,docs};
+  // In bulk indexing, let each worker finish a paper's links and then drop
+  // its raw choices, crop metadata and explanation rows before fetching more.
   const pending=groups.entries();
   async function worker(){
     for(const [id,slots] of pending){
@@ -134,8 +136,9 @@ export async function sheetReadings(s,sheet,{signal,onRows,bulkCards=false}={}){
       else try{batch=await readPaper(context,doc,slots)}
       catch{signal?.throwIfAborted();batch=slots.map(r=>({...r,warning:'이 시험지의 문항 자료를 읽지 못했어요.'}))}
       signal?.throwIfAborted();
-      for(const row of batch)rows[row.serial-1]=row;
+      if(rows)for(const row of batch)rows[row.serial-1]=row;
       onRows?.(batch);
+      if(consume)await consume(batch);
     }
   }
   await Promise.all(Array.from({length:Math.min(groups.size,bulkCards?8:2)},worker));

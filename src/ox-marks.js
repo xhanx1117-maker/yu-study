@@ -3,6 +3,7 @@ import {icon} from './interface.js';
 import {guard,notice} from './ui.js';
 import {oxOptions} from './ox-model.js';
 import {recallEligible} from './recall-eligibility.js';
+import {watchChoice} from './recall-status.js';
 import {oxKey,oxSubject,changeBookmark} from './paper-study-model.js';
 
 const indexes=new WeakMap(),owners=new WeakMap();
@@ -17,7 +18,7 @@ function display(button,ref,keep){
 }
 export function bindOxMarks(root,s,row){
   if(!oxSubject(row.doc?.subject)||!root.querySelector('.reading-options'))return;
-  const {items}=oxOptions(row);
+  const {items}=oxOptions(row),eligible=[];
   if(!items.length)return;
   const articles=root.querySelectorAll('article.reading-note'),index=markIndex(s);
   for(const item of items){
@@ -51,28 +52,27 @@ export function bindOxMarks(root,s,row){
     });
     li.append(button);
     if(!recallEligible(item,row.notes[noteIndex]))continue;
+    if(item.verdict==='X')eligible.push({li,item});
     const cards=document.createElement('button');
     cards.type='button';cards.className='recall-save';cards.innerHTML=icon('cards',16);
-    cards.title=ref.option+'번 선지 암기 카드로 추가';
+    cards.title=ref.option+'번 선지 · 암기 카드 등록';
     cards.setAttribute('aria-label',cards.title);
     cards.onclick=guard(async event=>{
       event.preventDefault();event.stopPropagation();
       if(cards.disabled)return;
+      const registered=cards.getAttribute('aria-pressed')==='true';
       cards.disabled=true;
       try{
         const selection=document.getSelection();
         const selected=selection&&li.contains(selection.anchorNode)&&li.contains(selection.focusNode)?
           selection.toString().trim().slice(0,750):'';
         const {saveChoice}=await import('./recall-choice.js');
-        if(!cards.isConnected)return;
-        const result=await saveChoice(cards,item,selected);
-        if(result){
-          cards.innerHTML=icon('check',16);cards.title='암기 카드에 등록됨';
-          cards.setAttribute('aria-label',cards.title);
-          notice(result);
-        }
+        const result=await saveChoice(cards,item,selected,registered);
+        if(result&&cards.isConnected)notice(result);
       }finally{cards.disabled=false}
     });
     li.append(cards);
+    void watchChoice(cards,item,s).catch(()=>{});
   }
+  return eligible;
 }

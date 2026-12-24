@@ -90,16 +90,23 @@ export function readingPages(pages,subject,topics,priorities){
 
 // No network query contains a file, digest, answer or explanation. The same
 // static table is cached for offline use, and an edited note stays plain text.
-export async function optionGuides(row,note,resources,topics,load=()=>import('./option-guide-pins.js')){
+export async function optionIdentity(row,note,resources){
   const source=optionSource(row,note,resources);
-  if(!source)return [];
+  if(!source)return;
   const subject=row.doc.subject;
   const options=note.options.map(o=>[o.number,o.ox,o.reason.normalize('NFC').trim()]);
   const bytes=new TextEncoder().encode(JSON.stringify(['yu.option.v1',subject,...source,row.number,options]));
-  const [hash,{default:pins}]=await Promise.all([crypto.subtle.digest('SHA-256',bytes),load()]);
-  const key=Array.from(new Uint8Array(hash,0,16),n=>n.toString(16).padStart(2,'0')).join('');
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(hash,0,16),n=>n.toString(16).padStart(2,'0')).join('');
+}
+
+export async function optionGuides(row,note,resources,topics,load=()=>import('./option-guide-pins.js')){
+  const key=await optionIdentity(row,note,resources);
+  if(!key)return [];
+  const subject=row.doc.subject;
+  const {default:pins}=await load();
   const cells=pins[key]?.split(' ');
-  if(cells?.length!==options.length)return [];
+  if(cells?.length!==note.options.length)return [];
   return cells.map((cell,index)=>optionPages(cell,subject,topics)
     .map(page=>({...page,optionRef:{key,index}})));
 }

@@ -38,6 +38,15 @@ export function bindReadingKeys(view,signal,move,enabled=()=>true){
     if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
     if(!active()||editing(e.target)||e.target?.closest?.('select'))return;
     const review=view.matches('.review-split,.mock-reading');
+    if(review&&(e.code==='BracketLeft'||e.code==='BracketRight'||e.key==='['||e.key===']')){
+      const tabs=[...view.querySelectorAll('.lesson-tabs [data-lesson]')].filter(b=>b.getClientRects().length);
+      const current=tabs.findIndex(b=>b.getAttribute('aria-pressed')==='true');
+      if(current<0)return;
+      e.preventDefault();
+      const next=tabs[current+(e.key==='['||e.code==='BracketLeft'?-1:1)];
+      if(next&&!e.repeat){next.click();next.focus({preventScroll:true})}
+      return;
+    }
     if(review&&(e.code==='KeyG'||e.key?.toLowerCase()==='g')){
       // When the selection has no proven page, never open the main topic
       // as if it were that option's reference.

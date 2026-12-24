@@ -1,8 +1,7 @@
 import {esc} from './ui.js';
 import {icon} from './interface.js';
 import {readingContent,optionList} from './question-reading.js';
-import {lessonPanels,scrollInside} from './lesson-reader.js';
-import {changePage} from './practice-dialog.js';
+import {lessonPanels,openerLine,rejection} from './lesson-reader.js';
 
 // Saved notes do not have a lesson card. Respect explicit headings without
 // interpreting prose as steps or inferring any new evidence from a verdict.
@@ -46,7 +45,7 @@ export function noteSections(subject,reading,extra=''){
   return {labels,content};
 }
 
-export function mountNoteLesson(solution,row,prefs,warning,extra){
+export function mountNoteLesson(solution,row,prefs,warning,extra,pick){
   const {doc,notes,answer,parts,text,emptyState}=row;
   const v=readingContent(answer,notes,{parts,text});
   const {labels,content}=noteSections(doc.subject,v,extra);
@@ -56,20 +55,27 @@ export function mountNoteLesson(solution,row,prefs,warning,extra){
     (v.combinations.length?'<p class="reading-final-combination">'+v.combinations.map(esc).join(' / ')+'</p>':'')+
     warning+v.warnings;
   if(!content.core)content.core='<p class="sub">'+esc(v.views.length?'':emptyState)+'</p>';
-  const {keys,initial,tabs,area}=lessonPanels(solution,labels,content,prefs,'saved',header);
-  let current=initial;
-  function activate(next){
-    if(!keys.includes(next))return;
-    const direction=Math.sign(keys.indexOf(next)-keys.indexOf(current));
-    current=next;prefs.onTab?.(next);
-    for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.dataset.lesson===next));
-    for(const p of area.querySelectorAll('[data-part]'))p.hidden=p.dataset.part!==next;
-    const stack=solution.parentNode;
-    if(getComputedStyle(stack).overflowY==='hidden')solution.scrollTop=0;
-    else scrollInside(stack,solution);
-    if(direction)changePage(area.querySelector('[data-part="'+next+'"]'),direction);
+  if(['국어','영어'].includes(doc.subject)){
+    const cue=v.views.length?openerLine(row.topics?.[0],doc.subject):'';
+    const options=v.views.flatMap(view=>view.options.filter(o=>o.number===pick));
+    if(!warning&&!v.warnings&&options.length===1&&v.numbers.length&&!v.numbers.map(Number).includes(pick)){
+      const trap=rejection(pick,options[0].reason,true);
+      content.core=content.core.replace('<button class="lesson-link"',()=>trap+'<button class="lesson-link"');
+    }
+    content.core=cue+content.core;
   }
+  const {tabs,area,select:activate}=lessonPanels(solution,labels,content,prefs,'saved',header);
   for(const button of tabs.children)button.onclick=()=>activate(button.dataset.lesson);
+  const trap=area.querySelector('[data-reject]');
+  if(trap)trap.onclick=()=>{
+    activate('choices');
+    const li=area.querySelector('.reading-options li[data-option="'+trap.dataset.reject+'"]');
+    if(!li)return;
+    li.closest('details').open=true;
+    const pair=li.querySelector('.pair-toggle,.option-toggle');
+    if(pair){pair.focus({preventScroll:true});pair.click()}
+    else li.scrollIntoView({block:'nearest'});
+  };
   const link=area.querySelector('[data-lesson-go]');
   if(link)link.onclick=()=>{activate('choices');tabs.querySelector('[aria-pressed=true]').focus({preventScroll:true})};
 }

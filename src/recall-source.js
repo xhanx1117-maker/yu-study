@@ -1,3 +1,5 @@
+import {fingerprint} from './ox-fingerprint.js';
+export {fingerprint};
 import {oxKey} from './paper-study-model.js';
 import {oxOptions,oxSources,sourceText,statementKey} from './ox-model.js';
 import {freshRevision,subjects,validTopic,normalize,parseDraft} from './recall-model.js';
@@ -12,7 +14,7 @@ import {promptParts} from './recall-prompt.js';
 export function originalParts(row,item){
   if(!row||item.kind!=='ox'||!item.ref)return;
   const exact=oxOptions(row).items.find(x=>oxKey(x.ref)===oxKey(item.ref));
-  if(!exact||!recallEligible(exact,row.notes[exact.noteIndex])||
+  if(!exact||exact.noteIndex!==item.noteIndex||!recallEligible(exact,row.notes[exact.noteIndex])||
     ['subject','statement','heading','context','reason','answer','verdict'].some(k=>item[k]!==exact[k]))return;
   const parts=sourceText(row);
   if(parts.choices[item.ref.option-1]!==item.statement)return;
@@ -57,11 +59,6 @@ export function signals(s,subject){
   };
 }
 
-const encoder=new TextEncoder();
-export async function fingerprint(item){
-  const bytes=await crypto.subtle.digest('SHA-256',encoder.encode(statementKey(item)));
-  return 'ox-'+Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
-}
 const year=v=>Number(v.source.match(/(?:19|20)\d\d/u)?.[0])||0;
 
 export async function buildCandidates(items,signalFor,{signal,progress=()=>{},yieldFrame=async()=>{}}={}){
@@ -98,6 +95,13 @@ export function preferredSource(entry,ref){
 }
 export function savedCard(item,now=Date.now(),previous){
   const {id,kind,subject}=item;
+  if(kind==='ox'&&previous?.removed&&previous.id===id&&(previous.savedReview||previous.hold||previous.report)){
+    if(previous.kind!==kind||previous.subject!==subject||previous.verdict!==item.verdict)
+      throw Error('이전 암기 기록과 판정이 달라 등록하지 않았어요. 원문과 해설을 확인해 주세요.');
+    const {savedReview,removed,...card}=previous;
+    return {...card,...freshRevision(previous),ref:item.ref,priority:item.priority||0,
+      ...(savedReview?{log:savedReview.log,schedule:savedReview.schedule}:{})};
+  }
   return {id,kind,subject,created:now,log:[],priority:item.priority||0,...freshRevision(previous),
     ...(kind==='ox'?{verdict:item.verdict,ref:item.ref}:{})};
 }
@@ -118,7 +122,10 @@ export function buildLibrary(deck,candidates,topics){
     library.set(c.id,{...c,priority:0,labels:['필기노트'],pages:t?[{...t,start:c.line[1],end:c.line[1]}]:[]});
   }
   for(const c of deck.cards){
-    if(c.removed)continue;
+    if(c.removed){
+      if(c.hold)library.delete(c.id);
+      continue;
+    }
     if(c.kind==='ox'){
       const entry=library.get(c.id);
       if(entry?.verdict===c.verdict&&entry.subject===c.subject)library.set(c.id,preferredSource(entry,c.ref));
@@ -131,14 +138,22 @@ export function buildLibrary(deck,candidates,topics){
   return library;
 }
 export const searchText=s=>normalize(s).toLowerCase().replace(/\s+/gu,'');
+// Library entries are projections, replaced (not mutated) whenever a card
+// is edited or its preferred exam changes. Keep search text only while in use.
+const searchCache=new WeakMap();
 export function matchesEntry(e,query){
   if(!query)return true;
   // An OX card's answer field is the original multiple-choice key, not
   // searchable text. Search the case and the exact option-level topics.
-  const prompt=promptParts(e);
-  return [e.front,prompt.edited&&prompt.text,prompt.title,prompt.label,e.heading,e.context,e.source,e.extra,e.reason,e.kind==='ox'?'':e.answer,
-    ...e.pages.map(t=>t.number+(t.title||''))]
-    .some(t=>typeof t==='string'&&searchText(t).includes(query));
+  let fields=searchCache.get(e);
+  if(!fields){
+    const prompt=promptParts(e);
+    fields=[e.front,prompt.edited&&prompt.text,prompt.title,prompt.label,e.heading,e.context,e.source,e.extra,e.reason,
+      e.kind==='ox'?'':e.answer,...e.pages.map(t=>t.number+(t.title||''))]
+      .filter(t=>typeof t==='string'&&t).map(searchText);
+    searchCache.set(e,fields);
+  }
+  return fields.some(t=>t.includes(query));
 }
 
 // Look up just the references needed to resume a small session. Browsing themes
@@ -166,20 +181,21 @@ export async function scanSources(s,{signal,progress=()=>{},only}={}){
     await new Promise(r=>setTimeout(r,0));last=performance.now();
     signal?.throwIfAborted();
   }
-  const items=[];
-  const rows=refs.length?await sheetReadings(s,{refs},{signal,bulkCards:true,
-    onRows:batch=>{read+=batch.length;progress(.45*read/refs.length)}}):[];
-  for(let i=0;i<rows.length;i+=140){
-    signal?.throwIfAborted();
-    const group=rows.slice(i,i+140);
-    const batch=group.flatMap(row=>oxOptions(row).items.filter(item=>recallEligible(item,row.notes[item.noteIndex])));
-    // Follow the reader's most specific line first, keeping the broad page
-    // for reference. Older OX handouts keep their own original pagination.
-    await oxPageLinks(s,batch,group,signal,priorities);
-    items.push(...batch);
-    progress(.45+(i+group.length)/rows.length*.35);
+  // Preserve canonical order even if the last paper finishes first. Do not
+  // hold every full reading row during the subsequent fingerprint pass.
+  const bySerial=new Array(refs.length);
+  if(refs.length)await sheetReadings(s,{refs},{signal,bulkCards:true,consume:async group=>{
+    const batch=[];
+    for(const row of group){
+      const entries=oxOptions(row).items.filter(item=>recallEligible(item,row.notes[item.noteIndex]));
+      if(entries.length){bySerial[row.serial-1]=entries;batch.push(...entries)}
+    }
+    if(batch.length)await oxPageLinks(s,batch,group,signal,priorities);
+    read+=group.length;
+    progress(.8*read/refs.length);
     await yieldFrame();
-  }
+  }});
+  const items=bySerial.flat();
   const tags=Object.fromEntries(subjects.map(subject=>[subject,signals(s,subject)]));
   const result=await buildCandidates(items,x=>tags[x.subject](x),{signal,yieldFrame,progress:(i,n)=>progress(.8+.2*i/n)});
   signal?.throwIfAborted();

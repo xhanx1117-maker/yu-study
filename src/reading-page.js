@@ -76,6 +76,7 @@ async function recoverOriginal(problem,row,signal){
       buttons.forEach((button,i)=>{
         button.className='review-choice';
         button.innerHTML='<b>'+('①②③④⑤'[i])+'</b><span>'+esc(parsed.choices[i])+'</span>';
+        button.dispatchEvent(new Event('choice-ready'));
       });
     }
     const crop={doc:row.doc,question:{number:row.number,regions:record.regions}};
@@ -120,6 +121,7 @@ function showOriginal(problem,row,original,photo,signal,open=!original||!row.par
       const source=signal&&await originalPaint(row.crop.doc.hash,signal);
       if(!box.isConnected||source?.signal.aborted)return;
       await renderRegions(box,row.crop,1550,true,source);
+      if(box.isConnected&&!signal?.aborted)problem.dispatchEvent(new Event('original-ready'));
     }catch{if(box.isConnected)box.textContent='원본을 표시할 수 없어요. 문제지에서 확인해 주세요.'}
   };
   details.ontoggle=paint;
@@ -145,18 +147,19 @@ export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,p
   }
   const warningHtml=[warning,row.keyHint].filter(Boolean).map(line=>'<p class="reading-warning">'+esc(line)+'</p>').join('');
   const onStep=bindGuides(problem,archive,topics);
+  const wrong=item.mark==='오답',miss=wrong&&Number.isInteger(pick)?pick:undefined;
   const reference=row.reference?'<p class="sub">'+esc(row.reference)+'</p>':'';
   if(practice){
     const own=notes.filter(n=>n.id!=='practice-note-'+doc.id+'#'+number);
     const extra=(own.length?'<h4>함께 보관한 해설</h4>'+
       readingHtml(row.answer,own,row.emptyState,{parts,text,original:false}):'')+reference;
-    mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,warningHtml,extra,onStep);
+    mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,warningHtml,extra,onStep,
+      {topic:topics[0],subject:doc.subject,pick:miss});
   }else{
     const info=created?[...created.sources,created.asOf&&'기준일 '+created.asOf].filter(Boolean):[];
     const sources=info.length?'<h4>자료와 기준일</h4>'+info.map(line=>'<p>'+esc(line)+'</p>').join(''):'';
-    mountNoteLesson(solution,row,prefs,warningHtml,reference+sources);
+    mountNoteLesson(solution,row,prefs,warningHtml,reference+sources,miss);
   }
-  const wrong=item.mark==='오답';
   if(item.mark)showMyChoice(solution,pick,wrong);
   compareChoices(problem,solution,row,pick,wrong?'wrong':item.mark?'flag':'');
   return bindReadingTools(solution,archive,row);

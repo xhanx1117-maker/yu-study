@@ -13,8 +13,10 @@ export function lifetime(section,until){
   return controller.signal;
 }
 export function changePage(node,direction=1){
-  if(!node.animate||!matchMedia('(prefers-reduced-motion: no-preference)').matches)return;
-  for(const animation of node.getAnimations())animation.cancel();
-  node.animate([{transform:'translateX('+direction*9+'px)',opacity:.62},{transform:'none',opacity:1}],
-    {duration:180,easing:'cubic-bezier(.2,.72,.25,1)'});
+  if(!node?.animate||!matchMedia('(prefers-reduced-motion: no-preference)').matches)return;
+  // Rapid keyboard navigation must not restart at low opacity on every repeat.
+  const running=node.getAnimations().find(a=>a.id==='read-page');
+  running?.cancel();
+  node.animate([{transform:'translateX('+direction*(running?3:8)+'px)',opacity:running?0.95:0.82},{transform:'none',opacity:1}],
+    {id:'read-page',duration:running?110:175,easing:'cubic-bezier(.2,.72,.25,1)'});
 }

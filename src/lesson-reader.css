@@ -176,7 +176,17 @@
   }
   .lesson-evidence b{color:var(--accent);font-weight:600}
   .lesson-evidence svg{transform:rotate(-45deg);color:var(--muted)}
-  .lesson-trap{border-top:1px solid var(--divider);padding-top:.76em}
+  #modal .lesson-content .lesson-start{
+    display:grid;grid-template-columns:auto minmax(0,1fr);gap:.65em;padding:.24em 0 .74em;
+    margin:0 0 .38em;border-bottom:1px solid var(--divider);font-size:.97em;line-height:1.6
+  }
+  .lesson-start b{font-weight:650;color:var(--lesson-good)}
+  #modal .lesson-content button.lesson-trap{
+    display:flex;align-items:center;width:100%;gap:.5em;border-radius:0;
+    border-top:1px solid var(--divider);padding:.76em 0 .6em;cursor:pointer;
+    white-space:normal;font-weight:inherit;word-break:keep-all;line-height:1.62;color:var(--ink)
+  }
+  .lesson-trap svg{margin-inline-start:auto;flex:none;color:var(--muted)}
   .lesson-trap b{color:var(--lesson-warm);white-space:nowrap;margin-right:.18em;font-weight:600}
   #modal .lesson-content .lesson-link{display:flex;align-items:center;gap:.36em;font-size:.95em}
   :is(.review-solution,.lesson-content,.lesson-section):has(.lesson-footer){

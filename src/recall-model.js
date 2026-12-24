@@ -101,6 +101,12 @@ export function validateDeck(deck){
       }
     }
     if(c.removed&&(c.schedule||c.log?.length))fail();
+    if(c.savedReview!==undefined){
+      const saved=c.savedReview;
+      if(!c.removed||c.kind!=='ox'||!saved?.log?.length||
+        Object.keys(saved).some(key=>!['log','schedule'].includes(key)))fail();
+      validateSchedule({kind:c.kind,verdict:c.verdict,log:saved.log,schedule:saved.schedule});
+    }
     validateSchedule(c);
   }
   const r=deck.run;
@@ -153,7 +159,8 @@ export function todayPlan(deck,now=Date.now(),available=()=>true){
   const due=[],fresh=[];
   for(const c of deck.cards){
     const b=buckets[c.subject];
-    if(c.log.length&&c.log[0][0]>=now-86400000&&studyDay(c.log[0][0])===day)b.started++;
+    const first=(c.savedReview?.log||c.log)[0]?.[0];
+    if(first>=now-86400000&&studyDay(first)===day)b.started++;
     if(!live(c)||!available(c))continue;
     if(!c.schedule){b.fresh.push(c);continue}
     if(isDue(c,now)){b.due.push(c);due.push(c);continue}
@@ -227,6 +234,19 @@ export function reviseRun(run,id,annotationRevision){
   if(annotationRevision)return last&&run.undo?{...run,undo:{...run.undo,revision:annotationRevision}}:run;
   const ids=run.ids.filter(k=>k!==id);
   return ids.length?{...run,ids,at:run.at-Number(pos<run.at),undo:last?null:run.undo}:null;
+}
+
+// Detaching an option is reversible. Like deletion it uses a versioned
+// tombstone, but its schedule stays outside the active deck until re-added.
+// Explicit deletion in card management still discards review history.
+export function unregisterChoice(deck,id){
+  const index=deck.cards.findIndex(c=>c.id===id&&c.kind==='ox'&&!c.removed);
+  if(index<0)return deck;
+  const cards=deck.cards.slice(),card=cards[index];
+  const {log,schedule,...rest}=card;
+  cards[index]={...rest,...freshRevision(card),removed:true,log:[],
+    ...(log.length?{savedReview:{log,schedule}}:{})};
+  return {...deck,cards,run:reviseRun(deck.run,id)};
 }
 
 export function startRun(ids,mode,subject='',now=Date.now()){

@@ -86,6 +86,10 @@ export async function paint(pdf,page,canvas,width=1100,region=null,signal,intent
     const cap=Math.sqrt(maxPixels/(original.width*r.w*original.height*r.h));
     const vp=p.getViewport({scale:Math.min(3,width/original.width,cap)});
     canvas.width=Math.max(1,Math.ceil(vp.width*r.w));canvas.height=Math.max(1,Math.ceil(vp.height*r.h));
+    if(page===5&&pdf.fingerprints?.[0]==='3d5fbfa080d42d9bc21abd26a7f315f9'){
+      const {renderOutline}=await import('./vector-client.js');
+      if(await renderOutline(pdf,page,canvas,vp,r,signal))return;
+    }
     task=p.render({intent,canvasContext:canvas.getContext('2d'),viewport:vp,transform:[1,0,0,1,-vp.width*r.x,-vp.height*r.y]});
     signal?.addEventListener('abort',abort,{once:true});await task.promise;
   }finally{signal?.removeEventListener('abort',abort);p.cleanup()}

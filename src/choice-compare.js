@@ -41,7 +41,7 @@ export function compareChoices(problem,solution,row,choice,mark){
   problem.querySelector('.review-original')?.addEventListener('lesson-prompt',left);
 }
 
-// An image-only original has no safe coordinates for individual rows.
+// Number controls stay usable for image-only originals with or without verified marks.
 export function scanChoices(problem,notes){
   const options=notes.find(n=>n.options?.length)?.options;
   if(!options||![4,5].includes(options.length)||!options.every((o,i)=>o.number===i+1))return;

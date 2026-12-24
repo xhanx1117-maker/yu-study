@@ -1,0 +1,31 @@
+@media screen {
+  .review-page :is(li[value],[data-pair]):has(.read-error) {--read-marker:color-mix(in srgb,var(--ink) 4%,transparent)}
+  .review-page .read-error,.review-page .read-basis,.review-page .read-fix mark {
+    border-radius:.18em;-webkit-box-decoration-break:clone;box-decoration-break:clone;
+    color:inherit;background:color-mix(in srgb,var(--ink-color) 14%,transparent)
+  }
+  .review-page .read-error {
+    --ink-color:var(--pick-ink);
+    box-shadow:inset 0 -.095em color-mix(in srgb,var(--ink-color) 62%,transparent)
+  }
+  .review-page .read-scan{position:relative;margin:.45rem 0}
+  .review-page .read-scan canvas{margin:0}
+  .review-page .read-area{
+    position:absolute;pointer-events:none;border-radius:.14em;scroll-margin-block:2em;
+    background:rgba(208,39,43,.16);box-shadow:inset 0 -1.5px rgba(184,30,40,.63)
+  }
+  .review-page .read-error{scroll-margin-block:2em}
+  .review-page .read-basis {
+    --ink-color:var(--key-ink);box-shadow:inset 0 -.075em color-mix(in srgb,var(--ink-color) 52%,transparent)
+  }
+  .review-page .read-fix {
+    --ink-color:var(--key-ink);color:var(--key-ink);font-weight:560;
+    margin-top:.4em;line-height:1.64;word-break:keep-all;overflow-wrap:anywhere
+  }
+  .review-page .read-fix strong {display:inline-block;font-size:.84em;font-weight:640;margin-right:.72em}
+  .review-page .read-fix mark {padding-inline:.08em}
+  .review-page .option-content:has(.read-fix,.read-basis) button>span {--marker:transparent}
+  @media (prefers-reduced-motion:no-preference) {
+    .review-page :is(.read-error,.read-area,.read-basis,.read-fix){animation:rc-ink-in .18s ease-out}
+  }
+}

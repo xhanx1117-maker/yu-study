@@ -97,14 +97,37 @@ export async function findOriginal(row,signal){
   return entry;
 }
 
+// Selected originals print circled paragraph numbers before ①. Only
+// on these matched files and slots does the last ① begin the choices.
+const withArticles=new Set([
+  '416c8eb7bc5d3e41186dd7f67bbc296ae1db3f2447a93045cc738e6f6d9f20e5#23',
+  '88678dca961c19690015ce2b42249e7c60295fd047001c933841859fab49f9a9#7',
+  '5c83d4acb36a3830a715e345aca3e287dc9ce37129afaba71901512ac49b067e#16',
+  '1fba833b0b17a47eedae4383ee8f3b190a14a7129f93447169f17410019f3b53#18',
+  'd7e98a54213390b8bf429d599c0eb7c32521ded236b992a1ef11dd94bf726394#7'
+]);
+
 // Only upgrade the numbered buttons when both the printed number and the
 // complete sequence of choices agree. Complex layouts stay in the PDF.
 export function originalChoices(row,record){
-  if(record.regions.some(r=>r.shared)||!record.text||/[\uFFFD⑥-⑳]|밑줄\s*(?:친|그은)|(?:다음|위|아래)\s*(?:그림|도표|표|그래프)/u.test(record.text))return;
-  const match=/^\s*(?:문\s*제?\s*)?(\d{1,3})\s*[.)．](?!\d)\s*/u.exec(record.text);
+  if(record.regions.some(r=>r.shared)||!record.text||/\uFFFD|밑줄\s*(?:친|그은)|(?:다음|위|아래)\s*(?:그림|도표|표|그래프)/u.test(record.text))return;
+  let text=record.text;
+  if(['행정법','행정학'].includes(row.doc.subject)){
+    // Column headers and the page footer can land inside the detected crop.
+    text=text.replace(/^\s*(?:(?:Ⓐ\s*)?-\s*\d{1,2}|인문사회계열\s*-\s*(?:선택|필수))\s+/u,'')
+      .replace(/\s+(?:【\s*행\s*정\s*학\s*】|인문사회계열\s*-\s*(?:선택|필수))\s*$/u,'');
+  }
+  const match=/^\s*(?:문\s*제?\s*)?(\d{1,3})\s*[.)．](?!\d)\s*/u.exec(text);
   if(!match||Number(match[1])!==row.number)return;
-  const parsed=separateChoices(record.text.slice(match[0].length),row.notes);
-  if(!parsed?.body.trim())return;
+  const body=text.slice(match[0].length),slot=row.doc.hash+'#'+row.number;
+  const pos=withArticles.has(slot)&&body.indexOf('①')!==body.lastIndexOf('①')?body.lastIndexOf('①'):0;
+  if(/[⑥-⑳]/u.test(body.slice(pos)))return;
+  const parsed=separateChoices(body.slice(pos),row.notes);
+  if(!parsed)return;
+  if(pos)parsed.body=body.slice(0,pos)+parsed.body;
+  if(!parsed.body.trim())return;
+  // In this table spacing alone separates the two columns.
+  if(slot==='0616f842636fa75b92b63a515007c1d3413532301331f2dc9b11e246fe3c6a15#6')return;
   const parts=readingParts(row.doc,row.number,['',parsed.body,'',...parsed.choices],row.paperHash);
   const clean=s=>s.trim().replace(/\s+([,?.!])/gu,'$1');
   return {body:parts.slice(0,3).filter(Boolean).map(clean).join('\n'),choices:parts.slice(3).map(clean)};

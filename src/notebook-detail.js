@@ -5,6 +5,7 @@ import {practiceQuestion} from './practice-paper.js';
 import {policySubject,saveSourceReview} from './source-review.js';
 import {localAnswers,readingAnswer} from './reading-answers.js';
 import {readingRegions} from './admin-form.js';
+import {identifyCrop} from './choice-scan.js';
 import {readingParts} from './official-shared-prompts.js';
 import {readingHtml,explanationState} from './question-reading.js';
 import {cropProblem,regionRecord,usableRegion} from './region-records.js';
@@ -142,6 +143,7 @@ export async function renderRegions(container, row, width=1100, checkInk=false, 
         let ink=0;
         for(let i=0;i<pixels.length&&ink<10;i+=4)if(pixels[i+3]&&Math.min(pixels[i],pixels[i+1],pixels[i+2])<220)ink++;
         if(ink<10)throw Error('빈 문항 영역');
+        if(container.hasAttribute('data-paper-crop'))identifyCrop(canvas,row,region);
       }
       canvas.setAttribute('aria-label',row.question.number+'번 추출 영역');
       target.append(canvas);

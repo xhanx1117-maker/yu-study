@@ -1,3 +1,5 @@
+import {findMarkup,bindWords,comparison,focusStudy} from './recall-find.js';
+import {offerComparison} from './recall-suggest.js';
 import {icon} from './interface.js';
 import {esc} from './ui.js';
 import {cardTypes,defaults,interval,again,misses,uncertainPick,modes,predictions,ratingNames,todayPlan} from './recall-model.js';
@@ -24,6 +26,7 @@ export const guideSelection=item=>item.kind==='ox'?'option':item.line?{recallLin
 // Use exactly the reader's test for the connected edition. An ordinary link
 // to a printed page should not promise an underlined answer.
 function markGuides(ctx,item){
+  void offerComparison(ctx,item);
   const selection=guideSelection(item);
   if(!selection)return;
   for(const button of ctx.main.querySelectorAll('.rc-guide')){
@@ -62,6 +65,7 @@ function solution(item,v,ink){
     (ox?'<strong data-value="'+answer+'">'+answer+'</strong> <b>'+(answer==='O'?'옳은 선지':'틀린 선지')+'</b>'+
       (unsure?'<span data-outcome="unsure">△ 헷갈림</span>':v.pick?'<span data-outcome="'+(wrong?'miss':'hit')+'">내 답 '+v.pick+' · '+(wrong?'오답':'정답')+'</span>':''):
       '<span>정답</span> <b>'+esc(answer)+'</b>')+'</div>'+
+    comparison(v,item,promptParts(item).text,ink)+
     (ink?'<p class="rc-correction"><span>바로잡기</span> <mark><span>'+esc(ink.fix)+'</span></mark></p>':'')+
     (explanation&&ink?.fix!==explanation?'<p>'+esc(explanation)+'</p>':'')+
     (source?'<div class="rc-cite"><span>'+esc(source)+(item.checkedAt?' · '+esc(item.checkedAt.replaceAll('-','.'))+' 검토':'')+'</span>'+
@@ -69,6 +73,9 @@ function solution(item,v,ink){
     hintLinks(item)+original+'</div>';
 }
 function frontFooter(item,v){
+  if(v.finding)return '<div class="rc-front-choices rc-finding">'+
+    '<small>틀렸다고 생각한 말을 짚으세요. 여러 곳을 고르거나 한 번 더 눌러 해제할 수 있어요.</small>'+
+    '<div>'+btn('reconsider','답 바꾸기')+btn('reveal','<kbd>Space</kbd> 정답 확인','class="primary"')+'</div></div>';
   const show=btn('reveal','<kbd>Space</kbd> 정답 확인','class="rc-space"');
   const prev=v.mode==='preview'&&v.at?btn('prev-preview',icon('back',17),'class="rc-prev" aria-label="이전 카드"'):'';
   return '<div class="rc-front-choices">'+(item.kind==='ox'?
@@ -104,12 +111,18 @@ export function study(ctx,v,fresh=true){
     btn('zoom',ctx.large?'기본 크기':'글자 확대','aria-pressed="'+ctx.large+'"')+
     ghost('manage','settings','카드 관리','data-id="'+id+'"');
   main.innerHTML='<article class="rc-session"><div class="rc-session-meta"><span>'+cardTypes[item.kind]+
-    '</span><span>'+(v.inspect?'해설':v.practice?'':modes[v.mode])+(v.practice?'':'　')+(run.at+1)+' / '+run.ids.length+'</span></div>'+
+    '</span>'+(item.kind==='ox'&&!v.revealed&&!v.finding?
+      btn('find','X 직접 찾기','class="rc-find" aria-pressed="'+ctx.find+'" title="X를 고른 뒤 틀린 표현을 직접 짚기"'):'')+
+    '<span>'+(v.inspect?'해설':v.practice?'':modes[v.mode])+(v.practice?'':'　')+(run.at+1)+' / '+run.ids.length+'</span></div>'+
     '<progress max="'+run.ids.length+'" value="'+(run.at+Number(!!v.revealed))+'" aria-label="학습 진행"></progress>'+
     '<div class="rc-stage"><div class="rc-copy"><div class="rc-prompt">'+displayPrompt(item,ink)+'</div>'+
     (v.revealed?solution(item,v,ink):'')+'</div></div></article>';
   bottom(ctx,v,item,card);
   if(v.revealed)markGuides(ctx,item);
+  else if(v.finding){
+    main.querySelector('.rc-question').innerHTML=findMarkup(promptParts(item).text,v.finding);
+    bindWords(ctx,v);
+  }
   main.scrollTop=0;
   if(fresh){
     const next=main.querySelector('.rc-copy');
@@ -124,6 +137,24 @@ export function reveal(ctx,v,pick){
   const run=v.mode==='preview'?v:deck.run;
   const id=run.ids[run.at],item=ctx.library.get(id);
   if(pick&&item.kind!=='ox')return;
+  const question=main.querySelector('.rc-question'),text=promptParts(item).text;
+  if(v.finding){
+    if(v.finding.id!==id||pick)return;
+    pick='X';
+    v.guesses??=new Map();v.guesses.set(id,v.finding.words);v.finding=null;
+    question.removeAttribute('role');question.removeAttribute('aria-label');
+    question.onclick=question.onkeydown=null;
+    question.textContent=text;
+  }else if(pick==='X'&&ctx.find){
+    v.finding={id,at:0,words:new Set()};
+    question.innerHTML=findMarkup(text,v.finding);
+    main.querySelector('.rc-find')?.remove();
+    bindWords(ctx,v);bottom(ctx,v,item);
+    const first=question.querySelector('[data-word]');
+    first?.focus({preventScroll:true});first?.scrollIntoView({block:'nearest'});
+    showActions(ctx.footer.firstElementChild);return;
+  }
+  main.querySelector('.rc-find')?.remove();
   v.revealed=true;v.pick=pick;
   main.querySelector('progress').value=run.at+1;
   if(v.mode==='preview'){
@@ -212,7 +243,7 @@ export function bindSessionKeys(ctx,action){
   const {panel,main,signal}=ctx;
   const top=()=>panel.open&&[...document.querySelectorAll('.paper-layer[open]')].at(-1)===panel&&!document.hidden;
   function focus(){
-    if(top()&&['study','finish'].includes(ctx.view?.page))main.focus({preventScroll:true});
+    if(top()&&['study','finish'].includes(ctx.view?.page))focusStudy(main,ctx.view);
   }
   let frame;
   const resume=()=>{
@@ -227,6 +258,7 @@ export function bindSessionKeys(ctx,action){
     if(!top()||e.defaultPrevented||e.isComposing||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
     const v=ctx.view;
     if(!v||!['study','finish'].includes(v.page)||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return;
+    if(v.finding&&['ArrowLeft','ArrowRight'].includes(e.key))return;
     if(v.mode==='preview'&&(e.key==='ArrowLeft'&&v.at||e.key==='ArrowRight'&&v.revealed)){
       e.preventDefault();e.stopImmediatePropagation();
       if(!e.repeat&&!ctx.busy)action(e.key==='ArrowLeft'?'prev-preview':'next-preview');
@@ -234,10 +266,11 @@ export function bindSessionKeys(ctx,action){
     }
     const key=/^Key[A-Z]$/.test(e.code)?e.code.slice(3):e.key?.toUpperCase();
     const space=e.code==='Space'||e.key===' ';
-    if(space&&e.target?.closest?.('summary'))return;
+    if(space&&e.target?.closest?.('summary,.rc-find,[data-act="reconsider"]'))return;
     if(!space&&!['O','X','D','Z','G','R','1','2','3','4'].includes(key))return;
     e.preventDefault();e.stopImmediatePropagation();
     if(e.repeat||ctx.busy)return;
+    if(v.finding&&!space)return;
     if(key==='Z'&&v.mode!=='preview'&&ctx.deck.run?.undo)return action('undo');
     if(v.page!=='study')return;
     if(space){

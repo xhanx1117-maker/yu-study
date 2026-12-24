@@ -115,6 +115,24 @@ try{
   await tap('inspect');await result();await tap('next-preview');
   await tap('start');await question();
   const firstQuestion=await panel.locator('.rc-question').innerText();
+  // A guessed X must not reveal the answer. App switching and touch keep
+  // the last picked word, and changing one's mind must not record a trial.
+  await tap('find');await key('x');
+  const words=panel.locator('.rc-question [data-word]');
+  await words.first().waitFor();
+  assert.equal(await panel.locator('.rc-solution,.rc-error,.rc-guide,.rc-verdict').count(),0);
+  await words.nth(1).tap();
+  await panel.locator('.paper-content').evaluate(node=>{
+    node.focus();window.dispatchEvent(new Event('focus'));
+  });
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.word),'1');
+  await key('ArrowLeft');await key('Enter');
+  assert.equal(await panel.locator('[data-word][aria-pressed=true]').count(),2);
+  await tap('reconsider');
+  assert.equal(await words.count(),0);
+  assert.equal(await panel.locator('.rc-question').innerText(),firstQuestion);
+  await tap('find');
+  assert.deepEqual(await deck(),history);
   const pick=firstQuestion.includes('오후')?'O':'X';
   await tap('judge',pick);await tap('next-preview');await tap('prev-preview');
   assert.match(await panel.locator('.rc-verdict').innerText(),/오답/);
@@ -229,6 +247,31 @@ try{
     return {conflict,hadPreview:!!recent?.rows?.length,cleared,cards:restored.cards,run:restored.run};
   });
   assert.deepEqual(roundtrip,{conflict:true,hadPreview:true,cleared:true,cards:rated.cards,run:rated.run});
+  // Reuse the real reader and its persisted card after the backup merge.
+  // A tap detaches it, a fresh view restores it with the same schedule.
+  const reader=el('[data-reading-number="1"]');
+  const row=reader.locator('.reading-options li[data-option="'+current.ref.option+'"]');
+  const card=row.locator('.recall-save');
+  const openReading=async pressed=>{
+    await page.goto(url);await el('[data-menu="1"]').tap();
+    await el('[data-card="demo"] [data-resource]').first().tap();
+    await reader.locator('[data-lesson="choices"]').tap();
+    await row.locator('.recall-save[aria-pressed="'+pressed+'"]:enabled').waitFor();
+  };
+  await openReading(true);
+  await card.tap();
+  await row.locator('.recall-save[aria-pressed=false]:enabled').waitFor();
+  const detached=(await deck()).cards.find(c=>c.id===current.id);
+  assert.ok(detached.removed);
+  assert.deepEqual(detached.savedReview.log,current.log);
+  assert.equal(await row.locator('.ox-bookmark').getAttribute('aria-pressed'),'false');
+  await openReading(false);
+  await card.tap();
+  await row.locator('.recall-save[aria-pressed=true]:enabled').waitFor();
+  const resumed=await deck(),reattached=resumed.cards.find(c=>c.id===current.id);
+  assert.equal(resumed.cards.length,rated.cards.length);
+  assert.deepEqual(reattached.schedule,current.schedule);
+  assert.deepEqual(reattached.log,current.log);
   assert.deepEqual(errors,[]);
   console.log(wk?'WebKit':'Chromium','recall: preview, subjects, resume, undo, due time, hold, OX review, source, practice, △, duplicate merges and ZIP restore passed');
 }finally{

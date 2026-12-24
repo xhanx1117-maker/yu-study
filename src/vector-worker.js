@@ -102,11 +102,33 @@ function clip(pageNo,[left,bottom,right,top],number,result){
     api.FPDF_CloseDocument(doc);memory.wasmExports.free(ptr);
   }
 }
+
+// Render the original vector paths in an isolated worker. White background,
+// straight RGBA byte order for ImageData. Do not modify the source document.
+function raster({page:pageNo,width,height,x,y,w,h}){
+  if(![width,height,x,y,w,h].every(Number.isSafeInteger)||Math.min(width,height,w,h)<1||
+     width*height>8000000||w*h>8000000||x<0||y<0||x>=w||y>=h)throw Error('원문 표시 범위 오류');
+  const page=api.FPDF_LoadPage(source,pageNo-1);
+  if(!page)throw Error('원문을 열 수 없어요.');
+  let bitmap;
+  try{
+    bitmap=api.FPDFBitmap_Create(width,height,1);
+    if(!bitmap||api.FPDFBitmap_GetStride(bitmap)!==width*4)throw Error('원문 표시 공간 부족');
+    api.FPDFBitmap_FillRect(bitmap,0,0,width,height,0xffffffff);
+    api.FPDF_RenderPageBitmap(bitmap,page,-x,-y,w,h,0,16);
+    const start=api.FPDFBitmap_GetBuffer(bitmap);
+    if(!start)throw Error('원문 그리기 오류');
+    return memory.HEAPU8.slice(start,start+width*height*4).buffer;
+  }finally{
+    if(bitmap)api.FPDFBitmap_Destroy(bitmap);
+    api.FPDF_ClosePage(page);
+  }
+}
 self.onmessage=async({data})=>{
   try{
     if(data.type==='open'){await open(data);self.postMessage({ok:true});return}
     const result={ok:true};
-    result.bytes=clip(data.page,data.bounds,data.number,result);
+    result.bytes=data.type==='raster'?raster(data):clip(data.page,data.bounds,data.number,result);
     self.postMessage(result,result.bytes?[result.bytes]:[]);
   }catch(error){self.postMessage({ok:false,message:error.message})}
 };

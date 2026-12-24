@@ -8,6 +8,7 @@ import {priorities} from './guide-priorities.js';
 import {bindOxMarks} from './ox-marks.js';
 
 let serial=0;
+const inkSources=new WeakMap();
 
 function showPages(li,toggle,pages,s){
   const group=document.createElement('div'),details=li.closest('details'),partner=pairedOption(li);
@@ -80,12 +81,39 @@ function showPages(li,toggle,pages,s){
     if(e.key!=='Escape'||document.querySelector('.paper-layer[open]'))return;
     e.preventDefault();e.stopPropagation();clear();toggle.focus({preventScroll:true});
   },{capture:true,signal});
-  requestAnimationFrame(()=>{
-    if(signal.aborted||!li.isConnected)return;
+  function expose(){
+    if(signal.aborted||!li.isConnected||document.querySelector('.paper-layer[open]'))return;
     const stack=li.closest('.review-page');
-    if(partner&&getComputedStyle(stack).overflowY==='hidden')partner.scrollIntoView({block:'nearest',inline:'nearest'});
+    if(partner&&getComputedStyle(stack).overflowY==='hidden'){
+      const target=partner.closest('.scan-choices')?stack.querySelector('.review-problem .read-area'):
+        partner.querySelector('.read-error')||partner;
+      target?.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
     li.scrollIntoView({block:'nearest',inline:'nearest'});
-  });
+  }
+  requestAnimationFrame(expose);
+  // Resolve the selected statement only. A late response from the previous
+  // option must never appear under a new explanation or steal its scroll.
+  const source=inkSources.get(li);
+  if(source&&partner){
+    // A local transcription can replace the placeholder while the optional
+    // module loads. Only the latest request may decorate these text nodes.
+    let attempt=0;
+    const paint=async()=>{
+      const token=++attempt;
+      try{
+        const {linkedInk,paintChoice,paintExamChoice}=await import('./choice-ink.js');
+        if(signal.aborted||token!==attempt)return;
+        const ink=source.item&&await linkedInk(source.item);
+        if(signal.aborted||token!==attempt)return;
+        const applied=ink?paintChoice(li,partner,ink,signal):
+          source.context&&await paintExamChoice(li,partner,source.context,signal,expose);
+        if(applied&&token===attempt)requestAnimationFrame(expose);
+      }catch{} // A missing optional index leaves the original pair alone.
+    };
+    if(partner.closest('.scan-choices'))partner.addEventListener('choice-ready',paint,{once:true,signal});
+    void paint();
+  }
   return clear;
 }
 
@@ -148,8 +176,16 @@ export async function bindOptionGuides(root,s,row){
 }
 
 export function bindReadingTools(root,s,row){
-  bindOxMarks(root,s,row);
+  const sources=bindOxMarks(root,s,row);
+  for(const {li,item}of sources||[])inkSources.set(li,{item});
   const first=root.querySelector('article.reading-note');
+  if(first&&row.notes?.length===1&&!row.warning&&!row.doc?.practicePaper&&!row.doc?.generatedItem&&
+     ['행정법','행정학'].includes(row.doc?.subject)){
+    const context={row,archive:s};
+    for(const li of first.querySelectorAll('li[data-option]:has([data-verdict="X"])')){
+      inkSources.set(li,{...inkSources.get(li),context});
+    }
+  }
   return bindOptionGuides(root,s,row).then(()=>{
     if(!first||!root.contains(first)||!root.closest('.review-page')||row.doc?.practicePaper)return;
     for(const li of root.querySelectorAll('.reading-options li[data-option]')){

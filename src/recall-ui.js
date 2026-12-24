@@ -1,3 +1,4 @@
+import {findSetting,toggleFinding,focusStudy} from './recall-find.js';
 import {state} from './db.js';
 import {guard,notice,clearNotice,esc} from './ui.js';
 import {icon} from './interface.js';
@@ -32,7 +33,7 @@ function controller(layer){
   const back=document.createElement('button');
   back.type='button';back.dataset.act='back';back.setAttribute('aria-label','뒤로');back.innerHTML=icon('back',19);
   header.prepend(back);
-  const ctx={...layer,visible,tools,stack:[],large:false,busy:false};
+  const ctx={...layer,visible,tools,find:findSetting(),stack:[],large:false,busy:false};
   let timer;
   main.tabIndex=-1;
   function refresh(){
@@ -80,7 +81,7 @@ function controller(layer){
       btn('back','취소')+btn('confirm',esc(v.label),'class="primary"')+'</div></div>';
     if(['settings','edit','report'].includes(v.page))renderForm(ctx,v);
     main.scrollTop=v.y||0;
-    main.focus({preventScroll:true});
+    focusStudy(main,v);
     if(transition&&!['study','finish'].includes(v.page))arrive(main.firstElementChild);
     nextRefresh();
   }
@@ -127,7 +128,7 @@ function controller(layer){
     render();
   }
   function previewAt(v,at){
-    v.at=at;v.y=0;
+    v.at=at;v.y=0;v.finding=null;
     v.revealed=v.responses.has(v.ids[at]);
     v.pick=v.responses.get(v.ids[at]);
     if(v.practice)remember(ctx,{draft:practiceSnapshot(v,ctx.library)});
@@ -349,6 +350,18 @@ function controller(layer){
       el.textContent=ctx.large?'기본 크기':'글자 확대';
       el.setAttribute('aria-pressed',String(ctx.large));return;
     }
+    if(act==='similar'||act==='exam'){
+      const item=act==='similar'&&ctx.library.get(id);
+      if(act==='similar'&&(!item||v.page!=='study'||!v.revealed))return;
+      if(act==='exam'&&(v.group!=='missed'||v.review!=='stable'))return;
+      const {openTransfer}=await import('./recall-transfer.js');
+      if(!signal.aborted&&el.isConnected)await openTransfer(ctx,el,item,item?[]:listIds(v));
+      return;
+    }
+    if(act==='find')return toggleFinding(ctx,el);
+    if(act==='reconsider'&&v.finding){
+      lastTap=null;v.finding=null;study(ctx,v,false);main.focus({preventScroll:true});return;
+    }
     if(act==='judge'||act==='reveal')return reveal(ctx,v,act==='judge'?id:null);
     if(act==='guide'||act==='original'){
       if(v.page!=='study'||!v.revealed)return;
@@ -392,6 +405,7 @@ function controller(layer){
     void act(name,b.dataset.id,b);
   },{signal});
   panel.addEventListener('cancel',e=>{
+    if(ctx.view?.finding){e.preventDefault();void act('reconsider');return}
     if(ctx.stack.length||ctx.busy){e.preventDefault();void act('back')}
   },{signal});
   main.addEventListener('submit',e=>{e.preventDefault();void locked(()=>submit(e.target))},{signal});
