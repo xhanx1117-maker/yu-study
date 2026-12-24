@@ -65,7 +65,8 @@ try{
   assert.equal(await page.locator('#home-workbook,#home-print-weak').count(),0);
   assert.equal(await page.getByRole('heading',{name:'복습할 문제'}).count(),0);
   assert.deepEqual(await page.locator('.home-actions button').evaluateAll(buttons=>buttons.map(b=>b.id)),
-    ['home-bank','home-weak','home-next','home-mock']);
+    ['home-bank','home-topics','home-weak','home-next','home-mock']);
+  assert.equal(await page.locator('#home-topics').innerText(),'테마별 기출');
   await capture('home');await header.click();
   const root=page.locator('#next-results'),card=root.locator('article').first();
   await page.getByRole('button',{name:'행정법',exact:true}).click();
