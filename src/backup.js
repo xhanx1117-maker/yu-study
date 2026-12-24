@@ -6,7 +6,7 @@ import {materialKind} from './materials.js';
 import {resourceIndex} from './study-resources.js';
 import {restoreStudy,verifyStudyRows,revisionKey} from './study-store.js';
 import {mergeEvidence} from './link-evidence.js';
-import {get,change,hash,digestBytes,transaction,exclusive,entries,clearRecommendationHistory} from './db.js';
+import {get,change,hash,digestBytes,transaction,exclusive,entries,clearRecommendationHistory,clearRecallPractice} from './db.js';
 import {validate,initial} from './model.js';
 import {attemptKey,reconcilePurged} from './notebook-model.js';
 import {openZip,makeZip} from './archive-zip.js';
@@ -296,6 +296,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         if(!merge){
           if(recall)meta.put({...recall,revision:crypto.randomUUID()},recallKey);
           else meta.delete(recallKey);
+          clearRecallPractice(meta);
         }
         if(merge)for(const h of reconcileTrainingRemovals(next,incoming))files.delete(h);
         if(!merge){

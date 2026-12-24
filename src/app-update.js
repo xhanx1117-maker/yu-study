@@ -118,22 +118,35 @@ export function createAppUpdater({container,currentBuild,online,readRelease,conf
     }
     report('pending','서버에 v'+release.version+'이 배포됐지만 이 창에는 아직 준비되지 않았습니다. 잠시 후 다시 확인하세요.');
   }
+  // WebKit can leave the first registration or manifest read unresolved on
+  // resume. Give only a timed-out check a fresh deadline. Never retry an
+  // installation timeout, failed validation, confirmation or activation.
+  async function checked(){
+    for(let attempt=0;attempt<2;attempt++){
+      const owner=new AbortController();
+      const timeout=Error('업데이트 확인 시간이 초과됐습니다. 연결 후 다시 시도하세요.');
+      let timer=setTimeout(()=>owner.abort(timeout),checkTimeout);
+      try{
+        return await check(owner.signal,()=>{
+          clearTimeout(timer);
+          timer=setTimeout(()=>owner.abort(Error('오프라인 파일 설치가 아직 끝나지 않았습니다. 잠시 후 다시 확인하세요.')),installTimeout);
+        });
+      }catch(error){
+        if(attempt||error!==timeout||!online())throw error;
+        report('checking','응답이 늦어 한 번 더 확인하고 있습니다…');
+      }finally{clearTimeout(timer)}
+    }
+  }
   async function run(action){
     if(busy)return;
     busy=true;report('checking',action==='apply'?'적용할 업데이트를 확인하고 있습니다…':'최신 버전을 확인하고 있습니다…');
-    const operation=new AbortController();
-    let applying=false;
-    const deadline=(ms,message)=>setTimeout(()=>operation.abort(Error(message)),ms);
-    let timer=deadline(checkTimeout,'업데이트 확인 시간이 초과됐습니다. 연결 후 다시 시도하세요.');
+    let applying=false,timer;
     try{
-      const target=await check(operation.signal,()=>{
-        clearTimeout(timer);
-        timer=deadline(installTimeout,'오프라인 파일 설치가 아직 끝나지 않았습니다. 잠시 후 다시 확인하세요.');
-      });
+      const target=await checked();
       if(action!=='apply'||!target||!confirmRestart())return;
       applying=true;report('applying','업데이트를 적용하고 있습니다. 완료되면 앱을 다시 엽니다…');
-      clearTimeout(timer);
-      timer=deadline(applyTimeout,'다른 Yu: study 창을 모두 닫고 이 창에서 다시 적용하세요.');
+      const operation=new AbortController();
+      timer=setTimeout(()=>operation.abort(Error('다른 Yu: study 창을 모두 닫고 이 창에서 다시 적용하세요.')),applyTimeout);
       if(target.waiting)await activate(target.waiting,container,operation.signal);
       else if(container.controller!==target.active)throw Error('창을 제어하는 버전이 바뀌었습니다. 최신 버전을 다시 확인하세요.');
       report('restarting','새 버전으로 다시 여는 중입니다…');reload();

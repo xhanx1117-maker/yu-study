@@ -12,7 +12,7 @@ const complete=v=>v?.length>=9&&/(?:다|함|음|된다|있다)[.。]?[”’」)
 const visual=/[\uE000-\uF8FF\uFFFD]|<img|\[\[|이미지\s*참조|밑줄|다음\s*(?:표|그래프|그림|도식|도표|자료)|[㉠-㉭①-⑳]|(?:^|\s)[ㄱ-ㅎ]\s*[.,．、)]/u;
 const changed=/검토\s*필요|확인\s*필요|판단\s*유보|재검토|구법|종전\s*(?:법|규정)|(?:법률|법령|판례|기준|정답|명칭|주체|기관|기구|장관|규정|기간)(?:이|가|은|는|의|도|를|을)?\s*(?:달라|바뀌|바뀐|변경|폐지|개정)|(?:현행|출제\s*당시|시험\s*당시|현재|기준일).{0,20}(?:변경|바뀌|달라|다르|폐지|다른|무효|불일치|성립하지|이관)|개정\s*(?:후|전|법|된|으로|조문)|(?:출제|시험)\s*당시.{0,14}(?:한정|만|기준으로|판단|맞았)|그대로.{0,12}(?:외우|암기)|재채점|현재는|현행(?:법)?에서는/u;
 
-function sourceText(row){
+export function sourceText(row){
   const parts=row.parts;
   if(Array.isArray(parts)&&parts.length>=5){
     const [shared,stem,passage,...choices]=parts.map(space);

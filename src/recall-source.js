@@ -1,11 +1,23 @@
 import {oxKey} from './paper-study-model.js';
-import {oxOptions,oxSources,statementKey} from './ox-model.js';
+import {oxOptions,oxSources,sourceText,statementKey} from './ox-model.js';
 import {freshRevision,subjects,validTopic,normalize,parseDraft} from './recall-model.js';
 import {themes} from './model.js';
 import {guidePage,guideBooks} from './guide-catalog.js';
 import {pilotCards} from './recall-pilots.js';
 import {recallEligible} from './recall-eligibility.js';
 import {promptParts} from './recall-prompt.js';
+
+// Use the very same parser and eligibility gate as the card builder. The
+// question number, form or a similar-looking choice alone are not an identity.
+export function originalParts(row,item){
+  if(!row||item.kind!=='ox'||!item.ref)return;
+  const exact=oxOptions(row).items.find(x=>oxKey(x.ref)===oxKey(item.ref));
+  if(!exact||!recallEligible(exact,row.notes[exact.noteIndex])||
+    ['subject','statement','heading','context','reason','answer','verdict'].some(k=>item[k]!==exact[k]))return;
+  const parts=sourceText(row);
+  if(parts.choices[item.ref.option-1]!==item.statement)return;
+  return parts;
+}
 
 // A question's main topic is never used as a proxy for its individual choices.
 export function recallTopics(s){
@@ -23,7 +35,6 @@ export function recallTopics(s){
   return topics;
 }
 const slot=r=>JSON.stringify([r.doc,r.number]);
-export const samePaper=r=>r&&JSON.stringify([r.hash,r.number]);
 export const sourceName=item=>[item.source,item.form&&item.form+'책형',item.ref.number+'번',item.ref.option+'번 선지'].filter(Boolean).join(' · ');
 export const scopeTopics=item=>[...new Set(item.pages.filter(p=>p.subject===item.subject).map(p=>p.id))];
 export function signals(s,subject){

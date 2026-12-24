@@ -55,6 +55,29 @@ test('stalled checks and first registration have a bounded retry, and a late res
   f.container.getRegistration=async()=>null;f.container.ready=new Promise(()=>{});
   await f.updater.run('apply');assert.equal(f.updater.status.busy,false);assert.equal(f.reloads,0);
 });
+test('a stalled first check gets one independent retry and late callbacks stay ignored',async()=>{
+  let first,calls=0;
+  const f=fixture({checkTimeout:24,readRelease:async signal=>{
+    if(++calls===1){first=signal;return new Promise(()=>{})}
+    assert.ok(first.aborted);assert.ok(!signal.aborted);
+    return {version:'1.2.3',build};
+  }});
+  await f.updater.run('check');
+  assert.equal(calls,2);assert.equal(f.updater.status.kind,'current');
+  assert.equal(f.reloads,0);assert.equal(f.updater.status.busy,false);
+  assert.ok(f.states.some(s=>s.busy&&s.message.includes('한 번 더')));
+});
+test('stalled retry is bounded, never repeated when offline or during activation',async()=>{
+  for(const offline of [true,false]){
+    let calls=0;
+    const f=fixture({checkTimeout:24,online:()=>!offline||calls===0,readRelease(){
+      calls++;return new Promise(()=>{});
+    }});
+    await f.updater.run('apply');
+    assert.equal(calls,offline?1:2);assert.equal(f.updater.status.kind,offline?'offline':'check-error');
+    assert.equal(f.reloads,0);assert.equal(f.updater.status.busy,false);
+  }
+});
 test('an installing worker must finish before ready, and a redundant or stalled worker can be retried',async()=>{
   for(const final of ['installed','redundant','stalled']){
     const f=fixture({installTimeout:40}),worker=new EventTarget();

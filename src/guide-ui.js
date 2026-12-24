@@ -73,6 +73,7 @@ export function mountGuides(host,s){
 export async function openGuide(s,t,opener,nearby=[],selection){
   const book=guideBooks[t.subject],name=t.subject+' '+book.title;
   const layer=paperLayer(t.number?volumeTitle(t):name,opener);
+  if(opener?.matches?.('.rc-guide'))layer.panel.classList.add('rc-guide-viewer');
   const {main,signal}=layer;
   async function load(){
     main.textContent='필기노트를 확인하고 있어요…';

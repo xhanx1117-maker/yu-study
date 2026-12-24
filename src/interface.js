@@ -19,6 +19,7 @@ const icons={
   stopwatch:'M9 2h6 M12 2v3 M18 7l2-2 M20 13a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M12 13l3-4',
   panel:'M4 4h16v16H4z M14 4v16 M17 8v1 M17 12v1',
   print:'M7 8V3h10v5 M6 17H3V9h18v8h-3 M7 14h10v7H7z M17 11h1',
+  shuffle:'M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3-2 4-3m4-6c1-2 2-3 4-3h3m-3-3 3 3-3 3',
   cards:'M3 8h15v12H3z M7 4h14v12',
   mock:'M5 4h14v16H5z M9 9h6 M9 13h6',
   search:'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',

@@ -101,7 +101,7 @@ try{
     await change(s=>{
       s.documents.push({id:'demo',hash:digest,title:'행정법 가상 회의록',type:'문제지',subject:'행정법',year:'2025',
         exam:'국가직 9급',count:1,pages:1,form:'가',created:today,countKnown:true});
-      s.questions.push({id:'demo#1',number:1,doc:'demo',regions:[],memo:'',status:'미복습',
+      s.questions.push({id:'demo#1',number:1,doc:'demo',regions:[],theme:null,secondary:[],memo:'',status:'미복습',
         text:'1. 회의 기록에 대한 설명으로 옳지 않은 것은? ① 회의는 오전에 시작되었다. ② 회의에 다섯 명이 참석했다. ③ 회의는 오후에 시작되었다. ④ 회의는 공개로 진행되었다.'});
       s.studyNotes=[{id:'demo-note',kind:'explanation',title:'회의 기록',body:'오전에 공개로 회의를 열었고 다섯 명이 참석했다.',
         questionIds:['demo#1'],sources:['가상 회의록'],created:today,checkedAt,answer:'3',personalExplanation:true,subjects:['행정법'],
@@ -137,8 +137,100 @@ try{
   await tap('subject','행정법');await tap('pick-topic','AL-68');await tap('subject','행정법');
   assert.equal(await action('pick-topic','AL-68').getAttribute('aria-pressed'),'true');
   await tap('back');assert.equal(await action('subject','행정법').getAttribute('aria-pressed'),'true');
+  // Practice is ungraded, even when opened in the middle of a scheduled run.
+  await tap('go','practice');
+  assert.equal(await action('practice','mixed').count(),0);
+  assert.match(await action('practice','행정법').innerText(),/4장/);
+  await tap('practice','행정법');await question();
+  assert.equal(await panel.locator('.rc-solution,.rc-guide,.rc-error,.rc-cite').count(),0);
+  const text=await panel.locator('.rc-question').innerText();
+  await key('d');await result();
+  assert.match(await panel.locator('.rc-verdict').innerText(),/△ 헷갈림/);
+  const original=el('.rc-source-sheet[open]');
+  await key('r');await original.locator('li[aria-current]').waitFor();
+  assert.equal(await original.locator('li').count(),4);
+  assert.equal(await original.locator('li[aria-current] span').last().innerText(),text);
+  assert.match(await original.locator('h3').innerText(),/옳지 않은/);
+  await key('ArrowRight');await key('Escape');
+  await original.waitFor({state:'detached'});
+  assert.equal(await panel.locator('.rc-question').innerText(),text);
+  await key('ArrowRight');await question();
+  const second=await panel.locator('.rc-question').innerText();
+  const wrong=second.includes('오후')?'O':'X';
+  await tap('judge',wrong);await result();
+  // Reopening from the home screen retains responses and never enters a rated queue.
+  await page.reload();await enter();await tap('go','practice');
+  await tap('practice','resume');await result();
+  assert.equal(await panel.locator('.rc-question').innerText(),second);
+  assert.match(await panel.locator('.rc-verdict').innerText(),/오답/);
+  assert.deepEqual(await deck(),enrolled);
+  await key('ArrowLeft');await result();
+  assert.match(await panel.locator('.rc-verdict').innerText(),/△ 헷갈림/);
+  await key('ArrowRight');await key('ArrowRight');
+  for(let i=2;i<4;i++){await key('Space');await result();await key('ArrowRight')}
+  await finish();assert.match(await panel.locator('.rc-finished').innerText(),/1장 중 0장 정답[\s\S]*헷갈림 1장[\s\S]*정답만 본 OX 2장/);
+  await tap('subset','wrong');assert.match(await action('retry').innerText(),/틀린 1장/);
+  await tap('subset','unsure');await tap('retry');await question();
+  assert.equal(await panel.locator('.rc-question').innerText(),text);
+  // A second tap on a newly rendered control at the previous location
+  // must not unintentionally move on to another prompt.
+  const locked=await panel.evaluate(async p=>{
+    const press=b=>b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1,clientX:422,clientY:703}));
+    const answer=p.querySelector('[data-act=judge][data-id="△"]');
+    press(answer);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    const advance=p.querySelector('[data-act=next-preview]');
+    return !!advance&&!press(advance);
+  });
+  assert.ok(locked);await result();await key('ArrowRight');await finish();
+  assert.deepEqual(await deck(),enrolled);
+  await tap('back');await action('practice','recent').waitFor();
+  assert.equal(await action('practice','resume').count(),0);
+  assert.equal(await action('practice','recent').isEnabled(),true);
+  await tap('practice','recent');await question();
+  assert.equal(await panel.locator('.rc-solution').count(),0);
+  await tap('back');await tap('back');await panel.locator('.rc-dash').waitFor();
+  assert.deepEqual(await deck(),enrolled);
+  // A scheduled uncertain answer persists as its own choice. The one-minute
+  // relearning step must not turn it into an incorrect exam response.
+  await tap('go','mine');await panel.locator('[data-field=kind]').selectOption('ox');
+  assert.equal(await panel.locator('.rc-row').count(),1);
+  await panel.locator('[data-field=mode]').selectOption('all');await tap('start');
+  if(await action('confirm').count())await tap('confirm');
+  await question();await tap('judge','△');await result();
+  assert.equal(await panel.locator('[data-act=rate]:enabled').count(),1);
+  await key('1');await finish();
+  assert.match(await panel.locator('.rc-finished').innerText(),/△ 1장/);
+  const rated=await deck(),current=rated.cards.find(c=>c.kind==='ox');
+  assert.deepEqual(current.log[0].slice(1),[1,'△']);
+  await home();await tap('go','missed');
+  await panel.locator('[data-field=review]').selectOption('difficult');
+  assert.match(await panel.locator('.rc-row').filter({hasText:'△ 헷갈림'}).innerText(),/△ 헷갈림/);
+  await panel.locator('.paper-close').tap();
+  await panel.waitFor({state:'detached'});
+  // Real ZIP roundtrip inside this isolated, synthetic archive. Duplicate
+  // merges preserve per-card revisions. Local practice shortcuts stay local.
+  await page.goto(new URL('/seed.html',url).href);
+  page.once('dialog',d=>d.accept());
+  const roundtrip=await page.evaluate(async()=>{
+    const {transferPackage,restore}=await import('/proof-src/backup.js');
+    const {get}=await import('/proof-src/db.js');
+    const {saveDeck,loadDeck}=await import('/proof-src/recall-store.js');
+    const {undoRating}=await import('/proof-src/recall-model.js');
+    const original=await loadDeck(),recent=await get('meta','recall:recent:v1');
+    const file=(await transferPackage()).blob;
+    await saveDeck(original,undoRating(original));
+    const conflict=await saveDeck(original,original).then(()=>false,()=>true);
+    await restore(file);
+    const cleared=!await get('meta','recall:recent:v1');
+    await restore(file,{merge:true,interactive:false});
+    await restore(file,{merge:true,interactive:false});
+    const restored=await loadDeck();
+    return {conflict,hadPreview:!!recent?.rows?.length,cleared,cards:restored.cards,run:restored.run};
+  });
+  assert.deepEqual(roundtrip,{conflict:true,hadPreview:true,cleared:true,cards:rated.cards,run:rated.run});
   assert.deepEqual(errors,[]);
-  console.log(wk?'WebKit':'Chromium','recall: preview, subjects, resume, undo, due time, hold, OX retry and enrollment passed');
+  console.log(wk?'WebKit':'Chromium','recall: preview, subjects, resume, undo, due time, hold, OX review, source, practice, △, duplicate merges and ZIP restore passed');
 }finally{
   await context?.close();
   server.close();

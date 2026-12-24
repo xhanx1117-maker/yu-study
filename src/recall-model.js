@@ -8,8 +8,27 @@ export const modes={today:'오늘의 복습',due:'예정된 복습',all:'전체 
 export const defaults={limits:{행정법:10,행정학:10},retention:90};
 export const newDeck=()=>({schema:1,cards:[],revision:'',run:null});
 export const live=c=>!!c&&!c.removed&&!c.hold;
-export const misses=c=>c?.log?.reduce((n,a)=>n+(a[1]===1?1:0),0)||0;
-export const latestMiss=c=>c?.log?.at(-1)?.[1]===1;
+export const samePaper=r=>r&&JSON.stringify([r.hash,r.number]);
+export const uncertainPick='△';
+export const again=c=>c?.log?.reduce((n,a)=>n+Number(a[1]===1),0)||0;
+const isMiss=a=>a?.[1]===1&&a[2]!==uncertainPick;
+export const misses=c=>c?.log?.reduce((n,a)=>n+Number(isMiss(a)),0)||0;
+export const latestMiss=c=>isMiss(c?.log?.at(-1));
+
+// A recovered card retains its full FSRS history. Require confident recall
+// on three distinct study days after the last miss, not one-minute retries.
+export function recovered(c){
+  let lastDay='',days=0;
+  for(let i=(c?.log?.length||0)-1;i>=0;i--){
+    const a=c.log[i];
+    if(isMiss(a))return false;
+    if(a[1]<3||c.kind==='ox'&&a[2]!==c.verdict){days=0;lastDay='';continue}
+    const day=studyDay(a[0]);
+    if(day!==lastDay&&++days===3)return true;
+    lastDay=day;
+  }
+  return false;
+}
 export const freshRevision=previous=>({revision:crypto.randomUUID(),
   parents:previous?.revision?[...(previous.parents||[]),previous.revision]:[]});
 export const cardTypes={ox:'기출 선지 OX',short:'단답형',cloze:'빈칸형'};
@@ -48,7 +67,7 @@ function validateSchedule(c){
   const {schedule:s,log}=c;
   if(!Array.isArray(log)||log.some((entry,i)=>!Array.isArray(entry)||!stamp(entry[0])||
     i&&entry[0]<log[i-1][0]||![1,2,3,4].includes(entry[1])||entry.length>3||
-    entry.length===3&&(c.kind!=='ox'||!['O','X'].includes(entry[2])||
+    entry.length===3&&(c.kind!=='ox'||!['O','X',uncertainPick].includes(entry[2])||
       entry[2]!==c.verdict&&entry[1]!==1)))fail();
   if(!log.length){if(s!=null)fail();return}
   if(!s||!stamp(s.due)||s.last_review!==log.at(-1)[0]||s.due<s.last_review||!natural(s.scheduled_days,36500)||
@@ -232,7 +251,7 @@ export function interval(s){
 export function rate(deck,c,lib,rating,pick,now=Date.now()){
   const run=deck.run;
   if(!live(c)||run?.ids[run.at]!==c.id||!deck.cards.some(x=>x.id===c.id&&x.revision===c.revision)||![1,2,3,4].includes(rating)||
-    pick&&(!['O','X'].includes(pick)||c.kind!=='ox'||pick!==c.verdict&&rating!==1))throw Error('카드와 선택한 평가를 확인해 주세요.');
+    pick&&(!['O','X',uncertainPick].includes(pick)||c.kind!=='ox'||pick!==c.verdict&&rating!==1))throw Error('카드와 선택한 평가를 확인해 주세요.');
   const next=predictions(lib,c,(deck.settings||defaults).retention,now)[rating];
   const event=[next.last_review,rating];
   if(pick)event.push(pick);

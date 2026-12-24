@@ -1,3 +1,16 @@
+import {checksum} from './recall-review.js';
+
+// Reviewed exceptions that cannot stand alone outside the full question.
+// Compare both text and stem before offering a card in any entry point.
+// Exam answers, original options and existing review history remain intact.
+const sourceOnly=new Set([
+  '7176c251f7d5dc5c', // Separation of costs and benefits vs. an externality
+  'e6b644f0fe27cf92', // Former electronic hearing procedure
+  '0b5840d8ebe4b1e3', // Reserved legislation vs. its technical details
+  '34c0d3a7ae4945e4'  // Voluntariness vs. proportionality in guidance
+]);
+const part=text=>checksum((text||'').normalize('NFC').replace(/\s+/gu,''));
+
 // A checked exam key can still describe an older rule. Keep those questions in
 // the archive, but don't rehearse their options as timeless facts.
 const period=/(?:당시|구\s*시행령|출제\s*후|당초|옛\s*조문|구\s+[가-힣]+법|출제\s*내용|시행\s*전|구\s*법령|과거|종전|개정\s*전)|(?:19|20)\d{2}년(?:에는|.{0,18}(?:규정이었다|시험은))/u;
@@ -7,6 +20,7 @@ const formerOffice=/(?:기획재정부|기재부|행정자치부|안전행정부
 
 export function recallEligible(item,note){
   if(!item.statement?.trim()||!item.reason?.trim()||!item.heading?.trim()&&!item.context?.trim())return false;
+  if(!item.context&&sourceOnly.has(part(item.heading)+part(item.statement)))return false;
   const text=[item.heading,item.context,item.statement,item.reason].join(' ');
   if(item.subject==='행정학'&&/국가정보화\s*기본법|(?:19|20)\d{2}년\s*현재/u.test(text))return false;
   if(/[\uFFFD\u0000-\u0008\u000B\u000C\u000E-\u001F\uE000-\uF8FF]|□|표시된\s*부분|<\/?\w+>|(?:해설|정답)\s*(?:보류|없음|오류)|(?:법령|정답|판례)\s*변동/u.test(text))return false;

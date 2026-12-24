@@ -39,16 +39,20 @@ export function paperMarks({main,controls,footer,signal},focus){
       // A rule and its example may be in opposite columns or at opposite
       // ends of the page. Keep adjacent lines together at the current zoom.
       const groups=[];
+      // On a recall card, keep the key rule near the middle and offer a
+      // second stop for a distant exception instead of straddling the screen.
+      const limit=main.closest?.('.rc-guide-viewer')?main.clientHeight*.62:main.clientHeight-8;
       for(const mark of active.children){
         const rect=mark.getBoundingClientRect(),last=groups.at(-1);
         const union=last&&{
           left:Math.min(last.left,rect.left),right:Math.max(last.right,rect.right),
           top:Math.min(last.top,rect.top),bottom:Math.max(last.bottom,rect.bottom)
         };
-        if(union&&union.right-union.left<main.clientWidth-8&&union.bottom-union.top<main.clientHeight-8)
+        if(union&&union.right-union.left<main.clientWidth-8&&union.bottom-union.top<limit)
           groups[groups.length-1]=union;
         else groups.push(rect);
       }
+      if(!groups.length)return;
       at%=groups.length;
       next.hidden=groups.length<2;
       if(!next.hidden)next.textContent=(at===groups.length-1?'첫 근거로':'다음 근거')+' · '+(at+1)+' / '+groups.length;

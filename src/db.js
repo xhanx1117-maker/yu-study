@@ -66,6 +66,12 @@ export function clearRecommendationHistory(meta){
   for(const prefix of ['next-paper:feedback:','next-paper:deferred:'])
     meta.delete(IDBKeyRange.bound(prefix,prefix+'\uffff'));
 }
+export const recentKey='recall:recent:v1';
+export function clearRecallPractice(meta){
+  // Discard unfinished previews, including any in-flight journal in another tab.
+  meta.delete(recentKey);
+  meta.put(Date.now(),'recall:cleared:v1');
+}
 export function change(fn,files=[],replace=false){
   return transaction(['meta','files','studyLog'],'readwrite',({meta,files:blobs,studyLog},read)=>{
     read(meta.get('archive'),raw=>{
@@ -76,6 +82,7 @@ export function change(fn,files=[],replace=false){
       if(replace){
         validate(v);blobs.clear();
         meta.delete('recall:v1');
+        clearRecallPractice(meta);
         clearRecommendationHistory(meta);
       }
       for(const [key,file] of files)blobs.put(file,key);

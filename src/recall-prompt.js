@@ -1,16 +1,10 @@
 import {reviewedCues} from './recall-cues.js';
-
-// A statement can be shared by several papers, each with a different stem.
-// Keep this display lookup independent of the persistent card/schedule ID.
-export function cueKey({heading='',id}){
-  const topic=heading.normalize('NFC').replace(/\s+/gu,'');
-  let h=2166136261;
-  for(let i=0;i<topic.length;i++)h=Math.imul(h^topic.charCodeAt(i),16777619);
-  return id.slice(3,19)+(h>>>0).toString(16).padStart(8,'0');
-}
+import {contextEdits} from './recall-context-data.js';
+import {cueKey,reviewKey} from './recall-review.js';
+export {cueKey};
 
 const compact=s=>s.normalize('NFC').replace(/[\s｢｣「」『』‘’]/gu,'');
-export function promptParts(item){
+function basePrompt(item){
   const text=item.front??item.statement??'';
   if(item.kind!=='ox')return {text};
   const {heading='',context=''}=item;
@@ -25,6 +19,16 @@ export function promptParts(item){
   const title=cue?.title||(!heading||heading==='사례'||heading===item.subject||
     compact(text).includes(compact(heading))?'':heading);
   return {text,title,context,framing:!!cue?.title||title.length>42};
+}
+
+export function promptParts(item){
+  const parts=basePrompt(item);
+  if(item.kind!=='ox'||!item.id?.startsWith('ox-')||item.front!=null&&item.front!==item.statement)return parts;
+  const edit=contextEdits.get(reviewKey(item,parts.text));
+  if(!edit)return parts;
+  const [start,length,insert,omitTitle]=edit;
+  const text=parts.text.slice(0,start)+insert+parts.text.slice(start+length);
+  return {...parts,text,edited:true,...(omitTitle?{title:'',framing:false}:{})};
 }
 
 export function masked(item,parts=promptParts(item)){

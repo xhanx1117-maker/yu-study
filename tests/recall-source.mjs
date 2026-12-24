@@ -4,7 +4,7 @@ import {oxOptions} from '../src/ox-model.js';
 import {recallEligible} from '../src/recall-eligibility.js';
 import {newDeck,subjects,validateDeck} from '../src/recall-model.js';
 import {
-  recallTopics,signals,fingerprint,buildCandidates,buildLibrary,
+  recallTopics,originalParts,signals,fingerprint,buildCandidates,buildLibrary,
   addCards,preferredSource,scopeTopics,matchesEntry
 } from '../src/recall-source.js';
 import {filtered,listView,queueIds,recallIndex,studyChoices} from '../src/recall-queue.js';
@@ -24,6 +24,24 @@ function question(negative=true){
 const raw=()=>oxOptions(question()).items.map(x=>({...x,pages:[topics.get('AL-68')]}));
 const noHistory=()=>({priority:0,labels:[]});
 const build=(items,history=noHistory)=>buildCandidates(items,history);
+
+test('original panel requires the precise question, option, source and reviewed answer',async()=>{
+  const row=question(),cards=await build(raw());
+  for(const c of cards.values()){
+    const full=originalParts(row,c);
+    assert.equal(full.stem,row.parts[1]);
+    assert.deepEqual(full.choices,row.parts.slice(3));
+    assert.equal(full.choices[c.ref.option-1],c.statement);
+    for(const key of ['doc','hash','number','option']){
+      const ref={...c.ref,[key]:key==='number'||key==='option'?99:'changed'};
+      assert.equal(originalParts(row,{...c,ref}),undefined);
+    }
+    for(const key of ['subject','reason','statement','context','heading','verdict','answer'])
+      assert.equal(originalParts(row,{...c,[key]:'changed'}),undefined);
+    assert.equal(originalParts(undefined,c),undefined);
+  }
+  assert.equal(cards.size,4);
+});
 
 test('binary answers use the reviewed OX of each option, including a negative stem and a 25th item',async()=>{
   for(const negative of [true,false]){

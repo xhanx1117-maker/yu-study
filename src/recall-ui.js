@@ -6,14 +6,16 @@ import {paperLayer} from './paper-layer.js';
 import {openGuide} from './guide-ui.js';
 import {studyDay} from './study-events.js';
 import {canResume,freshRevision,rate,reviseRun,startRun,subjects,todayPlan,undoRating,validateDeck} from './recall-model.js';
-import {loadDeck,loadScheduler,saveDeck} from './recall-store.js';
+import {loadDeck,loadScheduler,saveDeck,loadRecent,remember} from './recall-store.js';
 import {recallTopics,scanSources,buildLibrary,addCards,savedCard} from './recall-source.js';
-import {recallIndex,listView,queueIds,remaining,previewScore,topicIds} from './recall-queue.js';
-import {headings,btn,ghost,dashboard,drawThemes,themeFooter,drawList,listFooter} from './recall-view.js';
+import {recallIndex,reviewGroups,listView,queueIds,remaining,previewScore,topicIds} from './recall-queue.js';
+import {practicePools,practiceIds,practiceSnapshot,resumePractice} from './recall-practice.js';
+import {openOriginal} from './recall-original.js';
+import {headings,btn,ghost,dashboard,drawPractice,drawThemes,themeFooter,drawList,listFooter} from './recall-view.js';
 import {renderForm,formChange} from './recall-form.js';
-import {arrive,bindSessionKeys,bottom,finish,guideSelection,manage,previewResult,reveal,study} from './recall-session.js';
+import {arrive,bindSessionKeys,bottom,finish,guideSelection,manage,previewResult,retryIds,reveal,study} from './recall-session.js';
 
-const titles={home:'오늘의 암기',themes:'테마별 암기',settings:'암기 설정',edit:'새 카드',
+const titles={home:'오늘의 암기',practice:'실전 OX',themes:'테마별 암기',settings:'암기 설정',edit:'새 카드',
   report:'오류 메모',manage:'카드 관리',finish:'학습 완료',summary:'미리 풀기 결과',confirm:'확인'};
 const listIds=v=>v.checked.size?[...v.checked]:v.ids;
 const ask=(name,message,label,next)=>({page:'confirm',name,message,label,next});
@@ -54,7 +56,7 @@ function controller(layer){
     const v=ctx.view,run=v.mode==='preview'?v:ctx.deck.run;
     const current=v.page==='study'?ctx.library.get(run.ids[run.at]):null;
     back.hidden=!ctx.stack.length;
-    title.textContent=v.name||headings[v.group]||titles[v.page]||(current?.subject+' · 암기');
+    title.textContent=v.page==='summary'&&v.practice?'실전 OX 결과':v.name||headings[v.group]||titles[v.page]||(v.practice?'실전 OX':current?.subject+' · 암기');
     panel.setAttribute('aria-label',title.textContent);
     panel.dataset.view=v.page;
     if(v.page==='home'&&ctx.partial){
@@ -67,6 +69,7 @@ function controller(layer){
       ['list','themes'].includes(v.page)?btn('compose',icon('plus',15)+' 새 카드'):'';
     footer.replaceChildren();
     if(v.page==='home')dashboard(ctx,v);
+    if(v.page==='practice')drawPractice(ctx,v);
     if(v.page==='themes')drawThemes(ctx,v);
     if(v.page==='list')drawList(ctx,v);
     if(v.page==='study')study(ctx,v,transition);
@@ -103,7 +106,11 @@ function controller(layer){
   function openSession(run,resuming=false){
     const v=run.mode==='preview'?run:{page:'study',mode:run.mode,subject:run.subject};
     v.page='study';
-    if(run.mode==='preview')v.responses=new Map();
+    if(run.mode==='preview'){
+      v.responses??=new Map();
+      v.revealed=!!v.inspect||v.responses.has(v.ids[v.at]);
+      v.pick=v.responses.get(v.ids[v.at]);
+    }
     if(resuming)v.resumed=true;
     // A retry replaces the result screen, preserving the originating list's
     // scroll position, search, checkboxes and any open case descriptions.
@@ -111,22 +118,29 @@ function controller(layer){
     else enter(v);
   }
   function endPreview(v){
+    if(v.practice)remember(ctx,{finished:v.id});
     const score=previewScore(v,ctx.library);
-    if(!score.answered)return goBack();
-    ctx.view={page:'summary',mode:'preview',subject:v.subject,...score};
+    if(!score.answered&&!score.unsure.length)return goBack();
+    const review=new Set([...score.wrong,...score.unsure]);
+    ctx.view={page:'summary',mode:'preview',subject:v.subject,practice:v.practice,subset:'all',
+      retry:v.ids.filter(id=>review.has(id)),...score};
     render();
   }
   function previewAt(v,at){
     v.at=at;v.y=0;
     v.revealed=v.responses.has(v.ids[at]);
     v.pick=v.responses.get(v.ids[at]);
+    if(v.practice)remember(ctx,{draft:practiceSnapshot(v,ctx.library)});
     render();
   }
   async function start(mode,source,subject='',accepted=false){
     const ids=queueIds(ctx,mode,source,subject);
     if(!ids.length)throw Error('현재 학습할 카드가 없어요.');
     const run=startRun(ids,mode,subject);
-    if(mode==='preview'){openSession(run);return}
+    if(mode==='preview'){
+      run.practice=!!ctx.view.practice;
+      openSession(run);return;
+    }
     const previous=ctx.deck.run;
     const toAdd=ids.filter(id=>!ctx.index.stored.has(id));
     const interrupted=canResume(previous,run.day)&&remaining(previous,ctx).length;
@@ -200,12 +214,14 @@ function controller(layer){
     const cards=deck.cards.filter(x=>x.id!==id);cards.push(next);
     const run=reviseRun(deck.run,id);
     await persist({...deck,cards,run});
+    if(hold==='removed')remember(ctx,{id});
     while(['report','manage'].includes(ctx.view?.page))ctx.view=ctx.stack.pop();
     const v=ctx.view;
     if(!v){layer.close();return}
     if(v.page==='study'){
       if(v.mode==='preview'){
         v.ids=v.ids.filter(x=>x!==id);
+        v.responses.delete(id);
         if(v.at>=v.ids.length)endPreview(v);
         else previewAt(v,v.at);
       }else if(!run||run.at>=run.ids.length)goBack();else nextCard();
@@ -245,6 +261,7 @@ function controller(layer){
       const parent=ctx.stack.at(-1);
       if(parent?.page==='home')parent.subject=id;
       if(v.subject===id)return;
+      if(v.group==='missed')v.review=reviewGroups(ctx.index,id).first;
       v.subject=id;v.query='';v.chosen?.clear();v.checked?.clear();v.y=0;
       render(false);return;
     }
@@ -259,23 +276,49 @@ function controller(layer){
       field.focus({preventScroll:true});return;
     }
     if(act==='go'){
+      if(id==='practice')return enter({page:'practice',subject:v.subject});
       if(id==='themes')return enter({page:'themes',subject:v.subject||visible[0],chosen:new Set(),query:''});
-      return enter(listView(id,v.subject));
+      const next=listView(id,v.subject);
+      if(id==='missed')next.review=reviewGroups(ctx.index,v.subject).first;
+      return enter(next);
     }
-    if(act==='pick-topic'){
+    if(act==='practice'){
+      if(id==='resume'){
+        const saved=resumePractice(ctx,v.subject);
+        if(!saved){render(false);notice('풀던 카드가 바뀌었어요. 새로 시작해 주세요.');return}
+        return openSession(saved);
+      }
+      const pools=practicePools(ctx,v.subject);
+      const ids=practiceIds(ctx,pools,id);
+      const subject=pools.bySubject.has(id)?id:v.subject;
+      const run=startRun(ids,'preview',subject);
+      run.practice=true;
+      openSession(run);return;
+    }
+    if(act==='pick-topic'||act==='recent-topic'){
       const yes=!v.chosen.has(id);
       if(yes)v.chosen.add(id);else v.chosen.delete(id);
-      el.setAttribute('aria-pressed',String(yes));themeFooter(ctx,v);return;
+      for(const b of main.querySelectorAll('button[data-id="'+id+'"]'))b.setAttribute('aria-pressed',String(yes));
+      themeFooter(ctx,v);return;
     }
-    if(act==='open-topics')return enter(listView('topics',v.subject,[...v.chosen]));
-    if(act==='try-topics')return start('preview',topicIds(ctx.index,v.chosen),v.subject);
+    if(act==='open-topics'||act==='try-topics'){
+      const topics=[...v.chosen];
+      if(!topics.length)return;
+      remember(ctx,{topics:topics.slice().reverse()});
+      if(act==='open-topics')return enter(listView('topics',v.subject,topics));
+      return start('preview',topicIds(ctx.index,topics),v.subject);
+    }
     if(act==='topic-guide')return openGuide(ctx.archive,ctx.topics.get(v.topics[0]),el);
     if(act==='clear'){v.chosen.clear();drawThemes(ctx,v,true);return}
     if(act==='more'){v.limit+=70;drawList(ctx,v,true);return}
     if(act==='select'){v.checked=v.checked.size===v.ids.length?new Set():new Set(v.ids);drawList(ctx,v,true);return}
     if(act==='enroll')return enroll(listIds(v));
-    if(act==='enroll-misses')return enroll(v.wrong.filter(key=>!ctx.index.stored.has(key)));
-    if(act==='retry')return start('preview',v.wrong,v.subject);
+    if(act==='subset'){
+      v.subset=id;previewResult(ctx,v);
+      main.querySelector('.rc-subset [aria-pressed=true]')?.focus({preventScroll:true});return;
+    }
+    if(act==='enroll-misses')return enroll(retryIds(v).filter(key=>!ctx.index.stored.has(key)));
+    if(act==='retry')return start('preview',retryIds(v),v.subject);
     if(act==='add')return enroll([id]);
     if(act==='manage')return enter({page:'manage',id});
     if(act==='pause')return changeStatus(id,'pause');
@@ -307,8 +350,10 @@ function controller(layer){
       el.setAttribute('aria-pressed',String(ctx.large));return;
     }
     if(act==='judge'||act==='reveal')return reveal(ctx,v,act==='judge'?id:null);
-    if(act==='guide'){
+    if(act==='guide'||act==='original'){
+      if(v.page!=='study'||!v.revealed)return;
       const run=v.mode==='preview'?v:deck.run,item=ctx.library.get(run.ids[run.at]);
+      if(act==='original')return openOriginal(item,el,ctx.large);
       const target=item.pages[Number(el.dataset.index)];
       return openGuide(ctx.archive,target,el,item.pages,guideSelection(item));
     }
@@ -329,9 +374,22 @@ function controller(layer){
     try{await fn()}finally{ctx.busy=false}
   });
   const act=(name,id,el)=>locked(()=>perform(name,id,el));
+  // A second tap at the old button's position can land on a newly drawn
+  // rating or the next card. Do not delay keyboard input or distinct taps.
+  let lastTap;
   panel.addEventListener('click',e=>{
     const b=e.target.closest('[data-act]');
-    if(b&&!b.disabled)void act(b.dataset.act,b.dataset.id,b);
+    if(!b||b.disabled||!b.isConnected)return;
+    const name=b.dataset.act;
+    if(e.detail&&['practice','start','try-topics','judge','reveal','rate','next-preview','prev-preview','retry','enroll-misses','add'].includes(name)){
+      const now=performance.now();
+      const canAdvance=['judge','reveal','rate','next-preview','prev-preview','enroll-misses','add'].includes(name);
+      if(canAdvance&&lastTap&&lastTap.button!==b&&now-lastTap.at<285&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<24){
+        e.preventDefault();return;
+      }
+      lastTap={at:now,x:e.clientX,y:e.clientY,button:b};
+    }
+    void act(name,b.dataset.id,b);
   },{signal});
   panel.addEventListener('cancel',e=>{
     if(ctx.stack.length||ctx.busy){e.preventDefault();void act('back')}
@@ -346,6 +404,7 @@ function controller(layer){
     if(!k)return;
     v[k]=node.value;
     if(k==='mode'){listFooter(ctx,v);return}
+    if(k==='review')main.scrollTop=0;
     if(v.page==='themes')drawThemes(ctx,v,true);
     else{v.limit=50;v.checked.clear();drawList(ctx,v,true)}
   };
@@ -380,9 +439,9 @@ function controller(layer){
   signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
   document.addEventListener('visibilitychange',refreshHome,{signal});
   return async function init(options){
-    const [archive,deck]=await Promise.all([state(),loadDeck()]);
+    const [archive,deck,recent]=await Promise.all([state(),loadDeck(),loadRecent()]);
     if(signal.aborted)return;
-    ctx.archive=archive;ctx.deck=deck;ctx.topics=recallTopics(archive);
+    ctx.archive=archive;ctx.deck=deck;ctx.recent=recent;ctx.topics=recallTopics(archive);
     const subject=visible.includes(options.subject)?options.subject:visible.length===1?visible[0]:'';
     ctx.view=home(subject);
     // The home shortcut usually needs only a handful of originals. Fall back

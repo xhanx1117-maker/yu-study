@@ -1,13 +1,14 @@
 import {esc} from './ui.js';
 import {icon} from './interface.js';
-import {canResume,cardTypes,modes,misses,isDue,todayPlan} from './recall-model.js';
+import {canResume,cardTypes,modes,misses,uncertainPick,isDue,todayPlan} from './recall-model.js';
 import {studyDay} from './study-events.js';
 import {pageLabel,topicName} from './guide-catalog.js';
 import {searchText} from './recall-source.js';
-import {filtered,studyChoices,remaining,topicIds} from './recall-queue.js';
+import {reviewGroups,filtered,studyChoices,remaining,topicIds} from './recall-queue.js';
+import {practicePools,resumePractice} from './recall-practice.js';
 import {masked,promptParts} from './recall-prompt.js';
 
-export const headings={all:'모든 카드',suggest:'추천 카드',topics:'테마별 암기',mine:'내 암기 카드',held:'보류한 카드',missed:'반복 오답',pilots:'필기노트 카드'};
+export const headings={all:'모든 카드',suggest:'추천 카드',topics:'테마별 암기',mine:'내 암기 카드',held:'보류한 카드',missed:'오답·헷갈림',pilots:'필기노트 카드'};
 export const btn=(act,label,attr='')=>'<button type="button" data-act="'+act+'" '+attr+'>'+label+'</button>';
 export const ghost=(act,type,title,attr='')=>btn(act,icon(type,18),'class="rc-icon" aria-label="'+title+'" title="'+title+'" '+attr);
 const disabled=x=>x?'disabled':'';
@@ -25,8 +26,8 @@ export function when(time){
 function tools(ctx,view){
   const {index,library}=ctx;
   const n=key=>index[key].filter(id=>!view.subject||(library.get(id)||index.stored.get(id)).subject===view.subject).length;
-  const links=[['themes','layers','테마별 암기',''],['suggest','bookmark','추천 카드',n('suggest')],
-    ['missed','history','반복 오답',n('missed')],['mine','cards','내 암기 카드',n('mine')]];
+  const links=[['themes','layers','테마별 암기',''],['practice','shuffle','실전 OX',''],['suggest','bookmark','추천 카드',n('suggest')],
+    ['missed','history',headings.missed,reviewGroups(index,view.subject).total],['mine','cards','내 암기 카드',n('mine')]];
   return '<div class="rc-links">'+links.map(([name,mark,title,num])=>btn('go',
     icon(mark,18)+'<span>'+title+'</span><small>'+num+'</small>'+icon('chevron',15),'data-id="'+name+'"')).join('')+'</div>';
 }
@@ -52,12 +53,31 @@ export function dashboard(ctx,v){
     btn('go','필기노트 카드','data-id="pilots"')+btn('go','보류 '+held,'data-id="held"')+'</div>'+
     '<p class="rc-hint">모의고사 점수와 오답 기록은 그대로 유지돼요.</p></div>';
 }
+export function drawPractice(ctx,v){
+  const {bySubject,recent}=practicePools(ctx,v.subject),draft=resumePractice(ctx,v.subject);
+  const pair=bySubject.size===2?Math.min(20,...[...bySubject.values()].map(a=>a.length)):0;
+  function choice(key,name,n,detail){
+    return btn('practice','<span><b>'+name+'</b><small>'+detail+'</small></span><span>'+
+      (n?n+'장':'')+icon('chevron',16)+'</span>','data-id="'+key+'" '+disabled(!n));
+  }
+  ctx.main.innerHTML='<div class="rc-dash">'+subs(ctx,v.subject)+
+    '<div class="rc-practice">'+
+    (draft?choice('resume','이어서 풀기',draft.ids.length,(draft.subject||'두 과목')+' · '+(draft.at+1)+'번째 카드부터'):'')+
+    (pair?choice('mixed','두 과목 섞기',pair*2,'행정법과 행정학에서 '+pair+'장씩'):'')+
+    [...bySubject].map(([s,a])=>choice(s,s,Math.min(20,a.length),a.length?'무작위로 최대 20장':'풀 수 있는 기출 선지가 없어요.')).join('')+
+    choice('recent','최근 오답·△',Math.min(recent.length,40),recent.length?'최근 30일에 틀렸거나 △로 답한 선지 중 최대 40장':'최근 30일간 다시 풀 오답이나 △가 없어요.')+
+    '</div><p class="rc-hint">필기노트는 답을 고른 뒤에 열려요. 복습 일정과 시험 점수는 그대로예요.</p></div>';
+}
 function themeList(ctx,v){
   const topics=[...ctx.topics.values()].filter(t=>t.subject===v.subject);
   const query=searchText(v.query);
   const rows=topics.filter(t=>!query||searchText(t.number+t.title+(t.chapterTitle||'')+(t.partTitle||'')).includes(query));
+  const recent=!query&&ctx.recent?.topics.map(id=>ctx.topics.get(id))
+    .filter(t=>t?.subject===v.subject&&ctx.index.topics.get(t.id)?.length);
+  const shortcuts=recent?.length?'<div class="rc-recent"><small>최근 테마</small>'+recent.map(t=>
+    btn('recent-topic',esc(t.number+' '+(t.title||'')),'data-id="'+t.id+'" aria-pressed="'+v.chosen.has(t.id)+'"')).join('')+'</div>':'';
   let chapter='';
-  return rows.map(t=>{
+  return shortcuts+(rows.map(t=>{
     const title=t.chapterTitle||t.partTitle,breakpoint=title&&title!==chapter;
     chapter=title;
     return (breakpoint?'<h4 class="rc-chapter">'+esc(title)+'</h4>':'')+
@@ -65,7 +85,7 @@ function themeList(ctx,v){
       '<span class="rc-topic-name">'+esc(t.title||'테마 '+t.number)+'</span><small>'+pageLabel(t)+'</small>'+
       '<span class="rc-topic-count">'+(ctx.index.topics.get(t.id)?.length||0)+'</span>',
       'class="rc-topic" data-id="'+t.id+'" aria-pressed="'+v.chosen.has(t.id)+'"');
-  }).join('')||empty('검색한 테마가 없어요.');
+  }).join('')||empty('검색한 테마가 없어요.'));
 }
 export function drawThemes(ctx,v,partial=false){
   if(!partial){
@@ -96,7 +116,7 @@ function row(ctx,id,v){
   const labels=item?.labels||[];
   const meta=[!v.subject&&data.subject,cardTypes[data.kind],...labels,
     c&&!c.hold&&(c.schedule?(isDue(c,Date.now())?'복습 예정':studyDay(c.schedule.due).slice(5).replace('-','.')+' 복습'):'등록됨'),
-    c&&misses(c)&&'다시 '+misses(c)+'회',held&&c?.report].filter(Boolean).slice(0,6);
+    c?.log.at(-1)?.[2]===uncertainPick?'△ 헷갈림':c?.log.at(-1)?.[1]===2?'어려움':c&&misses(c)&&'다시 '+misses(c)+'회',held&&c?.report].filter(Boolean).slice(0,6);
   const prompt=item&&promptParts(item);
   const text=item?masked(item,prompt):'원문과 정오 판정을 다시 확인해야 해요.';
   const mark=!held?'<label class="rc-select"><input type="checkbox" aria-label="카드 선택" aria-describedby="rc-label-'+id+'" data-mark="'+id+'" '+
@@ -118,6 +138,7 @@ export function drawList(ctx,v,partial=false){
     main.innerHTML='<div class="rc-browse">'+(byTheme?'<div class="rc-selected"><h3>'+esc(label)+'</h3>'+
       (v.topics.length===1?btn('topic-guide',icon('book',15)+pageLabel(topics.get(v.topics[0]))):'')+'</div>':'')+
       '<div class="rc-filters">'+(byTheme?'':subs(ctx,v.subject))+search('카드 검색',v)+
+      (v.group==='missed'?picker('review','복습 상태',reviewGroups(ctx.index,v.subject).options,v.review):'')+
       picker('kind','카드 형식',{'':'모든 형식',...cardTypes},v.kind)+
       (!['mine','missed','suggest','held'].includes(v.group)?picker('status','등록 상태',{'':'모든 카드',mine:'등록한 카드',free:'미등록 카드'},v.status):'')+
       '</div><div data-results></div></div>';
@@ -130,18 +151,20 @@ export function drawList(ctx,v,partial=false){
   v.ids=ids;
   const count=studyChoices(ctx,ids);
   const msg={suggest:'선택한 오답, △ 문항, OX 오답과 책갈피 중 아직 등록하지 않은 선지가 없어요.',
-    missed:'두 번 이상 ‘다시’로 평가한 카드가 없어요.',held:'보류한 카드가 없어요.',mine:'아직 등록한 카드가 없어요.',
+    missed:{missed:'반복해서 놓친 카드가 없어요.',difficult:'마지막에 어려움이나 △를 고른 카드가 없어요.',stable:'아직 이 조건에 맞는 카드가 없어요.'}[v.review],held:'보류한 카드가 없어요.',mine:'아직 등록한 카드가 없어요.',
     topics:'이 테마에 연결할 수 있는 카드가 없어요.'}[v.group]||'표시할 카드가 없어요.';
   const intro=v.group==='suggest'?'등록할 카드를 골라 주세요. △는 문항 전체에 남긴 표시예요.':
     v.group==='held'?'직접 보류했거나 원문과 정오 판정을 확인할 수 없는 카드는 복습에서 빠져요.':
-    v.group==='missed'?'‘다시’로 두 번 이상 평가한 카드예요.':'';
+    v.group==='missed'?{missed:'△를 제외하고 두 번 이상 ‘다시’를 고른 카드예요. 안정된 카드는 따로 모아요.',
+      difficult:'최근 평가에서 ‘어려움’ 또는 △를 고른 카드예요.',
+      stable:'반복 오답 중 서로 다른 세 학습일에 연속으로 알맞음·쉬움을 고른 카드예요. OX는 직접 맞혀야 해요.'}[v.review]:'';
   const list=main.querySelector('[data-results]');
   list.innerHTML=(intro?'<p class="rc-hint">'+intro+'</p>':'')+
     (ids.length?'<div class="rc-list-info"><span>'+ids.length+'장'+(held?'':' · OX '+count.ox+' · 단답 '+count.short+' · 빈칸 '+count.cloze)+'</span>'+
       (!held?btn('select',v.checked.size===ids.length?'선택 해제':'전체 선택'):'')+'</div>'+
       ids.slice(0,v.limit).map(id=>row(ctx,id,v)).join('')+(ids.length>v.limit?btn('more','더 보기','class="rc-more"'):''):
       empty(v.query||v.kind||v.status?'검색 조건에 맞는 카드가 없어요.':msg,
-      held?'':btn('compose',icon('plus',15)+'직접 만들기')));
+      held||v.group==='missed'?'':btn('compose',icon('plus',15)+'직접 만들기')));
   listFooter(ctx,v);
 }
 export function listFooter(ctx,v){

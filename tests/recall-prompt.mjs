@@ -90,7 +90,7 @@ test('preview counts picks once and excludes opened answers, missing cards, cloz
     ['three',{kind:'ox',verdict:'X'}],['four',{kind:'short'}],['five',{kind:'cloze'}]]);
   const run={ids:[...library.keys(),'other'],responses:new Map([['one','O'],['two','X'],['three',null],['four',null],['five',null]])};
   const copy=structuredClone(run);
-  assert.deepEqual(previewScore(run,library),{wrong:['two'],answered:2,skipped:1});
+  assert.deepEqual(previewScore(run,library),{wrong:['two'],unsure:[],answered:2,skipped:1});
   assert.deepEqual(run,copy);
-  assert.deepEqual(previewScore({ids:['three'],responses:new Map()},library),{wrong:[],answered:0,skipped:1});
+  assert.deepEqual(previewScore({ids:['three'],responses:new Map()},library),{wrong:[],unsure:[],answered:0,skipped:1});
 });

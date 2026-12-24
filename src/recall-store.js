@@ -1,4 +1,6 @@
-import {get,transaction} from './db.js';
+import {get,transaction,recentKey} from './db.js';
+import {databaseName} from './project-context.js';
+import {recentState} from './recall-practice.js';
 import {revisionKey} from './study-store.js';
 import {newDeck,recallKey} from './recall-model.js';
 
@@ -19,6 +21,52 @@ export async function saveDeck(previous,next){
   });
   window.dispatchEvent(new CustomEvent('yu-recall',{detail:saved}));
   return saved;
+}
+
+// WebKit may cancel a just-started IndexedDB write on immediate reload.
+// Keep a short, per-tab journal until commit, never a duplicate deck. The
+// persisted token lets a reload skip a commit whose callback did not run.
+const journalKey=databaseName+':ox-pending:v1';
+const pending=new Set();
+function stage(){
+  try{
+    if(pending.size)sessionStorage.setItem(journalKey,JSON.stringify([...pending].slice(-8)));
+    else sessionStorage.removeItem(journalKey);
+  }catch{} // Private browsing may disable session storage.
+}
+function commitRecent(updates){
+  return transaction(['meta'],'readwrite',({meta},read,done)=>{
+    read(meta.get('recall:cleared:v1'),cleared=>read(meta.get(recentKey),value=>{
+      const at=updates.findIndex(entry=>entry.token===value?.token);
+      let result=value;
+      for(const {event,time,token} of updates.slice(at+1)){
+        if(!event||!Number.isSafeInteger(time)||time<=(cleared||0)||time<(value?.time||0)||time>Date.now()+1000)continue;
+        result={...recentState(result,event,time),time,token};
+      }
+      if(result!==value)meta.put(result,recentKey);
+      done(result);
+    }));
+  });
+}
+export async function loadRecent(){
+  if(!pending.size){
+    try{
+      const raw=sessionStorage.getItem(journalKey),queued=raw&&JSON.parse(raw);
+      if(Array.isArray(queued)&&queued.length&&queued.length<=8){
+        const stored=await commitRecent(queued);
+        if(sessionStorage.getItem(journalKey)===raw)sessionStorage.removeItem(journalKey);
+        return recentState(stored);
+      }
+    }catch{} // Fall back to the last committed archive.
+  }
+  return recentState(await get('meta',recentKey).catch(()=>null));
+}
+export function remember(ctx,event){
+  const update={event,time:Date.now(),token:crypto.randomUUID()};
+  ctx.recent=recentState(ctx.recent,event,update.time);
+  pending.add(update);stage();
+  // A full device must not block a reveal or affect any scheduled review.
+  void commitRecent([update]).finally(()=>{pending.delete(update);stage()}).catch(()=>{});
 }
 
 let loading;

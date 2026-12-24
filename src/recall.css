@@ -148,10 +148,55 @@
   .rc-front-choices .rc-prev+.rc-reveal.primary {width:min(18rem,100% - 5.5rem)}
   .rc-front-choices .rc-prev:has(+.rc-reveal) {bottom:auto;align-self:center}
   .rc-front-choices>div {display:flex;justify-content:center;gap:.8rem;width:100%}
-  .rc-front-choices button[data-act=judge]:not(.primary) {width:min(42%,10.5rem);height:3.6rem;font-size:1.35rem;border:1px solid var(--edge);border-radius:14px;font-weight:520}
+  .rc-front-choices button[data-act=judge]:not(.primary) {width:min(30%,10.5rem);height:3.6rem;font-size:1.35rem;border:1px solid var(--edge);border-radius:14px;font-weight:520}
   .rc-front-choices .rc-space:not(.primary,.paper-close) {font-size:.82rem;color:var(--muted);gap:.5rem}
   .rc-front-choices .rc-reveal.primary {width:min(18rem,100%);min-height:54px}
   .recall-layer kbd {font-family:inherit;letter-spacing:0;font-size:.75rem;line-height:1.5;font-weight:470;border:1px solid color-mix(in srgb,currentColor 24%,transparent);padding:0 5px;border-radius:5px}
+  .rc-session .rc-cite {display:flex;align-items:center;flex-wrap:wrap;gap:.15em .6em;margin:.5em 0}
+  .rc-session .rc-cite>span {flex:1 1 15em}
+  .rc-session .rc-cite button[data-act]:not(.primary) {font-size:1em;font-weight:570;padding:0 .45rem;min-height:42px;white-space:nowrap}
+  .rc-question mark,.rc-correction mark {color:inherit;border-radius:.18em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+  .rc-question .rc-error {background:color-mix(in srgb,var(--rc-no) 14%,transparent);box-shadow:inset 0 -.095em color-mix(in srgb,var(--rc-no) 55%,transparent)}
+  .rc-session .rc-correction {display:flex;align-items:baseline;gap:.75em;font-weight:570;line-height:1.75}
+  .rc-correction>span {font-size:.8em;color:var(--rc-ok);flex:none;font-weight:620}
+  .rc-correction mark {background:transparent;display:inline;color:var(--rc-ok)}
+  .rc-correction mark span {background:color-mix(in srgb,var(--rc-ok) 11%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone;border-radius:.2em}
+  .rc-session .rc-verdict [data-outcome=unsure] {color:var(--ink)}
+  .rc-front-choices button[data-id="△"]:not(.primary) {color:var(--muted);font-size:1.17rem}
+  .rc-practice {margin:1.45rem 0 1.15rem;border-block:1px solid var(--rc-thin)}
+  .rc-practice button[data-id]:not(.primary) {border-radius:0;width:100%;display:flex;justify-content:space-between;text-align:left;gap:1rem;padding:1.12rem .22rem}
+  .rc-practice button+button[data-id]:not(.primary) {border-top:1px solid var(--rc-thin)}
+  .rc-practice button b {font-size:1.04rem;font-weight:610}
+  .rc-practice button small {display:block;margin-top:.2rem;font-weight:460}
+  .rc-practice button>span+span {display:flex;gap:.52rem;align-items:center;flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+  .rc-recent {display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;padding-top:.92rem}
+  .rc-recent small {margin-right:.14rem}
+  .rc-recent button[data-act]:not(.primary) {display:block;text-align:left;background:var(--rc-well);max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:.84rem}
+  .rc-recent button[data-act][aria-pressed=true]:not(.primary) {background:var(--ink);color:var(--surface)}
+  .rc-subset {margin-top:.75rem}
+  .rc-subset button[data-act]:not(.primary) {font-size:.84rem;min-height:39px;white-space:nowrap}
+  .recall-layer[data-view=study] .rc-footer>div {align-content:center;min-height:6.2rem}
+  .recall-layer button[data-act],.rc-source-sheet button {touch-action:manipulation}
+  dialog.paper-layer.rc-source-sheet[open] {--layer-width:48rem}
+  .rc-source-sheet.paper-layer>header {flex-wrap:nowrap}
+  .rc-source-sheet.paper-layer>header h2 {min-width:0;font-size:.96rem;line-height:1.5;word-break:keep-all}
+  .rc-source-sheet.paper-layer .paper-controls:not(:empty) {width:auto;order:initial;flex:none}
+  .rc-source-sheet .paper-controls>button {background:none;box-shadow:none;border:0;width:auto;font-size:.83rem;padding:0 .55rem}
+  .rc-source-sheet .paper-close {flex:none}
+  .rc-source-sheet .paper-content {padding:clamp(1.05rem,3.5vw,2.45rem);overflow-wrap:anywhere;word-break:keep-all}
+  .rc-source-sheet article {font-size:1.02rem;letter-spacing:-.02em;line-height:1.85;white-space:pre-line}
+  .rc-source-sheet.rc-large article {font-size:1.22rem}
+  .rc-source-sheet article h3 {font-size:1.08em;line-height:1.75;margin:0 0 1em;font-weight:620}
+  .rc-source-sheet article p {margin:0 0 1.1em}
+  .rc-source-sheet article ol {padding:0;margin:0;list-style:none}
+  .rc-source-sheet article li {display:flex;gap:.62em;align-items:baseline;padding:.68em .75em;margin-inline:-.75em;border-radius:10px}
+  .rc-source-sheet article li>span:first-child {font-weight:600}
+  .rc-source-sheet article li[aria-current] {background:var(--study-highlight,#efc84440)}
+  .rc-guide-viewer .paper-page .paper-sheet {margin-block:min(12dvh,7rem)}
+  @media(prefers-reduced-motion:no-preference){
+    .rc-question .rc-error {animation:rc-ink-in 240ms ease-out}
+    @keyframes rc-ink-in {from {background-color:transparent;box-shadow:inset 0 0 transparent}}
+  }
   .rc-ratings {margin:auto;max-width:42rem}
   .rc-ratings .rc-hint {display:flex;align-items:center;justify-content:space-between;margin:0 0 .58rem;gap:.5rem}
   .rc-ratings>div:last-child {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.62rem}
@@ -190,7 +235,11 @@
     .rc-ratings button span {font-size:.82rem}
     .rc-ratings button kbd,.rc-ratings .rc-hint span {display:none}
     .rc-front-choices button[data-act=judge]:not(.primary) {height:3rem}
-    .rc-front-choices {min-height:5rem}
+    .rc-front-choices,.recall-layer[data-view=study] .rc-footer>div {min-height:5rem}
+    .rc-front-choices>div {gap:.55rem}
+    .rc-session .rc-cite {gap:.1rem .35rem}
+    .rc-source-sheet.paper-layer>header h2 {font-size:.85rem}
+    .rc-source-sheet article {font-size:.98rem}
     .rc-session {font-size:.91rem}
     .rc-large .rc-session {font-size:1.07rem}
     .rc-summary {padding-block:1.6rem 1.1rem;flex-wrap:wrap}
@@ -223,4 +272,4 @@
     .recall-home button[data-rc-start] {font-size:.8rem;padding-inline:.65rem}
   }
 }
-@media print {.recall-home,.recall-save,.recall-layer,.paper-recall {display:none!important}}
+@media print {.recall-home,.recall-save,.recall-layer,.rc-source-sheet,.paper-recall {display:none!important}}
