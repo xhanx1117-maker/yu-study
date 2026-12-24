@@ -39,12 +39,12 @@ async function preview(p,key,opener){
   }catch(error){if(!signal.aborted)main.textContent=error.message}
 }
 const fingerprint=x=>digestBytes(new TextEncoder().encode(statementKey(x)));
-async function createPaper(items,signal,progress){
+async function createPaper(items,signal,progress,questions=items){
   const paper={id:crypto.randomUUID(),revision:crypto.randomUUID(),subject:items[0].subject,created:new Date().toISOString()};
   paper.refs=await Promise.all(items.map(async x=>({...x.ref,
     fingerprint:await fingerprint(x)})));
   signal.throwIfAborted();
-  const problem=await makeOxPdf(items,paper,false,{signal,progress});
+  const problem=await makeOxPdf(questions,paper,false,{signal,progress});
   const solution=await makeOxPdf(items,paper,true,{signal,progress});
   [paper.problem,paper.solution]=await Promise.all([hash(problem),hash(solution)]);
   signal.throwIfAborted();
@@ -60,7 +60,13 @@ async function createPaper(items,signal,progress){
 export async function printRecall(items,opener,signal,progress){
   if(!items.length||items.length>selectionLimit||items.some(x=>x.kind!=='ox'||x.subject!==items[0].subject))
     throw Error('한 과목의 기출 선지를 1~100개 선택해 주세요.');
-  const paper=await createPaper(items,signal,progress);
+  // Match the card face without changing the source used to grade this paper.
+  const {promptParts}=await import('./recall-prompt.js');
+  const questions=items.map(item=>{
+    const {text,title,context}=promptParts(item);
+    return {...item,heading:title,context,statement:text};
+  });
+  const paper=await createPaper(items,signal,progress,questions);
   if(!signal.aborted)await preview(paper,false,opener);
 }
 

@@ -4,7 +4,7 @@ import {versioned} from './replica.js';
 export const recallKey='recall:v1';
 export const subjects=['행정법','행정학'];
 export const ratingNames=['','다시','어려움','알맞음','쉬움'];
-export const modes={today:'오늘의 복습',due:'예정된 복습',all:'전체 학습',missed:'오답 학습',random:'무작위 학습',preview:'미리보기'};
+export const modes={today:'오늘의 복습',due:'예정된 복습',all:'전체 학습',missed:'오답 학습',random:'무작위 학습',preview:'미리 풀기'};
 export const defaults={limits:{행정법:10,행정학:10},retention:90};
 export const newDeck=()=>({schema:1,cards:[],revision:'',run:null});
 export const live=c=>!!c&&!c.removed&&!c.hold;

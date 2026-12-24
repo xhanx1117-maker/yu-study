@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {chromium,webkit} from 'playwright';
+import {PDFDocument} from 'pdf-lib';
 import {testServer} from './test-server.mjs';
 
 // Synthetic cards only. The test begins in a clean, isolated browser profile.
@@ -45,7 +46,14 @@ try{
   const now=new Date('2026-12-27T06:00:00Z');
   await page.clock.setFixedTime(now);
   await page.goto(url);await enter();
-  await tap('go','themes');await tap('pick-topic','AL-68');await tap('pick-topic','AL-31');
+  await tap('go','themes');
+  assert.ok(await action('try-topics').isDisabled());
+  await tap('pick-topic','AL-68');await tap('pick-topic','AL-31');
+  await tap('try-topics');await question();
+  assert.match(await panel.locator('.rc-session-meta').innerText(),/1 \/ 4/);
+  assert.equal(await panel.locator('.rc-solution').count(),0);
+  await tap('back');
+  assert.equal(await panel.locator('.rc-topic[aria-pressed=true]').count(),2);
   await tap('open-topics');
   assert.equal(await panel.locator('.rc-row').count(),4);
   await tap('start');await question();assert.equal(await panel.locator('.rc-guide').count(),0);
@@ -82,8 +90,55 @@ try{
   assert.match(await panel.locator('.rc-row').innerText(),/다시 검토/);
   await tap('release');await panel.locator('.rc-row').waitFor({state:'detached'});
   assert.deepEqual((await deck()).cards.map(c=>c.log.length).sort(),[1,2]);
+  // A prior review session must survive an ungraded OX preview and a retry.
+  const history=await deck();
+  await page.goto(new URL('/seed.html',url).href);
+  const pdf=await PDFDocument.create();pdf.addPage().drawText('Meeting record');
+  await page.evaluate(async bytes=>{
+    const {change,hash}=await import('/proof-src/db.js');
+    const blob=new Blob([new Uint8Array(bytes)],{type:'application/pdf'}),digest=await hash(blob);
+    const today=new Date().toISOString(),checkedAt=today.slice(0,10);
+    await change(s=>{
+      s.documents.push({id:'demo',hash:digest,title:'행정법 가상 회의록',type:'문제지',subject:'행정법',year:'2025',
+        exam:'국가직 9급',count:1,pages:1,form:'가',created:today,countKnown:true});
+      s.questions.push({id:'demo#1',number:1,doc:'demo',regions:[],memo:'',status:'미복습',
+        text:'1. 회의 기록에 대한 설명으로 옳지 않은 것은? ① 회의는 오전에 시작되었다. ② 회의에 다섯 명이 참석했다. ③ 회의는 오후에 시작되었다. ④ 회의는 공개로 진행되었다.'});
+      s.studyNotes=[{id:'demo-note',kind:'explanation',title:'회의 기록',body:'오전에 공개로 회의를 열었고 다섯 명이 참석했다.',
+        questionIds:['demo#1'],sources:['가상 회의록'],created:today,checkedAt,answer:'3',personalExplanation:true,subjects:['행정법'],
+        law:{status:'검토 완료',checkedAt,current:'가상 회의록 확인',atExam:'같은 회의록 확인'},
+        options:['오전이었다.','다섯 명이었다.','오후가 아닌 오전이었다.','공개 회의였다.'].map((reason,i)=>({number:i+1,ox:i===2?'X':'O',reason}))}];
+    },[[digest,blob]]);
+  },Array.from(await pdf.save()));
+  await page.goto(url);await enter();await tap('go','all');
+  await panel.locator('[data-field=kind]').selectOption('ox');
+  assert.equal(await panel.locator('.rc-row').count(),4);
+  await tap('inspect');await result();await tap('next-preview');
+  await tap('start');await question();
+  const firstQuestion=await panel.locator('.rc-question').innerText();
+  const pick=firstQuestion.includes('오후')?'O':'X';
+  await tap('judge',pick);await tap('next-preview');await tap('prev-preview');
+  assert.match(await panel.locator('.rc-verdict').innerText(),/오답/);
+  await key('ArrowRight');assert.equal(await panel.locator('.rc-solution').count(),0);
+  for(let i=1;i<4;i++){await tap('reveal');await tap('next-preview')}
+  await finish();assert.match(await panel.locator('.rc-finished').innerText(),/1장 중 0장 정답[\s\S]*정답만 본 OX 3장/);
+  assert.deepEqual(await deck(),history);
+  await tap('retry');await question();
+  assert.equal(await panel.locator('.rc-question').innerText(),firstQuestion);
+  assert.equal(await panel.locator('.rc-solution').count(),0);
+  await key(pick.toLowerCase());await key('ArrowRight');await finish();await tap('enroll-misses');
+  await action('enroll-misses').waitFor({state:'detached'});
+  const enrolled=await deck();
+  assert.deepEqual(enrolled.run,history.run);
+  assert.deepEqual(enrolled.cards.slice(0,-1),history.cards);
+  assert.equal(enrolled.cards.length,history.cards.length+1);
+  assert.deepEqual(enrolled.cards.at(-1).log,[]);
+  await tap('back');assert.equal(await panel.locator('.rc-row').count(),4);
+  await tap('back');await tap('subject','행정학');await tap('go','themes');
+  await tap('subject','행정법');await tap('pick-topic','AL-68');await tap('subject','행정법');
+  assert.equal(await action('pick-topic','AL-68').getAttribute('aria-pressed'),'true');
+  await tap('back');assert.equal(await action('subject','행정법').getAttribute('aria-pressed'),'true');
   assert.deepEqual(errors,[]);
-  console.log(wk?'WebKit':'Chromium','recall: preview, two subjects, resume, undo, due time, hold and release passed');
+  console.log(wk?'WebKit':'Chromium','recall: preview, subjects, resume, undo, due time, hold, OX retry and enrollment passed');
 }finally{
   await context?.close();
   server.close();

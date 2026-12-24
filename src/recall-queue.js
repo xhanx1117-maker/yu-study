@@ -36,9 +36,11 @@ export function recallIndex(deck,library,subjects){
 export function listView(group,subject='',topics=[]){
   return {page:'list',group,subject,topics,query:'',kind:'',status:'',checked:new Set(),limit:50,mode:'preview'};
 }
+// One choice can be filed under both the concept and its application.
+export const topicIds=(index,topics)=>[...new Set([...topics].flatMap(key=>index.topics.get(key)||[]))];
 export function filtered(ctx,v){
   const {index,library}=ctx;
-  const base=v.group==='topics'?[...new Set(v.topics.flatMap(id=>index.topics.get(id)||[]))]:index[v.group];
+  const base=v.group==='topics'?topicIds(index,v.topics):index[v.group];
   const query=searchText(v.query);
   return base.filter(id=>{
     const c=index.stored.get(id),item=library.get(id),data=item||c;
@@ -87,4 +89,20 @@ export function remaining(run,ctx,now=Date.now()){
     return ids.filter(id=>plan.has(id));
   }
   return ids;
+}
+
+// A preview is local to this window. Unanswered prompts, short answers and
+// clozes have no binary grade. Never count them as correct by default.
+export function previewScore(run,library){
+  const wrong=[];
+  let answered=0,skipped=0;
+  for(const id of run.ids){
+    const item=library.get(id);
+    if(item?.kind!=='ox')continue;
+    const pick=run.responses.get(id);
+    if(!pick){skipped++;continue}
+    answered++;
+    if(pick!==item.verdict)wrong.push(id);
+  }
+  return {wrong,answered,skipped};
 }

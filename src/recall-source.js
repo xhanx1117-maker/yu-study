@@ -5,6 +5,7 @@ import {themes} from './model.js';
 import {guidePage,guideBooks} from './guide-catalog.js';
 import {pilotCards} from './recall-pilots.js';
 import {recallEligible} from './recall-eligibility.js';
+import {promptParts} from './recall-prompt.js';
 
 // A question's main topic is never used as a proxy for its individual choices.
 export function recallTopics(s){
@@ -123,7 +124,8 @@ export function matchesEntry(e,query){
   if(!query)return true;
   // An OX card's answer field is the original multiple-choice key, not
   // searchable text. Search the case and the exact option-level topics.
-  return [e.front,e.heading,e.context,e.source,e.extra,e.reason,e.kind==='ox'?'':e.answer,
+  const prompt=promptParts(e);
+  return [e.front,prompt.edited&&prompt.text,prompt.title,prompt.label,e.heading,e.context,e.source,e.extra,e.reason,e.kind==='ox'?'':e.answer,
     ...e.pages.map(t=>t.number+(t.title||''))]
     .some(t=>typeof t==='string'&&searchText(t).includes(query));
 }

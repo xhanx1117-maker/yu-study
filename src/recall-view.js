@@ -4,7 +4,8 @@ import {canResume,cardTypes,modes,misses,isDue,todayPlan} from './recall-model.j
 import {studyDay} from './study-events.js';
 import {pageLabel,topicName} from './guide-catalog.js';
 import {searchText} from './recall-source.js';
-import {filtered,studyChoices,remaining} from './recall-queue.js';
+import {filtered,studyChoices,remaining,topicIds} from './recall-queue.js';
+import {masked,promptParts} from './recall-prompt.js';
 
 export const headings={all:'모든 카드',suggest:'추천 카드',topics:'테마별 암기',mine:'내 암기 카드',held:'보류한 카드',missed:'반복 오답',pilots:'필기노트 카드'};
 export const btn=(act,label,attr='')=>'<button type="button" data-act="'+act+'" '+attr+'>'+label+'</button>';
@@ -75,13 +76,19 @@ export function drawThemes(ctx,v,partial=false){
   themeFooter(ctx,v);
 }
 export function themeFooter(ctx,v){
-  const count=new Set([...v.chosen].flatMap(key=>ctx.index.topics.get(key)||[])).size;
-  ctx.footer.innerHTML='<div class="rc-foot">'+btn('clear','선택 해제',disabled(!v.chosen.size))+
-    '<span>'+v.chosen.size+'개 테마 · '+count+'장</span>'+
-    btn('open-topics','카드 보기','class="primary" '+disabled(!v.chosen.size))+'</div>';
+  const count=topicIds(ctx.index,v.chosen).length;
+  ctx.footer.innerHTML='<div class="rc-foot rc-topic-foot"><span aria-live="polite">'+
+    (v.chosen.size?v.chosen.size+'개 테마 · '+count+'장':'테마를 선택하세요')+'</span>'+
+    btn('clear','선택 해제',disabled(!v.chosen.size))+
+    btn('open-topics','카드 보기',disabled(!v.chosen.size))+
+    btn('try-topics','바로 풀기','class="primary" title="복습 일정을 바꾸지 않고 미리 풀기" '+disabled(!count))+'</div>';
 }
-export function masked(item){
-  return item.kind==='cloze'?item.front.replace(/\[\[[^\[\]\n]+\]\]/gu,'(　　)'):item.front;
+export {masked};
+function caseDetails(prompt,id,v){
+  if(!prompt?.context)return '';
+  if(!prompt.label&&prompt.context.length<=36)return '<small class="rc-condition">'+esc(prompt.context)+'</small>';
+  return '<details class="rc-case" data-case="'+id+'"'+(v.expanded?.has(id)?' open':'')+'>'+
+    '<summary>'+esc(prompt.label||'사례 보기')+'</summary><p>'+esc(prompt.context)+'</p></details>';
 }
 function row(ctx,id,v){
   const item=ctx.library.get(id),c=ctx.index.stored.get(id),held=v.group==='held';
@@ -90,12 +97,16 @@ function row(ctx,id,v){
   const meta=[!v.subject&&data.subject,cardTypes[data.kind],...labels,
     c&&!c.hold&&(c.schedule?(isDue(c,Date.now())?'복습 예정':studyDay(c.schedule.due).slice(5).replace('-','.')+' 복습'):'등록됨'),
     c&&misses(c)&&'다시 '+misses(c)+'회',held&&c?.report].filter(Boolean).slice(0,6);
-  const text=item?masked(item):'원문과 정오 판정을 다시 확인해야 해요.';
-  const mark=!held?'<label class="rc-select"><input type="checkbox" aria-label="카드 선택" data-mark="'+id+'" '+
+  const prompt=item&&promptParts(item);
+  const text=item?masked(item,prompt):'원문과 정오 판정을 다시 확인해야 해요.';
+  const mark=!held?'<label class="rc-select"><input type="checkbox" aria-label="카드 선택" aria-describedby="rc-label-'+id+'" data-mark="'+id+'" '+
     (v.checked.has(id)?'checked':'')+'><span class="rc-tick">'+icon('check',13)+'</span></label>':'';
-  const attr='data-id="'+id+'"';
-  return '<div class="rc-row">'+mark+btn('inspect','<span>'+esc(text)+'</span><small>'+esc(meta.join(' · '))+'</small>',
-    'class="rc-row-text" '+attr+' '+disabled(!item))+
+  const attr='data-id="'+id+'" aria-describedby="rc-label-'+id+'"';
+  const title=prompt?.framing?'<small class="rc-condition">'+esc(prompt.title)+'</small>':'';
+  if(!title&&prompt?.title)meta.push(prompt.title);
+  return '<div class="rc-row">'+mark+'<div class="rc-row-body">'+caseDetails(prompt,id,v)+
+    btn('inspect',title+'<span id="rc-label-'+id+'">'+esc(text)+'</span><small>'+esc(meta.join(' · '))+'</small>',
+    'class="rc-row-text" data-id="'+id+'" title="해설 보기" '+disabled(!item))+'</div>'+
     (held?(item?btn('release','해제',attr):'')+btn('forget','삭제',attr):
       c?ghost('manage','settings','카드 관리',attr):ghost('add','plus','암기 카드 추가',attr))+'</div>';
 }
@@ -136,15 +147,19 @@ export function drawList(ctx,v,partial=false){
 export function listFooter(ctx,v){
   const ids=v.checked.size?[...v.checked]:v.ids;
   if(v.group==='held'||!ids.length){ctx.footer.innerHTML='';return}
+  const select=ctx.main.querySelector('[data-act=select]');
+  if(select)select.textContent=v.checked.size===v.ids.length?'선택 해제':'전체 선택';
   const counts=studyChoices(ctx,ids);
-  const options={preview:'미리보기',all:'전체 학습',due:'예정된 복습 '+counts.due.length,missed:'오답 학습 '+counts.missed.length,random:'무작위 학습'};
+  const options={preview:modes.preview,all:modes.all,due:modes.due+' '+counts.due.length,missed:modes.missed+' '+counts.missed.length,random:modes.random};
   const n=counts[v.mode]?.length??ids.length;
   const enrol=v.mode==='missed'?counts.missed.some(id=>!ctx.index.stored.has(id)):
     ['all','random'].includes(v.mode)&&counts.fresh.length;
   const canPrint=ids.length<=100&&counts.ox===ids.length&&new Set(ids.map(id=>ctx.library.get(id).subject)).size===1;
-  ctx.footer.innerHTML='<div class="rc-list-footer"><div class="rc-foot"><span>'+(v.checked.size?'선택 ':'전체 ')+ids.length+'장</span>'+
+  const hint=v.mode==='preview'?'문장을 누르면 해설이 열려요. 미리 풀기는 복습 일정에 반영되지 않아요.':
+    v.mode==='due'?'복습할 시각이 된 카드만 열려요.':'학습 후 평가하면 다음 복습일이 정해져요.';
+  ctx.footer.innerHTML='<div class="rc-list-footer"><div class="rc-foot"><span aria-live="polite">'+(v.checked.size?'선택 ':'전체 ')+ids.length+'장</span>'+
     (canPrint?ghost('print','print','선지 OX 인쇄'):'')+
-    (counts.fresh.length?btn('enroll',icon('plus',15)+'등록 '+counts.fresh.length):'')+
-    picker('mode','학습 방식',options,v.mode)+btn('start',(enrol?'등록 후 ':'')+'시작','class="primary" '+disabled(!n))+'</div>'+
-    '<small>'+(v.mode==='preview'?'복습 일정을 바꾸지 않고 살펴봐요.':v.mode==='due'?'복습할 시각이 된 카드만 열려요.':'선택한 범위를 바로 학습하고 복습 일정을 갱신해요.')+'</small></div>';
+    (counts.fresh.length?btn('enroll',icon('plus',15)+'복습 등록 '+counts.fresh.length+'장'):'')+
+    picker('mode','학습 방식',options,v.mode)+btn('start',n+'장 '+(enrol?'등록 후 ':'')+'시작','class="primary" '+disabled(!n))+'</div>'+
+    '<small>'+hint+'</small></div>';
 }

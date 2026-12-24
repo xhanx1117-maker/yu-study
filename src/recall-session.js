@@ -4,7 +4,8 @@ import {cardTypes,defaults,interval,misses,modes,predictions,ratingNames,todayPl
 import {topicName,pageLabel} from './guide-catalog.js';
 import {guideFocus} from './guide-focus.js';
 import {sourceName} from './recall-source.js';
-import {btn,ghost,masked,when} from './recall-view.js';
+import {btn,ghost,when} from './recall-view.js';
+import {masked,promptParts} from './recall-prompt.js';
 import {studyDay} from './study-events.js';
 
 const animate=(node,frames,duration)=>{
@@ -15,7 +16,6 @@ export const arrive=node=>animate(node,[{opacity:0,transform:'translateY(5px)'},
 const showActions=node=>animate(node,[{opacity:.18},{opacity:1}],155);
 const displayDate=s=>s.scheduled_days?studyDay(s.due).replaceAll('-','.'):when(s.due);
 const getAnswer=item=>item.kind==='ox'?item.verdict:item.answer;
-const heading=item=>item.kind==='ox'&&item.heading&&item.heading!=='사례'&&item.heading!==item.subject?'<p class="rc-stem">'+esc(item.heading)+'</p>':'';
 const badPick=(item,v)=>v.pick&&v.pick!==item.verdict;
 export const guideSelection=item=>item.kind==='ox'?'option':item.line?{recallLine:item.line}:undefined;
 // Use exactly the reader's test for the connected edition. An ordinary link
@@ -40,10 +40,11 @@ export function hintLinks(item){
 export function displayPrompt(item){
   // A blank can wrap, but a trailing comma or short Korean particle belongs
   // on its line. The hidden answer must never appear in the front-side DOM.
-  const question=esc(item.front);
+  const {text,title,context}=promptParts(item),question=esc(text);
   const body=item.kind==='cloze'?question.replace(/\[\[[^\[\]\n]+\]\]((?:[가-힣]{1,4}(?![가-힣]))?[,\.!?…。]?)/gu,
     '<span class="rc-gap"><span class="rc-blank" aria-label="빈칸"></span>$1</span>'):question;
-  return heading(item)+(item.context?'<p class="rc-context">'+esc(item.context)+'</p>':'')+
+  return (title?'<p class="rc-stem">'+esc(title)+'</p>':'')+
+    (context?'<p class="rc-context">'+esc(context)+'</p>':'')+
     '<div class="rc-question">'+body+'</div>';
 }
 function solution(item,v){
@@ -51,28 +52,31 @@ function solution(item,v){
   const wrong=badPick(item,v);
   const source=ox?sourceName(item):item.basis;
   const explanation=ox?item.reason:item.extra;
+  const original=ox&&promptParts(item).edited?
+    '<details class="rc-original"><summary>원문 선지</summary><p>'+esc(item.heading)+'<br>'+esc(item.statement)+'</p></details>':'';
   return '<div class="rc-solution" aria-live="polite"><div class="rc-verdict">'+
     (ox?'<strong data-value="'+answer+'">'+answer+'</strong> <b>'+(answer==='O'?'옳은 선지':'틀린 선지')+'</b>'+
       (v.pick?'<span data-outcome="'+(wrong?'miss':'hit')+'">내 답 '+v.pick+' · '+(wrong?'오답':'정답')+'</span>':''):
       '<span>정답</span> <b>'+esc(answer)+'</b>')+'</div>'+
     (explanation?'<p>'+esc(explanation)+'</p>':'')+
     (source?'<div class="rc-cite">'+esc(source)+(item.checkedAt?' · '+esc(item.checkedAt.replaceAll('-','.'))+' 검토':'')+'</div>':'')+
-    hintLinks(item)+'</div>';
+    hintLinks(item)+original+'</div>';
 }
-function frontFooter(item){
+function frontFooter(item,v){
   const show=btn('reveal','<kbd>Space</kbd> 정답 확인','class="rc-space"');
+  const prev=v.mode==='preview'&&v.at?btn('prev-preview',icon('back',17),'class="rc-prev" aria-label="이전 카드"'):'';
   return '<div class="rc-front-choices">'+(item.kind==='ox'?
-    '<div>'+['O','X'].map(s=>btn('judge',s,'data-id="'+s+'" aria-label="'+(s==='O'?'O, 옳은 선지':'X, 틀린 선지')+'"')).join('')+'</div>'+show:
-    btn('reveal','<kbd>Space</kbd> 정답 확인','class="primary rc-reveal"'))+'</div>';
+    '<div>'+['O','X'].map(s=>btn('judge',s,'data-id="'+s+'" aria-label="'+(s==='O'?'O, 옳은 선지':'X, 틀린 선지')+'"')).join('')+'</div>'+show+prev:
+    prev+btn('reveal','<kbd>Space</kbd> 정답 확인','class="primary rc-reveal"'))+'</div>';
 }
-function bottom(ctx,v,item,card){
+export function bottom(ctx,v,item,card){
   const {deck,footer,lib}=ctx;
   const preview=v.mode==='preview';
-  if(!v.revealed){footer.innerHTML=frontFooter(item);return}
+  if(!v.revealed){footer.innerHTML=frontFooter(item,v);return}
   if(preview){
-    footer.innerHTML='<div class="rc-foot">'+btn('prev-preview','이전',v.at?'':'disabled')+
-      (card?'<span>일정 유지</span>':btn('add',icon('plus',15)+'암기 카드 등록','data-id="'+item.id+'"'))+
-      btn('next-preview',v.at+1===v.ids.length?'완료':'다음 '+icon('chevron',15),'class="primary"')+'</div>';
+    footer.innerHTML='<div class="rc-foot">'+(v.inspect?'':btn('prev-preview','이전',v.at?'':'disabled'))+
+      (card?'<span>'+(card.hold?'복습 보류 중':'복습 등록됨')+'</span>':btn('add',icon('plus',15)+'복습 등록','data-id="'+item.id+'"'))+
+      btn('next-preview',v.inspect?'목록으로':v.at+1===v.ids.length?'완료':'다음 '+icon('chevron',15),'class="primary"')+'</div>';
     return;
   }
   const times=predictions(lib,card,(deck.settings||defaults).retention,Date.now());
@@ -91,8 +95,8 @@ export function study(ctx,v,fresh=true){
     btn('zoom',ctx.large?'기본 크기':'글자 확대','aria-pressed="'+ctx.large+'"')+
     ghost('manage','settings','카드 관리','data-id="'+id+'"');
   main.innerHTML='<article class="rc-session"><div class="rc-session-meta"><span>'+cardTypes[item.kind]+
-    (preview?' · 일정 유지':'')+'</span><span>'+modes[v.mode]+'　'+(run.at+1)+' / '+run.ids.length+'</span></div>'+
-    '<progress max="'+run.ids.length+'" value="'+run.at+'" aria-label="학습 진행"></progress>'+
+    '</span><span>'+(v.inspect?'해설':modes[v.mode])+'　'+(run.at+1)+' / '+run.ids.length+'</span></div>'+
+    '<progress max="'+run.ids.length+'" value="'+(run.at+Number(!!v.revealed))+'" aria-label="학습 진행"></progress>'+
     '<div class="rc-stage"><div class="rc-copy"><div class="rc-prompt">'+displayPrompt(item)+'</div>'+
     (v.revealed?solution(item,v):'')+'</div></div></article>';
   bottom(ctx,v,item,card);
@@ -110,6 +114,8 @@ export function reveal(ctx,v,pick){
   const id=run.ids[run.at],item=ctx.library.get(id);
   if(pick&&item.kind!=='ox')return;
   v.revealed=true;v.pick=pick;
+  main.querySelector('progress').value=run.at+1;
+  if(v.mode==='preview')v.responses.set(id,pick);
   const block=main.querySelector('.rc-prompt'),copy=block.parentElement;
   const top=block.getBoundingClientRect().top,opacity=getComputedStyle(copy).opacity;
   for(const motion of copy.getAnimations?.()||[])motion.cancel();
@@ -130,6 +136,18 @@ export function reveal(ctx,v,pick){
       behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
 }
 
+export function previewResult(ctx,v){
+  const fresh=v.wrong.filter(id=>!ctx.index.stored.has(id));
+  const back=ctx.stack.at(-1)?.page==='themes'?'테마 선택으로':'목록으로';
+  ctx.main.innerHTML='<div class="rc-finished rc-preview-result"><span>'+icon(v.wrong.length?'cards':'check',24)+'</span>'+
+    '<h3>OX '+v.answered+'장 중 '+(v.answered-v.wrong.length)+'장 정답</h3>'+
+    '<p>'+(v.skipped?'정답만 본 OX '+v.skipped+'장은 제외했어요.<br>':'')+'미리 풀기 결과는 복습 일정에 반영되지 않아요.</p>'+
+    (v.wrong.length?btn('retry','틀린 '+v.wrong.length+'장 다시 풀기','class="primary"'):'')+
+    (fresh.length?btn('enroll-misses',icon('plus',15)+'오답 '+fresh.length+'장 복습 등록'):
+      v.wrong.length?'<p>틀린 카드는 모두 복습에 등록돼 있어요.</p>':'')+
+    btn('back',back,v.wrong.length?'':'class="primary"')+'</div>';
+}
+
 export function finish(ctx,animateEntry=true){
   const {main,footer,deck,index,tools}=ctx;
   const plan=todayPlan(deck,Date.now(),index.available),r=deck.run;
@@ -145,7 +163,9 @@ export function finish(ctx,animateEntry=true){
 export function manage(ctx,v){
   const item=ctx.library.get(v.id),card=ctx.index.stored.get(v.id);
   const attr='data-id="'+v.id+'"';
+  const {title,context}=promptParts(item);
   ctx.main.innerHTML='<div class="rc-form"><div class="rc-hint">'+esc(item.subject+' · '+cardTypes[item.kind])+'</div>'+
+    (title?'<p>'+esc(title)+'</p>':'')+(context?'<p class="rc-context">'+esc(context)+'</p>':'')+
     '<h3>'+esc(masked(item))+'</h3>'+
     (card?'<p>복습 '+card.log.length+'회 · 다시 '+misses(card)+'회'+
       (card.schedule?' · 다음 복습 '+displayDate(card.schedule):'')+'</p>':'')+
@@ -177,8 +197,14 @@ export function bindSessionKeys(ctx,action){
     if(!top()||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
     const v=ctx.view;
     if(!v||!['study','finish'].includes(v.page)||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return;
+    if(v.mode==='preview'&&(e.key==='ArrowLeft'&&v.at||e.key==='ArrowRight'&&v.revealed)){
+      e.preventDefault();e.stopImmediatePropagation();
+      if(!e.repeat&&!ctx.busy)action(e.key==='ArrowLeft'?'prev-preview':'next-preview');
+      return;
+    }
     const key=/^Key[A-Z]$/.test(e.code)?e.code.slice(3):e.key?.toUpperCase();
     const space=e.code==='Space'||e.key===' ';
+    if(space&&e.target?.closest?.('summary'))return;
     if(!space&&!['O','X','Z','G','1','2','3','4'].includes(key))return;
     e.preventDefault();e.stopImmediatePropagation();
     if(e.repeat||ctx.busy)return;

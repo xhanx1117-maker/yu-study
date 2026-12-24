@@ -8,17 +8,17 @@ import {studyDay} from './study-events.js';
 import {canResume,freshRevision,rate,reviseRun,startRun,subjects,todayPlan,undoRating,validateDeck} from './recall-model.js';
 import {loadDeck,loadScheduler,saveDeck} from './recall-store.js';
 import {recallTopics,scanSources,buildLibrary,addCards,savedCard} from './recall-source.js';
-import {recallIndex,listView,queueIds,remaining} from './recall-queue.js';
+import {recallIndex,listView,queueIds,remaining,previewScore,topicIds} from './recall-queue.js';
 import {headings,btn,ghost,dashboard,drawThemes,themeFooter,drawList,listFooter} from './recall-view.js';
 import {renderForm,formChange} from './recall-form.js';
-import {arrive,bindSessionKeys,finish,guideSelection,manage,reveal,study} from './recall-session.js';
+import {arrive,bindSessionKeys,bottom,finish,guideSelection,manage,previewResult,reveal,study} from './recall-session.js';
 
 const titles={home:'오늘의 암기',themes:'테마별 암기',settings:'암기 설정',edit:'새 카드',
-  report:'오류 메모',manage:'카드 관리',finish:'학습 완료',confirm:'확인'};
+  report:'오류 메모',manage:'카드 관리',finish:'학습 완료',summary:'미리 풀기 결과',confirm:'확인'};
 const listIds=v=>v.checked.size?[...v.checked]:v.ids;
 const ask=(name,message,label,next)=>({page:'confirm',name,message,label,next});
 const home=subject=>({page:'home',subject:subject||''});
-const isSession=v=>v&&['study','finish'].includes(v.page);
+const isSession=v=>v&&['study','finish','summary'].includes(v.page);
 const visible=subjects.filter(s=>profile.includes(s));
 const waiting='<div class="rc-empty"><p>원문과 해설을 대조하고 있어요.</p><progress max="1" aria-label="카드 준비"></progress></div>';
 
@@ -71,13 +71,14 @@ function controller(layer){
     if(v.page==='list')drawList(ctx,v);
     if(v.page==='study')study(ctx,v,transition);
     if(v.page==='finish')finish(ctx);
+    if(v.page==='summary')previewResult(ctx,v);
     if(v.page==='manage')manage(ctx,v);
     if(v.page==='confirm')main.innerHTML='<div class="rc-form rc-confirm"><h3>'+esc(v.message)+'</h3><div class="rc-submit">'+
       btn('back','취소')+btn('confirm',esc(v.label),'class="primary"')+'</div></div>';
     if(['settings','edit','report'].includes(v.page))renderForm(ctx,v);
     main.scrollTop=v.y||0;
     main.focus({preventScroll:true});
-    if(transition&&!isSession(v))arrive(main.firstElementChild);
+    if(transition&&!['study','finish'].includes(v.page))arrive(main.firstElementChild);
     nextRefresh();
   }
   function enter(v){
@@ -100,11 +101,26 @@ function controller(layer){
     if(!fast)refresh();
   }
   function openSession(run,resuming=false){
-    if(isSession(ctx.view))ctx.view=ctx.stack.pop();
     const v=run.mode==='preview'?run:{page:'study',mode:run.mode,subject:run.subject};
     v.page='study';
+    if(run.mode==='preview')v.responses=new Map();
     if(resuming)v.resumed=true;
-    enter(v);
+    // A retry replaces the result screen, preserving the originating list's
+    // scroll position, search, checkboxes and any open case descriptions.
+    if(isSession(ctx.view)){ctx.view=v;render()}
+    else enter(v);
+  }
+  function endPreview(v){
+    const score=previewScore(v,ctx.library);
+    if(!score.answered)return goBack();
+    ctx.view={page:'summary',mode:'preview',subject:v.subject,...score};
+    render();
+  }
+  function previewAt(v,at){
+    v.at=at;v.y=0;
+    v.revealed=v.responses.has(v.ids[at]);
+    v.pick=v.responses.get(v.ids[at]);
+    render();
   }
   async function start(mode,source,subject='',accepted=false){
     const ids=queueIds(ctx,mode,source,subject);
@@ -162,8 +178,13 @@ function controller(layer){
     }
     await persist(next);
     const v=ctx.view;
-    if(v.page==='list'){v.checked.clear();drawList(ctx,v,true)}
-    else if(v.page==='study')study(ctx,v,false);
+    if(v.page==='list'){
+      if(ids.length>1)v.checked.clear();
+      drawList(ctx,v,true);
+    }else if(v.page==='study'){
+      const id=v.mode==='preview'?v.ids[v.at]:ctx.deck.run.ids[ctx.deck.run.at];
+      bottom(ctx,v,ctx.library.get(id),ctx.index.stored.get(id));
+    }
     else render(false);
     notice('암기 카드 '+added+'장을 등록했어요.');
   }
@@ -185,7 +206,8 @@ function controller(layer){
     if(v.page==='study'){
       if(v.mode==='preview'){
         v.ids=v.ids.filter(x=>x!==id);
-        if(v.at>=v.ids.length)goBack();else{v.pick=null;v.revealed=false;render()}
+        if(v.at>=v.ids.length)endPreview(v);
+        else previewAt(v,v.at);
       }else if(!run||run.at>=run.ids.length)goBack();else nextCard();
     }else{
       v.checked?.delete(id);render(false);
@@ -216,8 +238,13 @@ function controller(layer){
       try{await v.next()}catch(e){render(false);throw e}
       return;
     }
-    if(act==='home')return toHome();
+    if(act==='home')return toHome(ctx.stack.find(x=>x.page==='home')?.subject);
     if(act==='subject'){
+      // Follow an explicit change when returning from a list. Opening the
+      // theme picker from '전체' alone should not select its default subject.
+      const parent=ctx.stack.at(-1);
+      if(parent?.page==='home')parent.subject=id;
+      if(v.subject===id)return;
       v.subject=id;v.query='';v.chosen?.clear();v.checked?.clear();v.y=0;
       render(false);return;
     }
@@ -241,11 +268,14 @@ function controller(layer){
       el.setAttribute('aria-pressed',String(yes));themeFooter(ctx,v);return;
     }
     if(act==='open-topics')return enter(listView('topics',v.subject,[...v.chosen]));
+    if(act==='try-topics')return start('preview',topicIds(ctx.index,v.chosen),v.subject);
     if(act==='topic-guide')return openGuide(ctx.archive,ctx.topics.get(v.topics[0]),el);
     if(act==='clear'){v.chosen.clear();drawThemes(ctx,v,true);return}
     if(act==='more'){v.limit+=70;drawList(ctx,v,true);return}
     if(act==='select'){v.checked=v.checked.size===v.ids.length?new Set():new Set(v.ids);drawList(ctx,v,true);return}
     if(act==='enroll')return enroll(listIds(v));
+    if(act==='enroll-misses')return enroll(v.wrong.filter(key=>!ctx.index.stored.has(key)));
+    if(act==='retry')return start('preview',v.wrong,v.subject);
     if(act==='add')return enroll([id]);
     if(act==='manage')return enter({page:'manage',id});
     if(act==='pause')return changeStatus(id,'pause');
@@ -256,7 +286,7 @@ function controller(layer){
     if(act==='resume')return resume();
     if(act==='inspect'){
       const run=startRun([id],'preview',ctx.library.get(id).subject);
-      run.revealed=true;openSession(run);return;
+      run.inspect=true;run.revealed=true;openSession(run);return;
     }
     if(act==='start')return start(v.mode,listIds(v),v.subject);
     if(act==='print'){
@@ -288,9 +318,9 @@ function controller(layer){
       await persist(next);nextCard();return;
     }
     if(act==='prev-preview'||act==='next-preview'){
-      if(act==='next-preview'&&v.at===v.ids.length-1)return goBack();
-      v.at=Math.max(0,v.at+(act==='next-preview'?1:-1));v.revealed=false;v.pick=null;
-      study(ctx,v);main.focus({preventScroll:true});return;
+      if(v.mode!=='preview'||v.page!=='study'||act==='next-preview'&&!v.revealed)return;
+      if(act==='next-preview'&&v.at===v.ids.length-1)return endPreview(v);
+      return previewAt(v,Math.max(0,v.at+(act==='next-preview'?1:-1)));
     }
   }
   const locked=guard(async fn=>{
@@ -321,6 +351,12 @@ function controller(layer){
   };
   panel.addEventListener('input',e=>{if(e.target.type==='search')update(e)},{signal});
   panel.addEventListener('change',e=>{if(e.target.type!=='search')update(e)},{signal});
+  main.addEventListener('toggle',e=>{
+    const id=e.target.dataset.case,v=ctx.view;
+    if(!id||v.page!=='list')return;
+    v.expanded??=new Set();
+    if(e.target.open)v.expanded.add(id);else v.expanded.delete(id);
+  },{capture:true,signal});
   bindSessionKeys(ctx,act);
   function nextRefresh(){
     clearTimeout(timer);
