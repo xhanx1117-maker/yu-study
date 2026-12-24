@@ -177,7 +177,7 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
     if(!doc)return;
     renderController?.abort();const rendering=new AbortController();renderController=rendering;
     try{
-      const p=await doc.getPage(which),canvas=await renderArea(p,{x:0,y:0,w:1,h:1},1.4,rendering.signal,1300000);
+      const p=await doc.getPage(which),canvas=await renderArea(p,{x:0,y:0,w:1,h:1},1.4,rendering.signal,1300000,doc);
       if(proof!==doc||index!==which||!dialog.open||!section.isConnected||rendering.signal.aborted){
         canvas.width=canvas.height=1;return;
       }

@@ -44,6 +44,9 @@
   .paper-page .paper-sheet {position:relative;width:100%;isolation:isolate}
   .paper-page.paper-zoom .paper-sheet {width:148%}
   .paper-page.paper-zoom .paper-sheet canvas {width:100%}
+  .guide-correction {position:absolute;z-index:1;left:9.38%;width:36%;top:39.91%;height:1.31%;background:#fff}
+  .guide-correction svg {display:block;width:100%;height:100%;font-family:system-ui,sans-serif}
+  .paper-page[aria-busy=true] .guide-correction {visibility:hidden}
   .paper-ink {position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply}
   .paper-ink i {position:absolute;background:rgba(255,219,83,.48);border-radius:2px}
   .paper-layer .paper-next-mark {

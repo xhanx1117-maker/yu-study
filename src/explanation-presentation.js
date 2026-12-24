@@ -40,8 +40,16 @@ export function explanationView(note,clean=screenText) {
     options:(note.options||[]).map(o=>({...o,reason:clean(o.reason)})),takeaway:clean(note.takeaway)};
 }
 const normalizedAnswer=value=>String(value||'').normalize('NFKC').replace(/[\s,·/및와과+]+/gu,'').split('').sort().join('');
+function provisionalWarning(question,notes){
+  const pending=notes.filter(n=>n.provisionalKey);
+  if(!pending.length)return '';
+  if(pending.some(n=>n.options?.some(o=>o.ox==='유보')))return '원문에 확인이 필요한 표현이 있어 채점에서 제외해요.';
+  return question?.answer&&question.status==='공식 최종 정답'?'':'가안만 확인된 문항이에요. 최종 정답 확인 전까지 채점에서 제외해요.';
+}
 export function answerWarnings(question,notes,{screen=false}={}){
   const warnings=[];
+  const provisional=provisionalWarning(question,notes);
+  if(provisional)warnings.push(provisional);
   if(question?.status==='검토 필요')warnings.push('정답 대조가 필요합니다.');
   if(screen)for(const detail of [question?.crosscheck,...(question?.warnings||[])]){
     if(typeof detail==='string'&&/충돌|불일치|오류|취소|정답 변경|복수 정답/.test(detail))warnings.push(screenText(detail));
@@ -81,6 +89,7 @@ export function displayedAnswer(question, notes) {
   let label=question?.status||'정답 미확보';
   if(official)label=question.status==='공개 정답'&&personal?.answerComparison&&personal.answer===official?'출제 당시 정답 · 원본 대조':question.status||'공식 정답';
   else if(proposed)label=proposed.status;
+  if(provisionalWarning(question,notes))label='참고 답';
   const numbers=answerNumbers(value);
   const evidence=answerEvidenceForDisplay(question);
   return {value,label,numbers,...(evidence?{evidence}:{})};

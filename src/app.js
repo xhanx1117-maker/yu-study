@@ -227,7 +227,7 @@ async function prepareView(name,id,snapshot,active){
  }
 }
 function selectNav(name){
- const parent=name==='공식 문제은행'?'자료실':name==='다음 시험지 추천'?'홈':
+ const parent=['공식 문제은행','테마별 기출'].includes(name)?'자료실':name==='다음 시험지 추천'?'홈':
    ['취약 영역','오늘의 복습','맞춤 문제지','실전 모의고사'].includes(name)?'학습 기록':name;
  const next=menus.indexOf(parent);
  if(next<0||nav.dataset.active===String(next))return;
@@ -315,7 +315,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    recent:latestView&&{...latestView,doc:docs.find(d=>d.id===latestView.anchor)||docs.find(d=>d.id===latestView.id)}
  });
  on('home-history',()=>root('학습 기록'));
- for(const [id,target] of [['home-bank','공식 문제은행'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-mock','실전 모의고사']])on(id,()=>root(target));
+ for(const [id,target] of [['home-bank','공식 문제은행'],['home-topics','테마별 기출'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-mock','실전 모의고사']])on(id,()=>root(target));
  on('home-daily-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(()=>show('홈'),s,{compact:true})});
  const metrics=$('.today-metrics',app);
  let displayedDay=loadedDay;
@@ -356,11 +356,17 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    if(turn!==revision)return;
    await mountNextPage(app,s,position.nextSubject,openReader,()=>router.back()||root('홈'),
      position.practice,snapshot=>{practiceSnapshot=snapshot},()=>turn===revision,()=>openImport());
+ }else if(name==='테마별 기출'){
+   const {mountTopicPractice}=await import('./topic-practice-ui.js');
+   if(turn!==revision)return;
+   cleanup=mountTopicPractice(app,s,{initialSubject:position.practice?.subject||librarySnapshot().subject,
+     saved:position.practice,remember:snapshot=>{if(turn===revision)practiceSnapshot=snapshot},
+     back:()=>router.back()||root('자료실'),openReader});
  }else if(name==='자료실'){
  const open=openReader,refresh=()=>show('자료실');
  const [{mountLibrary,confirmTrash},resources]=prepared,counts=new Map();
  const openBank=async p=>(await import('./bank-ui.js')).showPaper(p,openReader);
- cleanup=mountLibrary(app,s,{open,resources,counts,openBank,edit:(...args)=>editDoc(confirmTrash,...args),refresh,checkpoint:router.step,back:()=>{if(!router.back()){resetLibrary();return refresh()}},bring:openImport,inventory:async sub=>(await import('./holdings.js')).inventory(id=>resources.byPaper.has(id)?openBank(resources.byPaper.get(id)):open(id),sub)});
+ cleanup=mountLibrary(app,s,{open,openTopics:()=>root('테마별 기출'),resources,counts,openBank,edit:(...args)=>editDoc(confirmTrash,...args),refresh,checkpoint:router.step,back:()=>{if(!router.back()){resetLibrary();return refresh()}},bring:openImport,inventory:async sub=>(await import('./holdings.js')).inventory(id=>resources.byPaper.has(id)?openBank(resources.byPaper.get(id)):open(id),sub)});
  // Deep restoration needs the full result height. A new search at the top
  // can show its progress and accept input while the question index resolves.
  if(landing?.y>0)await cleanup.ready;

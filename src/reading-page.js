@@ -53,6 +53,41 @@ function sourceText(row){
 
 const missingOriginal='이 문항의 원문을 찾지 못했어요. 문제지에서 확인해 주세요.';
 
+// Render only the original for an ungraded practice run. The same verified
+// prompt, numbered options and original scans are used by showRow below.
+export async function practiceOriginal(problem,row,signal,fallback){
+  let original=sourceText(row);
+  const photo=row.notes.some(n=>n.personalExplanation&&n.sourceFileHash&&n.originalRegions?.length);
+  const printed=!!(row.parts?.slice(0,3).some(Boolean)||row.text?.trim());
+  const needsOriginal=row.visual||!printed||!original.includes('<li value=');
+  if(needsOriginal&&!row.crop&&!photo&&row.doc.hash){
+    problem.textContent='원문을 불러오는 중…';
+    try{
+      const {findOriginal,originalChoices}=await import('./reading-origin.js');
+      const record=await findOriginal(row,signal);
+      if(!problem.isConnected||signal.aborted)return;
+      if(record){
+        row={...row,crop:{doc:row.doc,question:{number:row.number,regions:record.regions}}};
+        const parsed=!row.parts?.some(Boolean)&&originalChoices(row,record);
+        if(parsed)original=originalQuestionHtml(['',parsed.body,'',...parsed.choices],row.notes,null,row);
+      }
+    }catch{signal.throwIfAborted()}
+  }
+  if(!problem.isConnected||signal.aborted)return;
+  problem.innerHTML=original;
+  const choices=problem.querySelectorAll('.question-read li');
+  for(const li of choices){
+    const button=document.createElement('button');
+    button.type='button';button.dataset.pick=li.value;
+    button.setAttribute('aria-label',li.value+'번 '+li.textContent);
+    button.append(...li.childNodes);
+    li.append(button);
+  }
+  if(row.crop||photo)showOriginal(problem,row,original,photo,signal,!!(row.visual||!choices.length||!problem.querySelector('.source-block')||!printed));
+  else if(needsOriginal)fallback();
+  return choices.length;
+}
+
 // Preserve the same buttons (including any active highlight, grade and
 // keyboard focus) if the missing local PDF finishes loading after a tap.
 async function recoverOriginal(problem,row,signal){

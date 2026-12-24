@@ -2,6 +2,7 @@
 import {b5ById,guideLookup,guideSubject} from './b5-types.js';
 import {paperGuideIds,numberedGuideIds,initialGuideTag} from './guide-pins.js';
 import {pdfGuidePosition} from './pdf-guide-pins.js';
+import {matchesReprint} from './printed-reprints.js';
 import {printedEdition} from './verified-editions.js';
 
 import {guideBooks,guideSubjects} from './guide-editions.js';
@@ -36,7 +37,7 @@ export function matchesGuidePaper(doc,paper,resources){
   const match=resources?.local?.get(doc.id);
   if(match?.p!==paper)return false;
   const edition=printedEdition(doc.hash);
-  return !!match.verifiedPages||edition?.id===paper.id&&edition.pdfHash===paper.pdfHash&&
+  return !!match.verifiedPages||matchesReprint(doc,paper)||edition?.id===paper.id&&edition.pdfHash===paper.pdfHash&&
     edition.contentHash===paper.contentHash&&edition.answerHash===paper.answerHash;
 }
 

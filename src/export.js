@@ -2,6 +2,7 @@ import {get} from './db.js';
 import {openPdf} from './pdf.js';
 import {renderArea} from './workbook-source.js';
 import {vectorCrops} from './vector-client.js';
+import {clearPrintedNumber} from './clear-printed-number.js';
 import {loadPrintFont,printFont} from './print-font.js';
 import {labelLineHeight,pageLabel} from './workbook-layout.js';
 import {examProducer} from './admin-form.js';
@@ -25,7 +26,7 @@ async function png(canvas){
   return blob.arrayBuffer();
 }
 
-export async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false,labelCanvas,serif=false){
+export async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false,labelCanvas,serif=false,rightSource=false){
   const factor=4,canvas=labelCanvas||document.createElement('canvas'),ctx=canvas.getContext('2d');
   const font=(bold?'600 ':'')+size+'px '+(serif?'Batang, "AppleMyungjo", "Noto Serif CJK KR", ':'')+printFont;
   ctx.font=font;ctx.textAlign='left';ctx.textBaseline='alphabetic';
@@ -39,13 +40,13 @@ export async function labelImage(output,page,text,x,top,size,maxWidth,height,bol
     // Paint within the exact line box reserved by the planner, including Korean descenders.
     const baseline=(boxHeight+(ascent-descent)*fit)/2;
     ctx.scale(factor,factor);ctx.translate(.5+left*fit,baseline);ctx.scale(fit,fit);
-    ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle=serif?'#000':bold?'#171717':'#343434';
+    ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle=rightSource?'#767676':serif?'#000':bold?'#171717':'#343434';
     ctx.fillText(text,0,0);
     // Reuse the small, bounded canvas for successive labels without waiting for an extra frame per number.
     const pixels=labelCanvas?canvas.toDataURL('image/png'):await png(canvas);
     if(labelCanvas&&!pixels.startsWith('data:image/png;base64,'))throw Error('글자를 PDF 이미지로 만들 수 없습니다.');
     const image=await output.embedPng(pixels);await image.embed();
-    page.drawImage(image,{x,y:height-top-canvas.height/factor,width:canvas.width/factor,height:canvas.height/factor});
+    page.drawImage(image,{x:rightSource?x+maxWidth-canvas.width/factor:x,y:height-top-canvas.height/factor,width:canvas.width/factor,height:canvas.height/factor});
   }finally{canvas.width=canvas.height=1}
 }
 
@@ -119,6 +120,8 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
   const vector=vectorCrops(signal),plain=await output.embedFont(lib.StandardFonts.Helvetica);
   const captions=[],replaced=new Set();
   let digits;
+  const numberArea=prepared.reconstructed&&options.serial?
+    (await import('./printed-areas.js')).numberArea:null;
   output.setTitle(title);output.setCreator('Yu: study');output.setProducer(prepared.reconstructed?examProducer:'Yu: study');
   if(prepared.references)output.setSubject(prepared.references);
   await loadPrintFont('Yu: study  ·  '+title);
@@ -130,7 +133,7 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
     for(const [i,sheet] of plan.pages.entries()){
       signal.throwIfAborted();
       const paper=output.addPage([plan.width,plan.height]);
-      if(sheet.examCount)await adminHeader(output,paper,sheet,title,labelCanvas,lib.grayscale(0),prepared.code,prepared.training);
+      if(sheet.examCount)await adminHeader(output,paper,sheet,title,labelCanvas,lib.grayscale(0),prepared.code,prepared.training,prepared.topicPaper);
       else await labelImage(output,paper,'Yu: study  ·  '+(prepared.code?prepared.code+'  ·  ':'')+title,plan.margin,plan.margin-1,11,plan.width-2*plan.margin,plan.height,true,labelCanvas);
       const line=(x1,y1,x2,y2)=>paper.drawLine({start:{x:x1,y:plan.height-y1},end:{x:x2,y:plan.height-y2},thickness:.45,color:lib.rgb(.55,.55,.55)});
       if(!sheet.examCount)line(plan.margin,plan.top-6,plan.width-plan.margin,plan.top-6);
@@ -142,6 +145,10 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
       for(const item of sheet.placements){
         signal.throwIfAborted();
         if(item.kind==='label'){
+          if(item.role==='topicSource'){
+            await labelImage(output,paper,item.text,item.x,item.y,item.size,item.width,plan.height,false,labelCanvas,false,true);
+            continue;
+          }
           if(item.role==='instruction'){
             const indent=sheet.examCount?18:0;
             if(!prompts.has(item.item))prompts.set(item.item,item);
@@ -167,7 +174,7 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
         const original=await source.getPage(p.region.page),view=original.getViewport({scale:1});
         const left=p.x+item.sourceX,top=p.y+item.sourceY,w=item.sourceW,h=item.sourceH;
         const [l,b,r,t]=boundsFor(view,left,top,w,h);
-        let vectorPage,marker;
+        let vectorPage,marker,area;
         if(p.wholePage){
           originalPdf ||= await lib.PDFDocument.load(await blob.arrayBuffer(),{updateMetadata:false});
           vectorPage=originalPdf.getPage(p.region.page-1);
@@ -178,7 +185,8 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
           const result=await vector.clip(key,blob,p.region.page,[l,b,r,t],prefix?p.renumber.from:undefined);
           const bytes=result?.bytes;
           marker=result?.marker;
-          if(bytes){
+          if(prefix&&numberArea)area=numberArea(key,p.renumber.from,p.region.page,[l,b,r,t]);
+          if(bytes&&(!area||marker)){
             const clipped=await lib.PDFDocument.load(bytes,{updateMetadata:false});
             const candidate=clipped.getPage(0),resources=candidate.node.Resources();
             // Reject resource dictionaries that could carry unused image/form streams.
@@ -212,9 +220,12 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
           formats[p.wholePage?'original':'vector']++;
         }else{
           const region={x:left/view.width,y:top/view.height,w:w/view.width,h:h/view.height};
-          const canvas=await renderArea(original,region,300/72*Math.max(1,item.scale),signal);
+          const factor=Math.min(300/72*Math.max(1,item.scale),4096/Math.max(w,h),Math.sqrt(7500000/(w*h)));
+          const canvas=await renderArea(original,region,factor,signal,7500000,source);
           try{
-            if(marker&&!clearMarker(canvas,marker,[l,b,r,t]))marker=null;
+            const checked=area&&clearPrintedNumber(canvas,area,[l,b,r,t],factor);
+            if(checked)marker=checked;
+            else if(marker&&!clearMarker(canvas,marker,[l,b,r,t]))marker=null;
             const image=await output.embedPng(await png(canvas));await image.embed();
             paper.drawImage(image,{x:item.x,y,width:item.w,height:item.h});
           }finally{canvas.width=canvas.height=1}
@@ -236,7 +247,8 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
         if(marker){
           digits??=await output.embedFont(lib.StandardFonts.TimesRoman);
           const text=p.renumber.to+'.',width=digits.widthOfTextAtSize(text,1);
-          const size=Math.min(marker.size,(marker.limit-l)/width,(t-marker.base)/.73,10.1/item.scale);
+          const size=Math.min(area&&prepared.topicPaper?10.1/item.scale:marker.size,
+            (marker.limit-l)/width,(t-marker.base)/.73,10.1/item.scale);
           const x=Math.min(marker.l,marker.limit-size*width);
           paper.drawText(text,{x:prompt?prompt.x+14-width*10:item.x+(x-l)*item.scale,
             y:prompt?plan.height-prompt.y-10.2:y+(marker.base-b)*item.scale,

@@ -107,7 +107,7 @@ function clip(pageNo,[left,bottom,right,top],number,result){
 // straight RGBA byte order for ImageData. Do not modify the source document.
 function raster({page:pageNo,width,height,x,y,w,h}){
   if(![width,height,x,y,w,h].every(Number.isSafeInteger)||Math.min(width,height,w,h)<1||
-     width*height>8000000||w*h>8000000||x<0||y<0||x>=w||y>=h)throw Error('원문 표시 범위 오류');
+     width*height>8000000||w*h>16000000||Math.max(w,h)>8192||x<0||y<0||x>=w||y>=h)throw Error('원문 표시 범위 오류');
   const page=api.FPDF_LoadPage(source,pageNo-1);
   if(!page)throw Error('원문을 열 수 없어요.');
   let bitmap;

@@ -31,6 +31,10 @@ export function markEdits(s,before){
   groups.forEach(([kind,fields],i)=>{for(const r of s[kind])mark(r,fields,before.groups[i].get(r.id))});
 }
 export function mergeEdits(local,remote,kind,label,choices){
+  // A supplement may fill an empty transcript for an existing question.
+  // It cannot replace the user's text or undo a manually cleared crop.
+  if(kind==='questions'&&!local.text&&!local.editVersions?.regions&&local.reviewed!==true&&
+     typeof remote.text==='string'&&remote.text.trim()&&remote.regions?.length)local.text=remote.text;
   const fields=kind==='archive'?['targetExam','paceTargets']:kind==='documents'?documentFields:questionFields;
   for(const k of fields){
     const a=local.editVersions?.[k],b=remote.editVersions?.[k];

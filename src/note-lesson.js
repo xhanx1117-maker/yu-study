@@ -1,6 +1,6 @@
 import {esc} from './ui.js';
 import {icon} from './interface.js';
-import {readingContent,optionList} from './question-reading.js';
+import {readingContent,optionList,ruleUpdate} from './question-reading.js';
 import {lessonPanels,openerLine,rejection} from './lesson-reader.js';
 
 // Saved notes do not have a lesson card. Respect explicit headings without
@@ -25,7 +25,7 @@ export function noteSections(subject,reading,extra=''){
         core=[core,heading,text].filter(Boolean).join('\n');
       }else content[part]+=name+'<h4>'+esc(heading)+'</h4><p>'+esc(text)+'</p>';
     }
-    content.core+=(i?title:'')+(core?'<p class="reading-reason">'+esc(core)+'</p>':'');
+    content.core+=(i?title:'')+(core?'<p class="reading-reason">'+esc(core)+'</p>':'')+ruleUpdate(v);
     // The order and number of these articles must match row.notes, including
     // those without options. OX bookmarks and verified pages use the index.
     if(hasChoices)content.choices+='<article class="reading-note explanation-note">'+

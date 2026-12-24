@@ -33,6 +33,7 @@
 !src/paper-study.css
 !src/recall.css
 !src/choice-ink.css
+!src/topic-practice.css
 !scripts/*.mjs
 !scripts/build-official-bank.py
 !tests/*.mjs

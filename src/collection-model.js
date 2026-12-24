@@ -1,4 +1,5 @@
 import {b5Types} from './b5-types.js';
+import {topicResolver} from './guide-catalog.js';
 import {policySubject,reviewInfo} from './source-review.js';
 import {isPsatVerbal} from './psat-scope.js';
 import {identity,conflict,labeledExamYears} from './exam-identity.js';
@@ -49,10 +50,13 @@ function contentSignature(q,text,subject){
 }
 const fileUsable=(keys,d)=>Boolean(d?.hash&&(keys?keys.has(d.hash):!d.fileMissing));
 export async function collectionIndex(s,subject,{resources,files,readBank,readRegions,links,catalog,progress=()=>{},signal,session=false}){
-  const knownThemes=new Set((catalog||themes({schemaVersion:1,books:s.books,guide:true})).filter(t=>t.subject===subject&&t.enabled!==false).map(t=>t.id));
+  const allThemes=catalog||themes({schemaVersion:1,books:s.books,guide:true});
+  const knownThemes=new Set(allThemes.filter(t=>t.subject===subject&&t.enabled!==false).map(t=>t.id));
   const docs=s.documents.filter(d=>!d.deleted&&!d.generatedItem&&d.subject===subject&&materialKind(d)==='문제지'&&d.type!=='모의고사');
   const sets=new Map(),questions=new Map(s.questions.map(q=>[q.id,q]));
   const topics=new Map((s.bankTags||[]).map(t=>[t.id,t]));
+  const resolve=policySubject(subject)?topicResolver(s,resources,allThemes,{local:questions,tags:topics}):null;
+  const virtual=new Map(resources.virtual.map(d=>[d.id,d]));
   const {done,printed}=attemptEvidence(s,resources);
   for(const d of docs){
     const p=resources.paperFor(d),key=p?.id||localKey(d);
@@ -118,6 +122,14 @@ export async function collectionIndex(s,subject,{resources,files,readBank,readRe
         if(weight>best){best=weight;chosen=d;chosenQ=local;chosenRecord=record;problem=issue}
       }
       for(const t of [tag?.theme,...(tag?.secondary||[])])if(knownThemes.has(t))themeIds.add(t);else if(t)review=true;
+      const resolvedDoc=chosen||virtual.get(p?.id);
+      if(resolve&&resolvedDoc&&!review){
+        const verified=resolve(resolvedDoc,number,chosenQ,p?.id);
+        if(verified.length||chosenQ?.guideOverride||chosenQ?.editVersions?.theme||chosenQ?.editVersions?.secondary){
+          themeIds.clear();
+          for(const t of verified)if(knownThemes.has(t.id))themeIds.add(t.id);
+        }
+      }
       if(!themeIds.size&&!review&&!chosenQ?.guideOverride&&!chosenQ?.editVersions?.theme){
         for(const t of b5Types(chosen||p,number,p?.id))if(knownThemes.has(t.id))themeIds.add(t.id);
       }

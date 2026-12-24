@@ -106,7 +106,7 @@ function showPages(li,toggle,pages,s){
         if(signal.aborted||token!==attempt)return;
         const ink=source.item&&await linkedInk(source.item);
         if(signal.aborted||token!==attempt)return;
-        const applied=ink?paintChoice(li,partner,ink,signal):
+        const applied=ink&&(!source.context||ink.fix!==ink.reason)?paintChoice(li,partner,ink,signal):
           source.context&&await paintExamChoice(li,partner,source.context,signal,expose);
         if(applied&&token===attempt)requestAnimationFrame(expose);
       }catch{} // A missing optional index leaves the original pair alone.

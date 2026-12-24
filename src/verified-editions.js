@@ -1,7 +1,13 @@
-// Two separately published PDFs render identically to their catalog originals
+// Separately published PDFs render identically to their catalog originals
 // on every page, including all numbered choices. Pin the final-key and text
 // assets too, so a later catalog revision requires its own comparison.
 const editions=new Map([
+  ['605e534dfe875679e7a9e2083a1fed8fabfec137f02f0c8bce25e7b0b84da5e0',{
+    id:'PRB-13B176FD55676A13',examId:'EXM-2024-08',exam:'국가직',form:'가',date:'2024-03-23',subject:'행정학',
+    pdfHash:'76a983c88a4b333efad3c10c4da59e618fc75126960e9db50847646462f3ddd6',
+    contentHash:'f27705973e885762daa1e7da889a74d60863ee9d315d7abbe5be575dc0df14d1',
+    answerHash:'6d88d7b21eecb0fa433164c82783f8891c42c0ef59065321be34dee16b6fe731'
+  }],
   ['81b4362177de6effb78646a280c3c9da13b3fd3eca4f7a8d1dee6548b967c581',{
     id:'PRB-6C5CE2BEBEBFAF30',examId:'EXM-2026-08',exam:'국가직',form:'가',date:'2026-04-04',
     pdfHash:'ca0979d34bcd224d20b06cbe28c9514881af05501f80befb7bd2feec62a4d960',
@@ -20,7 +26,7 @@ export const printedEdition=hash=>editions.get(hash);
 export function agreesWithPrintedEdition(edition,identity,paper){
   return paper.id===edition.id&&paper.examId===edition.examId&&paper.form===edition.form&&
     paper.contentHash===edition.contentHash&&paper.pdfHash===edition.pdfHash&&paper.answerHash===edition.answerHash&&
-    paper.subject==='행정법'&&paper.year==='2026'&&paper.exam===edition.exam+' 9급'&&paper.count===20&&
+    paper.subject===(edition.subject||'행정법')&&paper.year===edition.date.slice(0,4)&&paper.exam===edition.exam+' 9급'&&paper.count===20&&
     paper.available===20&&!paper.track&&identity.subject===paper.subject&&identity.year===paper.year&&
     identity.exam===edition.exam&&(!identity.grade||identity.grade==='9급')&&
     identity.forms.every(form=>form===edition.form)&&(!identity.date||identity.date===edition.date)&&

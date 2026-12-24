@@ -43,11 +43,20 @@ export function optionList(v,combined){
     '<ol role="list">'+rows.join('')+'</ol></details>':'';
 }
 
+// Render only explicitly dated updates. Never turn a historic answer or a
+// generic "needs review" message into advice about the current rule.
+export function ruleUpdate(view){
+  const current=view.law?.find(line=>line.startsWith('현행·검토 기준 · '));
+  const match=current?.match(/^현행·검토 기준 · (20\d{2}\. \d{1,2}\. \d{1,2}\.) 기준 · (.+)$/u);
+  if(!match)return '';
+  return '<aside class="reading-update"><strong>'+esc(match[1])+' 기준</strong><p>'+esc(match[2])+'</p></aside>';
+}
+
 function renderNote(v,combined){
   const options=optionList(v,combined);
   return '<article class="reading-note explanation-note"><header class="reading-concept"><small>핵심 개념</small><h3>'+esc(v.title)+'</h3></header>'+
     (v.body?'<div class="reading-block"><h4>정답 근거</h4><p class="reading-reason">'+esc(v.body)+'</p></div>':'')+
-    options+(v.takeaway?'<div class="reading-block"><h4>핵심 정리</h4><p>'+esc(v.takeaway)+'</p></div>':'')+
+    ruleUpdate(v)+options+(v.takeaway?'<div class="reading-block"><h4>핵심 정리</h4><p>'+esc(v.takeaway)+'</p></div>':'')+
     (v.law.length?'<details class="reading-law"><summary>출제 당시와 기준일</summary>'+v.law.map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'')+
     '</article>';
 }

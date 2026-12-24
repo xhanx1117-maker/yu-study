@@ -1,5 +1,11 @@
 /* Library, marked items and practice use the same reading area. */
 @media screen {
+  .reading-update{
+    margin:.9em 0;padding:.12em 0 .12em .9em;border-inline-start:2px solid var(--line);
+    font-size:.94em;line-height:1.65;overflow-wrap:anywhere
+  }
+  .reading-update strong{color:var(--muted);font-size:.9em;font-weight:600}
+  #modal .reading-update p{margin:.2em 0 0;line-height:inherit;font-size:inherit}
   #modal[open][data-pull] .modal-panel:has(>.library-reading){
     --grab-height:40px;padding-top:var(--grab-height)
   }

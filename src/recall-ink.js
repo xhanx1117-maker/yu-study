@@ -1,4 +1,5 @@
 import {reviewedInk} from './recall-ink-data.js';
+import {linkedRanges} from './recall-linked-ranges.js';
 import {reviewKey} from './recall-review.js';
 import {esc} from './ui.js';
 
@@ -7,9 +8,11 @@ import {esc} from './ui.js';
 export function errorInk(item,text){
   if(item.kind!=='ox'||item.verdict!=='X'||!item.id?.startsWith('ox-')||
      !item.reason||item.statement!==item.front)return;
-  const data=reviewedInk.get(reviewKey(item,text));
-  if(!data)return;
-  return markedInk(text,...data);
+  const key=reviewKey(item,text);
+  const data=reviewedInk.get(key);
+  if(data)return markedInk(text,...data);
+  const ranges=linkedRanges.get(key);
+  if(ranges)return markedInk(text,ranges,item.reason);
 }
 
 export function markedInk(text,ranges,fix){

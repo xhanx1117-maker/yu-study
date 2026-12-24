@@ -1,3 +1,4 @@
+import {supplementalPosition} from './extra-topic-keys.js';
 // Public exam booklet identities and topic numbers only.
 // The order is local to the exact form; no exam text, answers or user records.
 // A second list, where present, identifies the untouched first catalog import.
@@ -830,12 +831,14 @@ const positions=new Map([
 // Suggestions never write a bank tag or affect grading and recommendation history.
 // Unknown editions keep existing assignments. A reviewed gap has no reliable page.
 export function paperGuideIds(p,n,unverified=[]){
+  const additional=supplementalPosition(p,n,true);
   const hit=positions.get(p?.id);
-  if(!hit||p.count!==20||p.available!==20||!Number.isInteger(n)||n<1||n>20)return unverified;
+  if(!hit)return additional?numberedGuideIds(p.subject,additional):unverified;
+  if(p.count!==20||p.available!==20||!Number.isInteger(n)||n<1||n>20)return unverified;
   const [subject,year,exam,form,content,pdf,rows]=hit;
   if(p.subject!==subject||p.year!==year||p.exam!==exam||p.form!==form||
       p.contentHash!==content||p.pdfHash!==pdf)return unverified;
-  return numberedGuideIds(subject,rows[n-1]);
+  return numberedGuideIds(subject,additional||rows[n-1]);
 }
 
 export function numberedGuideIds(subject,cell){
@@ -848,6 +851,6 @@ export function initialGuideTag(p,n,tag){
      !Array.isArray(tag.parents)||tag.parents.length||tag.secondary?.length||
      tag.paperId&&tag.paperId!==p?.id||tag.number!=null&&tag.number!==n||
      tag.subject!==p?.subject||!tag.theme||paperGuideIds(p,n,null)===null)return false;
-  const cell=positions.get(p.id)[7]?.[n-1];
+  const cell=positions.get(p.id)?.[7]?.[n-1];
   return numberedGuideIds(p.subject,cell)[0]===tag.theme;
 }

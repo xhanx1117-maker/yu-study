@@ -206,7 +206,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
     previous?'표시 저장됨 · 이어서 채점하세요.':'출력 번호로 채점 · △는 정답에 포함';
   let mode='wrong';
   const companions='<button id="sheet-answer-table">정답표</button><button id="sheet-reading">문항 해설</button>';
-  const panel=modal('<h2>'+esc(sheet.title)+'</h2>'+tabs+'<div class="row sheet-files"><button id="sheet-pdf">문제지 PDF</button>'+companions+'</div>'+
+  const panel=modal('<h2>'+esc(sheet.title)+'</h2>'+tabs+'<div class="row sheet-files"><button id="sheet-pdf">'+(sheet.topicPractice?'답안지 PDF':'문제지 PDF')+'</button>'+companions+'</div>'+
     '<label>풀이 회차<select id="sheet-attempt">'+attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     (pair&&!subject?'':'<option value="new" '+(!previous?'selected':'')+'>새 회차</option>')+legacy+'</select></label><p id="sheet-score" class="sub">'+score+'</p>'+
     '<div class="sheet-mode-bar">'+gradeModeButtons()+(sheet.numbering||sheet.training?'<button id="sheet-key-toggle" aria-pressed="false">정답 보기</button>':'')+'</div>'+sheetMarks(sheet,docs,wrong,subject)+timing+

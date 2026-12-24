@@ -117,7 +117,7 @@ test('reviewed references keep distinct option order and contain positions only'
     })),key);
     linked+=cells.filter(c=>c!=='-').length;
   }
-  assert.equal(linked,20364);
+  assert.equal(linked,20364+7424);
 });
 
 test('cross-volume links require a verified administration topic even when a law topic has the same number',()=>{

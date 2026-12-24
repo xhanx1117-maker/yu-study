@@ -46,7 +46,7 @@ export function previewQuestion(s,r,themeMap,openReader){
       if(issue){display.insertAdjacentHTML('beforeend','<p class="quiet">'+esc(issue)+'. 원본 PDF에서 확인하세요.</p>');return}
       const pdf=await openPdf(file);
       try{for(const region of record.regions){if(!area.isConnected)return;const page=await pdf.getPage(region.page);
-        const canvas=await renderArea(page,region,1.2,controller.signal,1300000);if(!area.isConnected)return;
+        const canvas=await renderArea(page,region,1.2,controller.signal,1300000,pdf);if(!area.isConnected)return;
         display.append(canvas);page.cleanup()}}finally{await pdf.destroy()}
     }catch(error){if(!controller.signal.aborted){button.disabled=false;throw error}}
   });

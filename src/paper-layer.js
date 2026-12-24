@@ -102,7 +102,7 @@ function pageTrail({panel,footer,signal},stops,total,go){
   };
 }
 
-export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false,stops=[],focus,onRecall}={}){
+export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false,stops=[],focus,onRecall,onPage}={}){
   const {main,controls,signal}=layer;
   if(signal.aborted)return;
   main.classList.add('paper-page');main.textContent='PDF를 여는 중…';
@@ -154,6 +154,7 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
       release();canvas=target;main.replaceChildren(canvas);main.scrollTo(0,0);
       if(cards)cards.disabled=false;
       marks?.show(canvas,page);
+      onPage?.(canvas,page);
     }catch(error){
       target.width=target.height=0;
       if(!request.aborted){release();main.textContent='이 쪽을 표시할 수 없어요. '+error.message}

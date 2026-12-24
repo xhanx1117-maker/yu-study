@@ -31,7 +31,7 @@ function pane(item,index){
   return '<section><div class="rc-verdict"><strong data-value="'+item.verdict+'">'+item.verdict+'</strong>'+
     '<b>'+(index?'비교 선지':'내가 본 선지')+'</b></div>'+
     (title?'<p class="rc-stem">'+esc(title)+'</p>':'')+(context?'<p class="rc-context">'+esc(context)+'</p>':'')+
-    '<div class="rc-question">'+(ink?.html||esc(text))+'</div>'+fix(ink)+'<p>'+esc(item.reason)+'</p>'+
+    '<div class="rc-question">'+(ink?.html||esc(text))+'</div>'+fix(ink)+(ink?.fix===item.reason?'':'<p>'+esc(item.reason)+'</p>')+
     '<div class="rc-cite"><span>'+esc(sourceName(item))+'</span>'+button('원문 문제','original',index)+'</div>'+
     links(item,index)+'</section>';
 }
@@ -77,7 +77,7 @@ async function examBack(main,pick,pair,parts,signal){
     const label=[n===index&&'연결 선지',n===answer?'정답':n===pick&&'내 답'].filter(Boolean).join(' · ');
     return '<div class="rc-test-reason"><div class="rc-verdict"><b>'+digits[n-1]+
       '</b><strong data-value="'+ox+'">'+ox+'</strong><small>'+label+'</small></div>'+
-      fix(ink)+'<p>'+esc(reason)+'</p>'+(n===index?links(other,1):'')+'</div>';
+      fix(ink)+(ink?.fix===reason?'':'<p>'+esc(reason)+'</p>')+(n===index?links(other,1):'')+'</div>';
   }));
   if(signal.aborted)return;
   const key=pick===answer;

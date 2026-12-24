@@ -63,6 +63,7 @@ function parsePages(cell,subject,topics,reading){
     const start=appendix?lawIndex.get(id):t.start+index;
     if(!out.some(p=>p.id===id&&p.start===start))
       out.push({...t,start,end:start,...(appendix?{appendix:true}:{}),
+        ...(t.id==='AL-75'&&start===67&&t.title?.includes('토지보상법')?{title:'손실보상·결과제거·고충민원'}:{}),
         crossSubject:!!cross,principleOnly:!!principle});
   }
   return out;

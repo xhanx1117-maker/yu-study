@@ -1,4 +1,5 @@
 import {reviewedCues} from './recall-cues.js';
+import {linkedTitles} from './recall-linked-ranges.js';
 import {contextEdits} from './recall-context-data.js';
 import {cueKey,reviewKey} from './recall-review.js';
 export {cueKey};
@@ -8,7 +9,8 @@ function basePrompt(item){
   const text=item.front??item.statement??'';
   if(item.kind!=='ox')return {text};
   const {heading='',context=''}=item;
-  const cue=item.id?.startsWith('ox-')&&reviewedCues.get(cueKey(item));
+  const key=item.id?.startsWith('ox-')&&cueKey(item);
+  const cue=reviewedCues.get(key),shortTitle=linkedTitles.get(key);
   // Expand only a checked initial phrase. In particular, never synthesize
   // the subject from a guide page, a multiple-choice answer, or a rationale.
   if(cue?.text&&(!cue.from||text.startsWith(cue.from))){
@@ -16,7 +18,7 @@ function basePrompt(item){
       context:context||(cue.label?heading:''),label:cue.label};
   }
   if(cue?.label)return {text,context:context||heading,label:cue.label};
-  const title=cue?.title||(!heading||heading==='사례'||heading===item.subject||
+  const title=cue?.title||shortTitle||(!heading||heading==='사례'||heading===item.subject||
     compact(text).includes(compact(heading))?'':heading);
   return {text,title,context,framing:!!cue?.title||title.length>42};
 }

@@ -73,7 +73,7 @@ export async function printable(questions,active,status,customTitle,options={}){
   });
   const type=generated.length===questions.length?'검토한 신규·변형':generated.length?'기출·신규 혼합':'기출 재구성';
   const reconstructed=!!(options.numbering||options.reconstructed||options.subjectPages&&!generated.length);
-  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources,numbering:options.numbering,subjectPages:options.subjectPages,reconstructed},{origin,onStored,onGraded:options.onGraded,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
+  openPrint({...s,printSettings:{...s.printSettings,serial:true}},rows,{themeIds:[],preserveSources,numbering:options.numbering,subjectPages:options.subjectPages,reconstructed,topicPaper:options.topicPaper},{origin,onStored,onGraded:options.onGraded,keepOnOutput:options.keepOnOutput,blindMock:options.blindMock,title:customTitle||[...new Set(questions.map(i=>i.p.subject))].join('·')+' '+type+' 모의고사'});
 }
 
 export async function storedRegions(doc){

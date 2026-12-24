@@ -22,7 +22,7 @@ export async function showSearchCrop(hit,container,signal){
       if(region.page>pdf.numPages)throw Error('원본 PDF에서 문항의 쪽 번호를 다시 확인하세요.');
       const p=await pdf.getPage(region.page);
       try{
-        const canvas=await renderArea(p,region,1.4,signal,1300000);
+        const canvas=await renderArea(p,region,1.4,signal,1300000,pdf);
         canvas.setAttribute('aria-label','원문 '+hit.number+'번 · '+region.page+'쪽');images.append(canvas);
       }finally{p.cleanup()}
     }

@@ -15,6 +15,7 @@ import {workbookRowKey} from './workbook-selection.js';
 import {examSource,adminSubject,adminSettings,adminInstructions,withInstructions,clearPromptCache} from './admin-form.js';
 import {paperCode} from './paper-code.js';
 import {officialPromptAreas} from './official-shared-prompts.js';
+import {printedColumn} from './print-columns.js';
 
 // Cache only compact coordinates/text keyed by the immutable source, never PDF pages or bitmaps.
 const repairedSources=new Map();
@@ -24,12 +25,16 @@ export function printCacheBytes(){
 }
 export function clearPrintCache(){repairedSources.clear();clearPromptCache()}
 
-export async function renderArea(page, region, scale, signal, maxPixels=7500000){
+export async function renderArea(page, region, scale, signal, maxPixels=7500000, pdf=null){
   signal.throwIfAborted();
   const original=page.getViewport({scale:1}), w=original.width*region.w,h=original.height*region.h;
   scale=Math.min(scale,4096/Math.max(w,h),Math.sqrt(maxPixels/(w*h)));
   const view=page.getViewport({scale}),canvas=document.createElement('canvas');
   canvas.width=Math.max(1,Math.ceil(w*scale));canvas.height=Math.max(1,Math.ceil(h*scale));
+  if(page.pageNumber===5&&pdf?.fingerprints?.[0]==='3d5fbfa080d42d9bc21abd26a7f315f9'){
+    const {renderOutline}=await import('./vector-client.js');
+    if(await renderOutline(pdf,page.pageNumber,canvas,view,region,signal))return canvas;
+  }
   const task=page.render({canvasContext:canvas.getContext('2d'),viewport:view,
     transform:[1,0,0,1,-region.x*view.width,-region.y*view.height],background:'white'});
   const abort=()=>task.cancel();signal.addEventListener('abort',abort,{once:true});
@@ -43,7 +48,7 @@ function checkedRegion(r){
   return {...r,w:Math.min(r.w,1-r.x),h:Math.min(r.h,1-r.y)};
 }
 function measureArea(part,page,pixels){
-  const r=part.region,view=page.getViewport({scale:1});
+  const view=page.getViewport({scale:1}),r=printedColumn(part,view);
   let x=r.x*view.width,y=r.y*view.height,w=r.w*view.width,h=r.h*view.height;
   const breaks=[];
   if(pixels){
@@ -227,6 +232,10 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     const styled=examForm&&(examSource(doc)||!!filters.training);
     const subject=exam?.subject||((filters.subjectPages||examForm)?doc.subject:undefined);
     const labels=styled?[]:exam?[{role:'exam',text:exam.label}]:filters.blindMock?[{role:'exam',text:doc.subject+' · 문항 '+seq}]:labelsFor(row,options,seq,t);
+    if(styled&&filters.topicPaper){
+      const text=labelsFor(row,{source:true,number:true},seq,t)[0].text;
+      labels.push({role:'topicSource',text});
+    }
     if(passages?.has(i))labels.push({role:'exam',text:passages.get(i)});
     if(row.instruction)labels.push({role:'instruction',text:row.instruction});
     if(options.sections&&(t?.id||'none')!==lastTheme){
@@ -300,7 +309,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
         const sheet=sheetSize(options.orientation),sheetScale=Math.min(1,sheet.width/view.width,sheet.height/view.height)*options.scale/100;
         const printHeight=sheet.height-2*options.margin*MM-25;
         if(parts.some(p=>!p.wholePage&&(checkPrint||!p.measured||p.region.h*view.height*sheetScale>printHeight))){
-          const canvas=await renderArea(page,fullPage,1.35,signal,1200000);
+          const canvas=await renderArea(page,fullPage,1.35,signal,1200000,pdf);
           try{pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)}finally{canvas.width=canvas.height=1}
         }
         for(const part of parts)measureArea(part,page,pixels);
@@ -335,5 +344,5 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   const subject=unique.every(row=>row.doc.subject===unique[0].doc.subject)?unique[0]?.doc.subject:null;
   const code=filters.paperCode||((reconstructed||filters.training)?paperCode(questionOrder,subject):'');
   const plan=(examForm?planPrintedExam:planWorkbook)(items,options,measure);
-  return {options,code,reconstructed,training:!!filters.training,plan,warnings:printWarnings(items),questionCount:unique.length,questionOrder,references};
+  return {options,code,reconstructed,topicPaper:!!filters.topicPaper,training:!!filters.training,plan,warnings:printWarnings(items),questionCount:unique.length,questionOrder,references};
 }

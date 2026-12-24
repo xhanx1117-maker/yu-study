@@ -70,6 +70,24 @@ export function mountGuides(host,s){
     host.querySelector('[data-link-books]').focus({preventScroll:true});
   });
 }
+// The three reviewed law editions share the same line on p.11. Keep
+// the original document intact. Never apply an erratum by file name.
+function correctLawLine(canvas,page){
+  if(page!==11)return;
+  let sheet=canvas.parentElement;
+  if(!sheet.classList.contains('paper-sheet')){
+    sheet=document.createElement('div');sheet.className='paper-sheet';
+    canvas.replaceWith(sheet);sheet.append(canvas);
+  }
+  const label='구 사법시험령의 과락제는 집행명령의 범위 안에 있다. 대법원 2007. 1. 11. 선고 2004두10432';
+  const correction=document.createElement('div');
+  correction.className='guide-correction';
+  correction.setAttribute('role','note');correction.setAttribute('aria-label',label);
+  correction.title=label;
+  correction.innerHTML='<svg aria-hidden="true" viewBox="0 0 360 18" preserveAspectRatio="none">'+
+    '<text x="2" y="13.6" font-size="12.5" fill="#161616"><tspan fill="#8e4a14" font-weight="700">정정</tspan>　구 사법시험령의 과락제는 집행명령으로 허용</text></svg>';
+  sheet.prepend(correction);
+}
 export async function openGuide(s,t,opener,nearby=[],selection){
   const book=guideBooks[t.subject],name=t.subject+' '+book.title;
   const layer=paperLayer(t.number?volumeTitle(t):name,opener);
@@ -104,7 +122,9 @@ export async function openGuide(s,t,opener,nearby=[],selection){
           const {openRecall}=await import('./recall-ui.js');
           if(!signal.aborted)await openRecall(button,{subject:t.subject,page,topic:t.start===page?t.id:null});
         }:null;
-      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops,focus,onRecall});
+      const onPage=t.subject==='행정법'&&[book.hash,numberedLawHash,revisedGuideHash.행정법].includes(key)?
+        correctLawLine:undefined;
+      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops,focus,onRecall,onPage});
     }
     layer.panel.classList.add('paper-connect');
     main.innerHTML='<div><strong>'+name+' · '+pageLabel(t)+'</strong><p>종이 교재에서는 이 쪽을 펼쳐 보세요. 원본 PDF를 한 번 연결하면 여기서 바로 읽을 수 있어요.</p>'+
