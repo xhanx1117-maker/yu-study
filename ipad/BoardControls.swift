@@ -139,7 +139,7 @@ final class ToolStrip:UIScrollView {
             addSubview(color)
             color.addAction(UIAction{[weak self,weak color] _ in
                 guard let self,let owner=self.owner,let color else {return}
-                if owner.pens.mode == .write && owner.pens.tool==color.pen {
+                if owner.showInk && owner.pens.mode == .write && owner.pens.tool==color.pen {
                     owner.palette(at:color,expanded:true)
                 } else {owner.select(color.pen)}
             },for:.touchUpInside)
@@ -148,7 +148,7 @@ final class ToolStrip:UIScrollView {
         for b in [pen,highlighter,eraser] {
             b.addAction(UIAction{[weak self,weak b] _ in
                 guard let self,let b,let owner=self.owner else {return}
-                if owner.pens.mode == .write && self.thickness===b {
+                if owner.showInk && owner.pens.mode == .write && self.thickness===b {
                     owner.palette(at:b,expanded:true)
                 }else{
                     owner.select(b===self.eraser ? .eraser:b===self.highlighter ? .yellow:owner.lastWriter)
@@ -187,14 +187,14 @@ final class ToolStrip:UIScrollView {
     }
     private func positionNib(){
         guard let owner else {return}
-        let mode=owner.pens.mode
+        let mode:BoardMode=owner.showInk ? owner.pens.mode:.pan
         let active=mode == .pan ? hand:mode == .lasso ? lasso:thickness
         nib.backgroundColor=InkChrome.accent
         nib.frame=CGRect(x:0,y:active.frame.midY-10,width:3,height:20)
     }
     func update(){
         guard let owner else {return}
-        let mode=owner.pens.mode
+        let mode:BoardMode=owner.showInk ? owner.pens.mode:.pan
         InkChrome.style(pen,mode == .write && thickness===pen)
         InkChrome.style(highlighter,mode == .write && thickness===highlighter)
         InkChrome.style(eraser,mode == .write && thickness===eraser)

@@ -97,11 +97,11 @@
   :is(.recall-home,.recall-layer) progress::-webkit-progress-bar {background:transparent}
   :is(.recall-home,.recall-layer) progress::-webkit-progress-value {background:var(--ink);border-radius:3px}
   .reading-options li[data-option]:has(>.recall-save){grid-template-columns:3.1em minmax(0,1fr) 2.25rem 2.25rem}
-  .reading-options li[data-option]>button.recall-save,#modal .lesson-content .reading-options button.recall-save {
+  .reading-options li[data-option]>button.recall-save,:is(#modal,.pad-reading) .lesson-content .reading-options button.recall-save {
     grid-column:4;grid-row:1;align-self:start;min-height:38px;width:36px;height:38px;margin:-6px 0;padding:0;
     color:var(--muted);background:transparent;box-shadow:none;border:0;touch-action:manipulation}
   .reading-options li[data-option]>button.recall-save[aria-pressed=true],
-  #modal .lesson-content .reading-options button.recall-save[aria-pressed=true] {color:light-dark(#166850,#8bd4bc)}
+  :is(#modal,.pad-reading) .lesson-content .reading-options button.recall-save[aria-pressed=true] {color:light-dark(#166850,#8bd4bc)}
   .reading-options .recall-save:disabled {opacity:1}
   @media(prefers-reduced-motion:no-preference){
     .reading-options .recall-save {transition:color .16s ease}

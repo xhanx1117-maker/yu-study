@@ -18,7 +18,7 @@
     width:min(1280px,100% - 32px);height:min(96dvh,100% - 28px);max-height:calc(100dvh - 28px);
     padding:12px clamp(14px,1.6vw,24px) 18px;overflow:hidden
   }
-  #modal .modal-panel:has(>.mock-reading)>section[hidden]{display:none!important}
+  :is(#modal,.pad-reading) .modal-panel:has(>.mock-reading)>section[hidden]{display:none!important}
   #modal .mock-reading{
     display:grid;grid-template:min-content min-content 3px minmax(0,1fr)/minmax(0,1fr);
     height:100%;min-height:0;gap:10px

@@ -5,14 +5,14 @@
     font-size:.94em;line-height:1.65;overflow-wrap:anywhere
   }
   .reading-update strong{color:var(--muted);font-size:.9em;font-weight:600}
-  #modal .reading-update p{margin:.2em 0 0;line-height:inherit;font-size:inherit}
+  :is(#modal,.pad-reading) .reading-update p{margin:.2em 0 0;line-height:inherit;font-size:inherit}
   #modal[open][data-pull] .modal-panel:has(>.library-reading){
     --grab-height:40px;padding-top:var(--grab-height)
   }
   .mock-reading .mock-source{
     margin:0;font-size:inherit;line-height:1.6;overflow-wrap:anywhere
   }
-  #modal .mock-source h3{display:inline;font-size:inherit;margin-right:.58em}
+  :is(#modal,.pad-reading) .mock-source h3{display:inline;font-size:inherit;margin-right:.58em}
   .mock-source em{margin-inline-end:.4em}
   .mock-reading .read-guide>.section-meta{font-size:.86em;color:var(--muted)}
   .mock-reading .review-problem .question-read{
@@ -21,7 +21,7 @@
   .mock-reading .question-read>ol{padding-inline-start:1.55em}
   .mock-reading .question-read>ol>li{padding:.15em .25em}
   .mock-reading .question-read>ol>li::marker{font-weight:550;color:var(--ink)}
-  #modal .review-original button.review-choice[data-pair][aria-pressed=true]{background:var(--read-marker)}
+  :is(#modal,.pad-reading) .review-original button.review-choice[data-pair][aria-pressed=true]{background:var(--read-marker)}
   .mock-reading .source-plain{white-space:pre-wrap}
   .mock-reading .source-picture>.crops{padding:0;margin:0}
   .mock-reading .source-picture canvas{display:block;max-width:100%;height:auto}
@@ -78,29 +78,29 @@
   }
   #modal .mock-tools .review-paging{color:var(--muted);font-size:.83rem;width:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
   .mock-head [data-review-pdf],.mock-head [data-review-guides]{font-size:var(--type-control)}
-  #modal .lesson-content .review-answer.reading-answer{
+  :is(#modal,.pad-reading) .lesson-content .review-answer.reading-answer{
     background:transparent;min-height:0;flex-wrap:wrap;gap:.55em .72em
   }
-  #modal .review-answer.reading-answer>.reading-concept{margin:0;flex:1 1 12em}
-  #modal .review-answer.reading-answer>.reading-concept h3{margin:0}
-  #modal .lesson-content .review-answer.reading-answer>b{white-space:normal;overflow-wrap:anywhere}
-  #modal .lesson-content .reading-answer[data-key-grade=other]>b{
+  :is(#modal,.pad-reading) .review-answer.reading-answer>.reading-concept{margin:0;flex:1 1 12em}
+  :is(#modal,.pad-reading) .review-answer.reading-answer>.reading-concept h3{margin:0}
+  :is(#modal,.pad-reading) .lesson-content .review-answer.reading-answer>b{white-space:normal;overflow-wrap:anywhere}
+  :is(#modal,.pad-reading) .lesson-content .reading-answer[data-key-grade=other]>b{
     background:var(--lesson-faint);color:var(--ink)
   }
-  #modal .review-answer.reading-answer b.correct-number{font-size:inherit;color:inherit;line-height:inherit}
-  #modal .lesson-content .reading-warning,#modal .lesson-content [data-original-warning]{
+  :is(#modal,.pad-reading) .review-answer.reading-answer b.correct-number{font-size:inherit;color:inherit;line-height:inherit}
+  :is(#modal,.pad-reading) .lesson-content .reading-warning,:is(#modal,.pad-reading) .lesson-content [data-original-warning]{
     color:var(--lesson-warm);font-size:.92em;margin-bottom:.72em
   }
-  #modal .lesson-content .reading-note{border:0;margin:0;padding:0}
-  #modal .lesson-content .reading-note:empty{display:none}
-  #modal .lesson-content[data-lesson-format="saved"] .lesson-section>p{white-space:pre-wrap}
-  #modal .lesson-content .reading-options{border:0;margin:0}
-  #modal .lesson-content .reading-options summary{font-size:.94em}
-  #modal .lesson-content .reading-options .option-content>p{margin:0;font-weight:480}
-  #modal .lesson-content .reading-options li{line-height:1.62}
-  #modal .lesson-content [data-part]>.reading-law>h4:first-child{margin-top:0}
-  #modal .lesson-content .lesson-tip{padding:1em;background:var(--lesson-faint);border-radius:12px;white-space:pre-wrap}
-  #modal .lesson-content .lesson-tip>b{display:block;margin-bottom:.36em}
+  :is(#modal,.pad-reading) .lesson-content .reading-note{border:0;margin:0;padding:0}
+  :is(#modal,.pad-reading) .lesson-content .reading-note:empty{display:none}
+  :is(#modal,.pad-reading) .lesson-content[data-lesson-format="saved"] .lesson-section>p{white-space:pre-wrap}
+  :is(#modal,.pad-reading) .lesson-content .reading-options{border:0;margin:0}
+  :is(#modal,.pad-reading) .lesson-content .reading-options summary{font-size:.94em}
+  :is(#modal,.pad-reading) .lesson-content .reading-options .option-content>p{margin:0;font-weight:480}
+  :is(#modal,.pad-reading) .lesson-content .reading-options li{line-height:1.62}
+  :is(#modal,.pad-reading) .lesson-content [data-part]>.reading-law>h4:first-child{margin-top:0}
+  :is(#modal,.pad-reading) .lesson-content .lesson-tip{padding:1em;background:var(--lesson-faint);border-radius:12px;white-space:pre-wrap}
+  :is(#modal,.pad-reading) .lesson-content .lesson-tip>b{display:block;margin-bottom:.36em}
   @media(max-width:760px){
     #modal .review-filters button{padding-inline:8px;font-size:.85rem}
     .mock-reading .mock-head [data-review-back] span{display:none}
