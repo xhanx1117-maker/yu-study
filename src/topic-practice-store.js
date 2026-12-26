@@ -127,8 +127,8 @@ export async function finishPractice(title,draft,items,signal){
     // Preserve every actual choice against the committed serial, even if
     // pending or unanswered questions were skipped in the original run.
     const topicPicks={attempt:attemptId,rows:result.positions.map((i,k)=>{
-      const {choice,doubt,pencil}=draft.marks[i];
-      return {choice,doubt:!!doubt,keys:rows[k].answers,...(pencil?{pencil:true}:{})};
+      const {choice,doubt,pencil,blue}=draft.marks[i];
+      return {choice,doubt:!!doubt,keys:rows[k].answers,...(pencil?{pencil:true}:{}),...(blue?{blue:true}:{})};
     })};
     keepWorksheet(s,{id,title,hash:digest,refs,created,topicPractice:true,practiceRunId:draft.token,topicPicks,attempts:[]});
     markWorksheet(s,id,attemptId,'',wrong,true,uncertain,undefined,details);

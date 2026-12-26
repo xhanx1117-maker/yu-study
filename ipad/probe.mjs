@@ -1,0 +1,59 @@
+// Generated only for our isolated iPad simulator and browser tests.
+import {PDFDocument, StandardFonts, rgb} from 'pdf-lib'
+import {writeFile,mkdir} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
+
+const where=process.argv[2];
+if(!where)throw Error("fixture output directory");
+await mkdir(where,{recursive:true});
+const samples=[
+ ["Which word completes the sentence?","The library will _____ the new reading room","to residents on Friday.","open","opens","opening","opened",1],
+ ["What should visitors do first?","Pick up a map at the desk before you join","the garden tour. Keep it for the return trip.","Join the afternoon tour.","Collect a map.","Return the map.","Leave the garden.",2],
+ ["Choose the closest meaning of 'brief'.","The chair gave a brief account of the plan","and then opened the floor for questions.","late","unusual","short","personal",3],
+ ["When can a resident collect a parcel?","The desk is open from 9 to 5 on weekdays.","It closes between noon and one for lunch.","At noon on Monday.","On Saturday morning.","At six on Tuesday.","At two on Friday.",4],
+ ["Which word completes the sentence?","Neither of the reports _____ the changes","made to the original schedule.","mention","mentions","mentioning","to mention",2],
+ ["Why was the meeting moved?","The town hall roof is under repair, so we","will meet in the local school library.","The hall is being repaired.","The class begins early.","The library is closed.","The hall is too small.",1],
+ ["What does the notice ask readers to do?","We are counting local birds this weekend.","Please send us a list of any you spot.","Adopt a bird.","Stay indoors.","Buy a notebook.","Report birds they see.",4],
+ ["How will volunteers be contacted?","We will send an email to each volunteer.","Check your inbox again on Thursday.","By phone.","By letter.","By email.","In person.",3],
+ ["What is the purpose of this notice?","A water pipe has broken in the west wing.","Access is restricted until it is fixed.","To announce a closure.","To request a donation.","To advertise a tour.","To invite new staff.",1],
+ ["What has changed since last week?","The route is still the same, but the first","bus now leaves ten minutes earlier.","The first stop.","The departure time.","The price of a ticket.","The number of buses.",2]
+];
+const pdf=await PDFDocument.create();
+const body=await pdf.embedFont(StandardFonts.TimesRoman),bold=await pdf.embedFont(StandardFonts.TimesRomanBold),sans=await pdf.embedFont(StandardFonts.Helvetica);
+const anchors=[],items=[];
+const W=1000,H=1414;
+for(let p=1;p<=2;p++){
+ const page=pdf.addPage([W,H]);
+ const print=(text,x,y,font=body,size=20)=>page.drawText(text,{x,y:H-y,size,font,color:rgb(.08,.08,.09)});
+ const line=(x,y,a,b,w=.6)=>page.drawLine({start:{x,y:H-y},end:{x:a,y:H-b},thickness:w,color:rgb(.48,.48,.49)});
+ print('Yu: study',36,43,bold,24); print('ENGLISH     /     PRACTICE',426,40,sans,12);
+ print('FORM  A      '+p+' / 2',862,40,sans,13);
+ line(34,60,966,60,1);line(500,76,500,1358);
+ for(let i=0;i<10;i++){
+  const n=(p-1)*10+i+1, left=i<5?36:526, right=left+432,top=97+i%5*258;
+  const row=samples[(i+(p-1)*4)%10];
+  const size=n===19?5:4,answer=p===1?row[7]:(row[7]+1)%4+1;
+  const vals=row.slice(3,7);
+  if(p===2)vals.push(...vals.splice(0,2));
+  if(size===5)vals.push("In the staff lounge.");
+  print(n+'.',left,top,bold,19);print(row[0],left+33,top,bold,19);
+  line(left+33,top+17,right,top+17);line(left+33,top+17,left+33,top+79);
+  line(right,top+17,right,top+79);line(left+33,top+79,right,top+79);
+  print(row[1],left+43,top+42,body,19);print(row[2],left+43,top+65,body,19);
+  anchors.push([n,0,p,left+(n>9?12:7),top-7,n>9?24:15,17,W,H]);
+  vals.forEach((v,j)=>{
+    const x=left+43,y=top+102+27*j;
+    page.drawCircle({x,y:H-y,size:8.5,borderWidth:.9,borderColor:rgb(.15,.15,.15)});
+    print(String(j+1),x-3.7,y+4.3,sans,13);
+    print(v,x+17,y+6,body,19);
+    anchors.push([n,j+1,p,x,y,17,17,W,H]);
+  });
+  items.push({text:n+'. '+row[0]+'\n'+row.slice(1,3).join(' ')+'\n'+vals.map((s,j)=>'①②③④⑤'[j]+' '+s).join('\n'),
+    regions:[{page:p,x:(left-5)/W,y:(top-23)/H,w:448/W,h:247/H}],answer:String(answer)});
+ }
+ line(34,1370,966,1370);print('SIMULATOR    /    SAMPLE',36,1393,sans,11);
+}
+const bytes=await pdf.save();const digest=createHash('sha256').update(bytes).digest('hex');
+await writeFile(where+'/demo.pdf',bytes);
+await writeFile(where+'/demo.json',JSON.stringify({items,digest}));
+await writeFile(where+'/pencil-map.json',JSON.stringify({[digest]:anchors}));

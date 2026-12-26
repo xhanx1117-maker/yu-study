@@ -67,7 +67,10 @@ final class NibButton:UIButton {
     required init?(coder:NSCoder){fatalError()}
     override var isHighlighted:Bool { didSet { alpha=isHighlighted ? 0.58:1 } }
     func update(_ selected:Bool) {
-        accessibilityTraits=selected ? [.button,.selected]:[.button]
+        if accessibilityTraits.contains(.selected) != selected {accessibilityTraits=selected ? [.button,.selected]:[.button]}
+        render(selected)
+    }
+    private func render(_ selected:Bool) {
         let s:CGFloat=selected ? 26:21
         disk.frame=CGRect(x:bounds.midX-s/2,y:bounds.midY-s/2,width:s,height:s)
         disk.layer.cornerRadius=s/2
@@ -78,7 +81,7 @@ final class NibButton:UIButton {
         check.tintColor=pen == .yellow || pen == .eraser ? PaperStyle.ink:.white
         disk.backgroundColor=pen == .eraser ? (selected ? UIColor(rgb:0xdfe0e3):.clear):pen.color
     }
-    override func layoutSubviews() { super.layoutSubviews();update(accessibilityTraits.contains(.selected)) }
+    override func layoutSubviews() { super.layoutSubviews();render(accessibilityTraits.contains(.selected)) }
 }
 
 final class ToolStrip: UIView {
@@ -171,11 +174,11 @@ final class BoardBar:UIView {
         back.frame=CGRect(x:5,y:y,width:42,height:44)
         extra.frame=CGRect(x:w-48,y:y,width:44,height:44)
         finish.frame=CGRect(x:w-113,y:y+3,width:64,height:38)
-        let aw:CGFloat = narrow && w<510 ? 40:103
+        let aw:CGFloat = narrow && w<510 || topic && w>=712 && w<932 ? 40:103
         answers.frame=CGRect(x:finish.frame.minX-aw-6,y:y+3,width:aw,height:38)
         let end=answers.frame.minX-7
         let sw=min(367,narrow ? w-16:max(304,w-444))
-        let swX=narrow ? (w-sw)/2 : min((w-sw)/2,end-sw)
+        let swX=narrow ? (w-sw)/2 : min((w-sw)/2 + (topic ? min(78,max(0,1030-w)):0),end-sw)
         strip.frame=CGRect(x:swX,y:narrow ? 52:y,width:sw,height:44)
         let lineEnd=(narrow ? end:swX)-5
         let navWidth:CGFloat=topic ? min(142,max(106,lineEnd-49)):0

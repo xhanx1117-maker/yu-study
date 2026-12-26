@@ -57,3 +57,5 @@ private/
 !ipad/*.plist
 !ipad/*.sh
 !ipad/*.md
+!ipad/check.js
+!ipad/probe.mjs

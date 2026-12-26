@@ -150,7 +150,7 @@ extension BoardController {
             return command
         }
     }
-    @objc func closeFromKeys(){if floating && panelVisible {togglePanel()}else{close()}}
+    @objc func closeFromKeys(){if let wheel {wheel.hide()}else if floating && panelVisible {togglePanel()}else{close()}}
     @objc func previousFromKeys(){adjacent(-1)}
     @objc func nextFromKeys(){adjacent(1)}
     @objc func undoFromKeys(){travel(redo:false)}

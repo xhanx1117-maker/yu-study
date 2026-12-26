@@ -1,27 +1,203 @@
 #if SIM_CHECK
 import UIKit
 import WebKit
+import PencilKit
 
 extension StudyController {
+    private var simWeb:WKWebView { view.subviews.compactMap { $0 as? WKWebView }.first! }
+    private var reportFolder:URL { FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0] }
     func runChecks() {
         Task {
             do {
-                let web = view.subviews.compactMap { $0 as? WKWebView }.first!
-                let result = try await web.callAsyncJavaScript("""
+                let result=try await script("""
                     const ok=window.isSecureContext&&crypto.subtle&&crypto.randomUUID&&document.querySelector('nav button')&&window.indexedDB;
                     if(!ok)throw Error("Startup check");
                     const w=URL.createObjectURL(new Blob(['postMessage(42)'],{type:'application/javascript'}));
                     const msg=await new Promise((r,e)=>{const worker=new Worker(w);worker.onmessage=x=>{r(x.data);worker.terminate()};worker.onerror=()=>e(Error('worker'))});
                     URL.revokeObjectURL(w);
+                    if(msg!==42)throw Error("worker message");
+                    window.addEventListener('error',e=>window.probeError=String(e.message));
+                    window.addEventListener('unhandledrejection',e=>window.probeError=String(e.reason));
                     return [msg,document.title,document.body.innerText.slice(0,52)].join(' ');
-                    """,arguments:[:],in:nil,contentWorld:.page)
-                note("passed", result as? String ?? "?")
-            } catch { note("failed", String(describing:error)) }
+                    """)
+                note("trace",result)
+                await snap("00-home")
+                let status=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
+                note("trace","seed "+status)
+                await snap("01-library")
+                let b=try await begin()
+                try await exercise(b)
+                try await reopen()
+                note("passed","ready, Worker, IndexedDB, sample PDF, viewport, Pencil drawing, selection, grading, history, new round")
+            }catch{
+                let text=(try? await script("return JSON.stringify([document.body.innerText.slice(-360),window.probeError])")) ?? ""
+                let e=error as NSError
+                note("failed",String(describing:error)+"\n"+String(describing:e.userInfo)+"\n"+text)
+            }
         }
     }
-    func note(_ name: String, _ message: String) {
-        let url = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent(name+".txt")
-        try? message.write(to:url,atomically:true,encoding:.utf8)
+    private func check(_ ok:Bool,_ what:String)throws {
+        if !ok {throw StudyError("Failed check: "+what)}
+        note("trace",what)
+    }
+    private func delay(_ ms:UInt64)async {try? await Task.sleep(nanoseconds:ms*1_000_000)}
+    private func wait(_ title:String,_ test:()->Bool)async throws {
+        for _ in 0..<260 { if test(){return};await delay(65) }
+        throw StudyError(title)
+    }
+    private func script(_ code:String) async throws ->String {
+        try await simWeb.callAsyncJavaScript(code,arguments:[:],in:nil,contentWorld:.page) as? String ?? "?"
+    }
+    func note(_ name:String,_ message:String) {
+        let url=reportFolder.appendingPathComponent(name+".txt")
+        let before=(try? String(contentsOf:url,encoding:.utf8)) ?? ""
+        try? (before+message+"\n").write(to:url,atomically:true,encoding:.utf8)
+    }
+    private func snap(_ name:String) async {
+        await delay(490)
+        guard let window=view.window else {return}
+        let image=UIGraphicsImageRenderer(bounds:window.bounds).image { _ in
+            _=window.drawHierarchy(in:window.bounds,afterScreenUpdates:true)
+        }
+        try? image.pngData()?.write(to:reportFolder.appendingPathComponent(name+".png"))
+    }
+    private func begin() async throws->BoardController {
+        _=try await script("return await window.probeOpen()")
+        try await wait("present paper") {self.presentedViewController is BoardController}
+        let b=presentedViewController as! BoardController
+        b.skipChoice=true
+        try await wait("PDF image or initial data") { b.tiles.first?.imageReady==true && !b.busy }
+        return b
+    }
+    private func exercise(_ b:BoardController) async throws {
+        guard let s=b.paper,let tile=b.tiles.first,let canvas=tile.canvas else {throw StudyError("empty")}
+        try check(s.count==20 && s.targets.count==101 && s.sizes[18]==5 && !s.locked,"101 anchors and five options")
+        try check(canvas.drawingPolicy == .pencilOnly && !canvas.isScrollEnabled && b.paperArea.pinchGestureRecognizer?.isEnabled==true,"pinch priority")
+        await snap("02-page")
+        try await testPalette(b)
+        try matchAll(tile)
+        b.select(.sky)
+        b.eraserShortcut();try check(b.pens.tool == .eraser,"eraser")
+        b.eraserShortcut();try check(b.pens.tool == .black,"black")
+        b.pens.part=true;b.pens.width=2.4;b.applyPen()
+        b.bar.strip.thickness.sendActions(for:.touchUpInside)
+        await snap("05-pen")
+        try check(b.currentBrush != nil,"width")
+        b.currentBrush?.dismiss(animated:false)
+        await delay(120)
+        let before=b.fitScale
+        b.paperArea.setZoomScale(before*2.2,animated:false)
+        b.scrollViewDidEndZooming(b.paperArea,with:b.column,atScale:b.effectiveScale)
+        b.jump(1,animated:false)
+        await delay(480)
+        try check(b.effectiveScale>2*before && canvas.zoomScale>1,"zoomed")
+        let p=CGPoint(x:103,y:144)
+        let q=canvas.convert(p,from:tile)
+        try check(hypot(q.x/canvas.zoomScale-p.x,q.y/canvas.zoomScale-p.y)<0.5,"ink coordinates at zoom")
+        let line=InkCodec.stroke([CGPoint(x:290,y:153),CGPoint(x:318,y:152),CGPoint(x:387,y:151)],pen:.yellow,width:15)
+        tile.addInk(line)
+        tile.addInk(InkCodec.stroke([CGPoint(x:58,y:189),CGPoint(x:77,y:207),CGPoint(x:97,y:169)],pen:.sky,width:2.1))
+        try check(b.drawings[1]?.strokes.count==2,"two strokes")
+        b.travel(redo:false);try check(b.drawings[1]?.strokes.count==1,"undo")
+        b.travel(redo:true);try check(b.drawings[1]?.strokes.count==2,"redo")
+        let e=InkCodec.encode(b.drawings[1]!,size:tile.size)
+        let data=InkPage(page:1,strokes:e.1,pencilKit:e.0)
+        try check(InkCodec.decode(data,size:tile.size).strokes.count==2 && e.1.count==2 && e.1[0].tool=="yellow" && e.1[1].tool=="sky","portable and PencilKit representations")
+        b.answer(1,3,blue:false)
+        b.answer(2,2,blue:true)
+        b.answer(4,0,blue:false)
+        b.answer(3,1,blue:false);b.answer(3,1,blue:false)
+        b.finish()
+        try check(!b.busy && b.paper?.firstMissing==3 && b.paper?.graded==false,"incomplete exam blocked")
+        b.jump(1,animated:false)
+        await snap("06-zoom")
+        b.fit()
+        await delay(350)
+        b.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations:.landscapeRight)) { error in print(error) }
+        await delay(1000)
+        if !b.panelVisible {b.togglePanel()}
+        b.jump(1,animated:false)
+        b.setLink(false)
+        await snap("07-panel")
+        b.setLink(true)
+        let keys=try await script("return JSON.stringify(probeAnswers)")
+        let answers=try JSONDecoder().decode([Int].self,from:Data(keys.utf8))
+        for n in 3...s.count { b.answer(n,answers[n-1],blue:n%3==0,fromPanel:true) }
+        b.paper?.minutes=17
+        try await b.flush(s.scope)
+        let beforeGrade=try await script("return JSON.stringify(await probeState())")
+        note("trace",beforeGrade)
+        try check(b.paper?.picked==20,"20 saved")
+        b.jump(1,animated:false)
+        await snap("08-marked")
+        b.finish()
+        try await wait("grade") {!b.busy}
+        await snap("09-graded")
+        let state=try await script("return JSON.stringify(await probeState())")
+        note("trace",state)
+        try check(b.paper?.graded==true && b.paper?[1].keys==[1] && b.paper?[1].choice==3 && b.paper?[1].wrong==true &&
+                  b.paper?[2].blue==true && b.paper?[4].doubt==true && b.paper?.recordedWrong==1,"one red correction")
+        b.answer(1,2,blue:false)
+        try check(b.paper?[1].choice==3,"grading immutable")
+        b.close()
+        try await wait("leave") {self.presentedViewController==nil && self.activeTicket==nil}
+    }
+    private func reopen() async throws {
+        await delay(1100)
+        let b=try await begin()
+        try check(b.paper?.graded==true && b.paper?[2].blue==true && b.drawings[1]?.strokes.count==2,"re-open preserved")
+        await snap("10-saved")
+        let old=b.paper?.scope
+        b.load("fresh")
+        try await wait("new round"){!b.busy}
+        try check(b.paper?.scope != old && b.paper?.locked==false && b.paper?.picked==0 && b.drawings.isEmpty,"fresh round")
+        let state=try await script("return JSON.stringify(await probeState())")
+        note("trace",state)
+        try check(state.contains("\"wrong\":[1]") && state.contains("\"strokes\":2"),"old score and ink intact")
+        if !b.panelVisible {b.togglePanel()}
+        b.setLink(true)
+    }
+    private func testPalette(_ b:BoardController) async throws {
+        let safe=b.view.safeAreaLayoutGuide.layoutFrame.insetBy(dx:9,dy:9)
+        var checks=0
+        for x in 0...8 {for y in 0...10 {
+            let t=CGPoint(x:safe.minX+safe.width*CGFloat(x)/8,y:safe.minY+safe.height*CGFloat(y)/10)
+            guard let p=PaletteLayout.fit(near:t,in:safe) else {throw StudyError("palette placement")}
+            for color in [false,true] {for i in 0..<(color ? 4:6) {
+                let c=p.slot(i,color:color)
+                if !safe.insetBy(dx:24,dy:24).contains(c){throw StudyError("clipped")}
+                checks+=1
+            }}
+        }}
+        try check(checks==990,"990 palette positions")
+        b.squeeze(at:CGPoint(x:b.view.bounds.midX+70,y:b.view.bounds.midY))
+        await snap("03-wheel")
+        let button=b.wheel?.subviews.compactMap{$0 as? UIButton}.first{$0.accessibilityIdentifier=="squeeze.color.sky"}
+        button?.sendActions(for:.touchUpInside)
+        try check(b.wheel==nil && b.pens.tool == .sky,"palette click")
+        b.squeeze(at:CGPoint(x:2,y:40));await snap("04-corner")
+        b.squeeze(at:nil)
+        try check(b.wheel==nil,"squeeze dismissal")
+    }
+    private func matchAll(_ tile:PaperTile)throws {
+        let items=tile.anchors
+        var cases=0
+        for anchor in items {
+            for zoom:CGFloat in [0.68,1,1.67,2.25,4.5] {
+                let p=anchor.center(tile.size)
+                func hit(_ path:[CGPoint],_ ms:Double=0.12) -> OptionAnchor? {
+                    AnswerGesture.match(items,points:path,duration:ms,size:tile.size,scale:zoom)
+                }
+                let tick=[CGPoint(x:p.x-4/zoom,y:p.y-3/zoom),p,CGPoint(x:p.x+7/zoom,y:p.y-10/zoom)]
+                guard hit([p])==anchor,hit([p],0.65)==nil,hit(tick)==(anchor.choice==0 ? nil:anchor),
+                      hit([p,CGPoint(x:p.x+90/zoom,y:p.y)])==nil else {throw StudyError("match \(anchor) \(zoom)")}
+                cases+=4
+            }
+        }
+        let a=items[1],c=a.center(tile.size)
+        let clone=OptionAnchor(n:a.n,choice:a.choice+1,page:a.page,x:a.x+0.001,y:a.y,w:a.w,h:a.h)
+        try check(AnswerGesture.target([a,clone],c,size:tile.size,scale:1)==nil,"avoid ambiguous marks")
+        try check(cases>=1000,"\(cases) hit, check, hold and line cases")
     }
 }
 #endif

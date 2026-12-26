@@ -130,8 +130,8 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
         if(answers[n-1]!==m.choice||!m.choice)throw issue();
       }
       const result=await gradePencil({doc,attempt,store:this.store,marks,sizes,signal,baseDoc,
-        minutes:Number.isInteger(duration)&&duration>0?duration:getMinutes(),
-        confirmations:pending.length?confirmations:undefined});
+        minutes:Number.isInteger(duration)?duration||undefined:getMinutes(),
+        confirmations:pending.length&&Object.keys(confirmations||{}).length?confirmations:undefined});
       if(!result.ready){
         pending=result.pending;
         return {missing:result.missing,pending};

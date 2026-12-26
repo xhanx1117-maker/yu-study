@@ -32,6 +32,9 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     let status=uiLabel(14,.medium)
     let toast=uiLabel(14,.medium,.white)
     let marker=UIPencilInteraction()
+    var wheel:SqueezePalette?
+    var lastWriter=Pen.black
+    var lastTip:CGPoint?
     var onExit:((String)->Void)?
     var paper:Paper?
     var geometry:PaperGeometry?
@@ -111,6 +114,10 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         tap.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
         tap.cancelsTouchesInView=false
         paperArea.addGestureRecognizer(tap)
+        if pens.tool != .yellow && pens.tool != .eraser {lastWriter=pens.tool}
+        let hover=UIHoverGestureRecognizer(target:self,action:#selector(trackHover(_:)))
+        hover.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.pencil.rawValue)]
+        view.addGestureRecognizer(hover)
         marker.delegate=self
         view.addInteraction(marker)
         pageBadge.titleLabel?.font = .monospacedDigitSystemFont(ofSize:12,weight:.medium)
@@ -144,6 +151,9 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         nc.addObserver(self,selector:#selector(memoryPressure),name:UIApplication.didReceiveMemoryWarningNotification,object:nil)
         nc.addObserver(self,selector:#selector(hostLost),name:.studyHostLost,object:nil)
     }
+    @objc private func trackHover(_ gesture:UIHoverGestureRecognizer) {
+        if gesture.state == .began || gesture.state == .changed {lastTip=gesture.location(in:view)}
+    }
     override func viewDidAppear(_ animated:Bool){
         super.viewDidAppear(animated)
         becomeFirstResponder()
@@ -152,6 +162,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         load("open")
     }
     func setBusy(_ value:Bool, _ message:String=""){
+        if value {wheel?.hide(animated:false)}
         busy=value
         block.isHidden = !value
         if value {
@@ -247,6 +258,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     override func viewDidLayoutSubviews(){
         super.viewDidLayoutSubviews()
         guard !layoutBusy else {return}
+        if let wheel,wheel.bounds.size != view.bounds.size {wheel.hide(animated:false);lastTip=nil}
         let safe=view.safeAreaLayoutGuide.layoutFrame
         let w=safe.width,h=bar.height(w)
         bar.frame=CGRect(x:safe.minX,y:safe.minY,width:w,height:h)

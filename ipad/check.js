@@ -1,0 +1,41 @@
+// This module is copied only into a disposable simulator installation.
+export async function seed(){
+ const load=s=>import('./proof-src/'+s+'.js');
+ const {initial,validate}=await load('model'),{change,hash,entries,state}=await load('db');
+ const [{items,digest},array]=await Promise.all([fetch('./demo.json').then(r=>r.json()),fetch('./demo.pdf').then(r=>r.arrayBuffer())]);
+ const blob=new Blob([array],{type:'application/pdf'});
+ if(await hash(blob)!==digest)throw Error('fixture checksum');
+ const created=new Date().toISOString(),id='sample-paper',session='paper-attempt';
+ const doc={id,title:'영어 실전 연습',filename:'test.pdf',count:items.length,exam:'국가직',year:'2026',form:'A',
+      type:'기출문제지',subject:'영어',hash:digest,size:blob.size,session,created,tags:'',page:1,scanned:true,detected:{}};
+ const db=initial();
+ db.documents.push(doc);db.sessions.push({id:session,doc:id,date:created});
+ for(let i=0;i<items.length;i++){
+   const {text,regions,answer}=items[i],number=i+1;
+   doc.detected[number]={regions,text};db.questions.push({id:id+'#'+number,doc:id,number,theme:null,secondary:[],regions,text,solution:{answer}});
+ }
+ validate(db);
+ await change(()=>db,[[digest,blob]],true);
+ window.probeState=async()=>{
+   const db=await state(),rows=await entries('pencil:1:');
+   const g=db.sessions.find(s=>s.id===session).grading;
+   return {events:db.events.length,strokes:rows.find(r=>r.attempt===session&&r.page===1)?.strokes.length,wrong:g?.wrong,
+     graded:g?.confirmed, blue:rows.find(r=>r.attempt===session&&r.page===0)?.marks?.[2]?.blue};
+ };
+ window.probeWait=async sel=>{
+   for(let i=0;i<250;i++){
+     let node=document.querySelector(sel);if(node&&!node.disabled)return node;
+     await new Promise(r=>setTimeout(r,60));
+   }
+   throw Error(sel+': '+document.body.innerText.slice(-480));
+ };
+ window.probeOpen=async()=>{
+   const btn=await window.probeWait('#pencil-toggle');
+   btn.click();return 'clicked';
+ };
+ window.probeAnswers=items.map(({answer})=>Number(answer));
+ document.querySelector('[data-menu="1"]').click();
+ (await window.probeWait('[data-card] .material-title')).click();
+ await window.probeWait('#pencil-toggle');
+ return 'prepared';
+}

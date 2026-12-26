@@ -133,6 +133,8 @@ extension BoardController {
         applyPen()
     }
     func applyPen(){
+        if pens.tool != .yellow && pens.tool != .eraser {lastWriter=pens.tool}
+        wheel?.update()
         for t in tiles where t.live { t.tune() }
         bar.strip.update()
         currentBrush?.update()
@@ -161,16 +163,15 @@ extension BoardController {
     }
     func adaptivePresentationStyle(for controller:UIPresentationController)->UIModalPresentationStyle{ .none }
     func pencilInteraction(_ interaction:UIPencilInteraction,didReceiveTap tap:UIPencilInteraction.Tap) {
-        if !busy && !penActive {pens.toggleEraser();applyPen()}
+        eraserShortcut()
     }
     func pencilInteraction(_ interaction:UIPencilInteraction,didReceiveSqueeze squeeze:UIPencilInteraction.Squeeze) {
         guard squeeze.phase == .ended else {return}
-        palette(point:squeeze.hoverPose?.location)
+        self.squeeze(at:squeeze.hoverPose?.location)
     }
     func penDidBegin(_ p:Int){
         penActive=true
         activePage=p
-
     }
     func penDidEnd(){penActive=false}
     private func push(_ value:BoardEdit) {
@@ -260,6 +261,7 @@ extension BoardController {
     }
 
     @objc func suspended(){
+        wheel?.hide(animated:false)
         remember()
         guard let id=paper?.scope,safeSave == .invalid,!disconnected else {return}
         safeSave=UIApplication.shared.beginBackgroundTask(withName:"YuStudy.save") { [weak self] in

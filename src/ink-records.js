@@ -8,7 +8,7 @@ export const prefixOf=s=>inkPrefix+encodeURIComponent(s.attempt)+':'+s.hash+':'+
 export const keyOf=s=>prefixOf(s)+s.page;
 const token=s=>typeof s==='string'&&!!s&&s.length<512&&!/[\x00-\x1f]/.test(s);
 const between=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
-const validPencil=m=>m.pencil===undefined||typeof m.pencil==='boolean';
+const validPencil=m=>(m.pencil===undefined||typeof m.pencil==='boolean')&&(m.blue===undefined||typeof m.blue==='boolean');
 const tuple=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const stamp=s=>typeof s==='string'&&s.length<=40&&Number.isFinite(Date.parse(s));
 
@@ -23,7 +23,7 @@ export function practiceInkSource(sheet,attempt,n){
   const wrong=attempt.wrong?.includes(n);
   const choice=attempt.details?.[n]?.choice||m.choice;
   const same=choice===m.choice&&!!wrong===!m.keys.includes(m.choice);
-  return {topic:sheet.practiceRunId,mark:{choice,...(m.pencil?{pencil:true}:{}),doubt:!!(attempt.uncertain?.includes(n)||wrong&&m.doubt),
+  return {topic:sheet.practiceRunId,mark:{choice,...(same&&m.blue?{blue:true}:{}),...(m.pencil?{pencil:true}:{}),doubt:!!(attempt.uncertain?.includes(n)||wrong&&m.doubt),
     wrong,keys:same?m.keys:[]}};
 }
 export function validTopicPicks(sheet){
@@ -39,7 +39,7 @@ export function validRecord(row){
   if(!row||!token(row.attempt)||typeof row.hash!=='string'||!/^[a-f0-9]{64}$/.test(row.hash)||
     !between(row.number,0,300)||!between(row.page,0,100000)||!token(row.revision)||!stamp(row.updated)||
     !Array.isArray(row.parents)||row.parents.length>128||!row.parents.every(token))return false;
-  if(row.page)return Array.isArray(row.strokes)&&row.strokes.length<=30000&&row.strokes.every(usableStroke);
+  if(row.page)return (row.pencilKit===undefined||typeof row.pencilKit==='string'&&row.pencilKit.length<=48*1024*1024&&/^[A-Za-z0-9+/]*={0,2}$/.test(row.pencilKit))&&Array.isArray(row.strokes)&&row.strokes.length<=30000&&row.strokes.every(usableStroke);
   if(row.number||!validPicks(row.marks)||!between(row.count,1,300))return false;
   if(row.manual!==undefined&&(!row.grade||!Array.isArray(row.manual)||!row.manual.length||
     row.manual.length>row.count||new Set(row.manual).size!==row.manual.length||

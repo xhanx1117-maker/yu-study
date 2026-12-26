@@ -27,6 +27,10 @@ for item in 76:76 76@2x:152 83.5@2x:167 40:40 40@2x:80 29:29 29@2x:58; do
 done
 if [[ "$1" = simulator ]]; then
   cp -R dist "$out/Web"
+  node ipad/probe.mjs "$out/Web"
+  cp ipad/check.js "$out/Web/"
+  mkdir -p "$out/Web/proof-src"
+  cp src/*.js "$out/Web/proof-src/"
 else
   xcrun strip -x "$out/YuStudy"
 fi

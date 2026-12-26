@@ -9,11 +9,14 @@ xcrun simctl install "$id" build/sim/YuStudy.app
 app=com.yustudy.pencil
 docs="$(xcrun simctl get_app_container "$id" "$app" data)/Documents"
 xcrun simctl launch --stdout="$docs/stdout.log" --stderr="$docs/stderr.log" "$id" "$app" -AppleLanguages '(ko)' -AppleLocale ko_KR
-for n in $(seq 1 80); do
+for n in $(seq 1 150); do
   if [ -f "$docs/passed.txt" ] || [ -f "$docs/failed.txt" ]; then break; fi
   sleep 1
 done
 sleep 1
+if [ ! -f "$docs/passed.txt" ]; then
+  find ~/Library/Logs/DiagnosticReports -name 'YuStudy*' -type f -exec cp {} build/checks/ \; || true
+fi
 xcrun simctl io "$id" screenshot build/checks/screen.png || true
 cp -R "$docs/." build/checks/
 tail -c 3500 "$docs"/stderr.log || true
