@@ -38,6 +38,8 @@ import {studyDay} from './study-events.js';
 import {queryStudy} from './study-query.js';
 import {observeTarget,editTarget,targetFields,bindTargetFields} from './exam-target.js';
 import {homeOverview,homeActions,homeMetrics,recentHomeWrong,historySnapshot,restoreHistory} from './study-dashboard.js';
+import {onPad,attachPad,readyPad} from './ipad-host.js';
+attachPad();
 const menus=['홈','자료실','오답노트','학습 기록','설정'],app=$('#app');
 let section='홈',revision=0,cleanup,practiceSnapshot,readerAbort,readerFiles,readerRoute=null,restoreDetail=null;
 // A slow IndexedDB open can still complete. Offer a fresh connection only on
@@ -277,6 +279,12 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const history=lastRead||latest?'<div class="home-lower">'+[lastRead,latest].filter(Boolean).map(group=>'<div>'+group+'</div>').join('')+'</div>':'';
  app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+
    homeOverview(log,subjects)+homeActions()+'<section class="home-resume" hidden></section>'+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
+ if(onPad&&!s.documents.length){
+   const intro=document.createElement('section');
+   intro.className='pad-import';
+   intro.innerHTML='<div><h2>기존 서재 가져오기</h2><p>파일 앱에서 Yu-study 백업 ZIP을 선택하면 시험지와 풀이 기록을 이어 쓸 수 있어요.</p></div>'+action('ipad-load','백업 복원','primary');
+   app.querySelector('header')?.after(intro);intro.querySelector('button').onclick=guard(()=>runRestore());
+ }
  const unmountResume=mountResume($('.home-resume',app),s,docs);
  const unmountStopwatch=mountStopwatch($('.home-overview',app),router);
  const unmountRecall=mountRecall($('.home-resume',app),s);
@@ -606,7 +614,7 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools},{mou
  const version=document.querySelector('meta[name="yu-study-version"]')?.content;
  const groups='<div class="settings-columns"><div class="settings-column" id="settings-study"></div><div class="settings-column" id="settings-data"></div></div>';
  app.innerHTML='<header class="settings-header"><div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>설정</h1></div>'+
-   '<p class="sub">기기 저장 · '+esc(version?'v'+version:'개발 버전')+'</p></header>'+
+   '<p class="sub">기기 저장 · '+esc(onPad?'iPad '+yuDevice.version+' · 서재 v'+version:version?'v'+version:'개발 버전')+'</p></header>'+
    '<dl class="profile-assets"><div><dt>등록 PDF</dt><dd>'+s.documents.filter(d=>!d.deleted).length+'</dd></div>'+
    '<div><dt>문제지 보관</dt><dd>'+(s.worksheets||[]).length+'</dd></div>'+
    '<div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl>'+groups;
@@ -643,12 +651,13 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools},{mou
  on('backup',async()=>{
    const panel=modal('<h2>전체 백업</h2><p role="status">원본 PDF와 학습 기록을 ZIP에 담고 있습니다.</p>');
    panel.setAttribute('aria-busy','true');
-   try{const {backup}=await import('./backup.js');await backup();await show();notice('백업 ZIP을 생성했습니다.')}finally{if(panel.isConnected)$('#modal').close()}
+   try{const {backup}=await import('./backup.js');const ok=await backup(percent=>{const line=panel.querySelector('[role=status],p');if(line)line.textContent='저장 준비 중 · '+Math.round(percent*100)+'%'});await show();notice(ok===false?'저장을 취소했어요.':onPad?'백업을 파일 앱에 저장했어요.':'백업 ZIP을 생성했습니다.')}finally{if(panel.isConnected)$('#modal').close()}
  });on('restore',()=>runRestore());on('merge-restore',()=>runRestore(true));
  storageTools(data,s);
  const storage=data.querySelector('[data-settings-panel="storage"]');
  storage.insertAdjacentHTML('beforeend',action('persist','영속 저장 요청'));
  on('persist',async()=>notice(await navigator.storage?.persist?.()?'영속 저장이 허용되었습니다.':'이 환경에서 영속 저장이 허용되지 않았습니다.'));
+ if(onPad)$('#persist').hidden=true;
  syncTools(data,()=>runRestore(true),syncStatus);
  projectTools(study,s);
  study.insertAdjacentHTML('beforeend',agencyMarkCredits());
@@ -667,6 +676,6 @@ async function sampleLink(){
   history.replaceState(null,'',location.pathname+location.search);
   const {openSample}=await import('./sample-print.js');await openSample(fragment);
 }
-guard(async()=>{await show();await sampleLink()})();
+guard(async()=>{await show();await readyPad();await sampleLink()})();
 window.addEventListener('hashchange',guard(sampleLink));
-if('serviceWorker' in navigator)watchOfflineFiles(navigator.serviceWorker).catch(e=>notice('오프라인 준비 실패 · '+e.message));
+if(!onPad&&'serviceWorker' in navigator)watchOfflineFiles(navigator.serviceWorker).catch(e=>notice('오프라인 준비 실패 · '+e.message));

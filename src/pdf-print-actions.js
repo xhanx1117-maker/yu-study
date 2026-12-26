@@ -1,3 +1,4 @@
+import {onPad,sendFile} from './ipad-host.js';
 import {download} from './download.js';
 
 // A native sheet can stay open for minutes, or never settle. Offer a way out
@@ -8,6 +9,7 @@ export function bindPdfPrint(file,button,status,onOutput,{preview,signal}={}){
   const saveHint='저장한 PDF를 열어 인쇄하세요. iPhone·iPad에서는 공유 → 프린트를 선택하면 돼요.';
   let shareable=false;
   try{shareable=typeof navigator.share==='function' && navigator.canShare?.(payload)===true}catch{}
+  if(onPad)shareable=true;
   let request=0,timer;
   function ready(recovery=false){
     clearTimeout(timer);timer=undefined;
@@ -47,11 +49,11 @@ export function bindPdfPrint(file,button,status,onOutput,{preview,signal}={}){
     const id=++request;
     try{
       // Start in the tap itself, before changing the tapped control or awaiting any work.
-      const sharing=navigator.share(payload);
+      const sharing=onPad?sendFile(file,file.name,true).then(ok=>{if(!ok)throw new DOMException('취소','AbortError')}):navigator.share(payload);
       button.setAttribute('aria-busy','true');
       button.textContent='공유 메뉴 여는 중…';
       status.textContent='공유 메뉴가 열리면 프린트를 선택하세요.';
-      timer=setTimeout(()=>{
+      timer=onPad?0:setTimeout(()=>{
         if(id===request)recover('공유 메뉴가 안 보이나요?');
       },recoveryDelay);
       await sharing;

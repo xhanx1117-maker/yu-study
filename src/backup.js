@@ -79,9 +79,12 @@ export async function transferPackage({known=null,recordsOnly=false}={}){
     return {blob:await makeZip(members()),manifest,included:included.length};
   });
 }
-export async function backup(){
+import {onPad,sendFile} from './ipad-host.js';
+export async function backup(onProgress){
   const {blob,manifest}=await transferPackage();
-  download(blob,'Yu-study-backup-'+manifest.created.slice(0,10)+'.zip');
+  const name='Yu-study-backup-'+manifest.created.slice(0,10)+'.zip';
+  if(onPad){if(!await sendFile(blob,name,false,onProgress))return false}
+  else download(blob,name);
   await change(current=>{current.lastBackup=manifest.created});
 }
 export async function inventory(){

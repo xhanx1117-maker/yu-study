@@ -1,3 +1,4 @@
+import {onPad} from './ipad-host.js';
 import {paintOfflineFiles} from './offline-files.js';
 import {get,exclusive} from './db.js';
 import {spaceStats} from './library-ui.js';
@@ -7,6 +8,7 @@ import {createAppUpdater,networkRelease} from './app-update.js';
 
 const size=n=>n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
 function updatePanel(){
+  if(onPad)return '<section class="settings-update"><h2>iPad 앱</h2><p class="sub">서재와 필기는 이 기기에 저장돼요. 앱을 교체하거나 삭제하기 전에 전체 백업을 파일 앱에 보관하세요.</p></section>';
   return '<section class="settings-update update-tools" aria-label="앱 업데이트"><h2>앱 업데이트</h2><div class="row">'+
     action('check-update','최신 버전 확인')+action('apply-update','업데이트 적용')+
     '</div><p class="sub" id="offline-files" role="status" hidden></p><p class="sub" id="update-result" role="status" aria-live="polite" aria-atomic="true"></p></section>';
@@ -62,5 +64,5 @@ export function storageTools(app,s){
     measured=false;await measure();
     notice('임시 계산 캐시를 정리했습니다. 진행 중인 가져오기와 오프라인 앱 파일은 유지됩니다.');
   });
-  paintOfflineFiles();attachUpdate(area);
+  if(!onPad){paintOfflineFiles();attachUpdate(area)}
 }

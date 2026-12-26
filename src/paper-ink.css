@@ -183,3 +183,8 @@ svg.ink-layer{
 .ink-check-row span{font-size:var(--type-meta);min-width:2.25em}
 .ink-check-row button{font-size:.86rem;border-radius:9px;padding:2px;min-height:40px;min-width:0;flex:1;background:var(--soft)}
 .ink-check-row button[aria-pressed=true]{color:var(--base);background:var(--ink)}
+
+html[data-yu-device] .pad-import {display:flex;align-items:center;gap:20px;justify-content:space-between;background:var(--panel,#f5f5f5);border:1px solid var(--line,#ddd);padding:22px 24px;border-radius:18px;margin:12px 0 20px}
+html[data-yu-device] .pad-import h2{font-size:18px;margin:0}
+html[data-yu-device] .pad-import p{font-size:14px;margin:6px 0 0;opacity:.73;line-height:1.6;word-break:keep-all}
+html[data-yu-device] .pad-import button{flex-shrink:0;min-height:44px}
