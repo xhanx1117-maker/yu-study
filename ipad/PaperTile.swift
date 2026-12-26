@@ -62,6 +62,7 @@ final class NumberGesture: UIGestureRecognizer {
     private var reading=false
     private let trail=CAShapeLayer()
     private let trace=UIBezierPath()
+    func setGuiding(_ value:Bool) {trail.isHidden=value}
     override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
         guard let t=touches.first,t.type == inkTouchKind,dots.isEmpty,let tile,let host=tile.owner,
               !host.busy,host.showInk,host.pens.mode == .write else {state = .failed;return}
@@ -73,6 +74,7 @@ final class NumberGesture: UIGestureRecognizer {
               !reading || (initial.choice==0 && host.pens.tool != .eraser && host.pens.tool != .yellow) else {state = .failed;return}
         start=t.timestamp
         tracking=true
+        tile.abortLine()
         tile.active=true
         host.penDidBegin(tile.page)
         pen=host.pens.tool;width=host.pens.width;tint=host.pens.color
@@ -99,7 +101,9 @@ final class NumberGesture: UIGestureRecognizer {
     override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent) {
         guard let tile,let host=tile.owner,let t=touches.first,!dots.isEmpty else {state = .failed;return}
         add(tile.pagePoint(t))
-        if let hit=AnswerGesture.match(tile.anchors,points:dots,duration:t.timestamp-start,size:tile.size,scale:factor),
+        if let exact=tile.takeLine() {
+            tile.addInk(exact)
+        } else if let hit=AnswerGesture.match(tile.anchors,points:dots,duration:t.timestamp-start,size:tile.size,scale:factor),
            (host.canMark && !reading) || (reading && hit.choice==0) {
             if reading {
                 DispatchQueue.main.async { [weak host] in host?.openReading(hit.n) }
@@ -111,7 +115,7 @@ final class NumberGesture: UIGestureRecognizer {
         }
         state = .ended
     }
-    override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent) {state = .cancelled}
+    override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent) {if tracking {tile?.abortLine()};state = .cancelled}
     override func reset() {
         if tracking {
             tile?.active=false
@@ -120,6 +124,7 @@ final class NumberGesture: UIGestureRecognizer {
         }
         super.reset()
         trail.removeFromSuperlayer()
+        trail.isHidden=false
         trace.removeAllPoints()
         dots.removeAll(keepingCapacity:true)
     }
@@ -150,6 +155,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var lastErase=false
     private var pendingLine=false
     private weak var clock:StrokeClock?
+    private weak var routed:NumberGesture?
+    private var guide:RulerPreview?
+    private var ending:RulerPreview?
     private var lastMark:[Int:Pick]=[:]
     private var renderedResults=false, hiddenMarks=false
     var page:Int { cut.page }
@@ -171,6 +179,48 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         base.layer.magnificationFilter = .linear
     }
     required init?(coder:NSCoder) {fatalError()}
+    // Work in the same (unscaled, uncropped) page coordinates as stored ink.
+    func tip(_ t:UITouch)->CGPoint {
+        let p=t.preciseLocation(in:self)
+        return CGPoint(x:region.minX+min(max(0,p.x),region.width),y:region.minY+min(max(0,p.y),region.height))
+    }
+    var lineLocked:Bool {guide != nil}
+    @discardableResult
+    func lockLine(_ line:HeldLine)->Bool {
+        guard guide==nil,active,let pad=canvas,let owner,!owner.busy,!owner.disconnected,
+              owner.showInk,owner.pens.mode == .write,owner.pens.tool != .eraser,
+              (owner.pens.isMarker ? owner.pens.markerLine:owner.pens.holdLine),window != nil else {return false}
+        retireGuide()
+        guide=RulerPreview(line:line,tile:self,pad:pad,prior:displayed,pens:owner.pens,scale:owner.effectiveScale)
+        routed?.setGuiding(true)
+        #if SIM_CHECK
+        if inkTouchKind == .direct {owner.paperArea.accessibilityLabel="ruler-locked"}
+        #endif
+        return true
+    }
+    func rotateLine(_ p:CGPoint){guide?.drag(p)}
+    func abortLine() {
+        guide?.hide()
+        guide=nil
+        routed?.setGuiding(false)
+        retireGuide()
+    }
+    private func retireGuide(){
+        ending?.hide();ending=nil
+    }
+    fileprivate func takeLine()->PKStroke? {
+        guard let held=guide else {return nil}
+        guide=nil
+        ending=held
+        // Keep the preview for the short hand-off to the re-rendered canvas.
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.09) { [weak self,weak held] in
+            if self?.ending === held {self?.retireGuide()}
+        }
+        return held.committed
+    }
+    func canvasViewDidFinishRendering(_ canvasView:PKCanvasView) {
+        if canvasView === canvas,!active {retireGuide()}
+    }
     func pagePoint(_ touch:UITouch) -> CGPoint {
         let p=touch.location(in:self)
         return CGPoint(x:p.x+region.minX,y:p.y+region.minY)
@@ -208,17 +258,17 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         pad.tool=owner.pens.pencil
         pad.isRulerActive=false
         let timer=StrokeClock(target:nil,action:nil)
-        timer.tile=self
         timer.allowedTouchTypes=[NSNumber(value:inkTouchKind.rawValue)]
         timer.cancelsTouchesInView=false
         timer.delaysTouchesBegan=false;timer.delaysTouchesEnded=false
+        timer.tile=self
         pad.addGestureRecognizer(timer);clock=timer
         committed=drawing;displayed=drawing
         pad.drawing=drawing
         pad.delegate=self
         if !anchors.isEmpty {
             let route=NumberGesture(target:nil,action:nil)
-            route.tile=self
+            route.tile=self;routed=route
             route.allowedTouchTypes=[NSNumber(value:inkTouchKind.rawValue)]
             route.requiresExclusiveTouchType=true
             route.delaysTouchesBegan=false
@@ -295,6 +345,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         serial+=1;detailSerial+=1
         lowJob?.cancel();highJob?.cancel();lowJob=nil;highJob=nil
         base.image=nil;detail.image=nil;highRegion = .null;highScale=0
+        abortLine()
         canvas?.delegate=nil;canvas?.removeFromSuperview();canvas=nil
         lastScale=1
         committed=PKDrawing();displayed=PKDrawing();isolated=false
@@ -331,9 +382,17 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             frozen?.removeFromSuperview();frozen=nil
             displayed=drawing
         }
-        if displayed != canvas.drawing {canvas.drawing=displayed}
+        if displayed != canvas.drawing {
+            // Apply undo/redo to the current PencilKit revision. Replaying a
+            // historical revision can bring erased ink back with the next stroke.
+            var current=canvas.drawing
+            current.strokes=displayed.strokes
+            displayed=current
+            canvas.drawing=current
+        }
     }
     func canvasViewDidBeginUsingTool(_ canvasView:PKCanvasView) {
+        abortLine()
         active=true
         lastErase=owner?.pens.mode == .write && owner?.pens.tool == .eraser
         pendingLine=owner?.pens.mode == .write && !lastErase
@@ -355,16 +414,20 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         }
     }
     func capture() {
-        guard let canvas,let owner,displayed != canvas.drawing else {return}
+        guard let canvas,let owner,(!active || !pendingLine),displayed != canvas.drawing else {return}
         var result=canvas.drawing
         var snapped=false
-        if pendingLine && !active && result.strokes.count==displayed.strokes.count+1,
-           let stroke=result.strokes.last,
-           let straight=StraightInk.finish(stroke,width:owner.pens.width,zoom:owner.effectiveScale,
+        if pendingLine && !active && result.strokes.count>displayed.strokes.count,
+           let stroke=result.strokes.last {
+            // One pen contact adds one stroke. Neither a discarded undo branch
+            // nor the long adjustment arc may become part of the saved drawing.
+            let straight=takeLine() ?? StraightInk.finish(stroke,width:owner.pens.width,zoom:owner.effectiveScale,
                 held:owner.pens.tool != .yellow && owner.pens.holdLine && clock?.stopped==true,
-                marker:owner.pens.tool == .yellow && owner.pens.markerLine) {
-            result.strokes[result.strokes.count-1]=straight
-            snapped=true
+                marker:owner.pens.tool == .yellow && owner.pens.markerLine)
+            if straight != nil || result.strokes.count != displayed.strokes.count+1 {
+                result.strokes=displayed.strokes+[straight ?? stroke]
+                snapped=true
+            }
         }
         pendingLine=false
         displayed=result

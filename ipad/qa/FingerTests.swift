@@ -71,6 +71,7 @@ import XCTest
         page(79,226).press(forDuration:0.17,thenDragTo:page(116,214))
         settle()
         XCTAssertTrue(blue.isSelected)
+        shot("ink-branch")
         XCTAssertEqual(sheet.value as? String,"ink-2")
         let marker=app.buttons["형광펜"]
         marker.tap()
@@ -111,6 +112,15 @@ import XCTest
         XCTAssertTrue(blue.isSelected)
         pen.tap()
         app.buttons["검정"].tap()
+        page(153,350).press(forDuration:0.12,thenDragTo:page(349,353),withVelocity:.slow,thenHoldForDuration:0.86)
+        settle(0.55)
+        shot("ink-held")
+        XCTAssertEqual(sheet.label,"ruler-locked")
+        XCTAssertEqual(sheet.value as? String,"ink-4")
+        XCTAssertTrue(blue.isSelected)
+        app.buttons["undo"].tap()
+        settle()
+        XCTAssertEqual(sheet.value as? String,"ink-3")
     }
     func testWindowAndPinch()throws{
         continueAfterFailure=false

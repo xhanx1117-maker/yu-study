@@ -215,6 +215,7 @@ extension StudyController {
         b.travel(redo:false);try check(b.drawings[1]?.strokes.count==1,"undo")
         b.travel(redo:true);try check(b.drawings[1]?.strokes.count==2,"redo")
         try await exerciseEdit(b,tile)
+        try await exerciseHeldLine(b,tile)
         let e=InkCodec.encode(b.drawings[1]!,size:tile.size)
         let data=InkPage(page:1,strokes:e.1,pencilKit:e.0)
         try check(InkCodec.decode(data,size:tile.size).strokes.count==2 && e.1.count==2 && e.1[0].tool=="yellow" && e.1[1].tool=="sky","portable and PencilKit representations")
@@ -411,6 +412,55 @@ extension StudyController {
         try check(level != nil && level?.path.first?.location.y==level?.path.last?.location.y && ordinary==nil,"only held or marker lines")
         let bent=InkCodec.stroke([CGPoint(x:62,y:51),CGPoint(x:73,y:73),CGPoint(x:114,y:29)],pen:.yellow,width:14)
         try check(StraightInk.finish(bent,width:14,zoom:1.1,held:false,marker:true)==nil,"curves preserved")
+    }
+    private func exerciseHeldLine(_ b:BoardController,_ tile:PaperTile) async throws {
+        guard let pad=tile.canvas,let old=b.drawings[tile.page] else {throw StudyError("missing drawing")}
+        let start=CGPoint(x:108,y:161)
+        let end=CGPoint(x:398,y:163)
+        let points=[start,CGPoint(x:146,y:158),CGPoint(x:214,y:165),CGPoint(x:281,y:162),end]
+        let before=b.pens.holdLine
+        defer {b.pens.holdLine=before}
+        b.select(.black)
+        b.pens.holdLine=true
+        guard var probe=StraightInk.fit(points,width:1.8,zoom:b.effectiveScale,held:true) else {throw StudyError("no straight candidate")}
+        probe.drag(CGPoint(x:end.x+0.25,y:end.y+0.20))
+        try check(probe.start==start && probe.tip.y==start.y,"held line starts at first contact")
+        for degree in 0..<360 {
+            let angle=CGFloat(degree)*CGFloat.pi/180
+            let p=CGPoint(x:start.x+cos(angle)*65,y:start.y+sin(angle)*65)
+            probe.drag(p)
+            guard probe.start==start,probe.tip==p else {throw StudyError("angle "+String(degree))}
+        }
+        try check(StraightInk.fit([start,CGPoint(x:114,y:161)],width:2,zoom:2,held:true)==nil &&
+           StraightInk.fit([start,CGPoint(x:128,y:184),CGPoint(x:160,y:139)],width:2,zoom:2,held:true)==nil &&
+           StraightInk.fit([start,end,CGPoint(x:122,y:159)],width:2,zoom:2,held:true)==nil,"ticks, writing and doubling back do not snap")
+        guard let line=StraightInk.fit(points,width:b.pens.width,zoom:b.effectiveScale,held:true) else {throw StudyError("no hold")}
+        tile.canvasViewDidBeginUsingTool(pad)
+        try check(tile.lockLine(line) && pad.layer.mask != nil,"straight preview over retained ink")
+        await snap("06-line")
+        let finish=CGPoint(x:319,y:248)
+        tile.rotateLine(CGPoint(x:61,y:182))
+        tile.rotateLine(finish)
+        try check(b.drawings[tile.page]==old && tile.lineLocked,"preview has no undo entries")
+        await snap("06-pivot")
+        var raw=pad.drawing
+        raw.strokes.append(InkCodec.stroke(points+[CGPoint(x:61,y:182),finish],pen:.black,width:b.pens.width))
+        pad.drawing=raw
+        tile.canvasViewDidEndUsingTool(pad)
+        try await wait("line rendered") {pad.layer.mask==nil}
+        let set=pad.drawing
+        let reopened=try PKDrawing(data:set.dataRepresentation())
+        guard let saved=reopened.strokes.last else {throw StudyError("missing pivot")}
+        try check(set.strokes.count==old.strokes.count+1 && reopened.strokes.count==set.strokes.count &&
+                  saved.path.count==2 && saved.path.first?.location==start && saved.path.last?.location==finish,
+                  "360 degree pivot saves endpoints without arc")
+        b.travel(redo:false)
+        try check(b.drawings[tile.page]==old && pad.drawing.strokes.count==old.strokes.count,"one undo deletes pivot")
+        b.travel(redo:true)
+        try check(pad.drawing.strokes.last?.path.last?.location==finish,"one redo restores pivot")
+        b.travel(redo:false)
+        try check(b.drawings[tile.page]==old && pad.drawing.strokes.count==old.strokes.count,"roundtrip restores paper")
+        note("trace","Pivot 360, live line, correction, lift, one undo and redo passed")
     }
     private func exerciseColors(_ b:BoardController) async throws {
         let strip=b.bar.strip

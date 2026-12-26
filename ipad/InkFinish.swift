@@ -1,60 +1,195 @@
 import UIKit
 import PencilKit
 
-// Observe only. It must always fail so PencilKit can continue synchronously
-// processing the original touch, pressure, predictions and correction events.
-final class StrokeClock:UIGestureRecognizer {
-    weak var tile:PaperTile?
-    private var last=CGPoint.zero
-    private var changed:TimeInterval=0
-    var stopped=false
-    override func canPrevent(_ other:UIGestureRecognizer)->Bool {false}
-    override func canBePrevented(by other:UIGestureRecognizer)->Bool {false}
-    override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
-        stopped=false
-        guard let t=touches.first else {state = .failed;return}
-        if let tile {tile.owner?.pencilActivity(tile,point:tile.pagePoint(t))}
-        last=t.preciseLocation(in:nil)
-        changed=t.timestamp
+// After the initial hold only the tip moves. Do not re-fit a rotated line
+// from the trailing arc and never replace its original point with a midpoint.
+struct HeldLine {
+    let start:CGPoint
+    private(set) var tip:CGPoint
+    private let lockedAt:CGPoint
+    private let threshold:CGFloat
+    private var adjusting=false
+
+    init(_ start:CGPoint,_ end:CGPoint,zoom:CGFloat) {
+        self.start=start
+        lockedAt=end
+        threshold=3.4/zoom
+        let dx=abs(end.x-start.x),dy=abs(end.y-start.y)
+        if dy<min(9/zoom,dx*0.062) {tip=CGPoint(x:end.x,y:start.y)}
+        else if dx<min(9/zoom,dy*0.062) {tip=CGPoint(x:start.x,y:end.y)}
+        else {tip=end}
     }
-    private func update(_ t:UITouch) {
-        let p=t.preciseLocation(in:nil)
-        if hypot(p.x-last.x,p.y-last.y)>3.4 {changed=t.timestamp;last=p}
-        stopped=t.timestamp-changed >= 0.36
+    mutating func drag(_ p:CGPoint) {
+        // Resting pressure jitters slightly. Once intentionally dragged there
+        // is no angle magnet, even when passing the start or crossing 0°.
+        if !adjusting && hypot(p.x-lockedAt.x,p.y-lockedAt.y)<threshold {return}
+        adjusting=true
+        tip=p
     }
-    override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
-        if let t=touches.first {update(t)}
+    func stroke(_ width:CGFloat,ink:PKInk)->PKStroke {
+        InkCodec.stroke([start,tip],pen:Pen(ink),width:width,ink:ink)
     }
-    override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent){
-        if let t=touches.first {update(t)}
-        state = .failed
-    }
-    override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent) {stopped=false;state = .failed}
 }
 
 enum StraightInk {
-    // Reject handwritten loops, short ticks, erased/edited paths and retraces.
-    // Preserve the ink and endpoints. Snap only a shallow underline to level.
-    static func finish(_ stroke:PKStroke, width:CGFloat, zoom:CGFloat, held:Bool, marker:Bool)->PKStroke? {
-        guard held || marker,stroke.mask==nil,stroke.transform.isIdentity,
-              stroke.path.count>2,let start=stroke.path.first?.location,
-              let end=stroke.path.last?.location else {return nil}
+    static let delay=0.36
+    static func fit(_ points:[CGPoint],width:CGFloat,zoom:CGFloat,held:Bool)->HeldLine? {
+        guard zoom.isFinite,zoom>0,points.count>=2,let start=points.first,let end=points.last else {return nil}
         let dx=end.x-start.x,dy=end.y-start.y
         let distance=hypot(dx,dy)
         guard distance*zoom>=30,distance>max(width*1.25,6) else {return nil}
-        let limit=min(14/zoom,max(4/zoom,0.059*distance))
-        var last=start,length:CGFloat=0
-        for dot in stroke.path {
-            let p=dot.location
-            guard abs(dy*(p.x-start.x)-dx*(p.y-start.y))<=distance*limit else {return nil}
+        let limit=held ? min(22/zoom,max(6/zoom,0.085*distance)):min(14/zoom,max(4/zoom,0.059*distance))
+        var last=start,length:CGFloat=0,along:CGFloat=0
+        for p in points {
+            let x=p.x-start.x,y=p.y-start.y
+            let projection=(dx*x+dy*y)/distance
+            guard abs(dy*x-dx*y)<=distance*limit,projection>=along-limit else {return nil}
+            along=max(along,projection)
             length+=hypot(p.x-last.x,p.y-last.y)
             last=p
         }
         guard length<=distance*1.33 else {return nil}
-        let level=abs(dy)<min(9/zoom,abs(dx)*0.062)
-        let y=(start.y+end.y)/2
-        let a=level ? CGPoint(x:start.x,y:y):start
-        let b=level ? CGPoint(x:end.x,y:y):end
-        return InkCodec.stroke([a,b],pen:Pen(stroke.ink),width:width,ink:stroke.ink)
+        return HeldLine(start,end,zoom:zoom)
+    }
+    static func finish(_ stroke:PKStroke,width:CGFloat,zoom:CGFloat,held:Bool,marker:Bool)->PKStroke? {
+        guard held || marker,stroke.mask==nil,stroke.transform.isIdentity,stroke.path.count>2 else {return nil}
+        guard let line=fit(stroke.path.map{$0.location},width:width,zoom:zoom,held:held) else {return nil}
+        return line.stroke(width,ink:stroke.ink)
+    }
+}
+
+// Observe without delaying or cancelling PencilKit. A timer is necessary
+// because a stationary pencil can go quiet until the next move or lift.
+final class StrokeClock:UIGestureRecognizer {
+    weak var tile:PaperTile?
+    private var points=[CGPoint]()
+    private var changed:TimeInterval=0
+    private var last=CGPoint.zero
+    private var scale:CGFloat=1
+    private var generation=0
+    private var armed=false
+    private var listening=false
+    private(set) var stopped=false
+    override func canPrevent(_ other:UIGestureRecognizer)->Bool {false}
+    override func canBePrevented(by other:UIGestureRecognizer)->Bool {false}
+    override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
+        stop()
+        stopped=false
+        guard let t=touches.first,let tile,let host=tile.owner,host.showInk,!host.busy,!host.examFrozen else {state = .failed;return}
+        host.pencilActivity(tile,point:tile.pagePoint(t))
+        guard host.pens.mode == .write,host.pens.tool != .eraser,
+              (host.pens.tool == .yellow ? host.pens.markerLine : host.pens.holdLine) else {
+            state = .failed;return
+        }
+        scale=host.effectiveScale
+        listening=true
+        last=tile.tip(t)
+        points.append(last)
+        changed=t.timestamp
+    }
+    private func arm(_ interval:TimeInterval) {
+        let key=generation
+        armed=true
+        DispatchQueue.main.asyncAfter(deadline:.now()+interval) { [weak self] in
+            guard let self,key==self.generation,self.listening,let tile=self.tile,let owner=tile.owner else {return}
+            let remaining=StraightInk.delay-(ProcessInfo.processInfo.systemUptime-self.changed)
+            if remaining>0.005 {self.arm(min(StraightInk.delay,remaining));return}
+            self.armed=false
+            guard tile.writing,let line=StraightInk.fit(self.points,width:owner.pens.width,zoom:self.scale,held:true) else {return}
+            self.stopped=tile.lockLine(line)
+        }
+    }
+    private func update(_ t:UITouch,final:Bool=false) {
+        guard listening,let tile,let first=points.first else {return}
+        let point=tile.tip(t)
+        if tile.lineLocked {
+            if !final {tile.rotateLine(point)}
+            return
+        }
+        if hypot(point.x-last.x,point.y-last.y)*scale>3.4 {
+            changed=t.timestamp;last=point
+        }
+        if final {stopped=t.timestamp-changed>=StraightInk.delay;return}
+        if let p=points.last,hypot(point.x-p.x,point.y-p.y)*scale>=1.1 {
+            if points.count>=3072 {stop();return}
+            points.append(point)
+            if !armed && hypot(point.x-first.x,point.y-first.y)*scale>=30 {arm(StraightInk.delay)}
+        }
+    }
+    override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
+        guard let t=touches.first else {return}
+        if tile?.lineLocked==true {update(t);return}
+        for dot in event.coalescedTouches(for:t) ?? [t] {update(dot)}
+    }
+    override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent) {
+        if let t=touches.first {update(t,final:true)}
+        stop()
+        state = .failed
+    }
+    override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent) {
+        stopped=false;stop();tile?.abortLine()
+        state = .failed
+    }
+    private func stop() {
+        listening=false;generation+=1;armed=false
+        points.removeAll(keepingCapacity:true)
+    }
+    override func reset() {stop();super.reset()}
+}
+
+// Only the visible, already committed ink is rasterised once per hold.
+// The live shape is one inexpensive vector path above that frozen ink. The
+// PDF, marks, tool and active PencilKit gesture stay attached and interactive.
+@MainActor
+final class RulerPreview {
+    private(set) var line:HeldLine
+    private let width:CGFloat
+    private let ink:PKInk
+    private let region:CGRect
+    private let image=UIImageView()
+    private let path=CAShapeLayer()
+    private let cover=CALayer()
+    private weak var canvas:PKCanvasView?
+    init(line:HeldLine,tile:PaperTile,pad:PKCanvasView,prior:PKDrawing,pens:PenSettings,scale:CGFloat) {
+        self.line=line
+        width=pens.width
+        ink=PKInk(pens.pressure && !pens.isMarker ? .pen:pens.tool.kind,color:pens.color)
+        region=tile.region
+        canvas=pad
+        let visible=tile.window.map{tile.convert($0.bounds,from:$0).insetBy(dx:-12,dy:-12).intersection(tile.bounds)} ?? tile.bounds
+        let box=visible.isEmpty ? tile.bounds:visible
+        let area=box.offsetBy(dx:region.minX,dy:region.minY)
+        image.frame=box
+        image.isUserInteractionEnabled=false
+        if !prior.strokes.isEmpty,prior.bounds.intersects(area) {
+            let pixelScale=min(6,scale*tile.traitCollection.displayScale,sqrt(3600000/max(1,area.width*area.height)))
+            image.image=prior.image(from:area,scale:pixelScale)
+        }
+        path.fillColor=nil
+        path.lineWidth=width
+        path.lineCap = pens.isMarker ? .square:.round
+        path.strokeColor=pens.color.cgColor
+        path.actions=["path":NSNull(),"position":NSNull(),"bounds":NSNull()]
+        path.frame=tile.bounds.offsetBy(dx:-box.minX,dy:-box.minY)
+        image.layer.addSublayer(path)
+        redraw()
+        UIView.performWithoutAnimation {
+            tile.insertSubview(image,aboveSubview:pad)
+            pad.layer.mask=cover
+        }
+    }
+    private func redraw(){
+        let p=CGMutablePath()
+        p.move(to:CGPoint(x:line.start.x-region.minX,y:line.start.y-region.minY))
+        p.addLine(to:CGPoint(x:line.tip.x-region.minX,y:line.tip.y-region.minY))
+        path.path=p
+    }
+    func drag(_ p:CGPoint) {line.drag(p);redraw()}
+    var committed:PKStroke {line.stroke(width,ink:ink)}
+    func hide() {
+        UIView.performWithoutAnimation {
+            if let canvas,canvas.layer.mask === cover {canvas.layer.mask=nil}
+            image.removeFromSuperview()
+        }
     }
 }
