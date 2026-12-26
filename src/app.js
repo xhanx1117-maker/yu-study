@@ -323,7 +323,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    recent:latestView&&{...latestView,doc:docs.find(d=>d.id===latestView.anchor)||docs.find(d=>d.id===latestView.id)}
  });
  on('home-history',()=>root('학습 기록'));
- for(const [id,target] of [['home-bank','공식 문제은행'],['home-topics','테마별 기출'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-mock','실전 모의고사']])on(id,()=>root(target));
+ for(const [id,target] of [['home-topics','테마별 기출'],['home-weak','취약 영역'],['home-next','다음 시험지 추천'],['home-mock','실전 모의고사']])on(id,()=>root(target));
  on('home-daily-log',async()=>{const {openStudyLog}=await import('./study-ui.js');return openStudyLog(()=>show('홈'),s,{compact:true})});
  const metrics=$('.today-metrics',app);
  let displayedDay=loadedDay;
@@ -374,7 +374,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const open=openReader,refresh=()=>show('자료실');
  const [{mountLibrary,confirmTrash},resources]=prepared,counts=new Map();
  const openBank=async p=>(await import('./bank-ui.js')).showPaper(p,openReader);
- cleanup=mountLibrary(app,s,{open,openTopics:()=>root('테마별 기출'),resources,counts,openBank,edit:(...args)=>editDoc(confirmTrash,...args),refresh,checkpoint:router.step,back:()=>{if(!router.back()){resetLibrary();return refresh()}},bring:openImport,inventory:async sub=>(await import('./holdings.js')).inventory(id=>resources.byPaper.has(id)?openBank(resources.byPaper.get(id)):open(id),sub)});
+ cleanup=mountLibrary(app,s,{open,bankCatalog:()=>root('공식 문제은행'),openTopics:()=>root('테마별 기출'),resources,counts,openBank,edit:(...args)=>editDoc(confirmTrash,...args),refresh,checkpoint:router.step,back:()=>{if(!router.back()){resetLibrary();return refresh()}},bring:openImport,inventory:async sub=>(await import('./holdings.js')).inventory(id=>resources.byPaper.has(id)?openBank(resources.byPaper.get(id)):open(id),sub)});
  // Deep restoration needs the full result height. A new search at the top
  // can show its progress and accept input while the question index resolves.
  if(landing?.y>0)await cleanup.ready;

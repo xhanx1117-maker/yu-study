@@ -7,7 +7,7 @@ import {state} from './db.js';
 import {esc,guard} from './ui.js';
 import {resourcesFor} from './resource-store.js';
 import {subjectPicker,updateTotal} from './subject-picker.js';
-import {sessionSizes,nextRound,selectedFormat,sessionSubjects} from './session-format.js';
+import {nextRound,selectedFormat,sessionSubjects} from './session-format.js';
 import {isLanguage,mockSourceCaption} from './mock-source-scope.js';
 import {projectId} from './project-context.js';
 
@@ -27,7 +27,7 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
       editions.map((entry,i)=>'<option value="'+i+'" '+(entry.key===edition?'selected':'')+'>'+esc(entry.title)+' · '+esc([...entry.papers.keys()].join('·'))+'</option>').join('')+
       '</select></label><div data-practice-state></div></div>':'')+
     '<p class="sub" data-session-intro></p>'+
-    '<form><div class="exam-fields"><label>과목당 문항 수<select name="per">'+sessionSizes.map(n=>'<option value="'+n+'">'+n+'문항'+(n===25?'':' 연습')+'</option>').join('')+'</select></label>'+
+    '<form><div class="exam-fields">'+
     '<label>구성 방식<select name="focus"><option value="balance">실전 균형</option><option value="weak">약점 보완</option></select></label>'+
     '<label data-scope-field><span>출제 범위</span><select name="scope"><option value="basic">국가직·지방직·서울시 9급</option><option value="expanded">다른 급수·직렬 포함</option></select></label></div>'+
     '<details><summary>중복 제외와 정답 기준</summary><p class="sub" data-ratio></p>'+
@@ -66,16 +66,13 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
   }
   function settings(){
     const field=k=>fields.namedItem(k);
-    return {format:chosen,creative:hasSet()||null,editable:true,policy:field('policy').value,per:Number(field('per').value),focus:!field('focus').disabled&&field('focus').value==='weak',expanded:!field('scope').disabled&&field('scope').value==='expanded',
+    return {format:chosen,creative:hasSet()||null,editable:true,policy:field('policy').value,per:25,focus:!field('focus').disabled&&field('focus').value==='weak',expanded:!field('scope').disabled&&field('scope').value==='expanded',
       unseen:field('unseen').checked,unprinted:field('unprinted').checked,publicOnly:field('publicOnly').checked,readyOnly:field('readyOnly').checked};
   }
   function changed(){
     cancel();result.replaceChildren();start.hidden=false;status.textContent='';start.classList.add('primary');
     const subjects=chosen?.subjects||[],label=chosen?.label;
     const active=hasSet(),fixed=active&&languagesOnly();
-    const size=fields.namedItem('per');
-    if(active)size.value='25';
-    size.disabled=Boolean(active);
     fields.namedItem('focus').disabled=Boolean(fixed);
     form.querySelector('.exam-fields').hidden=Boolean(fixed);
     form.querySelector('details').hidden=Boolean(fixed);
@@ -157,7 +154,6 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
       if(admin&&!opts.expanded)nudge(short.filter(s=>!isLanguage(s.subject)).map(s=>s.subject).join('·')+' 범위 넓히기','scope','expanded');
       if(opts.publicOnly)nudge('정답 PDF 연결 문항 허용','publicOnly',false);
       if(opts.readyOnly)nudge('원본에서 인쇄 영역 찾기','readyOnly',false);
-      for(const n of sessionSizes)if(n<per&&sections.every(s=>s.possible&(1<<n)))nudge((sections.length===1?'':'과목당 ')+n+'문항으로 연습','per',String(n));
       return;
     }
     const summary=values=>[...values].map(([name,count])=>esc(name)+' '+count+'문항').join(' · ');

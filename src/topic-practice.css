@@ -1,6 +1,6 @@
 /* The topic shelf shares the app's type scale, separators and motion. */
 main#app[data-section="테마별 기출"]{max-width:1200px;padding-block:20px 16px}
-.home-actions:has(#home-topics){grid-template-columns:repeat(5,minmax(0,1fr))}
+.home-actions:has(#home-topics){grid-template-columns:2fr 1.12fr .92fr 1.08fr}
 .tp{--tp-line:1px solid var(--edge);--tp-pane:var(--surface);--tp-tint:color-mix(in srgb,var(--ink) 5%,var(--surface));--tp-focus:light-dark(#137364,#78d1bb);font-size:var(--type-body);line-height:1.55}
 .tp [hidden]{display:none!important}
 .tp button,.tp input,.tp select,.tp summary{font-size:var(--type-control);min-height:38px}
@@ -161,11 +161,9 @@ main#app[data-section="테마별 기출"]{max-width:1200px;padding-block:20px 16
  .tp .tp-resume{font-size:12px}
  .tp .tp-resume button{min-height:32px;padding:3px}
 }
-@media(max-width:540px){
- .home-actions:has(#home-topics){grid-template-columns:repeat(3,minmax(0,1fr))}
- .home-actions #home-next,.home-actions #home-mock{grid-column:span 1}
- .home-actions:has(#home-topics){grid-template-columns:repeat(6,minmax(0,1fr))}
- .home-actions:has(#home-topics) button{grid-column:span 2}
- .home-actions:has(#home-topics) :is(#home-next,#home-mock){grid-column:span 3;border-top:1px solid var(--edge)}
- .home-actions:has(#home-topics) #home-next{border-left:0}
+.home-actions:has(#home-topics) button{word-break:keep-all;text-wrap:balance}
+@media(max-width:680px){
+ .home-actions:has(#home-topics){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .home-actions:has(#home-topics) button:nth-child(n+3){border-top:1px solid var(--edge)}
+ .home-actions:has(#home-topics) #home-weak{border-left:0}
 }

@@ -88,7 +88,7 @@ export async function storedRegions(doc){
 export function mountMock(app,s,seed,openReader,workspace){
   const formats=formatsFor(subjects),enabled=formats.length>0;
   app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick" aria-label="개인 모의고사·신규 원고 가져오기">모의고사 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
-    '<div class="collection-modes round-modes" role="group" aria-label="모의고사">'+(enabled?'<button data-workspace="session">과목별 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="all" aria-label="테마별 전 문항 모음">테마별 모음</button><button data-workspace="mock" aria-label="문항 수 지정 모의고사">문항 수 지정</button><button data-workspace="legacy" aria-label="실전 유형·전과목">실전 유형</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
+    '<div class="collection-modes round-modes" role="group" aria-label="모의고사">'+(enabled?'<button data-workspace="session">과목별 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="legacy" aria-label="실전 유형·전과목">실전 유형</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
   const reviewSlot=app.querySelector('#mock-drafts'),batchBox=app.querySelector('#mock-batches');
   function drawDrafts(notes){
     guard(()=>showDraftBatches(batchBox,notes,printable))();
@@ -190,7 +190,7 @@ export function mountMock(app,s,seed,openReader,workspace){
   modes.forEach(b=>b.onclick=guard(()=>select(b.dataset.workspace)));
   const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem&&!d.libraryHidden);
   const previous=modes.some(b=>b.dataset.workspace===workspace)?workspace:null;
-  const landing=hasRounds?'shelf':enabled?'session':null;
+  const landing=hasRounds||!enabled?'shelf':'session';
   guard(()=>select(seed?null:previous||landing))();
   return ()=>{fileJob.abort();shelf.hide();cancelSession?.();cancelPreparation?.();collection?.dispose()};
 }
@@ -201,9 +201,9 @@ function mountLegacy(app,s){
   const years=[...new Set(catalog.map(p=>p.year).filter(Boolean))].sort().reverse(),max=years[0]||String(new Date().getFullYear());
   const opts=(selected)=>years.map(y=>'<option '+(y===selected?'selected':'')+'>'+y+'</option>').join('');
   const exams=[...new Set(catalog.map(p=>p.exam).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
-  app.innerHTML='<h2 class="mock-caption">실전 유형·전과목 구성</h2><p class="sub">'+esc(mockSourceCaption)+'</p>'+
+  app.innerHTML='<h2 class="mock-caption">실전 유형 · 과목당 25문항</h2><p class="sub">'+esc(mockSourceCaption)+'</p>'+
     '<div class="mock-styles" aria-label="모의고사 유형">'+styles.map((v,i)=>'<button data-mock-style="'+i+'" aria-pressed="'+(!i)+'">'+v+'</button>').join('')+'</div><form id="mock-form"><div class="bank-filters"><label>과목<select id="mock-sub">'+subjects.map(v=>'<option>'+v+'</option>').join('')+'<option value="all">네 과목</option></select></label>'+
-    '<label>과목당 문항 수<input id="mock-n" type="number" min="1" max="50" value="25"></label><label>구성<select id="mock-kind"><option value="official">공식 기출 재구성</option><option value="local">등록한 PDF 재구성</option><option value="generated">검토한 신규·변형</option><option value="mixed">기출·신규 혼합</option></select></label><label id="mock-mix-label" hidden>과목당 신규·변형 수<input id="mock-mix" type="number" min="1" max="49" value="5"></label><label>기출 시험<select id="mock-exam"><option value="">출제 범위 전체</option>'+exams.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label></div>'+
+    '<label>구성<select id="mock-kind"><option value="official">공식 기출 재구성</option><option value="local">등록한 PDF 재구성</option><option value="generated">검토한 신규·변형</option><option value="mixed">기출·신규 혼합</option></select></label><label id="mock-mix-label" hidden>과목당 신규·변형 수<input id="mock-mix" type="number" min="1" max="24" value="5"></label><label>기출 시험<select id="mock-exam"><option value="">출제 범위 전체</option>'+exams.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label></div>'+
     '<details class="box"><summary>선별 조건</summary><div class="bank-filters"><label>시작 연도<select id="mock-from">'+opts(years.find(y=>Number(y)<=Number(max)-4)||years.at(-1))+'</select></label><label>끝 연도<select id="mock-to">'+opts(max)+'</select></label>'+
     '<label>문항·선지·세부 개념<input type="search" id="mock-query" placeholder="예: 공정력"></label><label>교재 테마<select id="mock-theme"><option value="">전체</option>'+
     themes({schemaVersion:1,books:s.books,guide:true}).filter(t=>t.enabled).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.subject+' · '+t.number+' '+t.title)+'</option>').join('')+
@@ -238,7 +238,7 @@ function mountLegacy(app,s){
   scopeHint();
   form.oninput=()=>{cancelPreparation();epoch++;list.innerHTML='';status.textContent='';scopeHint()};
   form.onsubmit=guard(async e=>{
-    e.preventDefault();cancelPreparation();const token=++epoch,which=$('#mock-sub').value,requested=which==='all'?subjects:[which],per=Number($('#mock-n').value);
+    e.preventDefault();cancelPreparation();const token=++epoch,which=$('#mock-sub').value,requested=which==='all'?subjects:[which],per=25;
     list.innerHTML='';
     const resources=await resourcesFor(s);if(!active()||token!==epoch)return;
     const filters={resources,mockExamOnly:true,subjects:requested,exam:$('#mock-exam').value,from:$('#mock-from').value,to:$('#mock-to').value,per,

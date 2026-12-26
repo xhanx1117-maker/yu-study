@@ -94,7 +94,7 @@ function libraryCatalogue(s,resources,f){
     titleOrder.compare(a.label,b.label)||titleOrder.compare(a.d.title||'',b.d.title||'')||titleOrder.compare(a.d.id,b.d.id));
   return {docs,byId,rows,linkIndex,groupFor,kindCounts,optionalSubjects,years,exams,grades};
 }
-export function mountLibrary(app,s,{open,openTopics,edit,bring,refresh,inventory,resources,counts,openBank,checkpoint=()=>{},back}){
+export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refresh,inventory,resources,counts,openBank,checkpoint=()=>{},back}){
   const f=filters;clearLegacyCategory(f);
   const {docs,byId,rows,linkIndex,groupFor,kindCounts,optionalSubjects,years,exams,grades}=libraryCatalogue(s,resources,f);
   const courtIds=courtPaperIds(s),hasFiles=docs.some(d=>!d.deleted);
@@ -209,6 +209,10 @@ export function mountLibrary(app,s,{open,openTopics,edit,bring,refresh,inventory
     topics.innerHTML='테마별 기출';
     topics.onclick=guard(openTopics);
     at('bring').before(topics);
+  }
+  if(bankCatalog){
+    const bank=document.createElement('button');bank.id='library-bank';bank.textContent='공식 문제은행';
+    bank.onclick=guard(bankCatalog);at('resource-audit').before(bank);
   }
   at('resource-audit').onclick=guard(()=>showResourceAudit(refresh));
   const themeButton=document.createElement('button');

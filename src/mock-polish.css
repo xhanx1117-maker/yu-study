@@ -43,7 +43,7 @@
     .exam-planner .exam-fields label,.exam-planner p.sub,.exam-planner .practice-source label,.exam-planner .practice-source [data-practice-state]{font-size:.86rem}
   }
   .exam-planner [data-picker]{margin-top:16px}
-  .exam-planner .exam-fields:has([data-scope-field][hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .exam-planner .exam-fields:has([data-scope-field][hidden]){grid-template-columns:1fr}
   .exam-planner [data-scope-field][hidden]{display:none}
   @media(prefers-reduced-motion:no-preference){
     .subject-picker button,.subject-picker button i{transition:background-color var(--time-choice),border-color var(--time-choice),color var(--time-choice),transform var(--time-press)}
@@ -74,7 +74,7 @@
   .exam-heading {display:flex;align-items:baseline;justify-content:space-between;gap:.35rem .75rem;flex-wrap:wrap}
   .exam-heading :is(h2,h3) {margin:0}
   .exam-heading strong,.exam-results b {color:var(--chart-green);font-variant-numeric:tabular-nums}
-  .exam-planner .exam-fields {display:grid;grid-template-columns:1fr 1fr minmax(0,1.6fr);gap:.65rem}
+  .exam-planner .exam-fields {display:grid;grid-template-columns:1fr minmax(0,1.6fr);gap:.65rem}
   .exam-fields label {display:grid;min-width:0;gap:.3rem;font-size:var(--type-control);color:var(--muted)}
   .exam-fields select {min-width:0;width:100%;color:var(--ink);min-height:44px}
   .exam-planner summary {min-height:44px;display:flex;align-items:center}
@@ -98,10 +98,9 @@
   @media (max-width:650px){
     .exam-planner .exam-fields,.exam-results {grid-template-columns:repeat(2,minmax(0,1fr))}
     .exam-planner .exam-fields label:last-child {grid-column:1/-1}
-    .collection-modes.round-modes{grid-template-columns:repeat(6,minmax(0,1fr))}
-    .collection-modes.round-modes button{grid-column:span 2;padding:.2rem}
-    .collection-modes.round-modes button:nth-child(-n+2){grid-column:span 3}
-    .round-modes:not(:has([data-workspace=session])) button{grid-column:span 3}
+    .collection-modes.round-modes{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .collection-modes.round-modes button{padding:.2rem}
+    .round-modes:not(:has([data-workspace=session])){grid-template-columns:repeat(2,minmax(0,1fr))}
   }
 }
 @media screen{
