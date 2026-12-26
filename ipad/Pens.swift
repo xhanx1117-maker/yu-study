@@ -2,9 +2,9 @@ import UIKit
 import PencilKit
 
 enum Pen: String, CaseIterable {
-    case black, sky, red, yellow, eraser
+    case black, sky, red, yellow, eraser, custom
     var name: String {
-        switch self { case .black:return "검정"; case .sky:return "하늘색"; case .red:return "빨강"; case .yellow:return "노란 형광펜"; case .eraser:return "지우개" }
+        switch self { case .black:return "검정"; case .sky:return "하늘색"; case .red:return "빨강"; case .yellow:return "노란 형광펜"; case .eraser:return "지우개";case .custom:return "사용자 색상" }
     }
     var color: UIColor {
         switch self {
@@ -13,6 +13,7 @@ enum Pen: String, CaseIterable {
         case .red:return UIColor(rgb:0xdf343a)
         case .yellow:return UIColor(rgb:0xffd922)
         case .eraser:return UIColor(rgb:0x56585d)
+        case .custom:return UIColor(rgb:InkPalette.navy)
         }
     }
     var limits: ClosedRange<CGFloat> {
@@ -45,6 +46,13 @@ final class PenSettings {
     private let defaults:UserDefaults
     static let base="yu.pen.v1."
     var mode:BoardMode = .write
+    var writers:InkPalette {didSet{if writers != oldValue {save(writers)}}}
+    var markers:InkPalette {didSet{if markers != oldValue {save(markers)}}}
+    private func save(_ bank:InkPalette){
+        if let data=try? JSONEncoder().encode(bank) {
+            defaults.set(data,forKey:Self.base+(bank.marker ? "markers":"writers"))
+        }
+    }
     var lastColor:Pen = .black
     var previous:Pen = .black
     var tool:Pen = .black {
@@ -54,6 +62,7 @@ final class PenSettings {
             if tool != .eraser {
                 defaults.set(tool.rawValue,forKey:Self.base+"pen")
                 if tool != .yellow {
+                    writers.use(tool)
                     lastColor=tool
                     defaults.set(tool.rawValue,forKey:Self.base+"writer")
                 }
@@ -67,7 +76,10 @@ final class PenSettings {
     var markerOnly=false {didSet{defaults.set(markerOnly,forKey:Self.base+"markerOnly")}}
     var returnAfterErasing=false {didSet{defaults.set(returnAfterErasing,forKey:Self.base+"return")}}
     var isolateMarker:Bool {mode == .write && tool == .eraser && markerOnly}
-    var color:UIColor {tool == .yellow ? tool.color.withAlphaComponent(opacity):tool.color}
+    var color:UIColor {
+        if tool == .eraser {return tool.color}
+        return UIColor(rgb:bank.selected).withAlphaComponent(isMarker ? opacity:1)
+    }
     // Ink is persisted per thousandth of the page. Presets are in mm
     // relative to a 210 mm A4 study sheet, regardless of zoom or orientation.
     var millimetres:CGFloat {
@@ -85,15 +97,28 @@ final class PenSettings {
     var automatic=true { didSet { defaults.set(automatic,forKey:Self.base+"auto") } }
     var width:CGFloat {
         get {
-            let key=Self.base+"size."+tool.rawValue
+            let group=tool == .eraser || tool == .yellow ? tool.rawValue:"writer"
+            var key=Self.base+"size."+group
+            if defaults.object(forKey:key)==nil {key=Self.base+"size."+tool.rawValue}
             guard defaults.object(forKey:key) != nil else { return tool.normal }
             return min(tool.limits.upperBound,max(tool.limits.lowerBound,CGFloat(defaults.double(forKey:key))))
         }
-        set { defaults.set(Double(min(tool.limits.upperBound,max(tool.limits.lowerBound,newValue))),forKey:Self.base+"size."+tool.rawValue) }
+        set {
+            let group=tool == .eraser || tool == .yellow ? tool.rawValue:"writer"
+            defaults.set(Double(min(tool.limits.upperBound,max(tool.limits.lowerBound,newValue))),forKey:Self.base+"size."+group)
+        }
     }
     init(_ defaults:UserDefaults = .standard) {
         self.defaults=defaults
-        self.lastColor=Pen(rawValue:defaults.string(forKey:Self.base+"writer") ?? "") ?? .black
+        let writer=Pen(rawValue:defaults.string(forKey:Self.base+"writer") ?? "") ?? .black
+        writers=InkPalette.load(defaults,key:Self.base+"writers",marker:false,initial:writer)
+        markers=InkPalette.load(defaults,key:Self.base+"markers",marker:true,initial:.yellow)
+        self.lastColor=writers.pen
+        // Keep the previous writing width when upgrading from per-colour settings.
+        if defaults.object(forKey:Self.base+"size.writer")==nil,
+           let previous=defaults.object(forKey:Self.base+"size."+writer.rawValue) as? NSNumber {
+            defaults.set(previous,forKey:Self.base+"size.writer")
+        }
         self.pressure=defaults.bool(forKey:Self.base+"pressure")
         self.holdLine=defaults.object(forKey:Self.base+"holdLine") as? Bool ?? true
         self.markerLine=defaults.object(forKey:Self.base+"markerLine") as? Bool ?? true
@@ -102,7 +127,7 @@ final class PenSettings {
         if defaults.object(forKey:Self.base+"opacity") != nil {self.opacity=min(0.7,max(0.15,CGFloat(defaults.double(forKey:Self.base+"opacity"))))}
         self.part=defaults.object(forKey:Self.base+"part") as? Bool ?? true
         self.automatic=defaults.object(forKey:Self.base+"auto") as? Bool ?? true
-        self.tool=Pen(rawValue:defaults.string(forKey:Self.base+"pen") ?? "") ?? .black
+        self.tool=defaults.string(forKey:Self.base+"pen")==Pen.yellow.rawValue ? .yellow:writers.pen
     }
     var pencil: PKTool {
         if mode == .lasso {return PKLassoTool()}
@@ -134,7 +159,12 @@ enum InkCodec {
             let pts=stride(from:0,to:s.points.count,by:2).map { i in
                 CGPoint(x:CGFloat(s.points[i])*size.width/10000,y:CGFloat(s.points[i+1])*size.height/10000)
             }
-            return stroke(pts,pen:pen,width:s.width)
+            let tint=s.rgb.flatMap { rgb ->PKInk? in
+                guard (0...0xffffff).contains(rgb) else {return nil}
+                let a:CGFloat=pen == .yellow ? min(1,max(0,s.alpha ?? 0.42)):1
+                return PKInk(pen.kind,color:UIColor(rgb:rgb).withAlphaComponent(a))
+            }
+            return stroke(pts,pen:pen,width:s.width,ink:tint)
         }
         return PKDrawing(strokes:strokes)
     }
@@ -147,6 +177,8 @@ enum InkCodec {
             let path=s.path
             guard !path.isEmpty else {continue}
             let pen=Pen(s.ink)
+            let pigment=s.ink.color.inkComponents
+            let alpha=pen == .yellow ? pigment?.alpha:nil
             let ratio=hypot(s.transform.a,s.transform.b)
             let w=path[path.count/2].size.width*ratio
             let width=min(pen.limits.upperBound,max(pen.limits.lowerBound,(w*100).rounded()/100))
@@ -158,7 +190,7 @@ enum InkCodec {
                     let x=unit(p.x/size.width), y=unit(p.y/size.height)
                     if points.count>=2 && points[points.count-2]==x && points.last==y {return}
                     if points.count>=99998 {
-                        out.append(StrokeLine(tool:pen.rawValue,width:width,points:points))
+                        out.append(StrokeLine(tool:pen.rawValue,width:width,points:points,rgb:pigment?.rgb,alpha:alpha))
                         points=Array(points.suffix(2))
                     }
                     points.append(x);points.append(y)
@@ -168,7 +200,7 @@ enum InkCodec {
                     for p in path.interpolatedPoints(in:range,by:.distance(pen == .yellow ? 2.0 : 1.25)) { add(p) }
                     add(path.interpolatedPoint(at:range.upperBound))
                 }
-                if !points.isEmpty { out.append(StrokeLine(tool:pen.rawValue,width:width,points:points)) }
+                if !points.isEmpty { out.append(StrokeLine(tool:pen.rawValue,width:width,points:points,rgb:pigment?.rgb,alpha:alpha)) }
             }
         }
         return out

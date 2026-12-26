@@ -1,5 +1,5 @@
 import {markShapes} from './ink-art.js';
-import {inkPath,inkTools} from './ink-model.js';
+import {inkPath,strokeColor,strokeOpacity} from './ink-model.js';
 import {resultMarks} from './ink-grade.js';
 import {loadLibrary} from './export.js';
 import {printOriginal} from './original-print.js';
@@ -34,8 +34,8 @@ export async function annotatedCopy(blob,pdf,pages,targets,marks,graded,signal){
       lib.setLineJoin(lib.LineJoinStyle.Round));
     for(const s of strokes){
       page.drawSvgPath(inkPath(s.points,aspect),{x:0,y:H,borderWidth:s.width,
-        borderColor:rgb(inkTools[s.tool].color),borderLineCap:cap,
-        ...(s.tool==='yellow'?{borderOpacity:.39,blendMode:lib.BlendMode.Multiply}:{})});
+        borderColor:rgb(strokeColor(s)),borderLineCap:cap,
+        ...(s.tool==='yellow'?{borderOpacity:strokeOpacity(s),blendMode:lib.BlendMode.Multiply}:{})});
     }
     for(const shape of markShapes(points,marks,aspect,{graded})){
       const color=rgb(shape.color);

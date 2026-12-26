@@ -55,6 +55,7 @@ final class NumberGesture: UIGestureRecognizer {
     private var dots=[CGPoint]()
     private var start: TimeInterval=0
     private var pen=Pen.black
+    private var tint=UIColor.black
     private var width:CGFloat=1
     private var factor:CGFloat=1
     private var tracking=false
@@ -74,9 +75,9 @@ final class NumberGesture: UIGestureRecognizer {
         tracking=true
         tile.active=true
         host.penDidBegin(tile.page)
-        pen=host.pens.tool;width=host.pens.width
+        pen=host.pens.tool;width=host.pens.width;tint=host.pens.color
         state = .began
-        trail.fillColor=nil;trail.strokeColor=pen.color.cgColor;trail.lineWidth=width
+        trail.fillColor=nil;trail.strokeColor=tint.cgColor;trail.lineWidth=width
         trail.lineJoin = .round;trail.lineCap = .round
         trail.actions=["path":NSNull(),"position":NSNull(),"bounds":NSNull()]
         trail.frame=tile.bounds
@@ -106,7 +107,7 @@ final class NumberGesture: UIGestureRecognizer {
         }else{
             let points=dots.map { CGPoint(x:min(max(tile.region.minX,$0.x),tile.region.maxX),
                                           y:min(max(tile.region.minY,$0.y),tile.region.maxY)) }
-            tile.addInk(InkCodec.stroke(points,pen:pen,width:width))
+            tile.addInk(InkCodec.stroke(points,pen:pen,width:width,ink:PKInk(pen.kind,color:tint)))
         }
         state = .ended
     }

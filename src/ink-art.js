@@ -1,4 +1,4 @@
-import {inkPath,inkTools,round} from './ink-model.js';
+import {inkPath,strokeColor,strokeOpacity,round} from './ink-model.js';
 import {pageFrame,insideFrame} from './ink-targets.js';
 
 const svgNs='http://www.w3.org/2000/svg';
@@ -26,8 +26,8 @@ export function inkLayer(parent,aspect,frame=pageFrame,clip){
 }
 
 export function paintStroke(group,s,aspect){
-  return svgPart(group,'path',{d:inkPath(s.points,aspect),stroke:inkTools[s.tool].color,
-    'stroke-width':s.width,...(s.tool==='yellow'?{opacity:.39}:{})});
+  return svgPart(group,'path',{d:inkPath(s.points,aspect),stroke:strokeColor(s),
+    'stroke-width':s.width,...(s.tool==='yellow'?{opacity:strokeOpacity(s)}:{})});
 }
 export function inkPainter(group,aspect){
   const paths=new Map();

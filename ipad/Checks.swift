@@ -111,6 +111,7 @@ extension StudyController {
         try await testPalette(b)
         try matchAll(tile)
         try await exerciseToolbar(b)
+        try await exerciseColors(b)
         b.select(.sky)
         b.eraserShortcut();try check(b.pens.tool == .eraser,"eraser")
         b.eraserShortcut();try check(b.pens.tool == .black,"black")
@@ -311,6 +312,67 @@ extension StudyController {
         try check(level != nil && level?.path.first?.location.y==level?.path.last?.location.y && ordinary==nil,"only held or marker lines")
         let bent=InkCodec.stroke([CGPoint(x:62,y:51),CGPoint(x:73,y:73),CGPoint(x:114,y:29)],pen:.yellow,width:14)
         try check(StraightInk.finish(bent,width:14,zoom:1.1,held:false,marker:true)==nil,"curves preserved")
+    }
+    private func exerciseColors(_ b:BoardController) async throws {
+        let strip=b.bar.strip
+        let p=b.pens,oldWidth=p.width
+        let oldPens=p.writers,oldMarkers=p.markers
+        defer {
+            p.writers=oldPens;p.markers=oldMarkers
+            b.select(.black);p.width=oldWidth;b.applyPen()
+        }
+        b.select(.black)
+        try check(strip.colors.filter{!$0.isHidden}.map(\.rgb)==InkPalette.base(false),"four independent writing swatches")
+        strip.colors[0].sendActions(for:.touchUpInside)
+        await snap("05-colors")
+        guard let panel=b.presentedViewController as? InkColorPopover else {throw StudyError("color editor missing")}
+        try check(ColorField.pixels.count==120 && ColorField.pixels[11]==0 && InkPalette.parse(" #0b29e3 ")==0xb29e3 && InkPalette.parse("-0ffff")==nil,"grid and hex input")
+        panel.tabs.selectedSegmentIndex=1;panel.tabs.sendActions(for:.valueChanged)
+        await snap("05-wheel")
+        panel.choose(0x394ac9,pin:true)
+        try check(p.tool == .custom && !p.tool.canAnswer && p.color.inkComponents?.rgb==0x394ac9,"custom colour cannot select an answer")
+        panel.tabs.selectedSegmentIndex=2;panel.tabs.sendActions(for:.valueChanged)
+        await snap("05-bank")
+        let style=p.style
+        p.updateBank{$0.store(style)}
+        panel.tabs.selectedSegmentIndex=3;panel.tabs.sendActions(for:.valueChanged)
+        await snap("05-style")
+        panel.dismiss(animated:false)
+        await delay(160)
+        let last=PenSettings()
+        try check(last.writers.selected==0x394ac9 && last.writers.saved.contains(0x394ac9) && last.writers.styles.contains(style) && last.markers==oldMarkers,"writer palette and style survive relaunch")
+        strip.highlighter.sendActions(for:.touchUpInside)
+        try check(p.tool == .yellow && strip.colors.filter{!$0.isHidden}.map(\.rgb)==InkPalette.base(true),"three independent marker swatches")
+        strip.colors[1].sendActions(for:.touchUpInside)
+        let markerWidth=p.width
+        p.millimetres=5.4
+        await snap("05-green")
+        try check(p.bank.selected==InkPalette.green && p.pencil is PKInkingTool && !p.tool.canAnswer,"highlight is not an answer")
+        strip.pen.sendActions(for:.touchUpInside)
+        try check(p.tool == .custom && p.bank.selected==0x394ac9 && abs(p.width-oldWidth)<0.001,"writer restored with its size")
+        strip.highlighter.sendActions(for:.touchUpInside)
+        let restored=PenSettings()
+        try check(p.bank.selected==InkPalette.green && abs(restored.millimetres-5.4)<0.001 && restored.markers.selected==InkPalette.green,"marker restored with its size")
+        p.width=markerWidth
+        let size=CGSize(width:1000,height:1400)
+        let inks=[PKInk(.marker,color:p.color),PKInk(.monoline,color:UIColor(rgb:0x394ac9))]
+        var strokes=[PKStroke]()
+        for (i,value) in inks.enumerated() {
+            let pts=[CGPoint(x:44,y:34+i*70),CGPoint(x:190,y:35+i*70)]
+            strokes.append(InkCodec.stroke(pts,pen:i==0 ? .yellow:.custom,width:i==0 ? 11:2,ink:value))
+        }
+        let entry=InkCodec.encode(PKDrawing(strokes:strokes),size:size)
+        let data=InkPage(page:1,strokes:entry.1,pencilKit:nil)
+        let restoredInk=InkCodec.decode(data,size:size).strokes
+        try check(restoredInk.count==2 && entry.1[0].tool=="yellow" && restoredInk[0].ink.color.inkComponents?.rgb==InkPalette.green && restoredInk[1].ink.color.inkComponents?.rgb==0x394ac9,"portable colours survive without native data")
+        try check(abs((entry.1[0].alpha ?? 0)-p.opacity)<0.02 && entry.1[1].alpha==nil,"marker opacity stays independent")
+        b.selectTint(0,marker:true)
+        try check(p.tool == .yellow && !p.tool.canAnswer && p.pencil is PKInkingTool,"black marker cannot act as black pen")
+        b.select(.black)
+        b.selectTint(InkPalette.navy,marker:false)
+        try check(p.tool == .custom && !p.tool.canAnswer,"navy pen remains ink")
+        b.select(.sky)
+        try check(p.tool.canAnswer && p.bank.selected==InkPalette.sky,"answer pen restored")
     }
     private func exerciseEdit(_ b:BoardController,_ tile:PaperTile) async throws {
         guard let pad=tile.canvas,let original=b.drawings[tile.page] else {throw StudyError("no ink")}
