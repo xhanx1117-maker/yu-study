@@ -683,17 +683,25 @@ extension StudyController {
            StraightInk.fit([start,CGPoint(x:128,y:184),CGPoint(x:160,y:139)],width:2,zoom:2,held:true)==nil &&
            StraightInk.fit([start,end,CGPoint(x:122,y:159)],width:2,zoom:2,held:true)==nil,"ticks, writing and doubling back do not snap")
         guard let line=StraightInk.fit(points,width:b.pens.width,zoom:b.effectiveScale,held:true) else {throw StudyError("no hold")}
+        // The undo/redo above replays the saved strokes onto the live canvas.
+        // Its revision history differs from the board's archived PKDrawing.
+        // Hold the live revision constant and compare every point with the archive.
         await snap("06-before-hold")
+        let liveBeforeHold=pad.drawing
+        try checkInk(liveBeforeHold,old,"before locking")
         tile.canvasViewDidBeginUsingTool(pad)
         try check(tile.lockLine(line,points:points) && tile.showingGuide && pad.layer.mask==nil && !pad.isHidden && pad.alpha==1,
                   "straight preview never hides the existing canvas")
         await snap("06-line")
+        try checkInk(pad.drawing,liveBeforeHold,"while locked")
         let finish=CGPoint(x:319,y:248)
         tile.rotateLine(CGPoint(x:61,y:182))
         tile.rotateLine(finish)
-        try check(pad.layer.mask==nil && !pad.isHidden && pad.drawing==old,"pivot preserves prior strokes without masking")
-        try check(b.drawings[tile.page]==old && tile.lineLocked,"preview has no undo entries")
         await snap("06-pivot")
+        try check(pad.layer.mask==nil && !pad.isHidden && pad.alpha==1,"pivot keeps the live canvas visible")
+        try check(pad.drawing==liveBeforeHold,"pivot never replaces the live revision")
+        try checkInk(pad.drawing,old,"while pivoting")
+        try check(b.drawings[tile.page]==old && tile.lineLocked,"preview has no undo entries")
         var raw=pad.drawing
         raw.strokes.append(InkCodec.stroke(points+[CGPoint(x:61,y:182),finish],pen:.black,width:b.pens.width))
         pad.drawing=raw
@@ -701,6 +709,7 @@ extension StudyController {
         try await wait("line rendered") {!tile.showingGuide && pad.layer.mask==nil}
         await snap("06-held-saved")
         let set=pad.drawing
+        try checkInk(PKDrawing(strokes:Array(set.strokes.dropLast())),old,"under the saved line")
         let reopened=try PKDrawing(data:set.dataRepresentation())
         guard let saved=reopened.strokes.last else {throw StudyError("missing pivot")}
         try check(set.strokes.count==old.strokes.count+1 && reopened.strokes.count==set.strokes.count &&
