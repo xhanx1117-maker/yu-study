@@ -234,8 +234,19 @@ import XCTest
         XCTAssertTrue(more.waitForExistence(timeout:4))
         more.tap();settle()
         shot("lasso-more")
-        let group=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@", "그룹화")).firstMatch
-        XCTAssertTrue(group.waitForExistence(timeout:5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let group=app.buttons["그룹화"]
+        XCTAssertTrue(group.waitForExistence(timeout:5) && group.isHittable)
+        app.buttons["스타일"].tap();settle()
+        XCTAssertTrue(app.buttons["42%"].waitForExistence(timeout:4))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        shot("lasso-style")
+        app.buttons["스타일"].tap();settle()
+        app.buttons["레이어로 이동"].tap();settle()
+        XCTAssertTrue(app.buttons["기본 레이어"].waitForExistence(timeout:4))
+        shot("lasso-layers")
+        app.buttons["레이어로 이동"].tap();settle()
+        XCTAssertTrue(group.isHittable)
         group.tap();settle()
         XCTAssertTrue(answer.isSelected)
         XCTAssertTrue(more.exists)
@@ -253,14 +264,20 @@ import XCTest
         shot("gap-erased")
         let dismiss=app.buttons["board-close"]
         dismiss.tap()
-        let launch=app.webViews.firstMatch.buttons["필기 풀이"].firstMatch
-        XCTAssertTrue(launch.waitForExistence(timeout:10))
+        // WebKit exposes aria-pressed buttons as switches on some iPadOS
+        // versions. Find the exact visible control by its accessible name.
+        let launch=app.webViews.firstMatch.descendants(matching:.any)
+            .matching(NSPredicate(format:"label == %@","필기 풀이")).firstMatch
+        XCTAssertTrue(launch.waitForExistence(timeout:12))
         settle(0.75)
         shot("paper-return")
         launch.tap()
         XCTAssertTrue(dismiss.waitForExistence(timeout:12))
         settle(1.2)
-        if !answer.exists {app.buttons["답안판"].tap();settle()}
+        if !answer.exists {
+            app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","답안판 · ")).firstMatch.tap()
+            settle()
+        }
         XCTAssertTrue(answer.waitForExistence(timeout:6))
         XCTAssertTrue(answer.isSelected)
         shot("gap-reopened")

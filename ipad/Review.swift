@@ -150,7 +150,7 @@ extension BoardController {
     }
     @objc func closeFromKeys(){
         if let wheel {wheel.hide()}
-        else if lasso.hasSelection {lasso.clear()}
+        else if lasso.hasSelection {if !lasso.dismissDetails() {lasso.clear()}}
         else if dock.guide {Task { _ = try? await connection.invoke("review-back") }}
         else if dock.shown {hideReading()}
         else if floating && panelVisible {togglePanel()}

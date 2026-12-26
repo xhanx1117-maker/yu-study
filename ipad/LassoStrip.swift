@@ -51,30 +51,21 @@ final class LassoStrip:UIView {
             b.titleLabel?.font = .systemFont(ofSize:14,weight:.medium)
             b.tintColor=InkChrome.label
             b.isPointerInteractionEnabled=true
-            if item == .more || item == .style {
-                b.showsMenuAsPrimaryAction=true
-                b.menu=item == .more ? editor.detailMenu():editor.styleMenu()
-                if item == .more {
-                    b.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize:13,weight:.semibold),forImageIn:.normal)
-                    b.addAction(UIAction{ [weak editor] _ in
-                        guard let editor,editor.revision==token else {return}
-                        editor.showHandles()
-                    },for:.menuActionTriggered)
-                }
-            }else {
-                b.addAction(UIAction{ [weak editor] _ in
-                    guard let editor,editor.revision==token else {return}
-                    switch item {
-                    case .cut:editor.copy(cutting:true)
-                    case .copy:editor.copy(cutting:false)
-                    case .duplicate:editor.duplicate()
-                    case .delete:editor.edit(.remove)
-                    case .resize:editor.showHandles()
-                    case .paste:editor.paste()
-                    default:break
-                    }
-                },for:.touchUpInside)
+            if item == .more {
+                b.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize:13,weight:.semibold),forImageIn:.normal)
             }
+            b.addAction(UIAction{ [weak editor] _ in
+                guard let editor,editor.revision==token else {return}
+                switch item {
+                case .cut:editor.copy(cutting:true)
+                case .copy:editor.copy(cutting:false)
+                case .duplicate:editor.duplicate()
+                case .delete:editor.edit(.remove)
+                case .resize:editor.showHandles()
+                case .paste:editor.paste()
+                case .more,.style:editor.showDetails(style:item == .style)
+                }
+            },for:.touchUpInside)
             let divider=UIView()
             divider.backgroundColor=UIColor.white.withAlphaComponent(0.24)
             divider.isUserInteractionEnabled=false
@@ -110,70 +101,5 @@ final class LassoStrip:UIView {
             b.frame=CGRect(x:left,y:0,width:w,height:44)
             left+=w
         }
-    }
-}
-
-extension InkLasso {
-    private func action(_ title:String,_ symbol:String,delete:Bool=false,selected:Bool=false,
-                        _ callback:@escaping (InkLasso)->Void)->UIAction {
-        let tag=revision
-        return UIAction(title:title,image:UIImage(systemName:symbol),attributes:delete ? .destructive:[],
-                        state:selected ? .on:.off){ [weak self] _ in
-            guard let self,self.revision==tag else {return}
-            callback(self)
-        }
-    }
-    func styleMenu()->UIMenu {
-        guard let owner,let fragment else {return UIMenu(children:[])}
-        let selected=fragment.drawing.strokes
-        let anyMarker=selected.contains{$0.ink.inkType == .marker}
-        let primary=anyMarker && selected.allSatisfy{$0.ink.inkType == .marker}
-        let banks=primary ? owner.pens.markers.visible+owner.pens.writers.visible:owner.pens.writers.visible+owner.pens.markers.visible
-        let swatches=Set(selected.compactMap{$0.ink.color.inkComponents?.rgb})
-        var seen=Set<Int>()
-        var entries=[UIMenuElement]()
-        for rgb in banks where seen.insert(rgb).inserted {
-            let a=action(InkPalette.name(rgb),"circle.fill",selected:swatches.count==1 && swatches.contains(rgb)){$0.edit(.tint(rgb))}
-            a.image=UIImage(systemName:"circle.fill")?.withTintColor(UIColor(rgb:rgb),renderingMode:.alwaysOriginal)
-            entries.append(a)
-        }
-        if anyMarker {
-            let levels:[CGFloat]=[0.20,0.32,0.42,0.55,0.70]
-            let options=levels.map { value in
-                action(String(Int((value*100).rounded()))+"%","circle.lefthalf.filled"){$0.edit(.opacity(value))}
-            }
-            entries.append(UIMenu(title:"형광펜 농도",image:UIImage(systemName:"drop.halffull"),children:options))
-        }
-        return UIMenu(title:"스타일",image:UIImage(systemName:"paintbrush"),children:entries)
-    }
-    func detailMenu()->UIMenu {
-        let picked=pages.values.flatMap{$0.rows.filter{$0.picked}}
-        let grouped=picked.contains{$0.tag.group != 0}
-        let standard:[UIMenuElement]=[
-            action("오려두기","scissors"){$0.copy(cutting:true)},
-            action("복사","doc.on.doc"){$0.copy(cutting:false)},
-            action("사본 만들기","plus.square.on.square"){$0.duplicate()},
-            action("삭제","trash",delete:true){$0.edit(.remove)}
-        ]
-        let layers=[(1,"앞 레이어"),(0,"기본 레이어"),(-1,"뒤 레이어")].map{ value,title in
-            action(title,"square.3.layers.3d",selected:picked.allSatisfy{$0.tag.layer==value}){$0.edit(.layer(value))}
-        }
-        var order=[UIMenuElement]()
-        if grouped {order.append(action("그룹 해제","rectangle.3.group"){$0.edit(.ungroup)})}
-        if pages.values.contains(where:{$0.rows.filter{$0.picked}.count>1}) &&
-           (!grouped || Set(picked.map{$0.tag.group}).count>1) {
-            order.append(action("그룹화","square.on.square.dashed"){$0.edit(.group)})
-        }
-        order.append(action("맨 앞으로","square.3.layers.3d.top.filled"){$0.edit(.front)})
-        order.append(action("맨 뒤로","square.3.layers.3d.bottom.filled"){$0.edit(.back)})
-        return UIMenu(children:[
-            UIMenu(title:"",options:.displayInline,children:standard),
-            UIMenu(title:"",options:.displayInline,children:[
-                action("크기 조정","arrow.up.left.and.arrow.down.right"){$0.showHandles()},
-                styleMenu(),action("저장","square.and.arrow.down"){$0.save()}
-            ]),
-            UIMenu(title:"레이어로 이동",image:UIImage(systemName:"square.3.layers.3d"),children:layers),
-            UIMenu(title:"",options:.displayInline,children:order)
-        ])
     }
 }

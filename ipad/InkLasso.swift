@@ -41,6 +41,7 @@ private final class LassoTrace:UIGestureRecognizer {
     private let edge=CAShapeLayer(),corners=CAShapeLayer()
     private let ghost=UIImageView()
     private let menu=LassoStrip(frame:.zero)
+    private var detail:LassoPanel?
     private var outline=CGMutablePath()
     private var startPoint:CGPoint?
     private var lastPoint=CGPoint.zero
@@ -106,6 +107,8 @@ private final class LassoTrace:UIGestureRecognizer {
         if trace.isEnabled != on {trace.isEnabled=on}
     }
     func clear(){
+        detail?.removeFromSuperview()
+        detail=nil
         revision &+= 1
         restorePreview()
         if startPoint != nil {owner?.penDidEnd()}
@@ -245,6 +248,24 @@ private final class LassoTrace:UIGestureRecognizer {
         menu.configure(self,pasting:false)
         reposition()
     }
+    func showDetails(style:Bool){
+        guard valid,let owner,fragment != nil,owner.presentedViewController==nil,detail==nil else {return}
+        // Keep the board as first responder. A system editing menu can
+        // otherwise focus a hidden text interaction over the document.
+        owner.view.endEditing(true)
+        owner.becomeFirstResponder()
+        let sheet=LassoPanel(self,style:style)
+        detail=sheet
+        owner.view.addSubview(sheet)
+        showHandles()
+    }
+    @discardableResult func dismissDetails()->Bool {
+        guard let detail else {return false}
+        self.detail=nil
+        detail.removeFromSuperview()
+        reposition()
+        return true
+    }
     func showHandles(){
         guard fragment != nil else {return}
         resizing=true
@@ -286,6 +307,11 @@ private final class LassoTrace:UIGestureRecognizer {
         let visible=area.intersection(frame)
         if visible.isNull || startPoint != nil || owner.pinching || owner.paperArea.isDragging {
             menu.isHidden=true;return
+        }
+        if let detail {
+            menu.isHidden=true
+            detail.place(in:owner.view,room:stage.convert(frame,to:owner.view),selection:stage.convert(visible,to:owner.view))
+            return
         }
         menu.place(over:visible,in:frame)
         menu.isHidden=false
