@@ -548,8 +548,28 @@ extension StudyController {
                 let line=HeldLine(CGPoint(x:x-dx,y:y-dy),CGPoint(x:x+dx,y:y+dy),zoom:1)
                 turns.append(line.stroke(kind.normal,ink:ink))
             }
-            let angles=PKDrawing(strokes:turns).image(from:CGRect(x:0,y:0,width:800,height:600),scale:3)
-            try angles.pngData()?.write(to:reportFolder.appendingPathComponent("angles-"+kind.rawValue+".png"))
+            let turnBox=CGRect(x:0,y:0,width:800,height:600)
+            let rotation=PKDrawing(strokes:turns)
+            let saved=InkCodec.encode(rotation,size:turnBox.size)
+            let archive=try PKDrawing(data:rotation.dataRepresentation())
+            let flat=InkPage(page:1,strokes:saved.1,pencilKit:nil,projection:2)
+            let restored=InkCodec.decode(flat,size:turnBox.size)
+            for (suffix,record) in [("",rotation),("-saved",archive),("-vector",restored)] {
+                let label="angles-"+kind.rawValue+suffix
+                try check(record.strokes.count==12,label+" stroke count")
+                for (a,b) in zip(record.strokes,turns) {
+                    guard let f=a.path.first,let l=a.path.last,let bf=b.path.first,let bl=b.path.last else {
+                        throw StudyError("missing angle points")
+                    }
+                    let start=f.location.applying(a.transform), end=l.location.applying(a.transform)
+                    let from=bf.location.applying(b.transform), to=bl.location.applying(b.transform)
+                    if hypot(start.x-from.x,start.y-from.y)>0.18 || hypot(end.x-to.x,end.y-to.y)>0.18 {
+                        throw StudyError("shifted angle "+label)
+                    }
+                }
+                let angles=record.image(from:turnBox,scale:3)
+                try angles.pngData()?.write(to:reportFolder.appendingPathComponent(label+".png"))
+            }
             let strideY=72
             let box=CGRect(x:0,y:0,width:160,height:strideY*values.count)
             var strokes=[PKStroke]()

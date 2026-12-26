@@ -173,11 +173,28 @@ enum InkCodec {
         let source=points.count == 1 ? [points[0],CGPoint(x:points[0].x+0.02,y:points[0].y)] : points
         let brush=ink ?? PKInk(pen.kind,color:pen.pigment)
         let diameter=pointSize(width,kind:brush.inkType)
+        // PencilKit's marker has a chisel edge. A vertical path under a
+        // stationary nib can be over twice as wide as the same underline.
+        // Draw a straight stroke along its own x-axis, then rotate the whole
+        // nib into place as with a lasso rotation. The distance check also
+        // accepts rounding from portable coordinates, without straightening
+        // a hand-drawn curve or changing a stored PencilKit drawing.
+        var frame=CGAffineTransform.identity
+        if brush.inkType == .marker,let start=source.first,let end=source.last {
+            let dx=end.x-start.x, dy=end.y-start.y, length=hypot(dx,dy)
+            if length>1 && abs(dy)>0.0001 {
+                let c=dx/length, s=dy/length
+                if source.allSatisfy({abs(($0.y-start.y)*c-($0.x-start.x)*s)<0.3}) {
+                    frame=CGAffineTransform(a:c,b:s,c:-s,d:c,tx:start.x,ty:start.y)
+                }
+            }
+        }
+        let local=frame.inverted()
         let dots=source.enumerated().map { i,p in
-            PKStrokePoint(location:p,timeOffset:TimeInterval(i)/120,size:CGSize(width:diameter,height:diameter),
+            PKStrokePoint(location:p.applying(local),timeOffset:TimeInterval(i)/120,size:CGSize(width:diameter,height:diameter),
                           opacity:1,force:1,azimuth:0,altitude:.pi/2)
         }
-        return PKStroke(ink:brush,path:PKStrokePath(controlPoints:dots,creationDate:Date()))
+        return PKStroke(ink:brush,path:PKStrokePath(controlPoints:dots,creationDate:Date()),transform:frame,mask:nil)
     }
     static func decode(_ page:InkPage?,size:CGSize,legacy:CGAffineTransform = .identity) -> PKDrawing {
         guard let page else { return PKDrawing() }
