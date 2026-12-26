@@ -14,6 +14,7 @@ extension StudyController {
                     try check(pens.isMarker && pens.markers.selected==InkPalette.green && abs(pens.millimetres-5.4)<0.001,"marker survives process restart")
                     pens.tool=pens.lastColor
                     try check(pens.tool == .custom && pens.writers.selected==0x394ac9 && pens.writers.saved.contains(0x394ac9) && abs(pens.millimetres-0.35)<0.001,"pen survives process restart")
+                    try await verifyRestartedInk()
                     note("restart",state+" • pen and marker selections and widths restored")
                     return
                 }
@@ -60,6 +61,10 @@ extension StudyController {
                     return [msg,document.title,document.body.innerText.slice(0,52)].join(' ');
                     """)
                 note("trace",UIDevice.current.systemVersion+" "+result)
+                let release=try await script("return [yuDevice.version,yuDevice.build].join('/')")
+                let bundleVersion=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? ""
+                let appVersion=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
+                try check(!bundleVersion.isEmpty && release==appVersion+"/"+bundleVersion,"iPad version and build "+release)
                 try clockProof()
                 try await projectionProof()
                 await snap("00-home")
@@ -394,6 +399,8 @@ extension StudyController {
         b.hideReading()
         await delay(350)
         try check(!b.dock.shown && b.drawings[1]?.strokes.count==2,"paper remains after reading")
+        try prepareErasedMarker(b)
+        try verifyCorrections(b,correct:Array(2...20),missed:[1],"after lasso deletion")
         let snapshot=try await script("""
             window.underlyingReader=document.querySelector('#pencil-toggle');
             return JSON.stringify([document.querySelector('#sessions')?.value,document.querySelector('#pg')?.value]);
@@ -414,6 +421,7 @@ extension StudyController {
         try check(b.paper?.graded==true && b.paper?[2].blue==true && b.drawings[1]?.strokes.count==2,"re-open preserved")
         try check(b.bar.countdown.isHidden,"no timer on graded records")
         try verifyCorrections(b,correct:Array(2...20),missed:[1],"reopened")
+        try verifyMarkerGaps(b.sheetInk(2).drawing,"reopened")
         await snap("10-saved")
         let old=b.paper?.scope
         b.load("fresh")

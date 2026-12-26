@@ -610,7 +610,7 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools},{mou
  const version=document.querySelector('meta[name="yu-study-version"]')?.content;
  const groups='<div class="settings-columns"><div class="settings-column" id="settings-study"></div><div class="settings-column" id="settings-data"></div></div>';
  app.innerHTML='<header class="settings-header"><div class="row"><button id="settings-back" hidden>‹ 뒤로</button><h1>설정</h1></div>'+
-   '<p class="sub">기기 저장 · '+esc(onPad?'iPad '+yuDevice.version+' · 서재 v'+version:version?'v'+version:'개발 버전')+'</p></header>'+
+   '<p class="sub">기기 저장 · '+esc(onPad?'iPad '+yuDevice.version+(yuDevice.build?' ('+yuDevice.build+')':'')+' · 서재 v'+version:version?'v'+version:'개발 버전')+'</p></header>'+
    '<dl class="profile-assets"><div><dt>등록 PDF</dt><dd>'+s.documents.filter(d=>!d.deleted).length+'</dd></div>'+
    '<div><dt>문제지 보관</dt><dd>'+(s.worksheets||[]).length+'</dd></div>'+
    '<div><dt>교재 테마</dt><dd>'+ts.filter(t=>t.enabled).length+'</dd></div></dl>'+groups;

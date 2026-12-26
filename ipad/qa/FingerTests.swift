@@ -242,6 +242,28 @@ import XCTest
         app.buttons["펜"].tap();settle()
         XCTAssertFalse(more.exists)
         XCTAssertTrue(answer.isSelected)
+
+        // Use the real PencilKit bitmap eraser after a grouped selection.
+        // Save via the top-right × and relaunch the very same attempt.
+        app.buttons["지우개"].tap();settle()
+        shot("gap-original")
+        page(225,225).press(forDuration:0.15,thenDragTo:page(225,278))
+        settle(0.65)
+        XCTAssertTrue(answer.isSelected)
+        shot("gap-erased")
+        let dismiss=app.buttons["board-close"]
+        dismiss.tap()
+        let launch=app.webViews.firstMatch.buttons["필기 풀이"].firstMatch
+        XCTAssertTrue(launch.waitForExistence(timeout:10))
+        settle(0.75)
+        shot("paper-return")
+        launch.tap()
+        XCTAssertTrue(dismiss.waitForExistence(timeout:12))
+        settle(1.2)
+        if !answer.exists {app.buttons["답안판"].tap();settle()}
+        XCTAssertTrue(answer.waitForExistence(timeout:6))
+        XCTAssertTrue(answer.isSelected)
+        shot("gap-reopened")
     }
     func testSwipeToDeleteRound()throws{
         continueAfterFailure=false

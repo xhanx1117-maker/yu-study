@@ -3,6 +3,58 @@ import UIKit
 import PencilKit
 
 extension StudyController {
+    // Page 2 of the first synthetic round. Start with a partially erased
+    // marker. The lasso removes a *second* piece without filling the first.
+    func prepareErasedMarker(_ board:BoardController) throws {
+        guard let tile=board.tiles.first(where:{$0.page==2}) else {throw StudyError("marker page")}
+        var marker=InkCodec.stroke([CGPoint(x:80,y:155),CGPoint(x:440,y:155)],pen:.yellow,width:16)
+        guard let initial=marker.mask else {throw StudyError("marker outline")}
+        let cut=CGRect(x:160,y:130,width:50,height:50).applying(marker.transform.inverted())
+        marker.mask=UIBezierPath(cgPath:initial.cgPath.subtracting(CGPath(rect:cut,transform:nil),using:.winding))
+        let previous=board.pens.mode,options=board.lasso.options
+        defer {board.lasso.clear();board.lasso.options=options;board.useMode(previous)}
+        board.useMode(.lasso)
+        board.lasso.options=LassoOptions(rectangle:true,writing:false,marker:true)
+        try check(board.commitInk([2:InkStack(PKDrawing(strokes:[marker]))]),"partially erased marker on page two")
+        let path=CGMutablePath()
+        path.addRect(CGRect(x:285,y:130,width:48,height:50).applying(InkWindow(tile).shift))
+        board.lasso.pick(path)
+        board.lasso.edit(.remove)
+        try verifyMarkerGaps(board.sheetInk(2).drawing,"before close")
+    }
+    func verifyMarkerGaps(_ drawing:PKDrawing,_ label:String)throws {
+        func visible(_ x:CGFloat)->Bool {
+            drawing.strokes.contains { s in
+                guard s.ink.inkType == .marker,let mask=s.mask else {return false}
+                return mask.contains(CGPoint(x:x,y:155).applying(s.transform.inverted()))
+            }
+        }
+        let points:[CGFloat]=[90,145,170,185,200,221,275,295,310,323,345,430]
+        let state=points.map(visible)
+        try check(state == [true,true,false,false,false,true,true,false,false,false,true,true],
+                  "both erased gaps and all three marker sections survive "+label)
+        let region=CGRect(x:60,y:135,width:400,height:40)
+        guard let data=drawing.image(from:region,scale:3).pngData() else {throw StudyError("marker proof")}
+        let url=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("gaps-"+label.replacingOccurrences(of:" ",with:"-")+".png")
+        try data.write(to:url)
+    }
+    func verifyRestartedInk() async throws {
+        let json=try await script("""
+            const {entries,state}=await import(new URL('proof-src/db.js',document.baseURI).href);
+            const s=await state(),a=s.sessions.find(x=>x.grading?.confirmed && x.grading.wrong.length===1);
+            const r=(await entries('pencil:1:')).find(x=>x.attempt===a?.id && x.page===2);
+            return JSON.stringify(r || {});
+            """)
+        let row=try JSONDecoder().decode(InkPage.self,from:Data(json.utf8))
+        try check(row.strokes.count==3 && row.pencilKit?.isEmpty==false,"relaunch restores native and portable records")
+        let size=CGSize(width:1000,height:1414)
+        let native=InkCodec.decode(row,size:size)
+        try check(native.strokes.count==1,"native marker remains one masked stroke")
+        try verifyMarkerGaps(native,"after restart")
+        let flat=InkPage(page:2,strokes:row.strokes,pencilKit:nil,projection:2)
+        try verifyMarkerGaps(InkCodec.decode(flat,size:size),"portable only")
+    }
     func exerciseLasso(_ b:BoardController,_ tile:PaperTile) async throws {
         let editor=b.lasso,id=tile.page
         let original=b.sheetInk(id),old=editor.options

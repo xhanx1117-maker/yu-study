@@ -219,14 +219,16 @@ try{
   // Exercise the exact ticket/grade/close protocol that the iPad board uses.
   // The previous empty attempt should be resumed, not duplicated or reset.
   await page.addInitScript(()=>{
-    Object.defineProperty(window,'yuDevice',{value:{platform:'iPad',version:'1.2.0'}});
+    Object.defineProperty(window,'yuDevice',{value:{platform:'iPad',version:'1.2.0',build:'8'}});
     if(!window.webkit)Object.defineProperty(window,'webkit',{value:{}});
     Object.defineProperty(window.webkit,'messageHandlers',{value:{yuPad:{postMessage:async m=>{
       if(m.action==='open')window.padTicket=m.ticket;
       return 'ok';
     }}}});
   });
-  await page.goto(base+'/yu-study/');await click('#home-next');
+  await page.goto(base+'/yu-study/');await click('[data-menu="4"]');
+  await page.getByText('iPad 1.2.0 (8)',{exact:false}).first().waitFor();
+  await click('#brand-home');await click('#home-next');
   await el('#next-results article').first().waitFor();
   await click('[data-next-subject="'+earlier+'"]');await el('#next-results article').first().waitFor();
   for(let i=0;i<5&&!await el('[data-revisit="retake"]').count();i++){
@@ -234,7 +236,7 @@ try{
   }
   await click('[data-revisit="retake"] [data-start-revisit]');
   await page.waitForFunction(()=>!!window.padTicket);
-  const play=()=>page.evaluate(async()=>{
+  const play=(exit='close')=>page.evaluate(async exit=>{
     const ticket=window.padTicket;
     window.padTicket=null;
     const request=async(op,data={})=>{
@@ -249,11 +251,26 @@ try{
       await request('mark',{scope,n:i+1,mark:{choice,doubt:i===1}});
     }
     const result=JSON.parse(await request('grade',{scope,answers,confirmations:{},minutes:0}));
-    await request('leave',{action:'close'});
+    const trigger=document.querySelector('#pencil-toggle'),pg=document.querySelector('#pg')?.value;
+    await request('leave',{action:exit});
+    if(exit==='paper'&&(!trigger?.isConnected||document.querySelector('#sessions')?.value!==scope||
+       !pg||document.querySelector('#pg')?.value!==pg||document.querySelector('#home-next'))){
+      throw Error('The × must dismiss only the sheet, keeping the paper, attempt and page');
+    }
     return {wrong:result.wrong,pending:result.pending,scope};
-  });
-  const retry=await play();
+  },exit);
+  const retry=await play('paper');
   assert.deepEqual(retry.wrong,[1]);
+  await click('#pencil-toggle');
+  await page.waitForFunction(()=>!!window.padTicket);
+  const reopened=await page.evaluate(async()=>{
+    const ticket=window.padTicket;window.padTicket=null;
+    const {scope,graded,marks}=JSON.parse(await window.yuStudyPadDispatch(ticket,'open'));
+    await window.yuStudyPadDispatch(ticket,'leave',{action:'paper'});
+    return {scope,graded,selected:document.querySelector('#sessions')?.value,choice:marks[1].choice};
+  });
+  assert.deepEqual(reopened,{scope:retry.scope,graded:true,selected:retry.scope,choice:1});
+  await click('#view-back');
   await el('#next-results article').first().waitFor();
   assert.notEqual(await pickedSubject(),earlier);
   const closed=await state();
