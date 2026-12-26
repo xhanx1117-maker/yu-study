@@ -49,6 +49,7 @@ extension StudyController {
                     return [msg,document.title,document.body.innerText.slice(0,52)].join(' ');
                     """)
                 note("trace",UIDevice.current.systemVersion+" "+result)
+                try await projectionProof()
                 await snap("00-home")
                 let status=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
                 note("trace","seed "+status)

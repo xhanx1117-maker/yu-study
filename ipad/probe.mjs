@@ -1,5 +1,5 @@
 // Generated only for our isolated iPad simulator and browser tests.
-import {PDFDocument, StandardFonts, rgb} from 'pdf-lib'
+import {PDFDocument, StandardFonts, rgb, degrees} from 'pdf-lib'
 import {writeFile,mkdir} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 
@@ -52,9 +52,25 @@ for(let p=1;p<=2;p++){
     regions:[{page:p,x:(left-5)/W,y:(top-23)/H,w:448/W,h:247/H}],answer:String(answer)});
  }
  line(34,1370,966,1370);print('SIMULATOR    /    SAMPLE',36,1393,sans,11);
+ // Test with native print sizes independent of the ink coordinate space.
+ const w=p===1?728:595.28, h=p===1?1031:841.89;
+ page.scaleContent(w/W,h/H);
+ if(p===1)page.setSize(w,h);
+ else{page.setSize(w+48,h+50);page.translateContent(21,23);page.setCropBox(21,23,w,h)}
 }
 const bytes=await pdf.save();const digest=createHash('sha256').update(bytes).digest('hex');
 await writeFile(where+'/demo.pdf',bytes);
 await writeFile(where+'/demo.json',JSON.stringify({items,digest}));
 await writeFile(where+'/pencil-frame-map.json','{}');
 await writeFile(where+'/pencil-map.json',JSON.stringify({[digest]:anchors}));
+
+// Targets are authored in unrotated PDF coordinates. No original exam or lookup data.
+const proof=await PDFDocument.create();
+for(const [width,height,angle] of [[728,1031,0],[595.28,841.89,0],[708,1000,0],[729,1032,0],[765,1040,0],[1600,2300,0],[912,640,90],[560,760,180],[936,654,270]]){
+ const page=proof.addPage([width+39,height+49]);
+ page.setCropBox(16,21,width,height);page.setRotation(degrees(angle));
+ for(const [x,y] of [[0.062,0.149],[0.148,0.283],[0.36,0.23],[0.48,0.666],[0.563,0.129],[0.564,0.932],[0.936,0.845],[0.066,0.835]]){
+    page.drawCircle({x:16+x*width,y:21+(1-y)*height,size:0.004*width,color:rgb(0,0,0)});
+ }
+}
+await writeFile(where+'/projection.pdf',await proof.save());

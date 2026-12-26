@@ -97,11 +97,9 @@ struct PaperGeometry {
         var sizes = [CGSize.zero]
         for n in 1...doc.numberOfPages {
             guard let pg = doc.page(at:n) else { throw fail }
-            let box=pg.getBoxRect(.cropBox).intersection(pg.getBoxRect(.mediaBox))
-            let rotated=abs(pg.rotationAngle)%180==90
-            let aspect = rotated ? box.width/box.height : box.height/box.width
-            guard aspect.isFinite, aspect>0.04, aspect<20 else { throw fail }
-            sizes.append(CGSize(width:1000,height:1000*aspect))
+            guard let sheet=SheetProjection(pg),sheet.pageSize.height.isFinite,
+                  (40...20000).contains(sheet.pageSize.height) else { throw fail }
+            sizes.append(sheet.pageSize)
         }
         pages=sizes
         cuts = paper.topic ? paper.frames : (1...doc.numberOfPages).map { Cut(page:$0,frame:.whole,crop:.whole) }

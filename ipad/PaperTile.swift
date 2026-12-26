@@ -29,13 +29,7 @@ final class PaperRenderer {
                     let c=context.cgContext
                     c.setFillColor(UIColor.white.cgColor)
                     c.fill(CGRect(origin:.zero,size:rect.size))
-                    c.translateBy(x:-rect.minX,y:-rect.minY)
-                    c.clip(to:crop)
-                    c.translateBy(x:0,y:size.height)
-                    c.scaleBy(x:1,y:-1)
-                    c.concatenate(pdf.getDrawingTransform(.cropBox, rect:CGRect(origin:.zero,size:size), rotate:0,preserveAspectRatio:true))
-                    c.interpolationQuality = .high
-                    c.drawPDFPage(pdf)
+                    SheetProjection.paint(pdf,in:c,size:size,rect:rect,crop:crop)
                 }
                 DispatchQueue.main.async { deliver(image) }
             }

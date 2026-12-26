@@ -3,8 +3,8 @@ set -euo pipefail
 mkdir -p build/checks
 id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;ds=json.load(sys.stdin)['devices'];p=[(tuple(map(int,os.split('iOS-')[1].split('-'))),d) for os,li in ds.items() if 'iOS-' in os for d in li if 'iPad' in d['name']];vers,v=max(p,key=lambda t:('Pro 11' in t[1]['name'] and 'M5' in t[1]['name'], 'Pro 11' in t[1]['name'], t[0]));print(v['name'],vers,file=sys.stderr);print(v['udid'])")
 echo "$id" > build/udid
-xcrun simctl boot "$id"
 bash ipad/build.sh simulator
+xcrun simctl boot "$id"
 xcrun simctl bootstatus "$id" -b
 xcrun simctl install "$id" build/sim/YuStudy.app
 app=com.yustudy.pencil

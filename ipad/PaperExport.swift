@@ -46,15 +46,7 @@ struct WrittenPage {
         self.ink=ink
     }
     private func drawPage(_ ctx:CGContext, source:CGPDFPage) {
-        ctx.saveGState()
-        ctx.translateBy(x:-region.minX,y:-region.minY)
-        ctx.clip(to:crop)
-        ctx.translateBy(x:0,y:size.height)
-        ctx.scaleBy(x:1,y:-1)
-        ctx.concatenate(source.getDrawingTransform(.cropBox,rect:CGRect(origin:.zero,size:size),rotate:0,preserveAspectRatio:true))
-        ctx.interpolationQuality = .high
-        ctx.drawPDFPage(source)
-        ctx.restoreGState()
+        SheetProjection.paint(source,in:ctx,size:size,rect:region,crop:crop)
     }
     private var scale:CGFloat { min(3,sqrt(9_000_000/max(1,region.width*region.height)),7500/max(region.width,region.height)) }
     private func paint(_ ctx:CGContext,source:CGPDFPage) {
@@ -94,9 +86,8 @@ struct WrittenPage {
             for page in pages {
                 guard let original=pdf.page(at:page.number),!Task.isCancelled else {failed=true;break}
                 autoreleasepool{
-                    let box=original.getBoxRect(.cropBox).intersection(original.getBoxRect(.mediaBox))
-                    let base=abs(original.rotationAngle)%180==90 ? box.height:box.width
-                    let factor=base/page.size.width
+                    guard let projection=SheetProjection(original) else {failed=true;return}
+                    let factor=projection.paperWidth/page.size.width
                     let size=CGSize(width:page.region.width*factor,height:page.region.height*factor)
                     ctx.beginPage(withBounds:CGRect(origin:.zero,size:size),pageInfo:[:])
                     let c=ctx.cgContext
