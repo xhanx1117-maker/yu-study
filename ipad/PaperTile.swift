@@ -6,7 +6,7 @@ import CoreGraphics
 // patch after a zoom leaves the full page underneath it throughout the gesture.
 final class PaperRenderer {
     private let queue=DispatchQueue(label:"yu.paper.pages",qos:.userInitiated)
-    private let source: Data
+    let source: Data
     private var document: CGPDFDocument?
     init(_ source:Data) { self.source=source }
     func render(page:Int, size:CGSize, rect:CGRect, crop:CGRect, scale:CGFloat, deliver:@escaping (UIImage?)->Void) -> DispatchWorkItem {
@@ -54,6 +54,7 @@ final class NumberGesture: UIGestureRecognizer {
     private var pen=Pen.black
     private var width:CGFloat=1
     private var factor:CGFloat=1
+    private var tracking=false
     private let trail=CAShapeLayer()
     private let trace=UIBezierPath()
     override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
@@ -63,6 +64,9 @@ final class NumberGesture: UIGestureRecognizer {
         let pt=tile.pagePoint(t)
         guard AnswerGesture.target(tile.anchors,pt,size:tile.size,scale:factor,loose:true) != nil else {state = .failed;return}
         start=t.timestamp
+        tracking=true
+        tile.active=true
+        host.penDidBegin(tile.page)
         pen=host.pens.tool;width=host.pens.width
         state = .began
         trail.fillColor=nil;trail.strokeColor=pen.color.cgColor;trail.lineWidth=width
@@ -98,7 +102,17 @@ final class NumberGesture: UIGestureRecognizer {
         state = .ended
     }
     override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent) {state = .cancelled}
-    override func reset() { super.reset();trail.removeFromSuperlayer();trace.removeAllPoints();dots.removeAll(keepingCapacity:true) }
+    override func reset() {
+        if tracking {
+            tile?.active=false
+            tile?.owner?.penDidEnd()
+            tracking=false
+        }
+        super.reset()
+        trail.removeFromSuperlayer()
+        trace.removeAllPoints()
+        dots.removeAll(keepingCapacity:true)
+    }
 }
 
 final class PaperTile: UIView, PKCanvasViewDelegate {
@@ -115,7 +129,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var highJob:DispatchWorkItem?
     private var serial=0, detailSerial=0
     private(set) var canvas:PKCanvasView?
-    private var active=false
+    fileprivate var active=false
     private var lastScale:CGFloat=1
     private var highRegion=CGRect.null
     private var highScale:CGFloat=0
@@ -165,6 +179,8 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         pad.isOpaque=false
         pad.drawingPolicy = .pencilOnly
         pad.isScrollEnabled=false
+        pad.panGestureRecognizer.isEnabled=false
+        pad.pinchGestureRecognizer?.isEnabled=false
         pad.showsVerticalScrollIndicator=false
         pad.showsHorizontalScrollIndicator=false
         pad.bounces=false
@@ -207,6 +223,12 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             pad.center=CGPoint(x:size.width/2-region.minX,y:size.height/2-region.minY)
             pad.minimumZoomScale=1;pad.maximumZoomScale=4
             pad.setZoomScale(z, animated:false)
+            // PKCanvasView is itself a scroll view. Its private zoom only
+            // matches screen resolution. All finger gestures belong to
+            // the outer PDF, including after the canvas scale changes.
+            pad.minimumZoomScale=z;pad.maximumZoomScale=z
+            pad.panGestureRecognizer.isEnabled=false
+            pad.pinchGestureRecognizer?.isEnabled=false
             pad.contentOffset = .zero
             pad.transform=CGAffineTransform(scaleX:1/z,y:1/z)
         }
@@ -285,18 +307,11 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         CATransaction.begin();CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         marks.layer.sublayers?.forEach{$0.removeFromSuperlayer()}
-        if hide {return}
-        for a in anchors {
-            guard let mark=selected[a.n] else { continue }
-            let v=a.center(size)
-            let p=CGPoint(x:v.x-region.minX,y:v.y-region.minY)
-            guard bounds.contains(p) else {continue}
-            let w=a.w*size.width,h=a.h*size.height
-            if a.choice>0 {
-                let key=results && mark.wrong && mark.keys.contains(a.choice)
-                if !key && mark.choice != a.choice {continue}
-                let color:UIColor = key ? Pen.red.color : mark.blue ? Pen.sky.color : Pen.black.color
-                let r=max(w,h)*0.56+0.35
+        for symbol in symbols(paper,show:owner.showResults) {
+            switch symbol {
+            case let .stroke(points,thickness,color):
+                line(points,width:thickness,color:color)
+            case let .number(p,r,choice,color):
                 let disk=CALayer()
                 disk.backgroundColor=color.cgColor
                 disk.frame=CGRect(x:p.x-r,y:p.y-r,width:2*r,height:2*r)
@@ -306,21 +321,43 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
                 let font=UIFont.monospacedDigitSystemFont(ofSize:r*1.31,weight:.semibold)
                 label.font=font;label.fontSize=font.pointSize
                 label.frame=CGRect(x:0,y:r-font.lineHeight/2,width:2*r,height:font.lineHeight+1)
-                label.string=String(a.choice)
+                label.string=String(choice)
                 label.alignmentMode = .center
                 label.foregroundColor=UIColor.white.cgColor
                 disk.addSublayer(label)
                 marks.layer.addSublayer(disk)
+            }
+        }
+    }
+
+    // A PDF copy and a live board share exactly the same masks and geometry.
+    func symbols(_ paper:Paper,show:Bool)->[PaperSymbol] {
+        let results=paper.graded && show
+        if paper.graded && !show {return []}
+        var out=[PaperSymbol]()
+        for a in anchors {
+            guard let mark=paper.marks[String(a.n)] else { continue }
+            let v=a.center(size)
+            let p=CGPoint(x:v.x-region.minX,y:v.y-region.minY)
+            guard bounds.contains(p) else {continue}
+            let w=a.w*size.width,h=a.h*size.height
+            if a.choice>0 {
+                let key=results && mark.wrong && mark.keys.contains(a.choice)
+                if !key && mark.choice != a.choice {continue}
+                let color:UIColor = key ? Pen.red.color : mark.blue ? Pen.sky.color : Pen.black.color
+                let r=max(w,h)*0.56+0.35
+                out.append(.number(p,r,a.choice,color))
             }else{
-                if results && mark.wrong { line([CGPoint(x:p.x-w*0.45,y:p.y+h*0.77),CGPoint(x:p.x+w*0.45,y:p.y-h*0.77)],width:2.6,color:Pen.red.color) }
+                if results && mark.wrong { out.append(.stroke([CGPoint(x:p.x-w*0.45,y:p.y+h*0.77),CGPoint(x:p.x+w*0.45,y:p.y-h*0.77)],2.6,Pen.red.color)) }
                 if mark.doubt {
                     let s=max(4.4,min(7,h*0.54)), l=p.x-w*0.5-s-2
                     let x=l<s ? p.x:l, y=l<s ? p.y-h*0.6-s-1:p.y
                     let tip=CGPoint(x:x,y:y-s)
-                    line([tip,CGPoint(x:x-s,y:y+s*0.75),CGPoint(x:x+s,y:y+s*0.75),tip],width:1.6,color:UIColor(rgb:0xa0690e))
+                    out.append(.stroke([tip,CGPoint(x:x-s,y:y+s*0.75),CGPoint(x:x+s,y:y+s*0.75),tip],1.6,UIColor(rgb:0xa0690e)))
                 }
             }
         }
+        return out
     }
     private func line(_ points:[CGPoint],width:CGFloat,color:UIColor) {
         let path=UIBezierPath();path.move(to:points[0])

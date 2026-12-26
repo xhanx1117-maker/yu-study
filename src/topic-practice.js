@@ -149,7 +149,9 @@ export function practiceIndex(items,history,reset){
   const groups=new Map(),positions=new Map();
   for(const item of items){
     const literal=item.subject+'|'+item.stable;
-    const sameFile=item.doc.hash&&[item.subject,item.year,item.doc.hash,item.paper?.contentHash||'',item.form,item.number].join('|');
+    // An imported PDF and its text index can have different metadata
+    // hashes. One physical question still owns a single writing surface.
+    const sameFile=item.doc.hash&&[item.subject,item.year,item.doc.hash,item.textOnly?item.paper?.contentHash||'':'',item.form,item.number].join('|');
     const id=positions.get(literal)||positions.get(sameFile)||(item.distinct?'q|'+item.distinct:'p|'+literal);
     positions.set(literal,id);
     if(sameFile)positions.set(sameFile,id);
@@ -166,13 +168,23 @@ export function practiceIndex(items,history,reset){
     copies.sort((a,b)=>Number(b.manual)-Number(a.manual)||(b.quality>>1)-(a.quality>>1)||
       regular(b)-regular(a)||b.quality-a.quality||byYear(a,b));
     const known=unique(copies.map(x=>x.verdict).filter(Boolean));
+    // The same printed number in the same PDF must not have two keys.
+    // Shuffled booklets are compared by answer text above, never by number.
+    const byPaper=new Map();
+    let disagreement=false;
+    for(const row of copies){
+      if(!row.doc.hash||row.textOnly||!row.answers.length)continue;
+      const key=[row.doc.hash,row.number].join('|'),value=[...row.answers].sort().join(',');
+      if(byPaper.has(key)&&byPaper.get(key)!==value)disagreement=true;
+      byPaper.set(key,value);
+    }
     const cutoff=copies.reduce((n,item)=>Math.max(n,reset?.rows?.[item.stable]||0),reset?.at||0);
     const latest=copies.map(item=>({item,result:history.results.get(item.key)})).filter(v=>v.result&&(!cutoff||v.result.at>cutoff))
       .sort((a,b)=>b.result.at-a.result.at)[0];
     for(const item of copies){
       item.status=latest?.result.state||empty;
       item.last=latest?.item.key===item.key?latest.result:undefined;
-      item.conflict=known.length>1;
+      item.conflict=disagreement||known.length>1;
       if(item.conflict)item.answers=[];
     }
     rows.push({...copies[0],copies});

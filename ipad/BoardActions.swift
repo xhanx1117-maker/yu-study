@@ -101,6 +101,7 @@ extension BoardController {
             else {rows.append(menuAction(s.minutes>0 ? "풀이 시간  \(s.minutes)분":"풀이 시간 입력","timer"){ $0.timeInput() })}
         }
         rows.append(menuAction("너비에 맞추기","arrow.left.and.right"){ $0.fit() })
+        rows.append(menuAction(s.topic ? "이 문항 필기 PDF 저장":"필기 PDF 저장","square.and.arrow.down"){ $0.exportPDF() })
         rows.append(menuAction("필기 사용법","questionmark.circle"){ $0.help() })
         let erase=menuAction(s.topic ? "이 문항의 필기 지우기":"이 페이지 필기 지우기","eraser",destructive:true){ $0.clearPage() }
         rows.append(UIMenu(title:"",options:.displayInline,children:[erase]))
@@ -171,6 +172,9 @@ extension BoardController {
     }
     func penDidBegin(_ p:Int){
         penActive=true
+        if paperArea.isDecelerating {
+            paperArea.setContentOffset(paperArea.contentOffset,animated:false)
+        }
         activePage=p
     }
     func penDidEnd(){penActive=false}
@@ -291,7 +295,8 @@ extension BoardController {
         bar.refresh()
         let a=UIAlertController(title:"자동 저장이 멈췄어요",message:"저장되지 않은 필기가 있어요. 이 화면을 유지하고 다시 저장해 주세요.\n\n"+reason(connection.failure!),preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"돌아가기",style:.cancel){[weak self] _ in self?.issueVisible=false})
-        a.addAction(UIAlertAction(title:"파일로 보관",style:.default){[weak self] _ in self?.issueVisible=false;self?.shareRecovery()})
+        a.addAction(UIAlertAction(title:"필기 PDF 저장",style:.default){[weak self] _ in self?.issueVisible=false;self?.exportPDF()})
+        a.addAction(UIAlertAction(title:"복구용 데이터 보관",style:.default){[weak self] _ in self?.issueVisible=false;self?.shareRecovery()})
         a.addAction(UIAlertAction(title:"저장 다시 시도",style:.default){[weak self] _ in self?.issueVisible=false;self?.connection.retry()})
         present(a,animated:true)
     }

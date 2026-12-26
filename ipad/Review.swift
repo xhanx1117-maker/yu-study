@@ -116,7 +116,8 @@ extension BoardController {
     func preserveAndExit(){
         let a=UIAlertController(title:"서재 연결이 끊겼어요",message:"최근 필기와 선택한 답을 파일로 보관할 수 있어요. 서재에는 마지막 자동 저장까지 남아 있어요.",preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"화면 유지",style:.cancel))
-        a.addAction(UIAlertAction(title:"파일로 보관",style:.default){[weak self] _ in self?.shareRecovery()})
+        a.addAction(UIAlertAction(title:"필기 PDF 저장",style:.default){[weak self] _ in self?.exportPDF()})
+        a.addAction(UIAlertAction(title:"복구용 데이터 보관",style:.default){[weak self] _ in self?.shareRecovery()})
         a.addAction(UIAlertAction(title:"서재 다시 열기",style:.destructive){[weak self] _ in self?.exit("close")})
         present(a,animated:true)
     }
@@ -128,8 +129,8 @@ extension BoardController {
         }
         s.pages=rows
         let name="Yu-study-pen-"+UUID().uuidString.prefix(8)+".json"
-        let url=FileManager.default.temporaryDirectory.appendingPathComponent(String(name))
         do {
+            let url=try OutgoingFile.destination(String(name))
             try JSONEncoder().encode(s).write(to:url,options:[.atomic,.completeFileProtection])
             let picker=UIDocumentPickerViewController(forExporting:[url],asCopy:true)
             present(picker,animated:true)

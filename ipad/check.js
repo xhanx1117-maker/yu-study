@@ -39,3 +39,18 @@ export async function seed(){
  await window.probeWait('#pencil-toggle');
  return 'prepared';
 }
+export async function topicProbe(){
+ const load=s=>import('./proof-src/'+s+'.js');
+ const {state}=await load('db'),{nativeTopics}=await load('ipad-board');
+ const s=await state(),doc=s.documents.find(d=>d.id==='sample-paper');
+ const ns=[1,2,19],draft={token:crypto.randomUUID(),revision:'sample',position:0,marks:{}};
+ const items=ns.map(n=>({title:'연습지 A형',size:n===19?5:4}));
+ window.probeTopicFinished='';
+ await nativeTopics({title:'테마별 기출',draft,items,read:async i=>({doc,number:ns[i],question:doc.detected[ns[i]]}),
+  save:()=>{},flushed:async()=>{},valid:()=>true,signal:new AbortController().signal,
+  leave:async action=>{
+   const m=draft.marks;
+   window.probeTopicFinished=[action,m[0]?.choice,m[1]?.choice,m[2]?.choice].join('-');
+  }});
+ return 'ok';
+}

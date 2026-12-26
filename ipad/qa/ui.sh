@@ -14,7 +14,13 @@ xcodebuild -project Finger.xcodeproj -scheme YuStudy -destination "platform=iOS 
   >build/interactions/ui.log 2>&1
 code=$?
 set -e
-tail -n 28 build/interactions/ui.log
+tail -n 30 build/interactions/ui.log
+docs="$(xcrun simctl get_app_container "$id" com.yustudy.pencil data || true)/Documents"
+if [ -e "$docs/touch.txt" ]; then
+  cp "$docs/touch.txt" build/interactions/
+  cp "$docs"/pad-*.png build/interactions/ || true
+  tail -n 14 "$docs/touch.txt"
+fi
 xcrun simctl io "$id" screenshot build/interactions/end.png || true
 if [ -d build/Touch.xcresult ]; then
   xcrun xcresulttool export attachments --path build/Touch.xcresult --output-path build/interactions/shots || \

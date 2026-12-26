@@ -3,7 +3,7 @@ import XCTest
 @MainActor final class FingerTests:XCTestCase {
     private let app=XCUIApplication()
     private func shot(_ label:String){
-        let image=XCTAttachment(screenshot:app.screenshot())
+        let image=XCTAttachment(screenshot:XCUIScreen.main.screenshot())
         image.name=label
         image.lifetime = .keepAlways
         add(image)
@@ -47,6 +47,7 @@ import XCTest
         let sheet=app.scrollViews["paper"]
         XCTAssertTrue(sheet.waitForExistence(timeout:6))
         print("Paper",sheet.frame)
+        continueAfterFailure=true
         let initial=percent()
         sheet.pinch(withScale:2.05,velocity:1.9)
         settle(0.65)
@@ -69,6 +70,20 @@ import XCTest
         XCUIDevice.shared.orientation = .portrait
         settle(1.3)
         shot("portrait")
+        XCUIDevice.shared.orientation = .portrait
+        let start=percent()
+        sheet.pinch(withScale:1.65,velocity:1.4)
+        settle(0.8)
+        let opened=percent()
+        print("Pinch portrait",start,opened)
+        XCTAssertGreaterThan(opened,start+15)
+        sheet.pinch(withScale:0.55,velocity:-1.5)
+        settle(0.85)
+        print("Pinch portrait end",percent())
+        XCTAssertLessThan(percent(),opened-15)
+        sheet.swipeUp(velocity:.slow)
+        settle()
+        shot("scroll")
         omr.tap();settle()
         XCTAssertTrue(choice.waitForExistence(timeout:6))
         XCTAssertTrue(choice.isSelected)

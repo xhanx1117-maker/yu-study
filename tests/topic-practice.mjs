@@ -50,3 +50,14 @@ test('optional bulk history filter leaves the source session intact',()=>{
   assert.equal(practiceHistory(state).results.get('p#1').state,'오답');
   assert.equal(grading.wrong.length,25);
 });
+test('identical physical page with another catalog remains one practice item, conflicting positions require review',()=>{
+  const entry=(id,options)=>item(id,{doc:{id,hash:'same'},paper:{contentHash:id},...options});
+  const a=entry('a'),b=entry('b',{agency:'국가직'}),c=entry('c',{number:2});
+  const rows=practiceIndex([a,b,c],practiceHistory({})).rows;
+  assert.equal(rows.length,2);
+  assert.equal(rows.find(x=>x.number===1).copies.length,2);
+  assert.ok(rows.every(x=>!x.conflict));
+  const copy=entry('d',{answers:[2],verdict:''});
+  const bad=practiceIndex([entry('new'),copy],practiceHistory({})).rows;
+  assert.equal(bad.length,1);assert.equal(bad[0].conflict,true);assert.deepEqual(bad[0].answers,[]);
+});

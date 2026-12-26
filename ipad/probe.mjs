@@ -56,4 +56,5 @@ for(let p=1;p<=2;p++){
 const bytes=await pdf.save();const digest=createHash('sha256').update(bytes).digest('hex');
 await writeFile(where+'/demo.pdf',bytes);
 await writeFile(where+'/demo.json',JSON.stringify({items,digest}));
+await writeFile(where+'/pencil-frame-map.json','{}');
 await writeFile(where+'/pencil-map.json',JSON.stringify({[digest]:anchors}));

@@ -5,6 +5,11 @@ import Foundation
 final class OutgoingFile {
     private static let base = FileManager.default.temporaryDirectory.appendingPathComponent("StudyExports",isDirectory:true)
     static func cleanup() { try? FileManager.default.removeItem(at:base) }
+    static func destination(_ name:String) throws -> URL {
+        let folder=base.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        return folder.appendingPathComponent(name)
+    }
     private let url: URL
     private let file: FileHandle
     private let length: Int
@@ -16,9 +21,7 @@ final class OutgoingFile {
               !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains("\\"),
               !name.contains("\0"), name.utf8.count < 252 else { throw Self.error }
         length = n
-        let folder = Self.base.appendingPathComponent(UUID().uuidString, isDirectory:true)
-        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-        url = folder.appendingPathComponent(name)
+        url = try Self.destination(name)
         guard FileManager.default.createFile(atPath:url.path, contents:nil, attributes: [.protectionKey:FileProtectionType.completeUntilFirstUserAuthentication]) else { throw Self.error }
         file = try FileHandle(forWritingTo:url)
     }

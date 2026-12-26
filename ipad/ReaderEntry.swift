@@ -12,6 +12,18 @@ extension StudyController {
     }
 }
 
+// A floating page number must not consume the start of a pencil stroke.
+final class PaperStage:UIView {
+    weak var badge:UIView?
+    override func hitTest(_ point:CGPoint,with event:UIEvent?)->UIView? {
+        if event?.allTouches?.contains(where:{$0.type == .pencil})==true,
+           let badge,badge.frame.contains(point),let sheet=subviews.first as? UIScrollView {
+            return sheet.hitTest(convert(point,to:sheet),with:event)
+        }
+        return super.hitTest(point,with:event)
+    }
+}
+
 enum BoardEdit {
     case pen(Int,PKDrawing,PKDrawing)
     case pick(Int,Pick,Pick)
@@ -25,7 +37,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     let shade=UIControl()
     let paperArea=UIScrollView()
     let column=UIView()
-    let stage=UIView()
+    let stage=PaperStage()
     let pageBadge=uiButton("",nil,label:"페이지와 확대 비율")
     let spinner=UIActivityIndicatorView(style:.medium)
     let block=UIView()
@@ -36,6 +48,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var lastWriter=Pen.black
     var lastTip:CGPoint?
     var onExit:((String)->Void)?
+    var printingURL:URL?
     var paper:Paper?
     var geometry:PaperGeometry?
     var renderer:PaperRenderer?
@@ -98,6 +111,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         stage.addSubview(paperArea)
         paperArea.addSubview(column)
         stage.addSubview(pageBadge)
+        stage.badge=pageBadge
         paperArea.contentInsetAdjustmentBehavior = .never
         paperArea.delegate=self
         paperArea.bounces=true
@@ -108,7 +122,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         paperArea.canCancelContentTouches=true
         paperArea.panGestureRecognizer.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue),NSNumber(value:UITouch.TouchType.indirectPointer.rawValue)]
         if #available(iOS 13.4,*) {paperArea.panGestureRecognizer.allowedScrollTypesMask = .all}
-        paperArea.pinchGestureRecognizer?.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
+        // Use UIKit's built-in simultaneous pan and pinch pair.
+        paperArea.pinchGestureRecognizer?.isEnabled=true
         let tap=UITapGestureRecognizer(target:self,action:#selector(doubleTap(_:)))
         tap.numberOfTapsRequired=2
         tap.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
@@ -152,7 +167,15 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         nc.addObserver(self,selector:#selector(hostLost),name:.studyHostLost,object:nil)
     }
     @objc private func trackHover(_ gesture:UIHoverGestureRecognizer) {
-        if gesture.state == .began || gesture.state == .changed {lastTip=gesture.location(in:view)}
+        let hover=gesture.state == .began || gesture.state == .changed
+        if hover {lastTip=gesture.location(in:view)}
+        let near=hover && pageBadge.frame.insetBy(dx:-26,dy:-21).contains(gesture.location(in:stage))
+        let opacity:CGFloat=near ? 0.02:1
+        if pageBadge.alpha != opacity {
+            UIView.animate(withDuration:PaperStyle.speed*0.52,delay:0,options:[.allowUserInteraction,.beginFromCurrentState]){
+                self.pageBadge.alpha=opacity
+            }
+        }
     }
     override func viewDidAppear(_ animated:Bool){
         super.viewDidAppear(animated)

@@ -38,6 +38,7 @@ extension StudyController {
                 let b=try await begin()
                 try await exercise(b)
                 try await reopen()
+                try await topicProbe()
                 note("passed","ready, Worker, IndexedDB, sample PDF, viewport, Pencil drawing, selection, grading, history, new round")
             }catch{
                 let text=(try? await script("return JSON.stringify([document.body.innerText.slice(-360),window.probeError])")) ?? ""
@@ -143,6 +144,8 @@ extension StudyController {
         b.finish()
         try await wait("grade") {!b.busy}
         await snap("09-graded")
+        let exported=try await b.makePDF()
+        try FileManager.default.copyItem(at:exported,to:reportFolder.appendingPathComponent("written.pdf"))
         let state=try await script("return JSON.stringify(await probeState())")
         note("trace",state)
         try check(b.paper?.graded==true && b.paper?[1].keys==[1] && b.paper?[1].choice==3 && b.paper?[1].wrong==true &&
@@ -166,6 +169,40 @@ extension StudyController {
         try check(state.contains("\"wrong\":[1]") && state.contains("\"strokes\":2"),"old score and ink intact")
         if !b.panelVisible {b.togglePanel()}
         b.setLink(true)
+        await delay(430)
+        b.close()
+        try await wait("leave fresh round"){self.presentedViewController==nil && self.activeTicket==nil}
+    }
+    private func topicProbe() async throws {
+        await delay(400)
+        _=try await script("return await (await import(new URL('check.js',document.baseURI).href)).topicProbe()")
+        try await wait("theme open"){self.presentedViewController is BoardController}
+        let b=presentedViewController as! BoardController
+        try await wait("theme PDF"){!b.busy && b.tiles.first?.imageReady==true}
+        try check(b.paper?.topic==true && b.paper?.count==3 && b.tiles.count==1 &&
+                  b.tiles[0].region.width<600 && b.paper?.targets.count==5,"individual question crop")
+        b.answer(1,2,blue:true)
+        let tile=b.tiles[0]
+        tile.addInk(InkCodec.stroke([CGPoint(x:119,y:155),CGPoint(x:238,y:156)],pen:.yellow,width:14))
+        await snap("11-topic")
+        b.adjacent(1)
+        try await wait("theme switch"){!b.busy && b.tiles.first?.imageReady==true}
+        try check(b.paper?.position==1 && b.paper?[1].blue==true && (b.drawings[1]?.strokes.count ?? 0)==0,"neighbouring crop has no ink")
+        b.answer(2,3,blue:false)
+        b.jump(3)
+        try await wait("five options"){!b.busy && b.tiles.first?.imageReady==true}
+        try check(b.paper?.position==2 && b.paper?.targets.count==6 && b.tiles.first?.page==2,"five choice crop")
+        b.answer(3,5,blue:false)
+        await snap("12-five")
+        let captured=try await b.makePDF()
+        try FileManager.default.copyItem(at:captured,to:reportFolder.appendingPathComponent("one.pdf"))
+        b.jump(1)
+        try await wait("restore drawing"){!b.busy && b.tiles.first?.imageReady==true}
+        try check(b.drawings[1]?.strokes.count==1 && b.paper?[3].choice==5,"topic ink restored")
+        b.finish()
+        try await wait("theme grade handoff"){self.presentedViewController==nil && self.activeTicket==nil}
+        let answer=try await script("return window.probeTopicFinished")
+        try check(answer=="grade-2-3-5","topic OMR handoff")
     }
     private func testPalette(_ b:BoardController) async throws {
         let safe=b.view.safeAreaLayoutGuide.layoutFrame.insetBy(dx:9,dy:9)
