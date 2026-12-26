@@ -78,10 +78,16 @@ try{
       await new Promise(requestAnimationFrame);
     });
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    const controls=await el('article.next-card button:visible').evaluateAll(rows=>rows.map(b=>{
-      const r=b.getBoundingClientRect();return [r.width,r.height,r.left,r.right,innerWidth];
+    const controls=await el('article.next-card button:visible, article.next-card .paper-output-menu > summary:visible').evaluateAll(rows=>rows.map(b=>{
+      const r=b.getBoundingClientRect();return [r.width,r.height,r.left,r.right,innerWidth,r.top,r.bottom];
     }));
     assert.ok(controls.length&&controls.every(([w,h,l,r,vp])=>w>=44&&h>=44&&l>=0&&r<=vp+1),JSON.stringify(controls));
+    // Opening print controls must leave a gap between stacked touch targets.
+    for(const [i,[,,left,right,,top,bottom]] of controls.entries()){
+      for(const [,,l,r,,t,b] of controls.slice(i+1)){
+        assert.ok(right<=l||r<=left||bottom+4<=t||b+4<=top,JSON.stringify(controls));
+      }
+    }
     if(folder){
       await mkdir(folder,{recursive:true});
       await page.screenshot({path:path.join(folder,phase+'.png')});
@@ -89,11 +95,17 @@ try{
   }
   await page.goto(url);
   await tap('#home-next');await tap('[data-next-subject="행정학"]');
+  await el(main+'[data-quick-run]').waitFor();
+  const printMenu=main+'.paper-output-menu summary';
+  assert.ok(await el(main+'[data-pick-print]').isHidden());
+  await tap(printMenu);
   await el(main+'[data-pick-print]').waitFor();
   assert.match(await el(main+'h3').innerText(),/2024/);
   assert.match(await el(main+'[data-pick-print]').innerText(),/3문항/);
   assert.match(await el('.next-reserve summary').innerText(),/2회/);
   assert.ok(await el(main+'[data-pick-print]').evaluate(b=>b.getBoundingClientRect().bottom<=innerHeight));
+  await capture('print-options');
+  await tap(printMenu);
   await capture('ranked');
   const palette=()=>page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme);
   assert.equal(await palette(),'dark');
@@ -122,7 +134,7 @@ try{
   assert.match(await el(main+'h3').innerText(),/2024/);
   const snapshot=await current();
   assert.deepEqual(snapshot.sessions,before.sessions);assert.deepEqual(snapshot.events,before.events);
-  await tap(main+'[data-pick-print]');await tap('#make-proof');
+  await tap(printMenu);await tap(main+'[data-pick-print]');await tap('#make-proof');
   await el('#modal section[aria-busy="false"] #proof-canvas canvas').waitFor();
   assert.equal(await el('#proof-reading').count(),1);
   const downloading=page.waitForEvent('download');await tap('#pdfsave');

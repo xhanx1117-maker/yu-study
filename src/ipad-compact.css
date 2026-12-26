@@ -155,7 +155,9 @@
  #next-results .next-counts dd b{font-size:14px;font-weight:620}
  #next-results :is(button,summary),#next-results .next-card .practice-actions button{font-size:12.5px;font-weight:530;min-height:40px;padding-block:5px}
  #next-results button{border-radius:10px;padding-inline:12px}
- #next-results .practice-actions{gap:7px;margin:10px 0}
+ #next-results .practice-actions{gap:7px;margin:8px 0}
+ #next-results .next-card .practice-actions :is(button,summary){min-height:44px}
+ #next-results .paper-output-menu[open]>.row{margin-block-start:5px}
  #next-results .practice-actions .quick-action{border-color:var(--edge);background:var(--soft)}
  #next-results .practice-actions .paper-output-menu{margin:0;border:0;min-width:0;align-self:center}
  #next-results .practice-actions .paper-output-menu>summary{display:flex;gap:12px;align-items:center;justify-content:flex-start;padding:6px 12px;border:0;color:var(--muted)}
