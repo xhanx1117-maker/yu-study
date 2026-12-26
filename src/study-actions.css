@@ -99,26 +99,4 @@
   }
 }
 
-@media screen{
- #app .home-actions{display:grid;grid-template-columns:17fr 22fr 22fr 19fr 20fr;container-type:inline-size;gap:0;align-items:center;margin:14px 0;padding:9px 10px;overflow:visible;border-radius:20px;border:1px solid var(--edge);background:var(--surface);box-shadow:var(--shadow)}
- #app .home-actions .shortcut-heading{font-size:clamp(.85rem,1.9cqi,1rem);font-weight:650;min-height:0;justify-content:flex-start;gap:16px;padding:0 0 0 clamp(7px,1.7cqi,20px);color:var(--ink);letter-spacing:-.03em}
- #app .shortcut-heading:after{content:"";width:1px;height:38px;margin-left:auto;background:var(--edge)}
- #app .home-actions button{position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;background:none;color:var(--ink);margin:0;border:0;box-shadow:none;border-radius:14px;word-break:keep-all;padding:13px 1px;min-width:0;min-height:82px;font-weight:570;letter-spacing:-.035em;font-size:clamp(.82rem,1.92cqi,.96rem);line-height:1.35;touch-action:manipulation;transition:background .16s,transform .16s}
- #app .home-actions button i{display:grid;place-items:center;height:27px}
- #app .home-actions button svg{width:25px;height:25px;stroke-width:1.55;color:inherit}
- #app .home-actions button span{min-height:0;text-wrap:balance}
- #app .home-actions button::before{display:none}
- #app .home-actions #home-next{background:var(--soft);font-weight:650}
- #app .home-actions button:active{background:var(--wash);transform:scale(.975)}
- @media(hover:hover){#app .home-actions button:hover,#app .home-actions #home-next:hover{background:color-mix(in srgb,var(--ink) 12%,var(--surface))}}
- @media(max-width:730px){
-  #app .home-actions{grid-template-columns:repeat(4,minmax(0,1fr));padding:6px}
-  #app .home-actions .shortcut-heading{display:none}
- }
- @media(max-width:560px){
-  #app .home-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
-  #app .home-actions button{min-height:58px;gap:9px;flex-direction:row;justify-content:flex-start;padding-left:clamp(8px,3.4cqi,19px);font-size:clamp(.74rem,3.75cqi,.94rem)}
-  #app .home-actions button svg{width:20px;height:20px}
- }
- @media(prefers-reduced-motion:reduce){#app .home-actions button{transition:none}#app .home-actions button:active{transform:none}}
-}
+.plan-note{font-size:14px;color:var(--muted);margin:-4px 0 12px}

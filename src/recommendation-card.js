@@ -101,10 +101,11 @@ export function recommendationCard(item,i,challenge,fallback,plan,title,meta,can
     (item.coachTitle?'<p class="practice-meta">저장한 학습 계획 · '+esc(item.coachTitle)+'</p>':'')+
     '<div class="row practice-actions"><button class="'+(quick&&item.selective?'':'primary')+'" data-open="'+i+'">시험지 열기'+(item.estimate?' · 약 '+item.estimate.minutes+'분':'')+'</button>'+
     (quick?'<button class="'+(item.selective?'primary':'quick-action')+'" data-quick-run="'+i+'">추천 '+numbered(item.quick.length)+' 풀기'+(item.estimate?.quick?' · 약 '+item.estimate.quick+'분':'')+'</button>':'')+
+    '<details class="paper-output-menu"><summary>저장·인쇄</summary><div class="row">'+
     '<button data-print-paper="'+i+'" title="시험지 전체 인쇄">인쇄</button>'+
     '<button data-pdf="'+i+'">원본 PDF 저장</button>'+
     (quick?'<button data-pick-print="'+i+'">추천 '+numbered(item.quick.length)+'만 출력</button>':'')+
-    '</div><div class="next-progress" role="status"></div>'+basis(item,challenge)+
+    '</div></details></div><div class="next-progress" role="status"></div>'+basis(item,challenge)+
     '<details><summary>추천 조정</summary><div class="row"><button data-solved="'+i+'">이 시험은 이미 풀었어요</button><button data-skip="'+i+'">이번 추천에서 제외</button></div></details></article>';
 }
 

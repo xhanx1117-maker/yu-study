@@ -54,7 +54,7 @@ export async function resumeDrills(container,{subject,origin,archive,openReader,
   });
 }
 
-export async function startDrill({refs,draft,archive,opener,title,refresh,openReader,origin,onStart,onUnavailable}){
+export async function startDrill({refs,draft,archive,opener,title,refresh,openReader,origin,onStart,onUnavailable,offerNext=false}){
   const app=opener?.closest('#app');
   if(!app||!opener.isConnected||app.querySelector('.study-drill'))return;
   const savedY=window.scrollY;
@@ -119,10 +119,11 @@ export async function startDrill({refs,draft,archive,opener,title,refresh,openRe
     }
   });
   watch.observe(app,{childList:true,subtree:true});
-  const leave=guard(async()=>{
+  const leave=guard(async next=>{
     watch.disconnect();section.remove();
     if(!opener.isConnected)return;
-    await refresh?.();
+    await refresh?.(next===true);
+    if(next===true)return;
     if(opener.isConnected)opener.focus({preventScroll:true});
     window.scrollTo(0,savedY);
   });
@@ -133,7 +134,9 @@ export async function startDrill({refs,draft,archive,opener,title,refresh,openRe
       '<div class="tp-finish"><h2>'+ (n-attempt.wrong.length)+' / '+n+' 정답</h2>'+
       '<p>오답 '+attempt.wrong.length+' · △ '+(attempt.uncertain?.length||0)+'</p>'+
       paceBreakdown(attempt.pace)+'<div class="tp-actions"><button data-drill-read>'+(miss?'첫 오답 해설':check?'△ 해설':'문항 해설')+
-      '</button><button class="primary" data-drill-next>'+(origin==='next'?'다음 추천 보기':'진단 업데이트 보기')+'</button></div></div>';
+      '</button><button '+(offerNext?'':'class="primary" ')+'data-drill-next>'+(origin==='next'?'다음 추천 보기':'진단 다시 보기')+'</button>'+
+      (offerNext?'<button class="primary" data-continue-plan>다음 순서 풀기</button>':'')+'</div></div>';
+    if(offerNext)host.querySelector('[data-continue-plan]').onclick=()=>leave(true);
     host.querySelector('[data-drill-read]').onclick=e=>openMockReading(updated,sheet,
       {opener:e.currentTarget,attempt,start:miss||check||1});
     host.querySelector('[data-return]').onclick=host.querySelector('[data-drill-next]').onclick=leave;

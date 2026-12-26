@@ -1,0 +1,204 @@
+/* Compact library chrome. Keep question content, PDF geometry, Pencil
+   surfaces, reader controls and the expanded stopwatch at their own scale. */
+@media screen{
+ body>aside .brand img.brandmark{width:25px;height:25px;border-radius:7px}
+ body>aside #brand-home{font-size:17px;gap:7px;min-height:44px}
+ body>aside nav button{font-size:13px;min-height:40px;font-weight:510;padding-inline:13px}
+ body>aside nav button svg{width:16px;height:16px}
+ body>aside nav{padding:2px}
+ #app:not(:has(.paper,.study-drill,.tp-run)){
+   --type-page:1.2rem;--type-section:.95rem;--type-body:.855rem;--type-control:.8125rem;--type-meta:.75rem;--space-panel:.86rem;
+   --weight-heading:620;--weight-control:530
+ }
+ #app>.toolbar{min-height:44px;margin-block:0 9px;gap:8px}
+ #app>.toolbar h1,#app :is(.diagnosis-title,.mock-toolbar) h1{font-size:19px;line-height:1.35;font-weight:660;letter-spacing:-.035em;margin:0}
+ #app>.toolbar :is(button,#import),#app #diag-rounds{font-size:12.5px;font-weight:520;padding:5px 12px;min-height:38px}
+ #app>.toolbar #import,#app #diag-rounds{background:transparent;color:var(--muted);padding-inline:8px;border:0}
+ #app .home-overview,#app #home-stopwatch{background:var(--surface);box-shadow:none}
+ #app .home-overview{border-radius:15px 15px 0 0;border:1px solid var(--hairline);border-bottom:0;margin:0;padding:9px 16px 7px}
+ #app #home-stopwatch{margin:0 0 4px;border-radius:0 0 15px 15px;border:1px solid var(--hairline)}
+ #app .home-overview .overview-caption{gap:6px;padding-bottom:1px;font-size:12.5px}
+ #app .home-overview .overview-caption>span{font-size:12.5px}
+ #app .home-overview .overview-caption svg{width:14px;height:14px}
+ #app .home-overview .overview-content{padding:1px 0 0;gap:2px}
+ #app .home-overview #home-history{font-size:13px;min-height:40px;padding:4px 0;gap:5px;font-weight:560}
+ #app .home-overview .today-metrics dt{font-size:12px}
+ #app .home-overview .today-metrics dd{font-size:13px}
+ #app .home-overview #home-target{width:auto;max-width:170px;min-height:42px}
+ #app .exam-banner-slide{gap:1px}
+ #app .home-overview #home-target strong{font-size:14px;font-weight:590}
+ #app .exam-banner-name{font-size:11.5px}
+ #app #home-daily{gap:1px;align-content:center}
+ #app .home-overview #home-daily :is(.daily-main,#import){border-radius:10px;min-height:54px;gap:11px;padding:7px 12px}
+ #app .home-overview #home-daily .daily-icon{width:33px}
+ #app .home-overview .daily-mix:before{inset:3px}
+ #app #home-daily .daily-icon svg{width:17px;height:17px}
+ #app #home-daily :is(.daily-main,#import)>svg{padding:3px;width:22px;height:22px;background:transparent;color:var(--ink)}
+ #app #home-daily .daily-main strong{font-size:14px;line-height:1.36;font-weight:610}
+ #app #home-daily small{font-size:11.5px;font-weight:430;margin-top:2px}
+ #app #home-daily .daily-extra{font-size:11.5px;min-height:34px;line-height:1.3;padding:2px 6px}
+ #app #home-stopwatch>.watch-panel{padding:3px 7px}
+ #app #home-stopwatch .watch-tools>span{font-size:12px;font-weight:490;padding-left:10px}
+ #app #home-stopwatch .watch-tools>span svg{width:15px;height:15px}
+ #app #home-stopwatch [data-stopwatch-time]{font-size:27px;font-weight:390}
+ #app #home-stopwatch #watch-face:not([hidden]){display:flex;align-items:center;margin:-44px auto 0;gap:14px;padding:0}
+ #app #home-stopwatch #watch-face>button{min-height:44px;display:flex;align-items:center}
+ #app #home-stopwatch #watch-face .watch-hint{font-size:12px;min-width:44px;justify-content:center}
+ #app #home-stopwatch #watch-face .watch-hint:before{inset:0}
+ #app #home-stopwatch .watch-hint kbd{font-size:11px;padding:1px 5px}
+ #app #home-practice,#app .recall-home{margin-block:7px;padding:0 6px 0 8px;border:0;background:transparent;box-shadow:none}
+ #app .recall-home{border-block:1px solid var(--hairline);border-radius:0;gap:8px}
+ #app .recall-home button{font-size:12px;min-height:44px;margin:0;padding:4px 6px}
+ #app .recall-home [data-rc-home] strong{font-size:13px;font-weight:580}
+ #app .recall-home [data-rc-start]{background:none;color:var(--muted);font-size:12px}
+ #app .recall-home svg{width:16px;height:16px}
+ #app .home-actions{display:grid;grid-template-columns:16fr 23fr 22fr 18fr 21fr;align-items:center;container-type:inline-size;gap:0;background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;margin:6px 0}
+ #app .home-actions .shortcut-heading{font-size:12.5px;font-weight:510;color:var(--muted);min-height:0;padding-left:14px;justify-content:flex-start;letter-spacing:-.02em}
+ #app .home-actions button{display:flex;position:relative;flex-direction:row;justify-content:center;align-items:center;min-height:48px;min-width:0;gap:clamp(4px,.85cqi,8px);border:0;border-radius:10px;margin:0;padding:6px 1px;box-shadow:none;font-size:clamp(.77rem,1.73cqi,.85rem);font-weight:530;letter-spacing:-.033em;line-height:1.35;word-break:keep-all;color:var(--ink);background:transparent;touch-action:manipulation}
+ #app .home-actions button::before{content:'';position:absolute;left:0;height:14px;width:1px;background:var(--edge)}
+ #app .home-actions button i{display:grid;place-items:center;color:var(--muted)}
+ #app .home-actions button svg{width:17px;height:17px;stroke-width:1.65;color:inherit}
+ #app .home-actions button span{min-height:0;text-wrap:balance}
+ #app .home-actions button:active{background:var(--soft)}
+ #app .home-lower{font-size:13px;gap:24px;margin-top:9px}
+ #app .home-lower button,#app #home-daily-log{font-size:12.5px;font-weight:510}
+ #app .home-lower :is(h2,.recent-heading h2){font-size:14.5px;font-weight:620;letter-spacing:-.02em}
+ #app .home-lower .recent-heading button{font-size:12px}
+ #app .home-lower [data-home-wrong]{min-height:38px;min-width:42px;padding:5px 10px;font-size:12.5px}
+ @media(hover:hover){#app .home-actions button:hover,#app .recall-home button:hover,#app>.toolbar #import:hover,#app #diag-rounds:hover{background:var(--soft);color:var(--ink)}}
+ @media(pointer:coarse){#home-stopwatch .watch-hint kbd{display:none}}
+ @media(min-width:700px){
+  #app .home-overview{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:22px}
+  #app .home-overview .overview-caption{grid-column:1;grid-row:1}
+  #app .home-overview .overview-content{grid-column:1;grid-row:2}
+  #app #home-daily{grid-column:2;grid-row:1/3;margin:0}
+ }
+ @media(max-width:699px){
+  #app .home-overview{padding:7px 12px;gap:0}
+  #app #home-daily{margin-top:4px}
+  #app .home-actions .shortcut-heading{display:none}
+  #app .home-actions{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #app .home-actions #home-topics:before{display:none}
+  #app .home-actions button{gap:5px}
+ }
+ @media(max-width:560px){
+  #app .home-actions{grid-template-columns:repeat(2,minmax(0,1fr));margin-block:4px}
+  #app .home-actions button{min-height:44px;font-size:12.5px;gap:7px}
+  #app .home-actions #home-weak:before{display:none}
+  #app #home-stopwatch [data-stopwatch-time]{font-size:23px}
+  #app #home-stopwatch #watch-face:not([hidden]){gap:8px;margin-right:46px}
+  #app #home-stopwatch .watch-hint kbd{display:none}
+ }
+}
+
+@media screen {
+ #app>.toolbar h1:first-child,#app #diagnosis .diagnosis-title h1{font-size:19px;font-weight:650;letter-spacing:-.035em}
+ #app>.subject-tabs:has([data-next-subject]),#app .diagnosis .diag-subjects,#app .round-modes{border-radius:11px;padding:2px;gap:2px;background:var(--surface);box-shadow:none}
+ #app>.subject-tabs [data-next-subject],#app .diagnosis [data-subject],#app .round-modes button{border-radius:9px;font-size:13px;min-height:40px;font-weight:530;padding:3px 6px}
+ #app .diagnosis-title{min-height:40px;margin-bottom:5px}
+ #app .diagnosis #diag-rounds{font-size:12px;min-height:40px}
+ #app .diagnosis .period-strip{margin:0;gap:3px}
+ #app .diagnosis .period-strip :is(button,select){min-height:38px;font-size:12px;padding-block:4px}
+ #app .diagnosis .diag-subjects{margin:6px 0 10px}
+ #app .diagnosis .period-strip button{padding-inline:13px}
+ #study-actions .action-intro{margin-bottom:7px}
+ #study-actions .action-intro h2{font-size:15.5px;font-weight:640}
+ #study-actions .action-intro>div>span,#study-actions .action-intro label,#study-actions .action-later,#study-actions .plan-note{font-size:12px}
+ #study-actions [data-budget],#next-results [data-next-mode]{font-size:12.5px;min-height:38px;border-radius:10px;padding:4px 27px 4px 10px}
+ #study-actions .action-layout{gap:11px}
+ #study-actions :is(.action-first,.action-then,.action-performance,.action-empty){padding:15px 17px 9px;border:1px solid var(--hairline);border-radius:14px;box-shadow:none}
+ #study-actions .action-empty{padding-bottom:15px}
+ #study-actions .action-empty h3{font-size:16px}
+ #study-actions .action-label{font-size:12px;font-weight:500;color:var(--muted);gap:9px}
+ #study-actions .action-label span:first-child{color:var(--ink);padding:0;border-radius:0;background:transparent;font-size:12.5px;font-weight:650}
+ #study-actions .action-label span+span{border-left:1px solid var(--edge);padding-left:9px}
+ #study-actions .action-first h2{font-size:clamp(17px,2.5cqi,20px);font-weight:650;letter-spacing:-.035em;margin:12px 0 4px}
+ #study-actions .action-size{font-size:14px;font-weight:590}
+ #study-actions .action-size>span{font-size:12.5px}
+ #study-actions .action-first>p,#study-actions .action-empty p{font-size:13px;line-height:1.55;margin:7px 0 14px}
+ #study-actions .action-first .action-buttons>button,#study-actions .action-buttons button,#study-actions .action-empty button{border-radius:10px;min-height:41px;font-size:12.5px;padding:6px 12px;font-weight:560;flex:0 1 auto;gap:5px}
+ #study-actions .action-first .action-buttons>.primary{padding-inline:16px;font-size:13px;font-weight:600}
+ #study-actions details summary,#app .diagnosis .more-diagnosis>summary{font-size:12.5px;padding-block:6px;min-height:38px;font-weight:500}
+ #study-actions .action-first>.action-proof{margin:4px 0 -5px}
+ #study-actions :is(.action-proof,.score-context) p,#study-actions .score-context table{font-size:12.5px}
+ #study-actions :is(.action-then,.action-performance) h3{font-size:14px;font-weight:610}
+ #study-actions .action-then{padding-bottom:6px}
+ #study-actions .action-step>button{min-height:45px;padding:8px 0 0;gap:10px}
+ #study-actions .action-order{font-size:12px;font-weight:540;width:22px;height:22px}
+ #study-actions .step-topic b,#study-actions .step-size{font-size:13.5px;font-weight:580;letter-spacing:-.02em}
+ #study-actions .action-step small{font-size:11.5px}
+ #study-actions .action-step .action-proof summary{font-size:12px;min-height:34px;padding:3px 0 6px 32px}
+ #study-actions .action-performance{margin-top:11px;padding-bottom:3px}
+ #study-actions .action-scores{margin:8px 0;gap:15px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+ #study-actions .action-scores button{font-size:13px;font-weight:540;padding:4px 0}
+ #study-actions .action-scores button b{font-size:14px;font-weight:620}
+ #study-actions .action-scores button small{font-size:11.5px}
+ #study-actions .accuracy-track{height:3px}
+ #app .diagnosis .more-diagnosis{margin-block:10px;border:0}
+ #app .diagnosis .more-diagnosis>summary{font-size:13px;min-height:42px;font-weight:540}
+ #app .diagnosis .more-diagnosis:not([open])>summary{color:var(--muted)}
+ #next-results{font-size:13px}
+ #next-results .practice-options{margin:10px 0 4px;gap:5px 12px}
+ #next-results .practice-options h3{font-weight:590;font-size:14px}
+ #next-results .practice-options :is(label,small){font-size:12px}
+ #next-results .practice-options label{min-height:38px}
+ #next-results .practice-scope{background:transparent;border:0;border-radius:0;padding:3px 0 7px;margin:0;font-size:12px}
+ #next-results .practice-scope>div{line-height:1.5;font-size:12px}
+ #next-results .practice-scope b{font-weight:570}
+ #next-results .next-card{padding:15px 18px 6px;margin:5px 0 8px;border-radius:14px;box-shadow:none;border-color:var(--hairline);font-size:13.5px;line-height:1.5}
+ #next-results .next-card .practice-kicker{font-size:12px;letter-spacing:-.015em}
+ #next-results .next-card h3{font-size:17.5px;letter-spacing:-.032em;font-weight:640;margin:6px 0 2px}
+ #next-results .next-card p{line-height:1.55;font-size:13px;margin:4px 0 8px}
+ #next-results .next-card :is(.practice-meta,.law-reminder){font-size:12px}
+ #next-results .next-card .next-counts{margin:10px 0;padding:8px 0;gap:2px}
+ #next-results .next-counts :is(dt,dd){font-size:12px}
+ #next-results .next-counts dd b{font-size:14px;font-weight:620}
+ #next-results :is(button,summary),#next-results .next-card .practice-actions button{font-size:12.5px;font-weight:530;min-height:40px;padding-block:5px}
+ #next-results button{border-radius:10px;padding-inline:12px}
+ #next-results .practice-actions{gap:7px;margin:10px 0}
+ #next-results .practice-actions .quick-action{border-color:var(--edge);background:var(--soft)}
+ #next-results .practice-actions .paper-output-menu{margin:0;border:0;min-width:0;align-self:center}
+ #next-results .practice-actions .paper-output-menu>summary{display:flex;gap:12px;align-items:center;justify-content:flex-start;padding:6px 12px;border:0;color:var(--muted)}
+ #next-results .paper-output-menu[open]{flex:1 0 100%}
+ #next-results .next-card details :is(p,li,summary span){font-size:12px;line-height:1.55}
+ #next-results .next-card details li{padding-block:5px}
+ #app .round-modes{margin-bottom:12px}
+ #app .exam-planner{padding:18px;border-radius:14px;box-shadow:none}
+ #app .exam-planner h2{font-size:16px;letter-spacing:-.025em;font-weight:610}
+ #app .exam-heading strong{font-size:13px}
+ #app .exam-planner :is(label,.sub,summary){font-size:12.5px}
+ #app .exam-planner :is(select,button){font-size:13px;min-height:40px;border-radius:10px;padding-block:5px}
+ #app .exam-planner form>.row button.primary{flex:0 1 auto;width:auto;padding-inline:19px}
+ #app .exam-planner .exam-fields{gap:10px}
+ @media(max-width:560px){
+  #app .diagnosis .period-strip button{padding-inline:10px}
+  #next-results .next-card,#app .exam-planner{padding:12px 12px 5px}
+  #next-results .next-card .practice-actions button{font-size:12px;padding-inline:8px}
+  #next-results .practice-actions .paper-output-menu>summary{padding-inline:6px}
+  #study-actions .action-scores{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 17px}
+  #study-actions .action-first .action-buttons>button{flex:1 1 auto}
+ }
+}
+
+@media screen{
+ #app .study-insights{font-size:12.5px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
+ #app .study-insights :is(p,small){font-size:12px;color:var(--muted);line-height:1.55;margin:8px 0}
+ #app .study-insights ul{padding:0;list-style:none}
+ #app .study-insights li{margin:6px 0}
+ #app #study-sweep{border:0;border-bottom:1px solid var(--edge);padding:0 0 4px;margin:0 0 10px;border-radius:0;background:none;box-shadow:none}
+ #app #study-sweep summary{font-weight:560;font-size:13px;min-height:42px}
+ #app #study-sweep h3{font-size:14px;margin-block:10px 8px}
+ .sweep-filter,.sweep-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .sweep-filter label{flex:1 1 90px;min-width:0}
+ .sweep-filter label:last-child{flex-grow:2;flex-basis:170px}
+ #app .sweep-filter select,#app .sweep-tools button{font-size:12.5px;font-weight:500;min-height:40px;min-width:0;max-width:100%;border-radius:9px}
+ .sweep-filter select{width:100%;text-overflow:ellipsis}
+ .sweep-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:12px 0}
+ .sweep-stats dd{font-size:15px;margin:0;font-weight:610}
+ .sweep-stats dt{font-size:12px;color:var(--muted)}
+ .sweep-list{overflow:auto;max-height:34vh;overscroll-behavior:contain;margin-block:8px}
+ .sitting-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;padding-inline:6px;min-height:44px;border-bottom:1px solid var(--edge)}
+ .sitting-row input{margin:0}
+ .sweep-manage{margin:9px 0;border-top:1px solid var(--edge)}
+ #app #study-actions .study-insights tr th{word-break:keep-all}
+}

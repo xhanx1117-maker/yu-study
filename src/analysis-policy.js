@@ -95,8 +95,10 @@ export function evidenceFor(s,docs,resources){
     const sourceWeight=weights.get(doc);
     const weight=sourceWeight*modeFactor[mode];
     const pace=work?work.a.pace:session?.grading?.pace;
-    const position=!work?number:serial||(pace?1+work.w.refs.findIndex(r=>r.doc===doc&&r.number===number):0);
+    const position=!work?number:serial||1+work.w.refs.findIndex(r=>r.doc===doc&&r.number===number);
     const sample=pace?.items?.[position];
-    return {mode,weight,sourceWeight,...(sample?{sample}:{})};
+    const detail=(work?work.a:session?.grading)?.details?.[position];
+    const choice=detail&&Object.hasOwn(detail,'choice')?detail.choice:sample?.choice;
+    return {mode,weight,sourceWeight,...(sample?{sample}:{}),...(choice?{choice}:{})};
   };
 }

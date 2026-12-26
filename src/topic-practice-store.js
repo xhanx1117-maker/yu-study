@@ -141,7 +141,8 @@ export async function finishPractice(title,draft,items,signal,submission){
       const {choice=0,doubt,pencil,blue}=draft.marks[i]||{};
       return {choice,doubt:!!doubt,keys:rows[k].answers,...(!choice?{omitted:true}:{}),...(manual.has(i+1)?{manual:true}:{}),...(pencil?{pencil:true}:{}),...(blue?{blue:true}:{})};
     })};
-    keepWorksheet(s,{id,title,hash:digest,refs,created,topicPractice:true,practiceRunId:draft.token,topicPicks,attempts:[]});
+    keepWorksheet(s,{id,title,hash:digest,refs,created,topicPractice:true,practiceRunId:draft.token,topicPicks,
+      ...(draft.origin?{practiceOrigin:draft.origin}:{}),attempts:[]});
     const saved=markWorksheet(s,id,attemptId,'',wrong,true,uncertain,undefined,details);
     if(draft.pace)saved.pace=remapPace(draft.pace,result.positions);
     writes.push([digest,file]);

@@ -62,7 +62,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
   const {sitting,knownFiles}=examSittings(s,source.subject,originals,d=>index.paperFor(d));
   const scopeKey=source.id?sitting(source).id:null;
   const sourceGrade=dimensions(source).grade||'9급';
-  const excluded=new Set((s.nextPaperPreferences||[]).filter(r=>r.subject===source.subject&&r.mode!=='available').flatMap(r=>r.keys));
+  const excluded=new Set((s.nextPaperPreferences||[]).filter(r=>r.subject===source.subject&&r.mode!=='available'&&!(mode==='exam'&&r.mode==='reserved')).flatMap(r=>r.keys));
   const classified=new Map(),weak=new Map(),seen=new Set(),completed=new Set();
   function classify(doc,number,fields){
     if(!classified.has(doc))classified.set(doc,new Map());

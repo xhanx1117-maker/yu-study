@@ -4,7 +4,7 @@ export function validateNextPreferences(rows){
   if(!Array.isArray(rows)||new Set(rows.map(r=>r?.id)).size!==rows.length||rows.some(r=>
     !r||typeof r.id!=='string'||!r.id||!Array.isArray(r.keys)||!r.keys.includes(r.id)||
     r.keys.some(k=>typeof k!=='string'||!k)||typeof r.title!=='string'||typeof r.subject!=='string'||
-    !['solved','skip','available'].includes(r.mode)||typeof r.revision!=='string'||!r.revision||
+    !['solved','skip','reserved','available'].includes(r.mode)||typeof r.revision!=='string'||!r.revision||
     !Array.isArray(r.parents)||r.parents.some(p=>typeof p!=='string')))throw Error('추천 제외 설정 형식 오류');
 }
 

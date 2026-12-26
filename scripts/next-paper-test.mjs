@@ -136,6 +136,7 @@ try{
   assert.equal(await feedback(),undefined);
   assert.deepEqual(await snapshot(),before);
   await page.reload();await header.click();await page.getByRole('button',{name:'행정법',exact:true}).click();
+  await card.locator('.paper-output-menu summary').click();
   const download=page.waitForEvent('download');await card.locator('[data-pdf]').click();
   assert.match((await download).suggestedFilename(),/\.pdf$/);
   await card.locator('[data-open]').click();await page.locator('.paper canvas').waitFor();

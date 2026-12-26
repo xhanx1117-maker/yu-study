@@ -189,7 +189,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         Boolean(remember),recentPrint(receipts,[originalKey(d)]));
     }).join('');
     const manager=!excluded.length?'':'<details data-manager '+(managing?'open':'')+'><summary>제외한 시험 관리 · '+excluded.length+'개</summary>'+
-      excluded.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' · '+(r.mode==='solved'?'이미 푼 시험':'추천 제외')+'</span><button data-restore="'+i+'">제외 해제</button></div>').join('')+'</details>';
+      excluded.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' · '+(r.mode==='solved'?'이미 푼 시험':r.mode==='reserved'?'실전용 보관':'추천 제외')+'</span><button data-restore="'+i+'">제외 해제</button></div>').join('')+'</details>';
     const emptyHint=excluded.length?'아래에서 제외한 시험을 확인할 수 있어요.':expanded?'자료실에 미풀이 문제지 원본을 추가해 주세요.':'‘그 외 시험도 포함’을 선택해 추천 범위를 넓혀 보세요.';
     const modeControl='<label><span class="sr-only">추천 기준</span><select data-next-mode>'+
       Object.entries(goals).map(([id,name])=>'<option value="'+id+'" '+(mode===id?'selected':'')+'>'+name+'</option>').join('')+'</select></label>';

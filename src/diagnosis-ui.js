@@ -3,6 +3,7 @@ import {analysisControls} from './analysis-controls.js';
 import {transaction} from './db.js';
 import {notebookIndex} from './notebook-model.js';
 import {exercisePool} from './study-pool.js';
+import {loadCoverage} from './study-coverage-ui.js';
 import {budgets,drawActions} from './study-actions-ui.js';
 import {dueCoachTasks} from './study-coach.js';
 import {coverageSummary,levels,subjectChanges,studyBrief} from './study-insights.js';
@@ -87,11 +88,13 @@ export async function mountDiagnosis(app,s,index,hooks){
   const notes=(s.studyNotes||[]).filter(n=>n.kind==='diagnosis'&&!n.hiddenAt).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
   const restored=hooks.restore||{};
   let subject=restored.subject||'',period=restored.period||'30일',range=rangeFor(period,today,restored.range);
+  let sweep=restored.sweep;
   let budget=budgets.includes(restored.budget)?restored.budget:0;
   let mode=restored.mode||'priority',result,ranks=[],limit=6,view=0,detailKey='',summary;
   app.innerHTML='<div class="diagnosis" id="diagnosis"><header class="diagnosis-title"><h1>AI 약점 진단</h1><button id="diag-rounds">회차 설정</button></header>'+
     rangeControls('diag',period)+'<div class="diag-subjects" aria-label="분석 과목">'+['',...subjects].map(v=>'<button data-subject="'+v+'" aria-pressed="'+(v===subject)+'">'+(v||'전체')+'</button>').join('')+'</div>'+
     '<section id="study-actions"></section><details class="more-diagnosis" id="diag-more" '+(restored.more?'open':'')+'><summary>상세 분석 · 문항 근거와 학습 범위</summary>'+
+    '<details id="study-sweep" class="analysis-section" '+(sweep?.open?'open':'')+'><summary>기출 회독 · 과거 풀이 설정</summary><div class="study-insights" id="sweep-content"></div></details>'+
     '<div id="diag-stats"></div><section class="practice-panel" id="diag-plan" aria-label="맞춤 복습"></section><section class="rank-card"><div class="panel-heading"><div><small id="diag-caption"></small><h2 id="rank-title"></h2></div><label><span class="sr-only">진단 지표</span><select id="diag-metric">'+views.map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label></div><p id="diag-definition" class="quiet"></p><div id="diag-ranking"></div></section>'+
     '<details class="deep-panel" id="deep"><summary>'+icon('weak',18)+'<span><b>취약 개념 심층 진단</b><small>문항 근거 · 오답 원인 · 맞춤 재출력</small></span></summary><div id="diag-detail"></div></details>'+
     '<details class="analysis-section" id="diag-saved"><summary><h2>ChatGPT 분석 보관함</h2></summary><div id="diag-saved-list"></div></details><details class="analysis-section" id="diag-comparison"><summary><h2>과목별 정답률</h2></summary><div id="diag-trend"></div></details>'+
@@ -105,7 +108,7 @@ export async function mountDiagnosis(app,s,index,hooks){
   el('coverage-filter').value=restored.coverage||'priority';
   bindRange(root,'diag',period,(p,r)=>{period=p;range=r;draw()},range);
   el('diag-metric').value=mode;
-  hooks.remember?.(()=>({subject,period,range,mode,budget,more:el('diag-more').open,coverage:el('coverage-filter').value,detailKey,deep:el('deep').open}));
+  hooks.remember?.(()=>({subject,period,range,mode,budget,sweep:{...sweep,open:el('study-sweep').open},more:el('diag-more').open,coverage:el('coverage-filter').value,detailKey,deep:el('deep').open}));
   root.querySelectorAll('[data-subject]').forEach(b=>b.onclick=()=>{subject=b.dataset.subject;root.querySelectorAll('[data-subject]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));draw()});
   el('diag-metric').onchange=()=>{mode=el('diag-metric').value;draw()};
   const scope=()=>({subject:subject||'전체',from:range[0]||'전체',to:range[1],confirmedAnswers:result.total.tested,correct:result.total.correct,wrongOccurrences:result.total.wrong});
@@ -243,7 +246,7 @@ export async function mountDiagnosis(app,s,index,hooks){
   }
   function paintActions(){
     const all=data.select(subject,'',range[1]).timeline;
-    drawActions(el('study-actions'),{archive:raw,notebook:index,result,all,pool,hooks,range,budget,today,focusGroup,
+    drawActions(el('study-actions'),{archive:raw,notebook:index,result,all,pool,hooks,range,budget,today,focusGroup,includeOverdue:period==='30일',
       setBudget:value=>{budget=value;paintActions();el('study-actions').querySelector('[data-budget]')?.focus({preventScroll:true})},
       chooseSubject:name=>{const pick=[...root.querySelectorAll('[data-subject]')].find(b=>b.dataset.subject===name);
         pick?.click();root.scrollIntoView({block:'start'})}});
@@ -256,6 +259,14 @@ export async function mountDiagnosis(app,s,index,hooks){
     const changes=subjectChanges(result),brief=studyBrief(result,changes);
     el('diag-stats').innerHTML=totalsPanel(m)+(brief?'<p class="study-brief">'+esc(brief)+'</p>':'');
     paintActions();drawPlan();
+    const details=el('study-sweep'),content=el('sweep-content');
+    content.replaceChildren();
+    function readSweep(){
+      if(!details.open||!active()||content.childElementCount)return;
+      loadCoverage(content,{archive:raw,pool,all:data.select('','',today).timeline,pace:data.select('','',today).pace,
+        at:today,subject,notebook:index,hooks,saved:sweep,remember:v=>sweep=v});
+    }
+    details.ontoggle=readSweep;readSweep();
     ranks=rankedGroups(result,mode).slice(0,mode==='priority'||mode==='top'?4:8);
     el('diag-ranking').innerHTML=ranks.map((g,i)=>{
       const [value,unit]=rowValue(g,mode),t=mode==='priority'&&result.plan.ranked.find(t=>t.group===g);
