@@ -68,35 +68,66 @@ enum InkChrome {
 }
 
 final class InkSwatch:UIButton {
-    let pen:Pen
+    private(set) var rgb=0
     private let disk=UIView(),halo=UIView()
-    init(_ pen:Pen) {
-        self.pen=pen
-        super.init(frame:.zero)
-        accessibilityLabel=pen.name
+    var diameter:CGFloat=25 {didSet{setNeedsLayout()}}
+    override init(frame:CGRect){
+        super.init(frame:frame)
+        isAccessibilityElement=true
         disk.isUserInteractionEnabled=false;halo.isUserInteractionEnabled=false
         addSubview(halo);addSubview(disk)
-        disk.backgroundColor=pen.color
-        disk.layer.borderWidth=1.0
-        disk.layer.borderColor=UIColor.white.withAlphaComponent(pen == .black ? 0.38:0.16).cgColor
+        disk.layer.borderWidth=1
         halo.layer.borderColor=InkChrome.accent.cgColor
-        halo.layer.borderWidth=2.4
+        halo.layer.borderWidth=2.3
         isPointerInteractionEnabled=true
     }
     required init?(coder:NSCoder){fatalError()}
     override var isHighlighted:Bool { didSet { alpha=isHighlighted ? 0.62:1 } }
-    func update(_ selected:Bool) {
-        accessibilityTraits=selected ? [.button,.selected]:[.button]
+    func display(_ value:Int,selected:Bool) {
+        if rgb != value || disk.backgroundColor==nil {
+            rgb=value
+            accessibilityLabel=InkPalette.name(value)
+            disk.backgroundColor=UIColor(rgb:value)
+            disk.layer.borderColor=UIColor.white.withAlphaComponent(value==0 ? 0.42:0.16).cgColor
+        }
+        let traits:UIAccessibilityTraits=selected ? [.button,.selected]:[.button]
+        if accessibilityTraits != traits {accessibilityTraits=traits}
         halo.isHidden = !selected
     }
     override func layoutSubviews(){
         super.layoutSubviews()
-        let d=min(25,bounds.height-10)
+        let d=max(0,min(diameter,min(bounds.width,bounds.height)-10))
         for (v,r) in [(disk,d),(halo,d+7)] {
             v.frame=CGRect(x:bounds.midX-r/2,y:bounds.midY-r/2,width:r,height:r)
             v.layer.cornerRadius=r/2
         }
     }
+}
+
+// Two different silhouettes remain recognisable even without the active tint.
+@MainActor private func nibSymbol(marker:Bool)->UIImage {
+    let canvas=UIGraphicsImageRenderer(size:CGSize(width:26,height:26))
+    return canvas.image { context in
+        let g=context.cgContext
+        g.translateBy(x:13,y:13);g.rotate(by:.pi/4)
+        g.setFillColor(UIColor.white.cgColor)
+        let w:CGFloat=marker ? 11.6:9.2
+        let handle=UIBezierPath(roundedRect:CGRect(x:-w/2,y:-13,width:w,height:marker ? 13.4:11),
+                                byRoundingCorners:[.topLeft,.topRight],cornerRadii:CGSize(width:w*0.35,height:w*0.35))
+        g.addPath(handle.cgPath);g.fillPath()
+        if marker {
+            g.addLines(between:[CGPoint(x:-5.65,y:1.9),CGPoint(x:5.65,y:1.9),CGPoint(x:3.3,y:6.1),CGPoint(x:3.3,y:7.5),CGPoint(x:-3.3,y:7.5),CGPoint(x:-3.3,y:6.1)])
+            g.closePath();g.fillPath()
+            g.addLines(between:[CGPoint(x:-2.4,y:8.9),CGPoint(x:2.4,y:8.9),CGPoint(x:2.4,y:12),CGPoint(x:-2.4,y:14)])
+            g.closePath();g.fillPath()
+        } else {
+            g.addLines(between:[CGPoint(x:-3.6,y:-0.4),CGPoint(x:3.6,y:-0.4),CGPoint(x:5.3,y:4.7),CGPoint(x:0,y:14),CGPoint(x:-5.3,y:4.7)])
+            g.closePath();g.fillPath()
+            g.setBlendMode(.clear)
+            g.fillEllipse(in:CGRect(x:-1.45,y:3.5,width:2.9,height:2.9))
+            g.fill(CGRect(x:-0.52,y:5,width:1.04,height:9))
+        }
+    }.withRenderingMode(.alwaysTemplate)
 }
 
 final class ToolStrip:UIScrollView {
@@ -109,7 +140,9 @@ final class ToolStrip:UIScrollView {
     let hand=uiButton("","hand.raised.fill",label:"손 도구")
     let undo=uiButton("","arrow.uturn.backward",label:"실행 취소")
     let redo=uiButton("","arrow.uturn.forward",label:"다시 실행")
-    let colors:[InkSwatch]=[.black,.sky,.red,.yellow].map(InkSwatch.init)
+    let colors=(0...InkPalette.slots).map{_ in InkSwatch(frame:.zero)}
+    private var countShown=4
+    private var displayedMarker:Bool?
     let separators=[UIView(),UIView(),UIView()]
     let nib=UIView()
     var thickness:UIButton {
@@ -135,13 +168,18 @@ final class ToolStrip:UIScrollView {
         nib.isUserInteractionEnabled=false
         nib.layer.cornerRadius=1.5
         addSubview(nib)
-        for color in colors {
+        pen.setImage(nibSymbol(marker:false),for:.normal)
+        highlighter.setImage(nibSymbol(marker:true),for:.normal)
+        for (i,color) in colors.enumerated() {
             addSubview(color)
+            color.isHidden=i>=countShown
+            color.accessibilityHint="선택한 색을 다시 누르면 색상을 편집할 수 있어요."
             color.addAction(UIAction{[weak self,weak color] _ in
-                guard let self,let owner=self.owner,let color else {return}
-                if owner.showInk && owner.pens.mode == .write && owner.pens.tool==color.pen {
-                    owner.palette(at:color,expanded:true)
-                } else {owner.select(color.pen)}
+                guard let owner=self?.owner,let color else {return}
+                let p=owner.pens
+                if owner.showInk && p.mode == .write && p.tool != .eraser && p.bank.selected==color.rgb {
+                    owner.openColors(at:color)
+                } else {owner.selectTint(color.rgb,marker:p.isMarker)}
             },for:.touchUpInside)
         }
         pages.addAction(UIAction{[weak self] _ in self?.owner?.pageChooser()},for:.touchUpInside)
@@ -165,7 +203,7 @@ final class ToolStrip:UIScrollView {
         super.layoutSubviews()
         let w=bounds.width,h=bounds.height
         guard w>1,h>1 else {return}
-        let row=max(43,min(52,floor((h-46)/12)))
+        let row=max(44,min(52,floor((h-46)/CGFloat(8+max(countShown,4)))))
         var y:CGFloat=4
         func group(_ views:[UIButton],_ divider:Int) {
             for v in views {
@@ -180,7 +218,7 @@ final class ToolStrip:UIScrollView {
         group([pages],0)
         group([pen,highlighter,eraser,lasso,hand],1)
         group([undo,redo],2)
-        group(colors,3)
+        group(Array(colors.prefix(countShown)),3)
         let sz=CGSize(width:w,height:y+6)
         if contentSize != sz {contentSize=sz}
         positionNib()
@@ -200,7 +238,22 @@ final class ToolStrip:UIScrollView {
         InkChrome.style(eraser,mode == .write && thickness===eraser)
         InkChrome.style(lasso,mode == .lasso)
         InkChrome.style(hand,mode == .pan)
-        for b in colors {b.update(mode == .write && owner.pens.tool==b.pen)}
+        let bank=owner.pens.bank
+        let list=bank.visible
+        let animate=displayedMarker != nil && displayedMarker != bank.marker && window != nil && PaperStyle.speed>0
+        displayedMarker=bank.marker
+        if countShown != list.count {countShown=list.count;setNeedsLayout()}
+        for (i,b) in colors.enumerated() {
+            b.isHidden=i>=list.count
+            guard !b.isHidden else {continue}
+            if animate {
+                let transition=CATransition()
+                transition.type = .fade
+                transition.duration=0.14
+                b.layer.add(transition,forKey:"color")
+            }
+            b.display(list[i],selected:mode == .write && owner.pens.tool != .eraser && list[i]==bank.selected)
+        }
         undo.isEnabled=owner.canUndo;redo.isEnabled=owner.canRedo
         undo.alpha=owner.canUndo ? 1:0.32;redo.alpha=owner.canRedo ? 1:0.32
         thickness.accessibilityValue=owner.pens.widthLabel

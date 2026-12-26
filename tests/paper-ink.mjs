@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inkTools,penOptions,usableStroke,toPage,inkPath,inkHistory,eraseInk,tapDecision} from '../src/ink-model.js';
+import {inkTools,strokeColor,strokeOpacity,penOptions,usableStroke,toPage,inkPath,inkHistory,eraseInk,tapDecision} from '../src/ink-model.js';
 import {decodeTargets,targetIndex,hitTarget,detectTargets,knownTargets,insideFrame,framesFor,inFrame,writingFrame} from '../src/ink-targets.js';
 import {chooseAnswer,answerKeys,markAnswers,resultMarks,confirmedKeys} from '../src/ink-grade.js';
 import {markShapes} from '../src/ink-art.js';
@@ -12,6 +12,29 @@ import {questionFrames} from '../src/ink-frames.js';
 const hash='f'.repeat(64),doc={id:'a',subject:'영어',hash,count:3};
 const stroke=(points,tool='black',width=2)=>({tool,width,points});
 const frame={x:.27,y:.4,w:.37,h:.23};
+
+test('custom pigments and marker opacity round trip without changing tools, even after a split',()=>{
+  const plain=stroke([10,10,990,10]),rich={...plain,rgb:0x000005};
+  const marker={...plain,tool:'yellow',width:6,rgb:0x679a35,alpha:.31};
+  assert.equal(strokeColor(plain),inkTools.black.color);
+  assert.equal(strokeColor(rich),'#000005');
+  assert.equal(strokeColor({...rich,rgb:0}),'#000000');
+  assert.equal(strokeOpacity({...rich,alpha:.2}),1);
+  assert.equal(strokeOpacity({...marker,alpha:undefined}),.39);
+  assert.ok(usableStroke(JSON.parse(JSON.stringify(marker))));
+  const parts=eraseInk([marker],[500,0],[500,400],1,11,true);
+  assert.equal(parts.length,2);
+  for(const part of parts){
+    assert.equal(strokeColor(part),'#679a35');
+    assert.equal(strokeOpacity(part),.31);
+    assert.equal(part.tool,'yellow');
+  }
+  for(const rgb of ['url(#x)',null,1.02,-1,0x1000000]){
+    assert.equal(usableStroke({...plain,rgb}),false);
+    assert.equal(strokeColor({...plain,rgb}),inkTools.black.color);
+  }
+  for(const alpha of [null,'0.5',-1,2,NaN])assert.equal(usableStroke({...marker,alpha}),false);
+});
 
 test('positions are specific to exact source bytes and the matching question count',async()=>{
   const [hash,line]=printedPositions.entries().next().value;

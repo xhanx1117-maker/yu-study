@@ -161,8 +161,30 @@ extension BoardController {
     func select(_ pen:Pen){
         guard !busy,!penActive else {return}
         if !showInk {showInk=true;bar.refresh()}
-        pens.tool=pen
+        if pen == .yellow && wheel != nil {pens.pick(InkPalette.yellow,marker:true)}
+        else {pens.tool=pen}
         applyPen()
+    }
+    func selectTint(_ rgb:Int,marker:Bool){
+        guard !busy,!penActive,!disconnected else {return}
+        if !showInk {showInk=true;bar.refresh()}
+        pens.pick(rgb,marker:marker)
+        applyPen()
+    }
+    func openColors(at sender:UIView) {
+        guard !busy,!penActive,!disconnected,presentedViewController==nil,pens.tool != .eraser else {return}
+        let sheet=InkColorPopover()
+        sheet.owner=self
+        sheet.modalPresentationStyle = .popover
+        if let pop=sheet.popoverPresentationController {
+            pop.sourceView=view
+            pop.sourceRect=sender.convert(sender.bounds,to:view)
+            pop.backgroundColor=InkChrome.shell
+            pop.permittedArrowDirections=view.bounds.width>=475 ? .left:.any
+            pop.delegate=self
+        }
+        sheet.loadViewIfNeeded()
+        present(sheet,animated:PaperStyle.speed>0)
     }
     func applyPen(){
         if pens.tool != .yellow && pens.tool != .eraser {lastWriter=pens.tool}
@@ -175,6 +197,9 @@ extension BoardController {
         for t in tiles where t.live { t.tune() }
         bar.strip.update()
         currentBrush?.update()
+        if pens.tool == .eraser,let colors=presentedViewController as? InkColorPopover {
+            colors.dismiss(animated:PaperStyle.speed>0)
+        }
     }
     func palette(at sender:UIView?=nil,expanded:Bool=false,point:CGPoint?=nil) {
         guard !busy,!penActive else {return}

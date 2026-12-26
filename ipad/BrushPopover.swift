@@ -61,7 +61,7 @@ private final class BrushSwitch:UIView {
     }
 }
 
-private final class StrokeSample:UIView {
+final class StrokeSample:UIView {
     var color:UIColor = .black
     var nib:CGFloat=1
     var marker=false

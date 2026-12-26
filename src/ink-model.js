@@ -10,9 +10,16 @@ export const inkTools={
 export const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 export const cleanPoint=n=>clamp(Math.round(n),0,10000);
 export const round=n=>Math.round(n*100)/100;
+// Optional native pigment stays separate from the tool that describes the
+// geometry. A colour never changes a mark or introduces SVG/CSS from a backup.
+const isRGB=v=>Number.isInteger(v)&&v>=0&&v<=0xffffff;
+const isAlpha=v=>Number.isFinite(v)&&v>=0&&v<=1;
+export const strokeColor=s=>isRGB(s.rgb)?'#'+s.rgb.toString(16).padStart(6,'0'):inkTools[s.tool].color;
+export const strokeOpacity=s=>s.tool==='yellow'?(isAlpha(s.alpha)?s.alpha:.39):1;
 export const usableStroke=s=>{
   const t=inkTools[s?.tool];
-  return !!t?.color&&s.width>=t.min&&s.width<=t.max&&Number.isFinite(s.width)&&
+  return !!t?.color&&(s.rgb===undefined||isRGB(s.rgb))&&(s.alpha===undefined||isAlpha(s.alpha))&&
+    s.width>=t.min&&s.width<=t.max&&Number.isFinite(s.width)&&
     Array.isArray(s.points)&&s.points.length>=2&&s.points.length<=100000&&!(s.points.length%2)&&
     s.points.every(v=>Number.isInteger(v)&&v>=0&&v<=10000);
 };

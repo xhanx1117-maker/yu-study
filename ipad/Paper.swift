@@ -40,7 +40,14 @@ struct StrokeLine: Codable {
     let tool: String
     let width: CGFloat
     let points: [Int]
-    var dictionary: [String:Any] { ["tool":tool,"width":Double(width),"points":points] }
+    var rgb:Int?=nil
+    var alpha:CGFloat?=nil
+    var dictionary: [String:Any] {
+        var value:[String:Any]=["tool":tool,"width":Double(width),"points":points]
+        if let rgb {value["rgb"]=rgb}
+        if let alpha {value["alpha"]=Double(alpha)}
+        return value
+    }
 }
 struct InkPage: Codable {
     let page: Int
