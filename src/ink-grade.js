@@ -61,7 +61,7 @@ export function resultMarks(row,grading){
   const out={},errors=new Set(grading.wrong);
   for(let n=1;n<=grading.total;n++){
     const m=grading.details?.[n],old=matches&&row.marks?.[n];
-    out[n]={choice:m?.choice||0,doubt:m?.uncertain||old?.doubt,wrong:errors.has(n),
+    out[n]={choice:m?.choice||0,doubt:m?.uncertain||old?.doubt,wrong:errors.has(n),...(old?.blue?{blue:true}:{}),
       keys:matches?row.keys?.[n]:undefined};
   }
   return out;

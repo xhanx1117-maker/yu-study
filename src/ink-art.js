@@ -69,7 +69,7 @@ export function markShapes(targets,marks,aspect,{frame=pageFrame,graded=false,on
       const correct=graded&&wrong&&keys?.includes(t.choice);
       if(!correct&&t.choice!==choice)continue;
       const r=Math.max(w,h)*.55+.32;
-      shapes.push({kind:'choice',n:t.n,digit:t.choice,x,y,r,color:correct?'#da2b30':'#101113'});
+      shapes.push({kind:'choice',n:t.n,digit:t.choice,x,y,r,color:correct?'#da2b30':marks[t.n]?.blue?'#299fdc':'#101113'});
     }else{
       if(graded&&wrong){
         const dx=Math.min(w*.56,14)+2,dy=h*.66+2;

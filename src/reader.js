@@ -518,11 +518,12 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  on('sessions',e=>gradeAction(async()=>{
    const next=e.target.value;await pencil?.flush();await saveDoc(x=>{x.session=next});session=next;context.onSelectRound?.();await panel();
  }),'change');
- on('newSession',()=>gradeAction(async()=>{
+ async function newRound(){
    await pencil?.flush();const next=crypto.randomUUID();
    await saveDoc((x,v)=>{v.sessions.push({id:next,doc:id,date:new Date().toISOString()});x.session=next});
-   session=next;context.onSelectRound?.();await panel();
- }));
+   session=next;context.onSelectRound?.();await panel();return shownAttempt;
+ }
+ on('newSession',()=>gradeAction(newRound));
  on('prev',()=>go(page-1));on('next',()=>go(page+1));on('pg',e=>go(e.target.value),'change');on('original',()=>download(blob,d.filename||d.title+'.pdf'));
  on('rn',e=>{regionN=Math.max(1,Math.min(d.count,+e.target.value||1));overlay()},'change');on('auto',scan);
  function drawing(active,range=null){if(active&&pencil?.active)pencil.end();edit=active;sharedRange=range;$('.paper').classList.toggle('edit',active);$('#drag').textContent=active?'그리기 종료':'영역 그리기'}
@@ -577,6 +578,9 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  if(isPaper){
    pencil=pencilReader({
      app,work:workspace,pdf,doc:d,paper,view:sheet,signal:lifetime.signal,baseDoc,
+     pad:{file:blob,newRound,page:()=>page,initial:questionNumber||0,title:paperDisplayTitle(d),
+       roundName:()=>$('#sessions').selectedOptions[0]?.textContent||'',
+       explain:()=>showResource(owner,'notes',switchTo,questionNumber||1,session)},
      detected:()=>detected,painted:()=>painted,go,reload:panel,events:()=>baseline.size>0,
      release:()=>{$('.paper-duration',column).hidden=false;gradingPanel.classList.remove('ink-complete');refreshGrades()},
      stopEditor:()=>{if(edit)drawing(false);regionTools.open=false;showMark=false;overlay()},

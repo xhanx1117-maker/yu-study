@@ -1,3 +1,4 @@
+import {onPad} from './ipad-host.js';
 import {guard,notice} from './ui.js';
 import {icon} from './interface.js';
 import {openInk,pencilPage,pencilSaved} from './ink-store.js';
@@ -12,7 +13,7 @@ function manualDraft(doc,attempt){
   const d=paperDrafts.read(doc,attempt);
   return !!(d&&(d.add.length||d.remove.length||d.flags.add.length||d.flags.remove.length||Object.keys(d.details||{}).length));
 }
-export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detected,painted,
+export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detected,painted,pad,
     go,refine,reload,release,stopEditor,showGrades,getMinutes,events}){
   const q=s=>app.querySelector(s);
   const panel=q('#grading'),toggle=q('#pencil-toggle'),summary=panel.querySelector('summary'),label=summary.textContent;
@@ -224,7 +225,29 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
     }
     return request;
   }
+  async function launchPad(){
+    if(starting||signal.aborted)return;
+    stopEditor();starting=true;paintButton();
+    try{
+      const {nativePaper}=await import('./ipad-board.js');
+      if(signal.aborted)return;
+      await nativePaper({...pad,doc,pdf,attempt:current,positions,baseDoc,signal,getMinutes,valid:()=>!signal.aborted,
+        manual:a=>manualDraft(doc,a),
+        isLocked:a=>!!(a?.grading?.confirmed||a?.grading?.wrong?.length||Object.keys(a?.grading?.details||{}).length||events()||manualDraft(doc,a)),
+        leave:async action=>{
+          if(signal.aborted)return;
+          await reload();
+          if(signal.aborted)return;
+          if(action==='review'){
+            const button=q('[data-reader-review]');
+            if(button){button.click();return}
+          }
+          if(action==='explain'||action==='review')await pad.explain();
+        }});
+    }finally{starting=false;paintButton()}
+  }
   async function begin(){
+    if(onPad&&pad)return launchPad();
     const turn=++serial;
     desired=true;starting=true;paintButton();
     const attempt=current;
@@ -275,7 +298,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
     if(turn!==serial||signal.aborted)return;
     if(prior?.count){
       loaded=prior;paintButton();
-      if(!manualDraft(doc,attempt))await begin();
+      if(!onPad&&!manualDraft(doc,attempt))await begin();
     }else paintButton();
   }
   async function finish(){

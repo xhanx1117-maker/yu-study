@@ -1,3 +1,4 @@
+import {onPad} from './ipad-host.js';
 import {guard,esc,notice} from './ui.js';
 import {icon} from './interface.js';
 import {sheetReadings} from './sheet-readings.js';
@@ -29,7 +30,7 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
   const q=s=>host.querySelector(s);
   let current=0,loaded=false,busy=false,summary=false;
   let saving=Promise.resolve(),failure,dirty=false;
-  let ink,painting,pencil=draft.pencil===true;
+  let ink,painting,pencil=!onPad&&draft.pencil===true;
   const writes=new Set();
   function stopInk(){
     painting?.abort();painting=null;
@@ -224,6 +225,21 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
     if('doubt'in d)return mark({doubt:!draft.marks[i]?.doubt});
     if('pencil'in d){
       if(ink?.busy())return;
+      if(onPad){
+        if(!loaded||b.disabled)return;
+        b.disabled=true;
+        try{
+          const {nativeTopics}=await import('./ipad-board.js');
+          await nativeTopics({title,items,draft,read,save,flushed,valid:alive,signal,
+            leave:async action=>{
+              if(!alive())return;
+              if(action==='grade'){review();return}
+              await show(draft.position);
+              if(alive()&&action==='explain')explainPractice(archive,items,q('[data-explain]'),draft.position+1,draft.marks,draft.token);
+            }});
+        }finally{b.disabled=false}
+        return;
+      }
       pencil=!pencil;draft.pencil=pencil;
       if(dirty||draft.revision)save();
       return show(i);

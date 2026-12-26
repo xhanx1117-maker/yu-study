@@ -24,7 +24,6 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private var openFile: OutgoingFile?
     private var exportReply: ((Any?,String?) -> Void)?
     private var exportURL: URL?
-    private var background: UIBackgroundTaskIdentifier = .invalid
     private(set) var activeTicket: String?
     #if SIM_CHECK
     var didTest = false
@@ -45,7 +44,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         messenger.owner = self
         controller.addScriptMessageHandler(messenger, contentWorld: .page, name: "yuPad")
         let stamp = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        let js = "Object.defineProperty(window,'yuDevice',{value:Object.freeze({platform:'iPad',version:'\(stamp)'})});document.documentElement?.setAttribute('data-yu-device','ipad');"
+        let js = "try{if(!localStorage.getItem('yu-study:appearance'))localStorage.setItem('yu-study:appearance','light')}catch{};Object.defineProperty(window,'yuDevice',{value:Object.freeze({platform:'iPad',version:'\(stamp)'})});document.documentElement?.setAttribute('data-yu-device','ipad');"
         controller.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self

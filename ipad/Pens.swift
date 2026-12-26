@@ -1,0 +1,134 @@
+import UIKit
+import PencilKit
+
+enum Pen: String, CaseIterable {
+    case black, sky, red, yellow, eraser
+    var name: String {
+        switch self { case .black:return "검정"; case .sky:return "하늘색"; case .red:return "빨강"; case .yellow:return "노란 형광펜"; case .eraser:return "지우개" }
+    }
+    var color: UIColor {
+        switch self {
+        case .black:return UIColor(rgb:0x101113)
+        case .sky:return UIColor(rgb:0x239edb)
+        case .red:return UIColor(rgb:0xdf343a)
+        case .yellow:return UIColor(rgb:0xffd922)
+        case .eraser:return UIColor(rgb:0x56585d)
+        }
+    }
+    var limits: ClosedRange<CGFloat> {
+        switch self { case .yellow:return 5...32; case .eraser:return 4...58; default:return 0.6...6 }
+    }
+    var normal: CGFloat {
+        switch self { case .black:return 1.8;case .sky:return 2.1;case .red:return 1.9;case .yellow:return 14;case .eraser:return 18 }
+    }
+    var canAnswer: Bool { self == .black || self == .sky }
+    var kind: PKInkingTool.InkType { self == .yellow ? .marker : .monoline }
+    var pigment: UIColor { self == .yellow ? color.withAlphaComponent(0.42) : color }
+    init(_ ink:PKInk) {
+        if ink.inkType == .marker { self = .yellow;return }
+        var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
+        ink.color.resolvedColor(with: UITraitCollection(userInterfaceStyle:.light)).getRed(&r,green:&g,blue:&b,alpha:&a)
+        self = r>b+0.18 ? .red : b>r+0.18 ? .sky : .black
+    }
+}
+
+extension UIColor {
+    convenience init(rgb:Int) {
+        self.init(red:CGFloat((rgb>>16)&255)/255,green:CGFloat((rgb>>8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
+    }
+}
+
+@MainActor
+final class PenSettings {
+    private let defaults:UserDefaults
+    static let base="yu.pen.v1."
+    var tool:Pen = .black {
+        didSet { if tool != .eraser { defaults.set(tool.rawValue,forKey:Self.base+"pen") } }
+    }
+    var part=false { didSet { defaults.set(part,forKey:Self.base+"part") } }
+    var automatic=true { didSet { defaults.set(automatic,forKey:Self.base+"auto") } }
+    var width:CGFloat {
+        get {
+            let key=Self.base+"size."+tool.rawValue
+            guard defaults.object(forKey:key) != nil else { return tool.normal }
+            return min(tool.limits.upperBound,max(tool.limits.lowerBound,CGFloat(defaults.double(forKey:key))))
+        }
+        set { defaults.set(Double(min(tool.limits.upperBound,max(tool.limits.lowerBound,newValue))),forKey:Self.base+"size."+tool.rawValue) }
+    }
+    init(_ defaults:UserDefaults = .standard) {
+        self.defaults=defaults
+        self.part=defaults.bool(forKey:Self.base+"part")
+        self.automatic=defaults.object(forKey:Self.base+"auto") as? Bool ?? true
+        self.tool=Pen(rawValue:defaults.string(forKey:Self.base+"pen") ?? "") ?? .black
+    }
+    var pencil: PKTool {
+        if tool == .eraser { return part ? PKEraserTool(.bitmap,width:width) : PKEraserTool(.vector) }
+        return PKInkingTool(tool.kind,color:tool.pigment,width:width)
+    }
+    func toggleEraser() { tool = tool == .eraser ? .black : .eraser }
+}
+
+enum InkCodec {
+    static func stroke(_ points:[CGPoint], pen:Pen,width:CGFloat) -> PKStroke {
+        let source=points.count == 1 ? [points[0],CGPoint(x:points[0].x+0.02,y:points[0].y)] : points
+        let dots=source.enumerated().map { i,p in
+            PKStrokePoint(location:p,timeOffset:TimeInterval(i)/120,size:CGSize(width:width,height:width),
+                          opacity:1,force:1,azimuth:0,altitude:.pi/2)
+        }
+        return PKStroke(ink:PKInk(pen.kind,color:pen.pigment),path:PKStrokePath(controlPoints:dots,creationDate:Date()))
+    }
+    static func decode(_ page:InkPage?,size:CGSize) -> PKDrawing {
+        guard let page else { return PKDrawing() }
+        if let value=page.pencilKit, !value.isEmpty, value.utf8.count<=48*1024*1024,
+           let data=Data(base64Encoded:value), let pk=try? PKDrawing(data:data), !pk.strokes.isEmpty { return pk }
+        let strokes:[PKStroke]=page.strokes.compactMap { s in
+            guard let pen=Pen(rawValue:s.tool),pen != .eraser,pen.limits.contains(s.width),
+                  !s.points.isEmpty,s.points.count%2==0 else {return nil}
+            let pts=stride(from:0,to:s.points.count,by:2).map { i in
+                CGPoint(x:CGFloat(s.points[i])*size.width/10000,y:CGFloat(s.points[i+1])*size.height/10000)
+            }
+            return stroke(pts,pen:pen,width:s.width)
+        }
+        return PKDrawing(strokes:strokes)
+    }
+    static func lines(_ drawing:PKDrawing,size:CGSize) -> [StrokeLine] {
+        // Web backups and PDF export keep visible vector segments, including
+        // cuts from the pixel eraser. The PencilKit archive preserves pressure.
+        func unit(_ n:CGFloat)->Int { Int(min(10000,max(0,(n*10000).rounded()))) }
+        var out=[StrokeLine]()
+        for s in drawing.strokes {
+            let path=s.path
+            guard !path.isEmpty else {continue}
+            let pen=Pen(s.ink)
+            let ratio=hypot(s.transform.a,s.transform.b)
+            let w=path[path.count/2].size.width*ratio
+            let width=min(pen.limits.upperBound,max(pen.limits.lowerBound,(w*100).rounded()/100))
+            let ranges:[ClosedRange<CGFloat>] = s.mask == nil ? [0...CGFloat(path.count-1)] : s.maskedPathRanges
+            for range in ranges {
+                var points=[Int]()
+                func add(_ dot:PKStrokePoint) {
+                    let p=dot.location.applying(s.transform)
+                    let x=unit(p.x/size.width), y=unit(p.y/size.height)
+                    if points.count>=2 && points[points.count-2]==x && points.last==y {return}
+                    if points.count>=99998 {
+                        out.append(StrokeLine(tool:pen.rawValue,width:width,points:points))
+                        points=Array(points.suffix(2))
+                    }
+                    points.append(x);points.append(y)
+                }
+                if range.lowerBound==range.upperBound { add(path.interpolatedPoint(at:range.lowerBound)) }
+                else {
+                    for p in path.interpolatedPoints(in:range,by:.distance(pen == .yellow ? 2.0 : 1.25)) { add(p) }
+                    add(path.interpolatedPoint(at:range.upperBound))
+                }
+                if !points.isEmpty { out.append(StrokeLine(tool:pen.rawValue,width:width,points:points)) }
+            }
+        }
+        return out
+    }
+    static func encode(_ drawing:PKDrawing,size:CGSize) -> (String,[StrokeLine]) {
+        let lines=lines(drawing,size:size)
+        let bytes=lines.isEmpty ? "" : drawing.dataRepresentation().base64EncodedString()
+        return (bytes,lines)
+    }
+}

@@ -283,7 +283,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    const intro=document.createElement('section');
    intro.className='pad-import';
    intro.innerHTML='<div><h2>기존 서재 가져오기</h2><p>파일 앱에서 Yu-study 백업 ZIP을 선택하면 시험지와 풀이 기록을 이어 쓸 수 있어요.</p></div>'+action('ipad-load','백업 복원','primary');
-   app.querySelector('header')?.after(intro);intro.querySelector('button').onclick=guard(()=>runRestore());
+   app.querySelector('.toolbar')?.after(intro);intro.querySelector('button').onclick=guard(()=>runRestore());
  }
  const unmountResume=mountResume($('.home-resume',app),s,docs);
  const unmountStopwatch=mountStopwatch($('.home-overview',app),router);
@@ -423,7 +423,7 @@ const recentClock=new Intl.DateTimeFormat('sv-SE',{
 function firstSteps(){
   const steps=[
     ['file','시험지 찾기','PDF를 가져온 뒤 과목이나 연도로 찾아보세요.'],
-    ['print','종이로 풀기','시험지에서 인쇄를 눌러 A4로 출력하세요.'],
+    onPad?['marker','펜슬로 풀기','필기 풀이를 열고 검정이나 하늘색 펜으로 선지 번호를 톡 누르세요.']:['print','종이로 풀기','시험지에서 인쇄를 눌러 A4로 출력하세요.'],
     ['review','채점하고 복습하기','틀린 번호와 헷갈린 정답(△)을 표시하면 복습지로 모아 볼 수 있어요.']
   ];
   return '<section class="first-steps"><h2>첫 시험지부터 복습까지</h2><ol>'+steps.map(([symbol,title,text])=>

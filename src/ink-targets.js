@@ -162,12 +162,29 @@ export function detectTargets(pages,count,detected={},practice){
   }
   return all.filter(m=>m.x>0&&m.y>0&&m.x<1&&m.y<1&&m.w>0&&m.h>0);
 }
+let ipadGeometry;
+async function supplementary(doc){
+  // A local, per-printing position map contains numeric rectangles only.
+  // Never match by a similar title or import the answer from another paper.
+  ipadGeometry??=fetch(new URL('pencil-map.json',document.baseURI)).then(r=>r.ok?r.json():{}).catch(()=>({}));
+  const rows=(await ipadGeometry)[doc.hash];
+  if(!Array.isArray(rows))return;
+  const seen=new Set(),all=[];
+  for(const [n,choice,page,x,y,w,h,W,H]of rows){
+    if(![n,choice,page,x,y,w,h,W,H].every(Number.isSafeInteger)||n<1||n>doc.count||choice<0||choice>5||
+      page<1||x<=0||x>=W||y<=0||y>=H||w<=0||h<=0||seen.has(n*10+choice))return;
+    seen.add(n*10+choice);all.push({n,choice,page,x:x/W,y:y/H,w:w/W,h:h/H});
+  }
+  for(let n=1;n<=doc.count;n++)for(let c=doc.count===1?1:0;c<=4;c++)if(!seen.has(n*10+c))return;
+  return targetIndex(all,doc.count);
+}
 export async function knownTargets(doc){
   if(!doc?.hash||!Number.isInteger(doc.count))return;
   const {printedPositions}=await import('./choice-positions.js');
   const line=printedPositions.get(doc.hash);
   const all=decodeTargets(line,doc.count);
-  return all&&targetIndex(all,doc.count);
+  if(all)return targetIndex(all,doc.count);
+  if(globalThis.yuDevice?.platform==='iPad')return supplementary(doc);
 }
 export async function locateTargets(pdf,doc,detected,signal){
   const known=await knownTargets(doc);
