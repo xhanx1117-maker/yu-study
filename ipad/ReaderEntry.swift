@@ -143,7 +143,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         // even when one contact starts on a different nested view.
         stage.isMultipleTouchEnabled=true
         paperArea.isMultipleTouchEnabled=true
-        paperArea.panGestureRecognizer.maximumNumberOfTouches=1
+        pageTurn.scroll=paperArea
         paperArea.pinchGestureRecognizer?.isEnabled=false
         fingerZoom.addTarget(self,action:#selector(resizePaper(_:)))
         fingerZoom.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]

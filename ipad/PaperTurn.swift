@@ -27,6 +27,25 @@ struct PageMotion {
 final class PaperTurn:UIGestureRecognizer {
     private var fingers=[UITouch]()
     private var motion:PageMotion?
+    weak var scroll:UIScrollView?
+    private weak var suspendedPan:UIPanGestureRecognizer?
+
+    // A scroll view may change its pan limits when zoom is reconfigured.
+    // Pause only its own drag recognizer for the life of the two contacts.
+    // A separate pinch recognizer on the stage retains both touches.
+    func beginPair(_ a:CGPoint,_ b:CGPoint) {
+        motion=PageMotion(a,b)
+        guard let scroll,scroll.panGestureRecognizer.isEnabled else {return}
+        let pan=scroll.panGestureRecognizer
+        suspendedPan=pan
+        pan.isEnabled=false
+        scroll.setContentOffset(scroll.contentOffset,animated:false)
+    }
+    func releasePair() {
+        motion=nil
+        suspendedPan?.isEnabled=true
+        suspendedPan=nil
+    }
     private(set) var direction=0
     override func canBePrevented(by other:UIGestureRecognizer)->Bool {false}
     override func canPrevent(_ other:UIGestureRecognizer)->Bool {false}
@@ -34,7 +53,7 @@ final class PaperTurn:UIGestureRecognizer {
         fingers.append(contentsOf:touches)
         if fingers.count>2 {state = .failed;return}
         if fingers.count==2 {
-            motion=PageMotion(fingers[0].location(in:view),fingers[1].location(in:view))
+            beginPair(fingers[0].location(in:view),fingers[1].location(in:view))
         }
     }
     override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
@@ -48,7 +67,8 @@ final class PaperTurn:UIGestureRecognizer {
     }
     override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent){state = .failed}
     override func reset(){
-        fingers.removeAll();motion=nil;direction=0
+        releasePair()
+        fingers.removeAll();direction=0
         super.reset()
     }
 }

@@ -274,11 +274,17 @@ extension StudyController {
         b.answer(1,2,blue:false,fromPanel:true)
         b.scrollToPage(1,animated:false)
         let pair=PageMotion(CGPoint(x:200,y:170),CGPoint(x:280,y:300))
-        try check(pair.direction(CGPoint(x:115,y:165),CGPoint(x:197,y:304))==1 &&
-                  pair.direction(CGPoint(x:285,y:170),CGPoint(x:363,y:296)) == -1 &&
-                  pair.direction(CGPoint(x:176,y:105),CGPoint(x:256,y:235))==0 &&
-                  !pair.stillParallel(CGPoint(x:80,y:145),CGPoint(x:390,y:330)) &&
-                  b.pageTurn.view===b.stage && b.paperArea.panGestureRecognizer.maximumNumberOfTouches==1,"two parallel fingers turn, pinch and pan stay independent")
+        try check(pair.direction(CGPoint(x:115,y:165),CGPoint(x:197,y:304))==1,"parallel left")
+        try check(pair.direction(CGPoint(x:285,y:170),CGPoint(x:363,y:296)) == -1,"parallel right")
+        try check(pair.direction(CGPoint(x:176,y:105),CGPoint(x:256,y:235))==0,"vertical movement is not a turn")
+        try check(!pair.stillParallel(CGPoint(x:80,y:145),CGPoint(x:390,y:330)),"finger spread is a pinch")
+        let pan=b.paperArea.panGestureRecognizer
+        try check(b.pageTurn.view===b.stage && b.pageTurn.scroll===b.paperArea,"turn gesture installed")
+        try check(pan.isEnabled,"one finger can move the paper")
+        b.pageTurn.beginPair(CGPoint(x:200,y:170),CGPoint(x:280,y:300))
+        try check(!pan.isEnabled && b.fingerZoom.isEnabled,"two contacts suspend pan and keep pinch enabled")
+        b.pageTurn.releasePair()
+        try check(pan.isEnabled,"one finger works again after the two fingers lift")
         b.turnPage(1,animated:false)
         try check(b.activePage==2,"two finger next page")
         b.turnPage(-1,animated:false)

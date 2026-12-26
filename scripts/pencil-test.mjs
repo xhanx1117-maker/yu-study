@@ -246,15 +246,22 @@ async function topicProof(){
   await click('[data-next]');await loc('.tp-ink-view .ink-layer').waitFor();
   await click('[data-bar] [data-pick="1"]');
   await click('[data-grade]');await click('[data-submit]');await loc('[data-summary-read]').waitFor();
-  // Review starts from the wrong answer (the second item). It only
-  // has a tap, unlike the handwritten, correct-but-flagged first item.
+  // Open the full set on the handwritten, correct-but-flagged first item.
+  // The optional wrong-only filter must reach the tap-only second item.
   await click('[data-summary-read]');
+  await loc('.ink-look summary').filter({hasText:'내 필기 보기'}).waitFor();
+  assert.equal(await loc('[data-review-number]').inputValue(),'1');
+  assert.equal(await loc('[data-read-filter]').inputValue(),'');
+  await loc('[data-read-filter]').selectOption('오답');
+  assert.equal(await p.locator('[data-review-number] option').count(),1);
   await loc('.ink-look summary').filter({hasText:'내 답안 보기'}).waitFor();
   assert.equal(await loc('[data-review-number]').inputValue(),'2');
   await click('.ink-look summary');
   await loc('.ink-look [data-ink-mark=choice]').waitFor();
   assert.equal(await p.locator('.ink-look .ink-strokes path').count(),0);
   assert.equal(await p.locator('.ink-look [data-ink-mark=slash]').count(),1);
+  await loc('[data-read-filter]').selectOption('');
+  assert.equal(await p.locator('[data-review-number] option').count(),2);
   await click('[data-review-prev]');
   await loc('.ink-look .ink-strokes path').waitFor();
   assert.equal(await p.locator('.ink-look .ink-strokes path').count(),1);
