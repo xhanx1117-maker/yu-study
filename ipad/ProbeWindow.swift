@@ -16,7 +16,7 @@ final class ProbeWindow:UIWindow {
               let b=rootViewController?.presentedViewController as? BoardController else {return}
         let moving=touches.allSatisfy{$0.phase == .moved || $0.phase == .stationary}
         let area=b.paperArea
-        let state="\(area.pinchGestureRecognizer?.state.rawValue ?? -1)/\(area.panGestureRecognizer.state.rawValue)"
+        let state="\(b.fingerZoom.state.rawValue)/\(area.panGestureRecognizer.state.rawValue)"
         if moving && lastState==state && Date().timeIntervalSince(last)<0.085 {return}
         last=Date();lastState=state
         let pts=touches.map{ t->String in
@@ -24,7 +24,7 @@ final class ProbeWindow:UIWindow {
             return "\(t.type.rawValue).\(t.phase.rawValue)@\(Int(p.x)),\(Int(p.y))(\(t.view.map{String(describing:type(of:$0))} ?? "-"))"
         }
         let zoom=String(format:"%.2f / %.2f ... %.2f",area.zoomScale,area.minimumZoomScale,area.maximumZoomScale)
-        let scale=String(format:"%.3f",area.pinchGestureRecognizer?.scale ?? -1)
+        let scale=String(format:"%.3f",b.fingerZoom.scale)
         log+=pts.joined(separator:" ")+" pinch/pan "+state+" scale "+scale+" zoom "+zoom+"\n"
         if !moving {
             let gestures=Set(touches.flatMap{$0.gestureRecognizers ?? []})

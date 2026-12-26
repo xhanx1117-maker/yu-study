@@ -93,7 +93,7 @@ extension StudyController {
         b.scrollToPage(2,animated:false)
         try check(b.activePage==2,"page navigation")
         try check(b.restorePosition() && abs(b.paperArea.contentOffset.y+b.paperArea.contentInset.top)<2,"restore at page top")
-        try check(canvas.drawingPolicy == .pencilOnly && !canvas.isScrollEnabled && b.paperArea.pinchGestureRecognizer?.isEnabled==true,"pinch priority")
+        try check(canvas.drawingPolicy == .pencilOnly && !canvas.isScrollEnabled && b.fingerZoom.isEnabled && b.fingerZoom.view === b.stage && b.paperArea.pinchGestureRecognizer?.isEnabled != true,"pinch priority")
         await snap("02-page")
         try await testPalette(b)
         try matchAll(tile)

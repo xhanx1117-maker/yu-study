@@ -36,6 +36,10 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     let panel=AnswerPanel()
     let shade=UIControl()
     let paperArea=UIScrollView()
+    let fingerZoom=UIPinchGestureRecognizer(target:nil,action:nil)
+    var pinchOrigin:CGPoint?
+    var pinchBase:CGFloat=1
+    var pinching:Bool {pinchOrigin != nil}
     let column=UIView()
     let stage=PaperStage()
     let pageBadge=uiButton("",nil,label:"페이지와 확대 비율")
@@ -122,8 +126,17 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         paperArea.canCancelContentTouches=true
         paperArea.panGestureRecognizer.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue),NSNumber(value:UITouch.TouchType.indirectPointer.rawValue)]
         if #available(iOS 13.4,*) {paperArea.panGestureRecognizer.allowedScrollTypesMask = .all}
-        // Use UIKit's built-in simultaneous pan and pinch pair.
-        paperArea.pinchGestureRecognizer?.isEnabled=true
+        // Own the entire sheet, including its page button. One finger
+        // pans. Distances between two fingers determine a single zoom,
+        // even when one contact starts on a different nested view.
+        stage.isMultipleTouchEnabled=true
+        paperArea.isMultipleTouchEnabled=true
+        paperArea.panGestureRecognizer.maximumNumberOfTouches=1
+        paperArea.pinchGestureRecognizer?.isEnabled=false
+        fingerZoom.addTarget(self,action:#selector(resizePaper(_:)))
+        fingerZoom.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
+        fingerZoom.delegate=self
+        stage.addGestureRecognizer(fingerZoom)
         let tap=UITapGestureRecognizer(target:self,action:#selector(doubleTap(_:)))
         tap.numberOfTapsRequired=2
         tap.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
@@ -311,6 +324,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
             fitScale=max(0.12,fitScale)
             paperArea.minimumZoomScale=fitScale
             paperArea.maximumZoomScale=max(4.5,fitScale*4)
+            paperArea.pinchGestureRecognizer?.isEnabled=false
             paperArea.zoomScale=min(paperArea.maximumZoomScale,fitScale*max(1,saved?.2 ?? 1))
             updatePadding()
             if let saved {place(saved.0,saved.1)}
@@ -348,7 +362,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         paperArea.setContentOffset(CGPoint(x:x,y:y),animated:animated && PaperStyle.speed>0)
     }
     func remember(){
-        guard paper != nil,!layoutBusy,!paperArea.isZooming else {return}
+        guard paper != nil,!layoutBusy,!pinching,!paperArea.isZooming else {return}
         let (x,y,z)=anchor()
         if !x.isFinite || !y.isFinite || !z.isFinite {return}
         UserDefaults.standard.set([Double(x),Double(y),Double(z)],forKey:positionKey)
@@ -360,6 +374,39 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         updatePadding();place(CGFloat(pos[0]),CGFloat(pos[1]))
         return true
     }
+    @objc func resizePaper(_ gesture:UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            guard !busy,!penActive,paper != nil else {return}
+            // Stop momentum before measuring the document-space anchor.
+            paperArea.setContentOffset(paperArea.contentOffset,animated:false)
+            pinchOrigin=gesture.location(in:column)
+            pinchBase=effectiveScale/max(0.01,gesture.scale)
+            sharpWork?.cancel()
+        case .changed:
+            guard let origin=pinchOrigin,gesture.numberOfTouches==2,!layoutBusy,
+                  !busy,!penActive,gesture.scale.isFinite else {return}
+            let center=gesture.location(in:stage)
+            let raw=pinchBase*gesture.scale
+            let scale=max(paperArea.minimumZoomScale,min(paperArea.maximumZoomScale,raw))
+            // Stick to the fingers when reversing from either limit.
+            if raw != scale {pinchBase=scale/max(0.01,gesture.scale)}
+            layoutBusy=true
+            UIView.performWithoutAnimation {
+                paperArea.setZoomScale(scale,animated:false)
+                updatePadding()
+                let z=effectiveScale
+                offset(CGPoint(x:origin.x*z-center.x,y:origin.y*z-center.y),animated:false)
+            }
+            layoutBusy=false
+            showVisible()
+        case .ended,.cancelled,.failed:
+            guard pinching else {return}
+            pinchOrigin=nil
+            updatePadding();showVisible();sharpenSoon();remember()
+        default:break
+        }
+    }
     func viewForZooming(in scrollView:UIScrollView)->UIView? {column}
     func scrollViewDidZoom(_ scrollView:UIScrollView) {
         if layoutBusy {return}
@@ -367,10 +414,10 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         updateBadge()
     }
     func scrollViewDidScroll(_ scrollView:UIScrollView) {
-        if !layoutBusy && !scrollView.isZooming {showVisible()}
+        if !layoutBusy && !pinching && !scrollView.isZooming {showVisible()}
     }
     func scrollViewDidEndZooming(_ scrollView:UIScrollView,with view:UIView?,atScale scale:CGFloat){
-        guard !layoutBusy else {return}
+        guard !layoutBusy,!pinching else {return}
         updatePadding();showVisible();sharpenSoon();remember()
     }
     func scrollViewDidEndDecelerating(_ scrollView:UIScrollView){sharpenSoon();remember()}
@@ -415,7 +462,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     func sharpenSoon(){
         sharpWork?.cancel()
         let item=DispatchWorkItem { [weak self] in
-            guard let self, let renderer=self.renderer,!self.paperArea.isZooming else {return}
+            guard let self, let renderer=self.renderer,!self.pinching,!self.paperArea.isZooming else {return}
             for tile in self.tiles where tile.live {
                 let visible=tile.convert(self.paperArea.bounds,from:self.paperArea).intersection(tile.bounds)
                 if !visible.isEmpty {
@@ -433,7 +480,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         pageBadge.setTitle(badge,for:.normal)
         pageBadge.accessibilityValue=badge
         lastBadge=badge
-        if pageBadge.menu==nil || !paperArea.isZooming {pageBadge.menu=pageMenu()}
+        if pageBadge.menu==nil || (!pinching && !paperArea.isZooming) {pageBadge.menu=pageMenu()}
     }
     func scrollToPage(_ n:Int,animated:Bool=true) {
         guard let tile=tiles.first(where:{$0.page==n}) ?? tiles.first else {return}
@@ -470,5 +517,14 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         let rect=column.convert(paperArea.bounds,from:paperArea)
         for tile in tiles where tile.live && !rect.intersects(tile.frame) { tile.detach() }
         connection.memo=nil
+    }
+}
+
+extension BoardController:UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
+        gestureRecognizer !== fingerZoom || (!busy && !penActive && paper != nil)
+    }
+    func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith other:UIGestureRecognizer)->Bool {
+        gestureRecognizer === fingerZoom && other === paperArea.panGestureRecognizer
     }
 }

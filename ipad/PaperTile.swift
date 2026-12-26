@@ -237,7 +237,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             pad.setZoomScale(z, animated:false)
             // PKCanvasView is itself a scroll view. Its private zoom only
             // matches screen resolution. All finger gestures belong to
-            // the outer PDF, including after the canvas scale changes.
+            // the whole paper stage, including after the canvas scale changes.
             pad.minimumZoomScale=z;pad.maximumZoomScale=z
             pad.panGestureRecognizer.isEnabled=false
             pad.pinchGestureRecognizer?.isEnabled=false

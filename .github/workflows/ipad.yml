@@ -10,7 +10,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ipad:
-    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            suffix: ''
+          - os: xcode-27
+            suffix: '-27'
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 26
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +36,7 @@ jobs:
         run: bash ipad/build.sh device
       - uses: actions/upload-artifact@v4
         with:
-          name: native-ipad
+          name: native-ipad${{ matrix.suffix }}
           path: build/YuStudy.app
           if-no-files-found: error
           retention-days: 2
@@ -43,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: simulator-evidence
+          name: simulator-evidence${{ matrix.suffix }}
           path: build/checks
           retention-days: 2
       - name: Check two-finger gestures and OMR in the simulator
@@ -53,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: finger-tests
+          name: finger-tests${{ matrix.suffix }}
           path: build/interactions
           if-no-files-found: ignore
           retention-days: 2
