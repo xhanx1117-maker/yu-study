@@ -1,11 +1,14 @@
 import {state,get,transaction,change,hash} from './db.js';
+import {prunePencil} from './ink-store.js';
+import {resetPrefix,practicePrefix} from './ink-records.js';
+import {revisionKey} from './study-store.js';
 import {resourcesFor,proofKeys} from './resource-store.js';
 import {sheetReadings} from './sheet-readings.js';
 import {registerCatalogDocuments} from './official-bank.js';
 import {keepWorksheet,markWorksheet} from './worksheet-model.js';
 import {practiceSources,practiceEntry,practiceIndex,practiceHistory,practiceRef,practiceGrade,practiceAnswer} from './topic-practice.js';
 
-const draftKey=subject=>'topics:practice:1:'+subject;
+const draftKey=subject=>practicePrefix+subject;
 export const readPractice=subject=>get('meta',draftKey(subject));
 
 // The draft is scoped to this IndexedDB project, outside the synced archive.
@@ -18,8 +21,28 @@ export function savePractice(draft,prior,remove=false){
       if(old?.revision!==prior)throw Error('다른 창에서 풀이가 바뀌었어요. 테마별 기출을 다시 열어 주세요.');
       if(remove)meta.delete(key);
       else meta.put(copy,key);
+      if(remove==='discard')prunePencil(meta,draft.token);
+      meta.put(crypto.randomUUID(),revisionKey);
     });
   }).then(()=>copy.revision);
+}
+
+// Store the previous boundary as a single undo step. A subsequent grade
+// always wins over a boundary, including after a backup round trip.
+export function resetPractice(subject,prior,subset,undo=false){
+  const key=resetPrefix+subject,at=Date.now();
+  const previous={at:prior?.at||0,rows:prior?.rows||{}};
+  const next=undo?prior?.previous:subset?
+    {at:previous.at,rows:{...previous.rows,...Object.fromEntries(subset.map(r=>[r.stable,at]))}}:
+    {at,rows:{}};
+  if(!next||!['행정법','행정학'].includes(subject))throw Error('초기화할 과목을 다시 선택해 주세요.');
+  const value={subject,...next,...(undo?{}:{previous}),updated:new Date(at).toISOString(),revision:crypto.randomUUID()};
+  return transaction(['meta'],'readwrite',({meta},read)=>{
+    read(meta.get(key),old=>{
+      if(old?.revision!==prior?.revision)throw Error('다른 창에서 풀이 표시를 바꿨어요. 목록을 다시 열어 주세요.');
+      meta.put(value,key);meta.put(crypto.randomUUID(),revisionKey);
+    });
+  }).then(()=>value);
 }
 
 export async function indexPractice(s,subject,{signal,progress,includeBlankRuns}={}){
@@ -38,7 +61,7 @@ export async function indexPractice(s,subject,{signal,progress,includeBlankRuns}
     }
   }});
   signal?.throwIfAborted();
-  return practiceIndex(items,practiceHistory(s,{includeBlankRuns,subject}));
+  return practiceIndex(items,practiceHistory(s,{includeBlankRuns,subject}),await get('meta',resetPrefix+subject));
 }
 
 // Keep a light A4 answer sheet for an on-screen attempt so it can be revisited
@@ -100,7 +123,14 @@ export async function finishPractice(title,draft,items,signal){
       if(!actual||actual.deleted||actual.subject!==doc.subject||(!doc.bankOnly&&actual.hash!==doc.hash)||number>actual.count)throw Error('원본 문항을 다시 확인해 주세요.');
       return {doc:actual.id,number};
     });
-    keepWorksheet(s,{id,title,hash:digest,refs,created,topicPractice:true,practiceRunId:draft.token,attempts:[]});
+    // The normal worksheet keeps only wrong and flagged annotations.
+    // Preserve every actual choice against the committed serial, even if
+    // pending or unanswered questions were skipped in the original run.
+    const topicPicks={attempt:attemptId,rows:result.positions.map((i,k)=>{
+      const {choice,doubt,pencil}=draft.marks[i];
+      return {choice,doubt:!!doubt,keys:rows[k].answers,...(pencil?{pencil:true}:{})};
+    })};
+    keepWorksheet(s,{id,title,hash:digest,refs,created,topicPractice:true,practiceRunId:draft.token,topicPicks,attempts:[]});
     markWorksheet(s,id,attemptId,'',wrong,true,uncertain,undefined,details);
     writes.push([digest,file]);
   },writes);

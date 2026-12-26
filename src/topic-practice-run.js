@@ -8,7 +8,7 @@ import {finishPractice,savePractice} from './topic-practice-store.js';
 import {openMockReading} from './mock-reading.js';
 
 const source=r=>[r.title,r.form,r.number+'번'].filter(Boolean).join(' · ');
-export function explainPractice(archive,rows,opener,start=1,picks){
+export function explainPractice(archive,rows,opener,start=1,picks,runId){
   const details={},wrong=[],uncertain=[];
   rows.forEach((r,i)=>{
     const n=i+1,m=picks?picks[i]:r.last;
@@ -18,7 +18,8 @@ export function explainPractice(archive,rows,opener,start=1,picks){
     else if(m.doubt||m.state==='△')uncertain.push(n);
     if(m.choice)details[n]={reason:'',choice:m.choice};
   });
-  openMockReading(archive,{title:rows[0].subject+' 테마별 기출',refs:rows.map(practiceRef)},
+  openMockReading(archive,{title:rows[0].subject+' 테마별 기출',refs:rows.map(practiceRef),
+    inkSources:rows.map((r,i)=>runId?{topic:runId,mark:picks[i],preview:true}:r.last?.ink)},
     {opener,start,attempt:{wrong,uncertain,details}});
 }
 
@@ -28,13 +29,22 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
   const q=s=>host.querySelector(s);
   let current=0,loaded=false,busy=false,summary=false;
   let saving=Promise.resolve(),failure,dirty=false;
-  const teardown=()=>life.abort();
+  let ink,painting,pencil=draft.pencil===true;
+  const writes=new Set();
+  function stopInk(){
+    painting?.abort();painting=null;
+    if(!ink)return;
+    const p=ink.flush().catch(failed).finally(()=>writes.delete(p));
+    writes.add(p);ink=null;
+  }
+  const teardown=()=>{stopInk();life.abort()};
   const alive=()=>host.isConnected&&!signal.aborted;
   const cache=new Map();
   const report=error=>{
     if(!alive()||error.name==='AbortError')return;
     notice(error.message||'풀이를 저장하지 못했어요.','error');
   };
+  function failed(error){failure=error;report(error)}
   function save(){
     dirty=true;
     if(failure)return;
@@ -45,7 +55,7 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
     }).catch(error=>{failure=error;report(error)});
   }
   async function flushed(){
-    await saving;
+    await Promise.all([saving,ink?.flush(),...writes]);
     if(failure)throw failure;
   }
   function setBusy(on){
@@ -58,7 +68,7 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
     try{
       await flushed();
       if(!alive())return;
-      if(discard&&draft.revision)await savePractice(draft,draft.revision,true);
+      if(discard&&draft.revision)await savePractice(draft,draft.revision,'discard');
       if(!alive())return;
       teardown();leave(discard?null:dirty||draft.revision?draft:undefined);
     }finally{if(alive())setBusy(false)}
@@ -67,9 +77,10 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
     if(!loaded||summary||busy||failure)return;
     const i=draft.position,old=draft.marks[i]||{};
     const m={...old,...change};
+    if(pencil&&ink)m.pencil=true;
     if(!m.choice&&!m.doubt)delete draft.marks[i];
     else draft.marks[i]=m;
-    save();badges();
+    save();badges();ink?.refresh();
   }
   function choose(n){
     if(n>0&&n<=items[draft.position].size)mark({choice:draft.marks[draft.position]?.choice===n?0:n});
@@ -107,6 +118,8 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
   }
   async function show(i){
     if(i<0||i>=items.length||!alive()||busy)return;
+    if(ink?.busy()&&!failure)return;
+    stopInk();
     if(draft.position!==i){draft.position=i;if(dirty||draft.revision)save()}
     const ticket=++current,r=items[i];summary=false;loaded=false;
     const problem=document.createElement('div');
@@ -119,7 +132,11 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
         '<div class="tp-run-body"><article class="tp-question"></article><div class="tp-run-side"></div></div>';
     }
     const question=q('.tp-question'),side=q('.tp-run-side');
-    question.innerHTML='<header><strong>'+(i+1)+'번</strong><span>'+esc(source(r))+'</span><button data-explain>문항 해설</button></header>';
+    question.classList.toggle('tp-inking',pencil);
+    question.scrollTop=0;
+    question.innerHTML='<header><strong>'+(i+1)+'번</strong><span>'+esc(source(r))+'</span>'+
+      '<button data-pencil aria-pressed="'+pencil+'">'+icon('marker',16)+(pencil?'필기 종료':'필기 풀이')+'</button>'+
+      '<button data-explain>문항 해설</button></header>';
     question.append(problem);
     side.innerHTML='<div class="tp-navigation"><button data-prev aria-label="이전 문제" '+(!i?'disabled':'')+'>'+icon('back',18)+'</button>'+
       '<label><select data-serial aria-label="문항 선택">'+items.map((_,k)=>'<option value="'+k+'" '+(i===k?'selected':'')+'>'+(k+1)+'번</option>').join('')+
@@ -135,7 +152,28 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
       clearTimeout(timer);
       if(practiceAnswer(row).join(',')!==r.answers.join(',')&&!r.conflict)throw Error('정답이 바뀌었어요. 목록을 다시 열어 주세요.');
       const fallback=()=>{if(problem.isConnected)problem.insertAdjacentHTML('beforeend','<button data-original>원문 문제지 열기</button>')};
-      const numbers=await practiceOriginal(problem,row,signal,fallback);
+      let numbers;
+      if(pencil){
+        const request=painting=new AbortController();
+        try{
+          const {topicInk}=await import('./ink-topic.js');
+          await Promise.all([...writes]);
+          if(ticket!==current||!alive())return;
+          const board=await topicInk(problem,row,draft,signal,request.signal,{
+            failed,choose,flag:()=>mark({doubt:!draft.marks[i]?.doubt}),current:()=>draft.marks[i],
+            locked:()=>!loaded||summary||busy||!!failure,edited:()=>{if(!dirty)save()}
+          });
+          if(ticket!==current||!alive())return;
+          ink=board;numbers=board.size;
+        }catch(e){
+          if(!alive()||ticket!==current||request.signal.aborted)return;
+          request.abort();question.classList.remove('tp-inking');
+          numbers=await practiceOriginal(problem,row,signal,fallback);
+          const why=document.createElement('p');
+          why.className='tp-hint';why.textContent='이 문항은 원본 PDF 영역을 열 수 없어 일반 풀이로 보여요.';
+          problem.prepend(why);
+        }
+      }else numbers=await practiceOriginal(problem,row,signal,fallback);
       if(ticket!==current||!alive())return;
       if(numbers===5&&r.size===4){r.size=5;draft.refs[i].size=5;picks()}
       if(r.textOnly)side.insertAdjacentHTML('beforeend','<p class="tp-hint">문제지가 연결되면 채점·인쇄할 수 있어요. 지금은 연습만 가능해요.</p>');
@@ -153,7 +191,7 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
   function review(){
     if(busy||summary)return;
     const result=practiceGrade(items,draft.marks),{rows,skipped,pending}=result;
-    summary=true;current++;
+    stopInk();summary=true;current++;
     host.innerHTML='<div class="tp-run-bar"><button data-edit>'+icon('back',17)+'풀이</button><h2>채점 전 확인</h2><button data-save>저장 후 나가기</button></div>'+
       '<div class="tp-finish"><h2>'+rows.length+'문항 채점</h2>'+
       '<p>응답한 문항만 학습 기록과 오답노트에 반영돼요.</p>'+
@@ -184,7 +222,16 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
     if('prev'in d)return show(i-1);
     if('next'in d)return show(i+1);
     if('doubt'in d)return mark({doubt:!draft.marks[i]?.doubt});
-    if('explain'in d)return explainPractice(archive,items,b,i+1,draft.marks);
+    if('pencil'in d){
+      if(ink?.busy())return;
+      pencil=!pencil;draft.pencil=pencil;
+      if(dirty||draft.revision)save();
+      return show(i);
+    }
+    if('explain'in d){
+      await flushed();
+      if(alive()&&b.isConnected)return explainPractice(archive,items,b,i+1,draft.marks,draft.token);
+    }
     if('original'in d)return original(items[i]);
     if('save'in d)return end();
     if('grade'in d)return review();

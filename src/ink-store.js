@@ -1,0 +1,76 @@
+import {transaction,entries,get} from './db.js';
+import {revisionKey} from './study-store.js';
+import {scopeOf,prefixOf,keyOf,validRecord,inkPrefix} from './ink-records.js';
+
+export const pencilSaved=(attempt,hash,number=0)=>entries(prefixOf(scopeOf(attempt,hash,number)));
+export const pencilPage=(attempt,hash,number,page)=>get('meta',keyOf({attempt,hash,number,page}));
+export function prunePencil(meta,attempt){
+  const prefix=inkPrefix+encodeURIComponent(attempt)+':';
+  meta.delete(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+}
+
+const changed=()=>Error('다른 창에서 이 회차의 필기가 바뀌었어요. 다시 열어 최신 기록을 확인해 주세요.');
+function update(record,data){
+  const previous=record.revision;
+  const next={...data,attempt:record.attempt,hash:record.hash,number:record.number,page:record.page,
+    revision:crypto.randomUUID(),updated:new Date().toISOString(),
+    parents:previous?[...(record.parents||[]),previous].slice(-128):[]};
+  if(!validRecord(next))throw Error('저장할 필기나 답안의 범위를 확인해 주세요.');
+  return next;
+}
+
+// Only touch the changed page, never clone the whole archive on pen-up.
+// Each write compares the revision inside the IDB transaction. Page switches
+// and late callbacks cannot redirect a stroke into a different round.
+export async function openInk(attempt,hash,number=0,onError=()=>{}){
+  const scope=scopeOf(attempt,hash,number);
+  const rows=await pencilSaved(attempt,hash,number);
+  const store=new Map(rows.map(r=>[r.page,r]));
+  const waiting=new Map();
+  let saving=Promise.resolve(),failure,pending=0;
+  const row=page=>store.get(page)||{...scope,page};
+  function set(page,data){
+    if(failure)return;
+    // Before the queued transaction reads its precondition, newer strokes
+    // on the same page can share it. The latest cumulative state subsumes
+    // the others. No timer, background task or gap on pagehide is needed.
+    const queued=waiting.get(page);
+    const old=queued?.before||row(page),next=update(old,data);
+    store.set(page,next);
+    if(queued){queued.next=next;return}
+    const batch={before:old,next};
+    waiting.set(page,batch);pending++;
+    // Enqueue on this turn. IDB serializes readwrite transactions on the
+    // same store. Deferring creation until the previous oncomplete can lose
+    // a rapid redo if Safari suspends/unloads the page in between.
+    const writing=transaction(['meta'],'readwrite',({meta},read)=>{
+      const key=keyOf(next);
+      read(meta.get(key),live=>{
+        waiting.delete(page);
+        if(live?.revision!==old.revision)throw changed();
+        meta.put(batch.next,key);
+        meta.put(crypto.randomUUID(),revisionKey);
+      });
+    }).catch(error=>{
+      waiting.delete(page);
+      if(!failure){failure=error;onError(error)}
+    }).finally(()=>pending--);
+    saving=Promise.all([saving,writing]).then(()=>{});
+  }
+  return {
+    get:row,set,rows:()=>[...store.values()],
+    get error(){return failure},get pending(){return pending},
+    async flush(){await saving;if(failure)throw failure},
+    // Commit the key snapshot in the very same transaction as saveGrade().
+    confirm(data){
+      const old=row(0),next=update(old,data);
+      return {save(meta,read){
+        const key=keyOf(next);
+        read(meta.get(key),live=>{
+          if(live?.revision!==old.revision)throw changed();
+          meta.put(next,key);meta.put(crypto.randomUUID(),revisionKey);
+        });
+      },accept(){store.set(0,next)}};
+    }
+  };
+}

@@ -1,5 +1,6 @@
 import {latestGrade,pairSubjects,covers} from './subject-grading.js';
 import {readingFrame} from './reading-frame.js';
+import {practiceInkSource} from './ink-records.js';
 import {showRow} from './reading-page.js';
 import {siblingQuestion} from './reading-position.js';
 import {esc,modal} from './ui.js';
@@ -18,14 +19,16 @@ export function readEdition(archive,edition,opener,subjects=[...edition.papers.k
     const d=edition.papers.get(s);
     return d.practicePaper.questions.map(({number})=>({doc:d.id,number}));
   });
-  openMockReading(archive,{refs,numbering:format.numbering,title:edition.title},{opener,attempt:shelfMarks(archive,refs)});
+  const inkSources=[];
+  openMockReading(archive,{refs,numbering:format.numbering,title:edition.title,inkSources},{opener,attempt:shelfMarks(archive,refs,inkSources)});
 }
 
 export function readSinglePaper(archive,doc,opener,owner,start){
   if(!doc.practicePaper||doc.deleted)return;
   const {numbering}=selectedFormat([doc.subject]);
   const refs=doc.practicePaper.questions.map(({number})=>({doc:doc.id,number}));
-  openMockReading(archive,{refs,numbering,title:doc.title},{opener,owner,start,attempt:shelfMarks(archive,refs)});
+  const inkSources=[];
+  openMockReading(archive,{refs,numbering,title:doc.title,inkSources},{opener,owner,start,attempt:shelfMarks(archive,refs,inkSources)});
 }
 
 // Preserve a live grading draft or print canvas by mounting a sibling in the
@@ -103,8 +106,10 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
     if(row){
       const sibling=siblingQuestion(row,items,item.serial);
       try{
-        const pick=gradeFor(item.subject)?.details?.[item.serial]?.choice;
-        showRow(problem,solution,row,latest,item,sibling,prefs,archive,pick);
+        const current=gradeFor(item.subject);
+        const ink=sheet.inkSources?.[item.serial-1]||practiceInkSource(sheet,current,item.serial);
+        const pick=current?.details?.[item.serial]?.choice||ink?.mark?.choice;
+        showRow(problem,solution,row,latest,item,sibling,prefs,archive,pick,ink);
       }
       catch{problem.textContent=item.label;solution.textContent='이 문항의 해설을 표시하지 못했어요.'}
     }else{

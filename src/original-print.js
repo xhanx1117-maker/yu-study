@@ -10,13 +10,14 @@ export async function printOriginal(doc,blob,signal,worksheet,originalSession,op
   if(doc.practicePaper){
     const {roundPrintCopy}=await import('./round-header.js');
     blob=await roundPrintCopy(blob,[doc],signal);
-    if(signal?.aborted)return;
+    if(signal?.aborted||options.until?.aborted)return;
   }
   const title=options.title||paperDisplayTitle(doc);
   const filename=(title||'시험지').replace(/[\\/:*?"<>|]/g,'_').replace(/\.pdf$/i,'')+'.pdf';
   const file=new File([blob],filename,{type:'application/pdf'});
   const panel=modal('<h2>시험지 인쇄</h2><p>'+esc(title)+'</p><p role="status"></p><div class="row"><button class="primary" data-print-pages></button><button data-save-pdf>PDF 파일 저장</button><a class="btn" target="_blank" rel="noopener">원본 PDF 열기</a></div>');
   panel.classList.add('original-print');
+  if(options.annotated)panel.querySelector('a').textContent='필기 PDF 열기';
   const url=URL.createObjectURL(file);
   panel.querySelector('a').href=url;
   const life=lifetime(panel,signal);

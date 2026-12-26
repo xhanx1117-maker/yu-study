@@ -1,4 +1,4 @@
-import {esc,guard,notice} from './ui.js';
+import {esc,guard,notice,modal} from './ui.js';
 import {icon} from './interface.js';
 import {extraCategories} from './extra-topic-keys.js';
 import {themes} from './model.js';
@@ -7,7 +7,7 @@ import {guidePage,pageLabel} from './guide-catalog.js';
 import {guideLinks,bindGuides} from './guide-ui.js';
 import {bookletLabel} from './exam-identity.js';
 import {practiceSubjects,newPracticeFilters,topicMatches,filterPractice,practiceDraft,restorePractice,practiceHistory,practiceIndex} from './topic-practice.js';
-import {indexPractice,readPractice,savePractice,printPractice} from './topic-practice-store.js';
+import {indexPractice,readPractice,savePractice,printPractice,resetPractice} from './topic-practice-store.js';
 import {explainPractice,practiceRun} from './topic-practice-run.js';
 import {openMockReading} from './mock-reading.js';
 
@@ -135,7 +135,7 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
       (index.blankRuns||includeBlankRuns?'<label class="tp-all-marks"><input type="checkbox" data-bulk '+(includeBlankRuns?'checked':'')+'>선지 입력 없는 전 문항 오답 회차 포함</label>':'')+
       '<button data-clear>조건 초기화</button><button data-done>완료</button></div></details>'+
       '<select data-filter="order" aria-label="문항 정렬">'+options(['최신순','과거순','무작위'],f.order)+'</select></div>'+
-      '<div class="tp-all"><label><input type="checkbox" data-all>전체 선택</label><span data-summary></span></div>'+
+      '<div class="tp-all"><label><input type="checkbox" data-all>전체 선택</label><span data-summary></span><button data-reset-status>풀이 초기화</button></div>'+
       '<div class="tp-results"></div><small role="status" class="tp-progress"></small><div class="tp-footer"></div></section></div>';
     resumeBanner();draw(false);
   }
@@ -184,9 +184,39 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
     });
     runner.querySelector('[data-summary-read]').onclick=e=>openMockReading(archive,sheet,{opener:e.currentTarget,attempt,start:attempt.wrong[0]||attempt.uncertain?.[0]||1});
   }
+  function statuses(reset=index.reset){
+    index=practiceIndex(index.items,practiceHistory(s,{includeBlankRuns,subject:f.subject}),reset);
+  }
+  function resetDialog(){
+    const subject=f.subject,previous=index.reset;
+    const focus=selected.size?view.rows.filter(r=>selected.has(r.key)):view.rows;
+    const group=new Set(focus.map(r=>r.key));
+    const copies=index.rows.filter(r=>r.copies.some(c=>group.has(c.key))).flatMap(r=>r.copies);
+    const limited=focus.length>0&&focus.length<index.rows.length;
+    const solved=rows=>fmt(rows.filter(r=>r.status!=='미풀이').length);
+    const panel=modal('<h2>'+subject+' 풀이 초기화</h2>'+
+      '<p>테마별 기출의 정답·오답·△ 표시만 미풀이로 바꿔요. 성적과 오답노트, 필기, 이어 풀기는 그대로 남아요.</p>'+
+      '<div class="tp-reset-actions">'+
+      (limited?'<button data-scope="list">'+(selected.size?'선택한 문항':'현재 목록')+' <small>'+solved(focus)+'문항 초기화</small></button>':'')+
+      '<button data-scope="all">'+subject+' 전체 <small>'+solved(index.rows)+'문항 초기화</small></button>'+
+      (previous?.previous?'<button data-scope="undo">직전 초기화 되돌리기</button>':'')+'</div>');
+    for(const b of panel.querySelectorAll('[data-scope]'))b.onclick=guard(async()=>{
+      if(working||!alive()||f.subject!==subject)return;
+      working=true;
+      try{
+        const scope=b.dataset.scope,undo=scope==='undo';
+        const result=await resetPractice(subject,previous,scope==='list'?copies:null,undo);
+        s=await state();
+        if(!alive()||subject!==f.subject)return;
+        if(panel.isConnected)panel.closest('dialog').close();
+        statuses(result);f.status='전체';draw();
+        notice(undo?'풀이 표시를 되돌렸어요.':'미풀이로 바꿨어요. 풀이 초기화에서 되돌릴 수 있어요.');
+      }finally{working=false;if(alive())updateFooter()}
+    });
+  }
   async function resetDraft(){
     if(!draft)return;
-    await savePractice(draft,draft.revision,true);
+    await savePractice(draft,draft.revision,'discard');
     draft=null;if(alive())resumeBanner();
   }
   async function start(rows,resume=false){
@@ -219,8 +249,9 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
     if(working)return;
     if('subject'in a)return a.subject===f.subject?undefined:reload(a.subject,true);
     if('retry'in a)return reload(f.subject);
-    if('reset'in a){if(includeBlankRuns){includeBlankRuns=false;index=practiceIndex(index.items,practiceHistory(s,{subject:f.subject}))}f=newPracticeFilters(f.subject);term='';page=0;selected.clear();return filters()}
-    if('clear'in a){if(includeBlankRuns){includeBlankRuns=false;index=practiceIndex(index.items,practiceHistory(s,{subject:f.subject}))}Object.assign(f,{from:'',to:'',agency:'',grade:''});selected.clear();page=0;return filters()}
+    if('resetStatus'in a)return resetDialog();
+    if('reset'in a){if(includeBlankRuns){includeBlankRuns=false;statuses()}f=newPracticeFilters(f.subject);term='';page=0;selected.clear();return filters()}
+    if('clear'in a){if(includeBlankRuns){includeBlankRuns=false;statuses()}Object.assign(f,{from:'',to:'',agency:'',grade:''});selected.clear();page=0;return filters()}
     if('done'in a){h('.tp-conditions').open=false;return}
     if('resume'in a)return start(restorePractice(draft,index,f.subject),true);
     if('forget'in a){if(confirm('이 과목의 이어 풀기를 지울까요? 채점 기록은 유지돼요.'))await resetDraft();return}
@@ -267,7 +298,7 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
     }
     if('bulk'in a){
       includeBlankRuns=el.checked;
-      index=practiceIndex(index.items,practiceHistory(s,{includeBlankRuns,subject:f.subject}));draw();return;
+      statuses();draw();return;
     }
     if('related'in a){f.related=el.checked;draw();return}
     if('filter'in a){

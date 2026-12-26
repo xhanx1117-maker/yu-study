@@ -1,5 +1,6 @@
 // A practice item is always an original, numbered question. The guide links
 // attached to individual options are deliberately not an input to this index.
+import {practiceInkSource} from './ink-records.js';
 import {identity,gradeOf,publishedExtraSitting} from './exam-identity.js';
 import {extraTopic} from './extra-topic-keys.js';
 import {materialKind} from './materials.js';
@@ -48,9 +49,9 @@ export function practiceHistory(s,{includeBlankRuns=false,subject}={}){
   const relevant=subject&&new Set(s.documents?.filter(d=>d.subject===subject&&!d.deleted).map(d=>d.id));
   const results=new Map(),handled=new Set();
   let blankRuns=0;
-  function put(key,state,when,choice=0){
+  function put(key,state,when,choice=0,ink){
     const at=Date.parse(when)||0;
-    if((results.get(key)?.at??-1)<=at)results.set(key,{state,at,choice});
+    if((results.get(key)?.at??-1)<=at)results.set(key,{state,at,choice,...(ink?{ink}:{})});
   }
   for(const session of s.sessions||[]){
     const g=session.grading;
@@ -66,7 +67,7 @@ export function practiceHistory(s,{includeBlankRuns=false,subject}={}){
     for(let i=1;i<=g.total;i++){
       const m=g.details?.[i];
       const state=wrong.has(i)||m?.state==='오답'?'오답':m?.uncertain?'△':m?.state==='정답'||g.confirmed?'정답':'';
-      if(state)put(session.doc+'#'+i,state,when,m?.choice);
+      if(state)put(session.doc+'#'+i,state,when,m?.choice,{paper:session.id});
     }
   }
   for(const w of s.worksheets||[])for(const a of w.attempts){
@@ -75,7 +76,10 @@ export function practiceHistory(s,{includeBlankRuns=false,subject}={}){
       const n=i+1;
       if(!covers(w,a,n))continue;
       const state=wrong.has(n)?'오답':flags.has(n)?'△':a.confirmed?'정답':'';
-      if(state)put(r.doc+'#'+r.number,state,a.confirmedAt||a.updated||a.created,a.details?.[n]?.choice);
+      if(state){
+        const ink=practiceInkSource(w,a,n);
+        put(r.doc+'#'+r.number,state,a.confirmedAt||a.updated||a.created,a.details?.[n]?.choice||ink?.mark.choice,ink);
+      }
     }
   }
   const worksheetSessions=new Set((s.sessions||[]).filter(v=>v.worksheetId).map(v=>v.id));
@@ -137,7 +141,9 @@ export function practiceEntry(row,src){
     content:src.paper?.contentHash||src.doc.hash||'',hasNotes:notes.some(n=>n.kind==='explanation'||n.body||n.options?.length)};
 }
 
-export function practiceIndex(items,history){
+// A reset only affects this browser's practice list. It never rewrites a
+// grade, wrong answer, previous attempt, ink page or recall schedule.
+export function practiceIndex(items,history,reset){
   // Merge aliases before status filtering. The representative always owns its
   // own key and source. Never transfer a choice number to another booklet.
   const groups=new Map(),positions=new Map();
@@ -160,7 +166,8 @@ export function practiceIndex(items,history){
     copies.sort((a,b)=>Number(b.manual)-Number(a.manual)||(b.quality>>1)-(a.quality>>1)||
       regular(b)-regular(a)||b.quality-a.quality||byYear(a,b));
     const known=unique(copies.map(x=>x.verdict).filter(Boolean));
-    const latest=copies.map(item=>({item,result:history.results.get(item.key)})).filter(v=>v.result)
+    const cutoff=copies.reduce((n,item)=>Math.max(n,reset?.rows?.[item.stable]||0),reset?.at||0);
+    const latest=copies.map(item=>({item,result:history.results.get(item.key)})).filter(v=>v.result&&(!cutoff||v.result.at>cutoff))
       .sort((a,b)=>b.result.at-a.result.at)[0];
     for(const item of copies){
       item.status=latest?.result.state||empty;
@@ -173,7 +180,7 @@ export function practiceIndex(items,history){
   rows.sort(byYear);
   return {rows,items,byKey:new Map(items.map(r=>[r.key,r])),byStable:new Map(items.map(r=>[r.stable,r])),
     years:unique(items.map(x=>x.year)).sort().reverse(),agencies:unique(items.map(x=>x.agency)).sort(compare),
-    grades:unique(items.map(x=>x.grade).filter(Boolean)).sort(compare),blankRuns:history.blankRuns};
+    grades:unique(items.map(x=>x.grade).filter(Boolean)).sort(compare),blankRuns:history.blankRuns,...(reset?{reset}:{})};
 }
 
 export const newPracticeFilters=subject=>({subject,topics:[],query:'',from:'',to:'',agency:'',grade:'',related:false,status:'전체',order:'최신순',limit:25});

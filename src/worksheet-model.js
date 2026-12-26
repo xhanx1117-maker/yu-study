@@ -26,6 +26,8 @@ export function worksheetDoubts(sheet,attempt){
 }
 const refsKey=refs=>JSON.stringify(refs.map(r=>[r.doc,r.number,r.occurrence||'',r.wrongSession||'',r.wrongDay||'']));
 
+import {validTopicPicks} from './ink-records.js';
+
 export function checkWorksheets(sheets,docs) {
   if(!Array.isArray(sheets))invalid();
   const ids=new Set();
@@ -34,7 +36,7 @@ export function checkWorksheets(sheets,docs) {
       typeof sheet.title!=='string'||!sheet.title||!Array.isArray(sheet.refs)||!sheet.refs.length||
       !validNumbering(sheet.numbering,sheet.refs.length)||!Array.isArray(sheet.attempts)||!Number.isFinite(Date.parse(sheet.created)))invalid();
     if(sheet.training!==undefined&&(!['국어','영어','행정법','행정학'].includes(sheet.training)||sheet.daily||sheet.numbering||sheet.planId))invalid();
-    if(!validQueue(sheet.queue))invalid();
+    if(!validQueue(sheet.queue)||!validTopicPicks(sheet))invalid();
     ids.add(sheet.id);
     const keys=new Map(),attempts=new Set();
     for(const r of sheet.refs){

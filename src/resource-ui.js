@@ -57,7 +57,7 @@ function lastGradeText(attempt,number){
   return ['내 최근 기록 · '+result,mark?.choice?'내가 고른 '+mark.choice+'번':'선택 선지 미기록',mark?.reason].filter(Boolean).join(' · ');
 }
 
-export async function showResource(d,mode,open,initial=0){
+export async function showResource(d,mode,open,initial=0,round){
   const s=await state(),index=await resourcesFor(s),p=index.paperFor(d),notes=index.notesFor(d);
   if(mode==='copies'){
     const files=index.members.get(p?.id)||[];
@@ -170,7 +170,7 @@ export async function showResource(d,mode,open,initial=0){
       visual:q?.visual&&(d.hash||p?.pdfHash),parts:q?.parts,text:crop?.text||local?.text||'',
       crop:crop?.regions?.length?{doc:source,question:{number,regions:crop.regions}}:null,
       emptyState:local?.solution?.text?.trim()||explanationState(index,d,group,local?.solution?.doc)};
-    showRow(problem,solution,row,latest,item,siblingQuestion(row,items,n),prefs,s);
+    showRow(problem,solution,row,latest,item,siblingQuestion(row,items,n),prefs,s,undefined,{paper:round||d.session});
     page.scrollTop=problem.scrollTop=solution.scrollTop=0;
     if(old)changePage(page,Math.sign(n-old));
   }

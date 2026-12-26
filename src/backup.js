@@ -26,6 +26,7 @@ import {mergeBookletPairs} from './booklet-catalog.js';
 import {mergePaperStudy} from './paper-study-model.js';
 import {recallKey,mergeRecall,validateDeck} from './recall-model.js';
 
+import {snapshotPencil,packPencil,checkPencilBackup,restorePencil} from './ink-records.js';
 import {download} from './download.js';
 export {download};
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
@@ -51,6 +52,7 @@ export async function transferPackage({known=null,recordsOnly=false}={}){
       const result={},chunks=[];
       read(meta.get('archive'),s=>{result.archive=s||initial()});
       read(meta.get(recallKey),v=>{result.recall=v});
+      snapshotPencil(meta,read,result);
       function batch(range){
         read(studyLog.getAll(range,256),rows=>{
           if(rows.length)chunks.push(new Blob([chunks.length?',':'',JSON.stringify(rows).slice(1,-1)]));
@@ -62,6 +64,7 @@ export async function transferPackage({known=null,recordsOnly=false}={}){
     });
     const s=snapshot.archive;
     if(snapshot.recall)s.recall=snapshot.recall;
+    s.pencil=packPencil(s,snapshot.pencil);
     const created=new Date().toISOString(),meta=await portableMeta(s,snapshot.rows),keys=archiveHashes(s);
     const partial=recordsOnly||known!==null,included=recordsOnly?[]:known?keys.filter(key=>!known.has(key)):keys;
     const manifest={format:partial?'yu-study-delta':'yu-study',version:1,project:projectId,profile:currentProfile(),created,files:keys,metadataHash:await hash(meta),...(partial?{included}:{})};
@@ -253,6 +256,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     if(delta&&!merge)throw Error('변경분 ZIP은 설정의 ‘백업 병합’으로 여세요.');
     if((manifest.project||'default')!==projectId)throw Error('다른 학습 프로젝트의 백업입니다. 먼저 해당 프로젝트로 전환하세요.');
     const incoming=validate(JSON.parse(await meta.text())),keys=archiveHashes(incoming),expected=new Set(manifest.files);
+    const pencil=incoming.pencil;checkPencilBackup(pencil);delete incoming.pencil;
     const recall=incoming.recall;validateDeck(recall);delete incoming.recall;
     for(const d of incoming.documents)if(d.practicePaper&&await hash(new Blob([JSON.stringify(d.practicePaper)]))!==d.practiceHash)
       throw Error('창작 모의고사의 문항 또는 정답 확인 번호가 맞지 않습니다.');
@@ -292,6 +296,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         if(JSON.stringify(current)!==before.archive)throw Error('복원 중 다른 창에서 자료가 바뀌었습니다. 다시 시도해 주세요.');
         const remap=new Map(incoming.documents.map(d=>[d.id,d.id]));
         const next=merge?mergeRecords(current,incoming,choices,remap,proofs):reconcilePurged(incoming,current.purgedAttempts);
+        restorePencil(meta,read,next,pencil,merge);
         if(merge&&recall)read(meta.get(recallKey),v=>meta.put(mergeRecall(v,recall,remap,choices),recallKey));
         if(!merge){
           if(recall)meta.put({...recall,revision:crypto.randomUUID()},recallKey);
@@ -311,6 +316,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
           for(const p of Array.isArray(viewer.positions)?viewer.positions:[]){
             const id=remap.get(p?.id);if(!id||hashForId.get(id)!==p.hash||!Number.isInteger(p.page)||p.page<1||![1,1.5,2].includes(p.zoom))continue;
             const value={id,hash:p.hash,page:p.page,zoom:p.zoom,x:Math.max(0,+p.x||0),y:Math.max(0,+p.y||0),windowY:Math.max(0,+p.windowY||0),
+              ...(Number.isFinite(p.inkZoom)&&p.inkZoom>1&&p.inkZoom<=3.5?{inkZoom:p.inkZoom}:{}),
               ...(Number.isSafeInteger(p.pageWidth)&&p.pageWidth>0?{pageWidth:p.pageWidth}:{})};
             if(merge)read(meta.getKey('reader:'+id),key=>{if(!key)meta.put(value,'reader:'+id)});else meta.put(value,'reader:'+id);
           }

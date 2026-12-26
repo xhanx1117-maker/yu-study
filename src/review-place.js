@@ -76,7 +76,7 @@ export function reviewPlace(sheet,attempt,scope='review'){
 export function paperReview(doc,a){
   const refs=Array.from({length:doc.count},(_,i)=>({doc:doc.id,number:i+1}));
   return {
-    sheet:{title:doc.title,refs,reviewHeadings:refs.map(r=>doc.subject+' '+r.number+'번')},
+    sheet:{title:doc.title,refs,paperAttempt:a.id,reviewHeadings:refs.map(r=>doc.subject+' '+r.number+'번')},
     attempt:{id:a.id,...a.grading,uncertain:[...uncertainNumbers(a)]}
   };
 }

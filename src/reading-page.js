@@ -163,7 +163,7 @@ function showOriginal(problem,row,original,photo,signal,open=!original||!row.par
   if(open){details.open=true;void paint()}
 }
 
-export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,pick){
+export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,pick,ink){
   row=withScannedOriginal(row);
   const {doc,number,parts,notes,text,warning,topics=[]}=row;
   const created=!doc.deleted&&practiceQuestion(doc,number);
@@ -197,5 +197,9 @@ export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,p
   }
   if(item.mark)showMyChoice(solution,pick,wrong);
   compareChoices(problem,solution,row,pick,wrong?'wrong':item.mark?'flag':'');
+  if(ink&&(ink.paper||ink.topic)&&prefs.signal&&!doc.deleted&&doc.hash){
+    const anchor=problem.querySelector('.read-guide')||problem.querySelector('.lesson-source');
+    void import('./ink-review.js').then(({reviewInk})=>reviewInk(anchor,row,prefs,archive,ink)).catch(()=>{});
+  }
   return bindReadingTools(solution,archive,row);
 }

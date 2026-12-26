@@ -47,13 +47,13 @@ export function readingNavigation(sheet,attempt,start=1){
 // In a shelf view the selected subjects can differ from the printed set.
 // Carry marks only from a complete block of the same immutable document in
 // the same order. Never write these translated positions back to a sheet.
-export function shelfMarks(archive,refs){
+export function shelfMarks(archive,refs,inkSources){
   const parts=new Map(),out={wrong:[],uncertain:[]};
   const wanted=new Set(refs.map(r=>r.doc));
   for(const session of archive.sessions||[]){
     const g=session.grading,date=session.solvedAt||g?.updated||'';
     if(!wanted.has(session.doc)||session.kind==='worksheet'||g?.total!==25||parts.get(session.doc)?.date>date)continue;
-    parts.set(session.doc,{start:0,a:{wrong:g.wrong,uncertain:[...uncertainNumbers(session)],confirmed:g.confirmed,details:g.details},date});
+    parts.set(session.doc,{start:0,paper:session.id,a:{wrong:g.wrong,uncertain:[...uncertainNumbers(session)],confirmed:g.confirmed,details:g.details},date});
   }
   for(const w of archive.worksheets||[]){
     if(!w.numbering)continue;
@@ -70,6 +70,10 @@ export function shelfMarks(archive,refs){
   out.confirmed=refs.length>0&&refs.every(r=>parts.get(r.doc)?.a.confirmed);
   for(const [index,r] of refs.entries()){
     const part=parts.get(r.doc);
+    if(inkSources){
+      const paper=part?part.paper:archive.documents?.find(d=>d.id===r.doc)?.session;
+      if(paper)inkSources[index]={paper};
+    }
     if(!part)continue;
     for(const mark of ['wrong','uncertain']){
       const source=part.start+r.number;

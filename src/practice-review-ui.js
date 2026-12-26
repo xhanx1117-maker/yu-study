@@ -9,6 +9,7 @@ import {logOutput} from './output-log.js';
 import {lifetime,changePage} from './practice-dialog.js';
 import {finishButton,reviewPlace} from './review-place.js';
 import {readingFrame} from './reading-frame.js';
+import {practiceInkSource} from './ink-records.js';
 import {showRow} from './reading-page.js';
 import {reviewItems,siblingQuestion} from './reading-position.js';
 
@@ -71,7 +72,8 @@ export async function reviewSheet(archive,sheet,attempt,back){
     }
     frame.mark(item,index,items.length);
     const pick=attempt.details?.[item.serial]?.choice;
-    showRow(problem,solution,row,latest,item,siblingQuestion(row,items,item.serial),prefs,archive,pick);
+    const ink=sheet.paperAttempt?{paper:sheet.paperAttempt}:practiceInkSource(sheet,attempt,item.serial);
+    showRow(problem,solution,row,latest,item,siblingQuestion(row,items,item.serial),prefs,archive,pick,ink);
     finishButton(solution,place,next.disabled,()=>panel.closest('dialog').close());
     page.scrollTop=problem.scrollTop=solution.scrollTop=0;
     if(direction)changePage(page,direction);

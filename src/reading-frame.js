@@ -121,6 +121,7 @@ export function readingFrame(view,signal,{
     if(!overview)find('[data-read-current]').textContent=[item.label,item.mark,(index+1)+' / '+total].filter(Boolean).join(' · ');
   }
   function release(){
+    for(const d of view.querySelectorAll('.ink-look'))d.dispatchEvent(new Event('release-ink'));
     for(const c of view.querySelectorAll('canvas'))c.width=c.height=1;
   }
   signal.addEventListener('abort',release,{once:true});

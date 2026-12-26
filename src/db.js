@@ -1,5 +1,6 @@
 import {initial,validate} from './model.js';
 import {upgradeStudy,flushStudy,revisionKey} from './study-store.js';
+import {clearPencil} from './ink-records.js';
 import {databaseName} from './project-context.js';
 import {captureEdits,markEdits} from './replica.js';
 import {reconcilePaperCounts} from './paper-counts.js';
@@ -72,7 +73,7 @@ export function clearRecallPractice(meta){
   meta.delete(recentKey);
   meta.put(Date.now(),'recall:cleared:v1');
 }
-export function change(fn,files=[],replace=false){
+export function change(fn,files=[],replace=false,commit){
   return transaction(['meta','files','studyLog'],'readwrite',({meta,files:blobs,studyLog},read)=>{
     read(meta.get('archive'),raw=>{
       const s=raw||initial(),before=captureEdits(s),v=fn(s)||s;
@@ -80,12 +81,13 @@ export function change(fn,files=[],replace=false){
       for(const d of v.documents)if(d.practicePaper&&(d.subject!==d.practicePaper.subject||d.count!==25||d.type!=='모의고사'||d.officialPaperId))
         throw Error('창작 모의고사의 과목·문항 수·자료 유형은 바꿀 수 없습니다.');
       if(replace){
-        validate(v);blobs.clear();
+        validate(v);blobs.clear();clearPencil(meta);
         meta.delete('recall:v1');
         clearRecallPractice(meta);
         clearRecommendationHistory(meta);
       }
       for(const [key,file] of files)blobs.put(file,key);
+      commit?.(meta,read);
       if(flushStudy(studyLog,s,read))meta.put(crypto.randomUUID(),revisionKey);
       meta.put(v,'archive');
     });
