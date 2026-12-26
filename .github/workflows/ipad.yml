@@ -1,0 +1,46 @@
+name: Yu study iPad
+on:
+  push:
+    branches: [ipad/pencil-01]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: yu-ipad
+  cancel-in-progress: true
+jobs:
+  ipad:
+    runs-on: macos-15
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apple toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun simctl list devices available | grep iPad || true
+          ls /Applications | grep Xcode
+          uname -m
+      - name: Compile for physical iPad
+        run: bash ipad/build.sh device
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-ipad
+          path: build/YuStudy.app
+          if-no-files-found: error
+          retention-days: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bundle study interface
+        run: npm install --ignore-scripts --no-fund --no-audit && npm run build
+      - name: Run isolated iPad checks
+        run: bash ipad/simulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-evidence
+          path: build/checks
+          retention-days: 2

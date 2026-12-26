@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+mkdir -p build/checks
+id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;ds=json.load(sys.stdin)['devices'];p=[d for os,li in ds.items() if 'iOS-' in os for d in li if 'iPad' in d['name']];v=next((d for d in reversed(p) if 'Pro 11' in d['name']),p[-1]);print(v['name'],file=sys.stderr);print(v['udid'])")
+xcrun simctl boot "$id"
+bash ipad/build.sh simulator
+xcrun simctl bootstatus "$id" -b
+xcrun simctl install "$id" build/sim/YuStudy.app
+app=com.yustudy.pencil
+docs="$(xcrun simctl get_app_container "$id" "$app" data)/Documents"
+xcrun simctl launch --stdout="$docs/stdout.log" --stderr="$docs/stderr.log" "$id" "$app" -AppleLanguages '(ko)' -AppleLocale ko_KR
+for n in $(seq 1 80); do
+  if [ -f "$docs/passed.txt" ] || [ -f "$docs/failed.txt" ]; then break; fi
+  sleep 1
+done
+sleep 1
+xcrun simctl io "$id" screenshot build/checks/screen.png || true
+cp -R "$docs/." build/checks/
+tail -c 3500 "$docs"/stderr.log || true
+cat "$docs"/*.txt || true
+test -f "$docs/passed.txt"

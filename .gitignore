@@ -50,3 +50,10 @@
 node_modules/
 dist/
 private/
+
+!.gitattributes
+!.github/workflows/ipad.yml
+!ipad/*.swift
+!ipad/*.plist
+!ipad/*.sh
+!ipad/*.md
