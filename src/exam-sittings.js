@@ -70,3 +70,24 @@ export function experienced(s,resources){
   const sitting=archiveSittings(s,resources);
   return d=>d&&sitting(d).keys.some(k=>keys.has(k));
 }
+
+// A manual reservation protects every booklet of the sitting, including
+// matches with bank-only originals. It is not an attempt or a wrong answer.
+export function practicePolicies(s,resources){
+  const reserved=new Set(),solved=new Set(),keys=new Map();
+  for(const r of s.nextPaperPreferences||[]){
+    if(r.mode==='reserved'||r.mode==='solved')for(const id of r.keys)keys.set(id,r.mode);
+  }
+  if(!keys.size)return {reserved,solved};
+  const docs=[...s.documents,...(resources?.virtual||[])],sitting=archiveSittings(s,resources,docs);
+  for(const d of docs){
+    if(d.deleted||!d.subject||d.generatedItem||d.practicePaper||materialKind(d)!=='문제지')continue;
+    const modes=sitting(d).keys.map(k=>keys.get(k));
+    const p=resources?.paperFor?.(d)?.id||d.officialPaperId;
+    for(const [mode,set] of [['reserved',reserved],['solved',solved]]){
+      if(!modes.includes(mode))continue;
+      set.add(d.id);if(p)set.add(p);
+    }
+  }
+  return {reserved,solved};
+}

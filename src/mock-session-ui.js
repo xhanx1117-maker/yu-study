@@ -1,3 +1,4 @@
+import {practicePolicies} from './exam-sittings.js';
 import {pendingSubject,pairStatus} from './subject-grading.js';
 import {queueReceipts} from './printed-state.js';
 import {practiceEditions,practiceSection,practiceStatus} from './practice-paper.js';
@@ -272,6 +273,7 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
       const [{loadCollection},{recommendationData},resources]=await Promise.all([
         import('./collection-store.js'),import('./recommendation-focus.js'),resourcesFor(archive)]);
       const plan=recommendationData(archive,resources),sections=[];
+      const {reserved}=practicePolicies(archive,resources);
       const tags=new Map([...(archive.bankTags||[]),...archive.questions].map(q=>[q.id,q]));
       const blocked=new Set((archive.libraryCards||[]).filter(c=>c.excluded||c.deleted||c.libraryHidden).map(c=>c.id));
       const goal=[archive.targetExam,archive.targetExam?.secondary].filter(x=>x?.name&&(!x.day||x.day>=date)).sort((a,b)=>(a.day||'9999').localeCompare(b.day||'9999'))[0];
@@ -285,7 +287,7 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
         const data=await loadCollection(archive,subject,signal,(n,total)=>{
           if(current(signal))status.textContent=subject+' · 원본 '+n+' / '+total+'개 확인 중';
         },undefined,true);
-        sections.push(chooseSection(data.rows,plan(subject,now),{...opts,subject,year:Number(date.slice(0,4)),target,blocked,tags}));
+        sections.push(chooseSection(data.rows,plan(subject,now),{...opts,subject,year:Number(date.slice(0,4)),target,blocked,reserved,tags}));
       }
       if(current(signal)){
         render(sections,opts,date,nextRound(archive.worksheets,opts.format.numbering,opts.per*sections.length));

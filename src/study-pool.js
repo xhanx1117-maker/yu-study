@@ -18,11 +18,13 @@ export function exercisePool(archive,resources,files,now=new Date()){
     d.type!=='모의고사'&&d.hash&&materialKind(d)==='문제지'&&!isPsatVerbal(d)&&d.count>0&&d.count<=300);
   const years=recommendationYears(papers,d=>resources.paperFor(d));
   const byId=new Map(archive.questions.map(q=>[q.id,q])),tags=new Map((archive.bankTags||[]).map(t=>[t.id,t]));
-  const holds=new Set(),seen=new Set(),usedTopic=new Set(),editions=new Map(),printed=new Set(),excluded=new Set();
+  const reserved=new Set(),protectedKeys=new Set(),holds=new Set(),seen=new Set(),usedTopic=new Set(),editions=new Map(),printed=new Set(),excluded=new Set();
   const snapshot=practiceHistory(archive,{includeBlankRuns:true});
   const seenIds=new Set([...snapshot.results.keys(),...archive.events.map(e=>e.q)]);
+  const manual=new Set((archive.nextPaperPreferences||[]).filter(r=>r.mode==='reserved').flatMap(r=>r.keys));
   for(const d of docs){
     if(d.deleted)continue;
+    if(manual.size&&sitting(d).keys.some(k=>manual.has(k)))reserved.add(d.id);
     const p=resources.paperFor(d);
     const e=sitting(d).id;editions.set(d.id,e);
     const completed=past(d)||['풀이 완료','복습 필요','복습 완료'].includes(d.studyState);
@@ -30,6 +32,7 @@ export function exercisePool(archive,resources,files,now=new Date()){
       const id=d.id+'#'+n,q=byId.get(id),tag=tags.get((p?.id||d.officialPaperId)+'-Q'+n);
       if(policySubject(d.subject)&&reviewInfo(q?.lawReview?q:tag,d).blocked)holds.add(id);
       if(completed)seenIds.add(id);
+      if(reserved.has(d.id))protectedKeys.add(history.describe(d,n)?.key);
     }
   }
   for(const a of archive.sessions)if(a.solvedAt&&a.kind!=='worksheet'&&!a.grading){
@@ -84,7 +87,7 @@ export function exercisePool(archive,resources,files,now=new Date()){
         if(row.theme)appearance(key(row.subject,row.theme),ed);
         if(row.concept)appearance(key(row.subject,row.theme,row.concept),ed);
       }
-      if(blocked||seen.has(row.key)||seenIds.has(row.id))continue;
+      if(blocked||protectedKeys.has(row.key)||seen.has(row.key)||seenIds.has(row.id))continue;
       if(weight>=.8)available.add(d.subject);
       const printedBefore=printed.has(row.id)||printed.has(p?.id+'-Q'+n);
       const bonus=byId.get(row.id)?.solution?.answer||hasKeys?12:0;
@@ -99,7 +102,8 @@ export function exercisePool(archive,resources,files,now=new Date()){
   for(const [k,b] of buckets)buckets.set(k,[...b.values()].sort((a,b)=>b.score-a.score||a.number-b.number||a.id.localeCompare(b.id)));
   const safe=id=>{
     const i=id.lastIndexOf('#'),d=lookup.get(id.slice(0,i));
-    return d&&!d.deleted&&files.has(d.hash)&&!holds.has(id);
+    return d&&!d.deleted&&files.has(d.hash)&&!holds.has(id)&&
+      (!protectedKeys.size||!protectedKeys.has(history.describe(d,Number(id.slice(i+1)))?.key));
   };
   return {buckets,usedTopic,appearances,available,safe,holds,history,catalog,seen,seenIds,unseen};
 }

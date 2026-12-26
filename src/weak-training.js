@@ -36,7 +36,7 @@ function identifiers({id,signature,group,passage,stem,edition}){
 }
 export function candidateBank(s,resources,index,subject,collection,files){
   const used=new Set(),held=new Set(),pool=[],visible=new Map((resources.virtual||[]).map(d=>[d.id,d]));
-  const {done,printed}=attemptEvidence(s,resources);
+  const {done,printed,reserved}=attemptEvidence(s,resources);
   for(const entry of s.outputLog||[])for(const id of entry.questions||[])held.add(id);
   for(const w of s.worksheets||[])for(const r of w.refs){
     // Even an old unanswered print is not a new passage.
@@ -90,7 +90,7 @@ export function candidateBank(s,resources,index,subject,collection,files){
     const local=inspected.get(doc?.id+'#'+r.number);
     const suppressed=local?.guideOverride||!local?.theme&&local?.editVersions?.theme||local?.classificationNeedsReview;
     const theme=desc?.theme||(!suppressed&&r.themeIds[0])||'';
-    const blocked=r.done||r.printed||r.sourceIds.some(id=>done.has(id)||printed.has(id))||index.seen.has(desc?.key)||held.has(desc?.key)||r.sourceIds.some(id=>held.has(id));
+    const blocked=reserved.has(doc?.id)||reserved.has(paper?.id)||r.done||r.printed||r.sourceIds.some(id=>done.has(id)||printed.has(id))||index.seen.has(desc?.key)||held.has(desc?.key)||r.sourceIds.some(id=>held.has(id));
     const ok=doc&&!doc.deleted&&!doc.libraryHidden&&!isPsatVerbal(paper)&&!info?.incomplete&&r.ready!=='missing'&&r.mockEligible!==false&&
       (!q?.number||q.number===r.number)&&(!paper?.subject||paper.subject===subject)&&doc.subject===subject&&
       !r.review&&!r.sourceReview?.blocked&&r.answer!=='정답 미등록'&&r.answer!=='검토 필요'&&r.answer!=='미확보'&&

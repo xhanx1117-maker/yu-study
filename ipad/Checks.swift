@@ -67,6 +67,10 @@ extension StudyController {
         }
     }
     private func clockProof() throws {
+        let window=ExamWindow(minutes:25,now:900)
+        let copy=try JSONDecoder().decode(ExamWindow.self,from:JSONEncoder().encode(window))
+        try check(copy.left(at:900)==1500 && copy.left(at:901.2)==1499 && copy.left(at:2399.9)==1 && copy.left(at:2400)==0 && copy.left(at:860)==0, "exam deadline, including background and clock rollback")
+        try check(copy.label(at:900)=="25:00" && copy.duration(at:961)==2 && copy.duration(at:4800)==25, "exam duration bounded by limit")
         var clock=QuestionClock()
         clock.reset(nil,count:4,only:nil,enabled:true)
         clock.start(at:0)
@@ -137,6 +141,17 @@ extension StudyController {
     private func exercise(_ b:BoardController) async throws {
         guard let s=b.paper,let tile=b.tiles.first,let canvas=tile.canvas else {throw StudyError("empty")}
         try check(s.count==20 && s.targets.count==101 && s.sizes[18]==5 && !s.locked,"101 anchors and five options")
+        b.beginExam(ExamWindow(minutes:25))
+        b.openReading(1)
+        try check(b.exam != nil && !b.dock.shown && b.canMark, "timed paper hides answers")
+        b.restoreExam();b.tickExam()
+        try check(b.exam?.minutes==25, "return to timed paper")
+        b.endExam()
+        b.beginExam(ExamWindow(minutes:1,now:Date.timeIntervalSinceReferenceDate-90))
+        b.answer(1,1,blue:false)
+        try check(b.timeUp && b.paper?.picked==0 && !b.canMark && !canvas.isUserInteractionEnabled, "expired exam blocks ink and marking")
+        b.endExam();b.restoreExam()
+        try check(!b.timeUp && b.canMark && b.exam==nil, "preserve answers in standard mode")
         b.scrollToPage(1,animated:false)
         b.remember()
         b.scrollToPage(2,animated:false)

@@ -90,6 +90,7 @@ function sectionPool(rows,options,targets,random){
   for(const bucket of groupRows(rows)){
     const key=++id;
     for(const r of bucket.rows)byRow.set(r,key);
+    if(options.reserved?.size&&bucket.rows.some(r=>options.reserved.has(r.doc?.id)||options.reserved.has(r.paper?.id)))blocked.add(key);
     const checks=policySubject(options.subject)?bucket.rows.map(r=>r.sourceReview||reviewInfo(options.tags?.get(r.id),r.doc)):[];
     if(checks.length&&options.policy!=='all'&&(checks.some(r=>r.blocked)||options.policy==='checked'&&!checks.some(r=>r.checked)))reason.set(key,held);
     else if(options.unseen&&bucket.rows.some(r=>r.done))reason.set(key,solved);

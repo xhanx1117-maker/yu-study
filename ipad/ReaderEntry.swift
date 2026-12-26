@@ -57,6 +57,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var onExit:((String)->Void)?
     var printingURL:URL?
     var questionClock=QuestionClock()
+    var exam:ExamWindow?
+    var examTick:DispatchWorkItem?
     var paper:Paper?
     var geometry:PaperGeometry?
     var renderer:PaperRenderer?
@@ -90,9 +92,9 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var safeSave: UIBackgroundTaskIdentifier = .invalid
     var encoding=[Int:Task<Void,Never>]()
     var versions=[Int:Int]()
-    var canMark:Bool { !busy && !disconnected && connection.failure==nil && paper?.locked==false }
-    var canUndo:Bool { !recentEdits.isEmpty && !busy }
-    var canRedo:Bool { !futureEdits.isEmpty && !busy }
+    var canMark:Bool { !timeUp && !busy && !disconnected && connection.failure==nil && paper?.locked==false }
+    var canUndo:Bool { !recentEdits.isEmpty && !busy && !timeUp }
+    var canRedo:Bool { !futureEdits.isEmpty && !busy && !timeUp }
     var effectiveScale:CGFloat { max(0.05,paperArea.zoomScale) }
     var floating:Bool { view.bounds.width < 1040 }
     var top:CGFloat { view.safeAreaInsets.top }
@@ -236,6 +238,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
                 try Task.checkCancellation()
                 install(page,first:method=="open")
                 setBusy(false)
+                tickExam()
                 refresh(full:true,focus:activeN)
                 if dock.shown {
                     dock.configure(activeN)
@@ -274,6 +277,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         renderer=PaperRenderer(page.source)
         geometry=page.geometry
         paper=info;renderReported=false
+        restoreExam()
         questionClock.reset(info.pace,count:info.count,only:info.topic ? info.position+1:nil,enabled:!info.locked)
         if info.topic || info.count==1 {questionClock.select(info.position+1,exact:true)}
         recentEdits.removeAll();futureEdits.removeAll()

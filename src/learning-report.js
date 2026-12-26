@@ -89,7 +89,7 @@ export function learningReport(s,resources,subject,range,targets){
     const latest=events.reduce((day,e)=>!day||Date.parse(e.date)>Date.parse(day)?e.date:day,'');
     if(latest)active.push({...row,events,latest,count:events.length});
   }
-  const allReviews=reviewQueue(active,reviewEvidence(s,active),to,{includePaused:true}).map(r=>({
+  const allReviews=reviewQueue(active,reviewEvidence(s,active),to,{includePaused:true,archive:s}).map(r=>({
     id:r.row.id,subject:r.row.doc.subject,stage:r.stage,streak:r.streak,lastWrong:r.lastWrong,lastReview:r.lastReview,next:r.paused?null:r.due,
     paused:r.paused,overdue:r.paused?null:Math.max(0,r.late)}));
   // No IDs, prompts or individual annotations outside the selected period.

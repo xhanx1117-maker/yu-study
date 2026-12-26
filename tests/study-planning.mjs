@@ -250,3 +250,121 @@ test('mode chooses an intact target near the exam, otherwise favors direct weakn
   assert.equal(goalRanking([{...first,held:2},first],'exam',new Date(date(15))).length,1);
   assert.equal(goalRanking([{...first,previouslySeen:1}],'exam',new Date(date(15))).length,0);
 });
+
+import {achievement,coverageIndex,coverageSlice} from '../src/study-coverage.js';
+import {reviewAdjustment} from '../src/review-plan.js';
+const coverage=(s,filters={})=>{
+  const {result,pool,all}=summary(s);
+  return coverageSlice(coverageIndex(s,pool,all,result.pace,day(26)),{subject:'행정법',period:'all',...filters});
+};
+test('coverage deduplicates forms, protects reserved originals, counts past experience and two independent days',()=>{
+  const s=fixture();
+  s.documents.push({...s.documents[2],id:'p6',hash:'6'.repeat(64),form:'나'});
+  const unattempted=coverage(s);
+  assert.equal(unattempted.total,40);assert.equal(unattempted.papers.length,5);
+  assert.equal(coverage(s,{grade:'7급'}).total,8);
+  assert.equal(coverage(s,{period:'recent'}).total,32);
+  const d=s.documents[4];
+  const entry={...archiveSittings(s,resources)(d),subject:d.subject,title:d.title};
+  setNextPreference(s,entry,'reserved');
+  assert.equal(coverage(s).newItems.filter(q=>q.doc===d.id).length,0);
+  assert.equal(coverage(s).left,40);
+  setNextPreference(s,entry,'solved');
+  assert.equal(coverage(s).left,32);
+  grade(s,0,date(1),[1]);grade(s,0,date(1,7),[]);grade(s,0,date(2),[],{uncertain:[8]});
+  const r=coverage(s);
+  assert.equal(r.twice,8);assert.equal(r.stable,6);assert.equal(r.done,16);
+  assert.equal(coverage(s,{theme:'u0'}).total,20);
+  assert.equal(r.estimate,'');
+});
+test('a paper with an unresolved source review never participates in a drill',()=>{
+  const s=fixture();
+  s.documents[0].lawReview='법령 확인';grade(s,0,date(11),[1,2]);
+  s.questions.find(q=>q.id==='p2#4').lawReview='확인 필요';
+  const {study,pool}=summary(s);
+  assert.ok(!pool.safe('p0#1')&&!pool.safe('p2#4'));
+  assert.ok(study.actions.flatMap(a=>a.refs).every(id=>!id.startsWith('p0#')&&id!=='p2#4'));
+  assert.ok(coverage(s).newItems.every(q=>q.id!=='p2#4'));
+});
+test('an independent transfer check needs an earlier missed topic and records failures as well as successes',()=>{
+  const s=fixture();grade(s,0,date(4),[1]);grade(s,0,date(5),[1]);grade(s,2,date(6),[1]);
+  const a=summary(s),r=achievement(a.result,a.all,a.pool.history,a.study.actions)[0];
+  assert.equal(r.transfer.n,1);assert.equal(r.transfer.correct,0);
+  assert.equal(r.first.n,16);assert.equal(r.retry.n,8);assert.ok(!r.range);
+});
+test('no range from ordinary attempts, duplicates, advanced exams or fewer than five complete exam rounds',()=>{
+  const s=fixture(20),modes=[];
+  for(let i=0;i<6;i++)modes.push({id:grade(s,i,date(4+i),Array.from({length:i},(_,k)=>k+1)),mode:'exam'});
+  const report=()=>{const a=summary(s);return achievement(a.result,a.all,a.pool.history)[0]};
+  assert.equal(report().recent.length,0);
+  changeStudyModes(s,modes.slice(0,5));assert.equal(report().range,undefined);
+  changeStudyModes(s,modes.slice(5));
+  assert.deepEqual(report().range,{low:75,high:100,mean:86});
+  changeStudyModes(s,[{id:grade(s,3,date(16),[]),mode:'exam'}]);
+  assert.equal(report().recent.length,5);
+  assert.deepEqual(report().range,{low:75,high:100,mean:86});
+});
+test('future grades cannot extend a scheduled review, recent success on other items can, and exam compression is bounded',()=>{
+  const s=fixture();grade(s,0,date(4),[1]);grade(s,0,date(5));grade(s,2,date(8));grade(s,0,date(9));
+  const row=notebookIndex(s).rows[0];
+  const peer=reviewAdjustment(s,day(10));
+  assert.equal(peer(row,day(4),day(5)).peer,1);
+  assert.equal(peer(row,day(4),day(9)).peer,1.2);
+  const queue=()=>reviewQueue([row],reviewEvidence(s,[row]),day(10),{archive:s})[0];
+  assert.equal(queue().baseline,7);assert.equal(queue().interval,8);
+  s.targetExam={name:'목표 9급',day:day(13)};
+  const compressed=queue();
+  assert.ok(compressed.compressed);assert.ok(compressed.due<day(13));assert.ok(compressed.due>day(9));
+  s.targetExam=undefined;
+  changeStudyModes(s,[{id:'paper:attempt-2',mode:'off'}]);assert.equal(queue().interval,7);
+});
+test('scheduling and history do not credit uncertain, excluded or assisted worksheet outcomes twice',()=>{
+  const s=fixture();grade(s,0,date(3),[1]);grade(s,0,date(4),[],{uncertain:[1]});
+  const row=notebookIndex(s).rows[0];
+  const evidence=reviewEvidence(s,[row]);
+  assert.equal(evidence[0].outcome,'△');
+  const q=reviewQueue([row],evidence,day(5),{archive:s})[0];
+  assert.equal(q.streak,0);assert.equal(q.due,day(5));
+  assert.equal(summary(s).study.actions.some(x=>x.refs.includes('p0#1')),true);
+});
+
+import {practicePolicies} from '../src/exam-sittings.js';
+import {attemptEvidence} from '../src/mock-model.js';
+import {chooseSection} from '../src/mock-session.js';
+
+test('manual reserve protects alternate forms and duplicate content without inventing an attempt',()=>{
+  const s=fixture(4),d=s.documents[2],alt={...d,form:'나',id:'other',hash:'c'.repeat(64)};
+  s.documents.push(alt);
+  function flag(mode){
+    setNextPreference(s,{...archiveSittings(s,resources)(d),title:d.title,subject:d.subject},mode);
+  }
+  flag('reserved');
+  const {reserved,solved}=practicePolicies(s,resources);
+  assert.deepEqual([...reserved].sort(),['other','p2']);
+  assert.equal(solved.size,0);
+  const files=new Set(s.documents.map(d=>d.hash)),pool=exercisePool(s,resources,files);
+  assert.equal(pool.unseen.has('other#2'),false);
+  assert.equal(pool.safe('p2#3'),false);
+  assert.equal(pool.seen.size,0);
+  const rows=[alt,s.documents[4],s.documents[0]].map((doc,i)=>({id:doc.id,doc,subject:d.subject,number:1,ready:'ready',
+    years:{examYear:doc.year},mockEligible:true,answer:'공개 정답',detail:{answer:'3',group:i<2?'protected':''},themeIds:['u0']}));
+  const section=chooseSection(rows,{}, {reserved,subject:d.subject,per:25,year:2026,unseen:false,unprinted:false});
+  assert.deepEqual(section.items.map(r=>r.docId),['p0']);
+  flag('available');
+  assert.equal(practicePolicies(s,resources).reserved.size,0);
+  assert.equal(exercisePool(s,resources,files).safe('p2#3'),true);
+  flag('solved');
+  const signals=attemptEvidence(s,resources);
+  assert.ok(signals.done.has('p2#2')&&signals.done.has('other#4'));
+  assert.equal(signals.reserved.size,0);
+  assert.equal(s.sessions.length,0);
+});
+
+test('excluded grades remain exposure in the mock bank and are not used as first attempts',()=>{
+  const s=fixture(4);
+  grade(s,2,date(10),[2]);
+  changeStudyModes(s,[{id:'paper:'+s.sessions[0].id,mode:'off'}]);
+  const view=analysisArchive(s);
+  assert.equal(view.sessions.length,0);
+  assert.deepEqual([...attemptEvidence(view,resources).done].sort(),[1,2,3,4].map(n=>'p2#'+n));
+});

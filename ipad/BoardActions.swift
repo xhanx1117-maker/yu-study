@@ -121,16 +121,22 @@ extension BoardController {
         rows.append(menuAction("필기 표시","pencil.tip",active:showInk){$0.toggleInk()})
         if s.graded {rows.append(menuAction("채점 표시","eye",active:showResults){$0.showResults.toggle();$0.refresh()})}
         if !s.graded || !s.topic {
-            rows.append(menuAction("문항 해설","text.book.closed"){ $0.openReading($0.activeN) })
+            rows.append(menuAction("문항 해설","text.book.closed",disabled:exam != nil){ $0.openReading($0.activeN) })
         }
         if !s.topic {
             if s.locked {rows.append(menuAction("새 회차로 풀기","doc.badge.plus"){ $0.askNew() })}
-            else {rows.append(menuAction(s.minutes>0 ? "풀이 시간  \(s.minutes)분":"풀이 시간 입력","timer"){ $0.timeInput() })}
+            else if exam != nil {
+                rows.append(menuAction("일반 풀이로 전환","timer"){ $0.examSettings() })
+            }else{
+                var timing:[UIMenuElement]=[menuAction(s.minutes>0 ? "풀이 시간  \(s.minutes)분":"풀이 시간 입력","pencil"){ $0.timeInput() }]
+                if !s.single && s.count>1 {timing.insert(menuAction("실전 타이머","timer"){ $0.examSettings() },at:0)}
+                rows.append(UIMenu(title:"풀이 시간",image:UIImage(systemName:"timer"),children:timing))
+            }
         }
         rows.append(menuAction("너비에 맞추기","arrow.left.and.right"){ $0.fit() })
         rows.append(menuAction(s.topic ? "이 문항 필기 PDF 저장":"필기 PDF 저장","square.and.arrow.down"){ $0.exportPDF() })
         rows.append(menuAction("필기 사용법","questionmark.circle"){ $0.help() })
-        let erase=menuAction(s.topic ? "이 문항의 필기 지우기":"이 페이지 필기 지우기","eraser",disabled:!showInk,destructive:true){ $0.clearPage() }
+        let erase=menuAction(s.topic ? "이 문항의 필기 지우기":"이 페이지 필기 지우기","eraser",disabled:!showInk || timeUp,destructive:true){ $0.clearPage() }
         rows.append(UIMenu(title:"",options:.displayInline,children:[erase]))
         return UIMenu(title:s.title,children:rows)
     }
@@ -190,7 +196,7 @@ extension BoardController {
         if pens.tool != .yellow && pens.tool != .eraser {lastWriter=pens.tool}
         wheel?.update()
         var kinds:[UITouch.TouchType]=[.direct,.indirectPointer]
-        if pens.mode == .pan || !showInk {kinds.append(.pencil)}
+        if pens.mode == .pan || !showInk || timeUp {kinds.append(.pencil)}
         let pan=paperArea.panGestureRecognizer
         let allowed=kinds.map { NSNumber(value:$0.rawValue) }
         if pan.allowedTouchTypes != allowed {pan.allowedTouchTypes=allowed}
@@ -248,7 +254,7 @@ extension BoardController {
         currentBrush?.update()
     }
     func travel(redo:Bool){
-        guard !busy,!penActive,!disconnected else {return}
+        guard !timeUp,!busy,!penActive,!disconnected else {return}
         guard let handle = redo ? futureEdits.popLast():recentEdits.popLast() else {return}
         if redo {recentEdits.append(handle)} else {futureEdits.append(handle)}
         switch handle {
@@ -291,7 +297,7 @@ extension BoardController {
         replaceInk(page,value)
     }
     func clearPage(){
-        guard let s=paper,!penActive,!busy else {return}
+        guard !timeUp,let s=paper,!penActive,!busy else {return}
         let keys=s.topic ? Set(tiles.map(\.page)) : Set([activePage])
         var edited=false
         for p in keys {
@@ -338,6 +344,7 @@ extension BoardController {
     }
 
     @objc func suspended(){
+        stopExamTicks()
         questionClock.pause()
         wheel?.hide(animated:false)
         remember()
@@ -357,6 +364,7 @@ extension BoardController {
         UIApplication.shared.endBackgroundTask(token)
     }
     @objc func activated(){
+        tickExam()
         resumeClock()
         if presentedViewController==nil { becomeFirstResponder();saveState() }
     }

@@ -322,9 +322,13 @@ final class BoardBar:UIView {
         moveLeft.frame=CGRect(x:end,y:y,width:40,height:44)
         position.frame=CGRect(x:end+40,y:y,width:62,height:44)
         moveRight.frame=CGRect(x:end+102,y:y,width:40,height:44)
-        let width=max(0,end-100)
-        name.frame=CGRect(x:96,y:detail.isHidden ? y:y+1,width:width,height:detail.isHidden ? 44:23)
-        detail.frame=CGRect(x:96,y:y+24,width:width,height:18)
+        let smallClock=owner?.exam != nil && w<395
+        collapse.isHidden=smallClock
+        let start:CGFloat=smallClock ? 48:96
+        let width=max(0,end-start-4)
+        name.frame=CGRect(x:start,y:detail.isHidden ? y:y+1,width:width,height:detail.isHidden ? 44:23)
+        detail.frame=CGRect(x:start,y:y+24,width:width,height:18)
+        if let exam=owner?.exam {showExam(exam)}
         name.isHidden=width<50
         rule.frame=CGRect(x:0,y:bounds.height-0.5,width:w,height:0.5)
         applyCount()
@@ -360,6 +364,8 @@ final class BoardBar:UIView {
         moveLeft.isEnabled=paper.position>0;moveRight.isEnabled=paper.position+1<paper.count
         finish.setTitle(paper.graded ? "해설" : paper.locked ? "새 회차":"채점",for:.normal)
         finish.accessibilityLabel=paper.graded ? "문항 해설":paper.locked ? "새 회차":"전체 채점 완료"
+        finish.accessibilityValue=nil
+        if let exam=owner.exam {showExam(exam)}
         extra.menu=owner.actions()
         setNeedsLayout()
         applyCount()

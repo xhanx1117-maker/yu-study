@@ -235,7 +235,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     func tune() {
         guard let owner, let pad=canvas else {return}
         pad.isHidden = !owner.showInk
-        pad.isUserInteractionEnabled=owner.showInk && owner.pens.mode != .pan
+        pad.isUserInteractionEnabled=owner.showInk && !owner.timeUp && owner.pens.mode != .pan
         pad.tool=owner.pens.pencil
         if isolated != owner.pens.isolateMarker {
             capture()

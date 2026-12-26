@@ -98,7 +98,7 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
     all.push({...item,id,kind:'uncertain',due,count:wrong.get(id)?.count||0});
   }
   const rows=[...wrong.values()];
-  for(const {row,due,streak,intake:needsReview,stage} of reviewQueue(rows,reviewEvidence(s,rows),today)){
+  for(const {row,due,streak,intake:needsReview,stage} of reviewQueue(rows,reviewEvidence(s,rows),today,{archive:s})){
     if(last.get(row.id)?.kind==='uncertain')continue;
     const entry={doc:row.doc,question:row.question,number:row.question.number,id:row.id,
       kind:'wrong',due,count:row.count,streak,stage};

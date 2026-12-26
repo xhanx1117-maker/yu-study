@@ -161,13 +161,13 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       this.store.set(0,{marks,count:doc.count,...(time?{pace:time}:{})});
     },
     flush(){return this.store?.flush()},
-    async grade({answers,confirmations,minutes:duration}){
+    async grade({answers,confirmations,minutes:duration,timed}){
       if(locked||manual(attempt)||!valid()||!Array.isArray(answers)||answers.length!==doc.count)throw stale();
       for(let n=1;n<=doc.count;n++){
         const m=marks[n]||{};
         if(answers[n-1] !== (m.choice??0))throw issue();
       }
-      const result=await gradePencil({doc,attempt,store:this.store,marks,sizes,signal,baseDoc,scoreBlanks:true,
+      const result=await gradePencil({doc,attempt,store:this.store,marks,sizes,signal,baseDoc,scoreBlanks:true,timed:timed===true,
         minutes:Number.isInteger(duration)?duration||undefined:getMinutes(),
         confirmations:pending.length&&Object.keys(confirmations||{}).length?confirmations:undefined});
       if(!result.ready){

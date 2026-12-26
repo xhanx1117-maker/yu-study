@@ -147,7 +147,7 @@ export function studyActions({archive,notebook,result,all,pool,budget=0,today=st
     const last=events.reduce((a,b)=>Date.parse(a.date)>Date.parse(b.date)?a:b);
     rows.push({...r,events,count:events.length,latest:last.date});
   }
-  const queue=reviewQueue(rows,reviewEvidence(scoped,rows),at);
+  const queue=reviewQueue(rows,reviewEvidence(scoped,rows),at,{archive:scoped});
   const due=new Map(queue.map(q=>[q.row.id,q]));
   const precluded=new Set([...plan.sameDay].filter(q=>q.last===at).map(q=>q.key));
   for(const id of progress.done)if(latest.has(id))precluded.add(latest.get(id).key);

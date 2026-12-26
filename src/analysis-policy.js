@@ -84,12 +84,12 @@ export function evidenceFor(s,docs,resources){
   const sessions=new Map(s.sessions.map(a=>[a.id,a])),works=new Map(),weights=new Map();
   for(const w of s.worksheets||[])for(const a of w.attempts||[])works.set(a.id,{a,w});
   const tags=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
-  return (doc,number,id,serial)=>{
+  return (doc,number,id,serial,isSheet=false)=>{
     if(!weights.has(doc)){
       const d=docs.get(doc);
       weights.set(doc,gradeWeight(d,d&&(resources?.paperFor?.(d)||tags.get(d.officialPaperId))));
     }
-    const session=sessions.get(id),sheet=session?.kind==='worksheet'||/\/source-\d+$/u.test(id||'');
+    const session=sessions.get(id),sheet=isSheet||session?.kind==='worksheet'||/\/source-\d+$/u.test(id||'');
     const attempt=sheet?baseAttempt(id):id,work=sheet?works.get(attempt):null;
     const mode=policies.get(policyKey(attempt,sheet))||'normal';
     const sourceWeight=weights.get(doc);

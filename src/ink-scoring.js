@@ -1,3 +1,4 @@
+import {changeStudyModes,policyKey} from './analysis-policy.js';
 import {state,change} from './db.js';
 import {sheetReadings} from './sheet-readings.js';
 import {saveGrade} from './paper-grading.js';
@@ -14,7 +15,7 @@ function sourceStamp(s,doc){
     (s.studyNotes||[]).map(n=>[n.id,n.answer,n.status,n.revision]),
     s.questions.filter(q=>q.solution?.answer).map(q=>[q.id,q.solution.answer])]);
 }
-export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,baseDoc,confirmations,scoreBlanks=false}){
+export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,baseDoc,confirmations,scoreBlanks=false,timed=false}){
   await store.flush();
   signal.throwIfAborted();
   const s=await state();
@@ -47,6 +48,10 @@ export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,
     if(sourceStamp(archive,doc)!==stamp)throw Error('채점 도중 정답 정보가 바뀌어 저장하지 않았어요. 다시 채점해 주세요.');
     const pace=store.get?.(0)?.pace;
     const saved=saveGrade(archive,current,attempt.id,wrong,{finish:true,edits,expected:attempt.grading?.revision||'',uncertain,minutes,pace});
+    // An explicit per-round preference (including exclusion) always wins.
+    const id=policyKey(attempt.id);
+    if(timed&&minutes&&!archive.studyModes?.some(m=>m.id===id)&&!Object.values(pace?.items||{}).some(v=>v.assisted))
+      changeStudyModes(archive,[{id,mode:'exam'}]);
     for(const q of archive.questions.filter(q=>q.doc===doc.id)){
       const crop=regionRecord(baseDoc(current),q);if(crop!==q)Object.assign(q,crop);
     }

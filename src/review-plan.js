@@ -1,4 +1,5 @@
-import {analysisArchive} from './analysis-policy.js';
+import {performanceIndex} from './performance.js';
+import {analysisArchive,evidenceFor} from './analysis-policy.js';
 import {studyDay} from './study-events.js';
 import {gradeSummary,uncertainNumbers} from './paper-grading.js';
 
@@ -83,7 +84,45 @@ function reviewCalibration(rows,byQuestion,today,day){
   };
 }
 
-export function reviewQueue(rows,reviews,today=studyDay(new Date()),{includePaused=false}={}) {
+// Same-topic generalisation is a modest adjustment. A single retake,
+// an advanced drill or an answer read in advance cannot lengthen the interval.
+export function reviewAdjustment(archive,today){
+  const s=analysisArchive(archive),index=performanceIndex(s);
+  const evidence=evidenceFor(s,index.docs),peers=new Map();
+  const key=r=>r.theme||r.concept?JSON.stringify([r.subject,r.theme,r.concept]):'';
+  for(const a of index.attempts){
+    if(a.day>today)continue;
+    for(const q of a.entries){
+      if(!q.first)continue;
+      const k=key(q);
+      if(!k)continue;
+      const m=evidence(q.doc,q.number,a.id,q.serial,a.sheet);
+      if(m.weight<.75||m.sample?.assisted)continue;
+      if(!peers.has(k))peers.set(k,[]);
+      peers.get(k).push({key:q.key,day:a.day,clean:!q.wrong&&!q.flag});
+    }
+  }
+  const exam=[s.targetExam,s.targetExam?.secondary].map(t=>t?.day).filter(d=>d&&d>=today).sort()[0];
+  return (row,wrong,anchor)=>{
+    const r=index.describe(row.doc,row.question.number);
+    const list=r&&peers.get(key(r));
+    const start=stamp(wrong),end=stamp(anchor);
+    let n=0,clean=0,peer=1,cap;
+    if(list)for(const q of list){
+      if(q.key===r.key||q.day<=wrong||q.day>anchor||end-stamp(q.day)>60*dayMs)continue;
+      n++;if(q.clean)clean++;
+    }
+    if(n>=3)peer=clean/n<=.5 ? .75 :clean===n&&n>=4?1.2:1;
+    if(exam&&stamp(exam)-start<=60*dayMs&&stamp(exam)-stamp(today)<=14*dayMs){
+      const left=Math.round((stamp(exam)-end)/dayMs);
+      // Spread the last check over three days. Never pull it before tomorrow
+      // relative to the latest confirmed answer or past the ordinary due date.
+      if(left>=1)cap=Math.max(1,left-1-(r?.number||0)%3);
+    }
+    return {peer,cap,n,clean};
+  };
+}
+export function reviewQueue(rows,reviews,today=studyDay(new Date()),{includePaused=false,archive}={}) {
   const byQuestion=new Map(),days=new Map(),todayStamp=stamp(today);
   function day(time){
     if(!time)return '';
@@ -95,6 +134,7 @@ export function reviewQueue(rows,reviews,today=studyDay(new Date()),{includePaus
     byQuestion.get(review.q).push(review);
   }
   const adaptation=reviewCalibration(rows,byQuestion,today,day);
+  let adjust;
   const result=[];
   for(const row of rows){
     const paused=row.question.status==='숙지 완료';
@@ -119,11 +159,14 @@ export function reviewQueue(rows,reviews,today=studyDay(new Date()),{includePaus
     const intervals=row.count>1?[1,2,5,10,21]:[1,3,7,14,30];
     const baseline=intervals[Math.min(streak,intervals.length-1)];
     const factor=streak?adaptation(row.doc.subject,anchor):1;
-    const interval=Math.max(1,Math.round(baseline*factor));
+    adjust??=streak&&archive?reviewAdjustment(archive,today):undefined;
+    const personal=adjust&&streak?adjust(row,lastWrong,anchor):null;
+    const normal=Math.max(1,Math.round(baseline*factor*(personal?.peer||1)));
+    const interval=Math.min(normal,personal?.cap??Infinity);
     const time=stamp(anchor)+interval*dayMs;
     const due=new Date(time).toISOString().slice(0,10);
     const late=Math.round((todayStamp-time)/dayMs);
-    result.push({row,due,late,streak,interval,baseline,adapted:interval!==baseline,stage,intake,paused,lastReview,lastWrong,
+    result.push({row,due,late,streak,interval,baseline,adapted:interval!==baseline,compressed:interval<normal,peer:personal?.peer||1,stage,intake,paused,lastReview,lastWrong,
       failedLater:outcomes.some(r=>r.outcome==='오답'&&Date.parse(r.date)>Date.parse(row.latest)),
       lastOutcome:outcomes.at(-1)?.outcome||null});
   }

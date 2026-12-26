@@ -136,7 +136,7 @@ export function mountReview(app,s,index,hooks,mode){
   if(mode==='취약 영역')return import('./diagnosis-ui.js').then(m=>m.mountDiagnosis(app,s,index,hooks));
   const active=analysisArchive(s);
   if(active!==s){s=active;index=notebookIndex(s)}
-  const today=studyDay(new Date()),queue=reviewQueue(index.rows,reviewEvidence(s,index.rows),today);
+  const today=studyDay(new Date()),queue=reviewQueue(index.rows,reviewEvidence(s,index.rows),today,{archive:s});
   const intake=queue.filter(e=>e.intake);
   async function print(rows){
     const {openPrint}=await import('./print-ui.js');

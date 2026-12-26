@@ -1,3 +1,5 @@
+import {practicePolicies} from './exam-sittings.js';
+import {originalArchive} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {isPsatVerbal,inPracticeScope} from './psat-scope.js';
 import {tagIndex} from './topic-model.js';
@@ -9,6 +11,8 @@ export function contentKey(p,q){
 }
 
 export function attemptEvidence(s,resources){
+  s=s[originalArchive]||s;
+  const {reserved,solved}=practicePolicies(s,resources);
   const done=new Set(),printed=new Set(),now=Date.now(),documents=new Map(s.documents.map(d=>[d.id,d]));
   const mark=(set,doc,n)=>{const d=documents.get(doc);const p=d&&!d.deleted&&(resources?.paperFor(d)?.id||d.officialPaperId);if(d&&!d.deleted)set.add(doc+'#'+n);if(p)set.add(p+'-Q'+n)};
   for(const event of s.events){const i=event.q.lastIndexOf('#');if(i>0)mark(done,event.q.slice(0,i),event.number)}
@@ -22,7 +26,13 @@ export function attemptEvidence(s,resources){
     if(sheet.attempts.some(a=>covers(sheet,a,i+1)&&(a.confirmed||a.wrong.includes(i+1))))mark(done,r.doc,r.number);
   }
   for(const e of s.outputLog||[])if(now-Date.parse(e.at)<=30*86400000)for(const id of e.questions||[])printed.add(id);
-  return {done,printed};
+  for(const d of [...s.documents,...(resources?.virtual||[])])if(solved.has(d.id)){
+    const p=resources?.paperFor?.(d)?.id||d.officialPaperId;
+    for(let n=1;n<=d.count&&n<=300;n++){
+      done.add(d.id+'#'+n);if(p)done.add(p+'-Q'+n);
+    }
+  }
+  return {done,printed,reserved};
 }
 
 export async function selectMock(s,filters,read,progress=()=>{},random=Math.random){
@@ -35,7 +45,7 @@ export async function selectMock(s,filters,read,progress=()=>{},random=Math.rand
   const norm=v=>v.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'');
   const needle=norm(query||''),tagFor=tagIndex(s);
   const knownPapers=new Set([...evidence.done,...evidence.printed].map(id=>id.slice(0,id.lastIndexOf('-Q'))));
-  const examined=papers.filter(p=>wanted(p)||inPracticeScope(p,exam)&&knownPapers.has(p.id));
+  const examined=papers.filter(p=>wanted(p)||inPracticeScope(p,exam)&&(knownPapers.has(p.id)||evidence.reserved.has(p.id)));
   for(const [i,p] of examined.entries()){
     progress(i+1,examined.length);const rows=await read(p),d=resources.originalFor(p);
     const scoped=wanted(p)&&(!filters.mockExamOnly||inMockExamRange(p,d));
@@ -50,7 +60,7 @@ export async function selectMock(s,filters,read,progress=()=>{},random=Math.rand
         g.total++;if(choices){g.withChoices++;g.choiceCount+=choices}if(stem){g.withStem++;g.stemLength+=[...stem].length}
         if(tag?.theme||tag?.concept){g.classified++;const k=tag.theme||tag.concept;g.topics.set(k,(g.topics.get(k)||0)+1)}
       }
-      if(filters.excludeIds?.has(q.id)||unseen&&evidence.done.has(q.id)||excludePrinted&&evidence.printed.has(q.id))blocked.add(key);
+      if(evidence.reserved.has(p.id)||evidence.reserved.has(d?.id)||filters.excludeIds?.has(q.id)||unseen&&evidence.done.has(q.id)||excludePrinted&&evidence.printed.has(q.id))blocked.add(key);
       if(!candidate||q.status!=='공개 정답')continue;
       const t=tag;
       if(filters.concept&&filters.concept!==t?.concept||filters.weakTopics&&!filters.weakTopics.has(t?.theme)&&!filters.weakTopics.has(t?.concept)||filters.theme&&filters.theme!==t?.theme||filters.difficulty&&filters.difficulty!==t?.difficulty||

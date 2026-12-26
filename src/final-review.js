@@ -42,7 +42,7 @@ export function finalItems(s,index,subject='',today=studyDay(new Date())){
   s=analysisArchive(s);
   const visible=d=>d&&!d.deleted&&!d.libraryHidden&&!isPsatVerbal(d)&&(!subject||d.subject===subject);
   const rows=notebookIndex(s).rows.filter(r=>visible(r.doc));
-  const plan=reviewQueue(rows,reviewEvidence(s,rows),today,{includePaused:true});
+  const plan=reviewQueue(rows,reviewEvidence(s,rows),today,{includePaused:true,archive:s});
   const flags=new Map(),sessions=new Map(s.sessions.map(a=>[a.id,a])),annotations=sourceAnnotations(s);
   for(const a of index.attempts){
     if(a.day>today||subject&&a.subject!==subject)continue;
