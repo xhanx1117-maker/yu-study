@@ -4,6 +4,7 @@ import PencilKit
 // Observe only. It must always fail so PencilKit can continue synchronously
 // processing the original touch, pressure, predictions and correction events.
 final class StrokeClock:UIGestureRecognizer {
+    weak var tile:PaperTile?
     private var last=CGPoint.zero
     private var changed:TimeInterval=0
     var stopped=false
@@ -12,6 +13,7 @@ final class StrokeClock:UIGestureRecognizer {
     override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
         stopped=false
         guard let t=touches.first else {state = .failed;return}
+        if let tile {tile.owner?.pencilActivity(tile,point:tile.pagePoint(t))}
         last=t.preciseLocation(in:nil)
         changed=t.timestamp
     }

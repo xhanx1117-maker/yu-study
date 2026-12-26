@@ -1,3 +1,4 @@
+import {analysisArchive} from './analysis-policy.js';
 import {studyDay,occurrenceId} from './study-events.js';
 import {examName} from './study-report.js';
 import {notebookIndex} from './notebook-model.js';
@@ -67,6 +68,7 @@ export function allocation(mastered,count=15){
   return output;
 }
 export function learningReport(s,resources,subject,range,targets){
+  s=analysisArchive(s);
   const index=performanceIndex(s,resources),[from,to]=range;
   const scope={subject,from,to};
   const rows=index.attempts.filter(a=>inScope(a,scope));

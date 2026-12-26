@@ -56,6 +56,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var lastTip:CGPoint?
     var onExit:((String)->Void)?
     var printingURL:URL?
+    var questionClock=QuestionClock()
     var paper:Paper?
     var geometry:PaperGeometry?
     var renderer:PaperRenderer?
@@ -203,13 +204,14 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     override func viewDidAppear(_ animated:Bool){
         super.viewDidAppear(animated)
         becomeFirstResponder()
-        guard !hasAppeared else {return}
+        guard !hasAppeared else {resumeClock();return}
         hasAppeared=true
         load("open")
     }
     func setBusy(_ value:Bool, _ message:String=""){
-        if value {wheel?.hide(animated:false)}
+        if value {questionClock.pause();wheel?.hide(animated:false)}
         busy=value
+        if !value {resumeClock()}
         block.isHidden = !value
         if value {
             status.text=message
@@ -272,6 +274,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         renderer=PaperRenderer(page.source)
         geometry=page.geometry
         paper=info;renderReported=false
+        questionClock.reset(info.pace,count:info.count,only:info.topic ? info.position+1:nil,enabled:!info.locked)
+        if info.topic || info.count==1 {questionClock.select(info.position+1,exact:true)}
         recentEdits.removeAll();futureEdits.removeAll()
         if first {showResults=true}
         activeN=info.position+1
@@ -450,6 +454,9 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         guard !layoutBusy,!pinching else {return}
         updatePadding();showVisible();sharpenSoon();remember()
     }
+    func scrollViewWillBeginDragging(_ scrollView:UIScrollView){
+        if paper?.topic==false && (paper?.count ?? 0)>1 {questionClock.select(nil)}
+    }
     func scrollViewDidEndDecelerating(_ scrollView:UIScrollView){sharpenSoon();remember()}
     func scrollViewDidEndDragging(_ scrollView:UIScrollView,willDecelerate decelerate:Bool) { if !decelerate { sharpenSoon();remember()} }
     func scrollViewDidEndScrollingAnimation(_ scrollView:UIScrollView){showVisible();sharpenSoon();remember()}
@@ -538,6 +545,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     }
     private func revealNumber(_ n:Int,animated:Bool) {
         guard let s=paper else {return}
+        if !dock.shown {resumeClock();questionClock.select(n,exact:true)}
         activeN=n
         panel.refresh(focus:n)
         guard let target=s.targets.first(where:{$0.n==n}),

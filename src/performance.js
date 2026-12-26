@@ -28,7 +28,9 @@ export function examKind(d,paper){
   return key.exam==='국가직'?'national':'local';
 }
 
+import {analysisArchive} from './analysis-policy.js';
 export function performanceIndex(s,resources){
+  s=analysisArchive(s);
   const docs=new Map(s.documents.map(d=>[d.id,d])),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const catalog=new Map(themes({schemaVersion:1,books:s.books||[],guide:true}).filter(t=>t.enabled).map(t=>[t.id,t]));
   const tags=new Map((s.bankTags||[]).map(t=>[t.id,t])),local=new Map(s.questions.map(q=>[q.id,q]));

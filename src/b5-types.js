@@ -51,7 +51,7 @@ export function effectiveMap(s,resources){
   const docs=new Map(s.documents.map(d=>[d.id,d]));
   const tags=new Map((s.bankTags||[]).map(t=>[t.id,t]));
   return new Map(s.questions.map(q=>{
-    const doc=docs.get(q.doc),paper=resources?.paperFor?.(doc)?.id||doc?.officialPaperId;
+    const doc=docs.get(q.doc),paper=doc&&resources?.paperFor?.(doc)?.id||doc?.officialPaperId;
     return [q.id,effectiveQuestion(doc,q.number,q,paper,tags.get(paper+'-Q'+q.number))];
   }));
 }

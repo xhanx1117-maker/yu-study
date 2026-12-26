@@ -190,6 +190,8 @@ final class ReadingDock:UIView {
                 let result=try await owner.connection.invoke("review",["scope":s.scope,"n":n])
                 guard self.shown,self.serial==key else {return}
                 guard result=="ok" else {throw StudyError("해설을 다시 열어 주세요.")}
+                owner.questionClock.explained(n)
+                owner.queueClock()
                 self.loading.stopAnimating()
                 self.container.isHidden=false
                 self.ready=true
@@ -220,6 +222,7 @@ extension BoardController {
             (s[activeN].wrong ? activeN:(1...s.count).first(where:{s[$0].wrong}) ?? activeN):activeN)
         guard (1...s.count).contains(initial) else {return}
         if dock.shown {reviewNumber(initial);return}
+        questionClock.pause()
         if s.topic && initial != s.position+1 {
             load("page",index:initial-1,readAfter:true,filterAfter:requested==nil)
             return
@@ -265,6 +268,7 @@ extension BoardController {
             },completion:{_ in capture.removeFromSuperview()})
         }
         dock.end()
+        resumeClock()
         mountReader?(nil)
         if !disconnected {
             Task { [weak self] in

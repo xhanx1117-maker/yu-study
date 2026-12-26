@@ -1,3 +1,5 @@
+import {analysisArchive} from './analysis-policy.js';
+import {notebookIndex} from './notebook-model.js';
 import {exposureRates,percentage} from './performance.js';
 import {mountLoop} from './history-loop.js';
 import {icon} from './interface.js';
@@ -28,6 +30,8 @@ export async function mountHistory(app,s,hooks,prepared){
   const [{historyCounts,rangeFor},{bindRange,rangeControls},{resourcesFor}]=await Promise.all([
     import('./diagnosis-model.js'),import('./diagnosis-ui.js'),import('./resource-store.js')]);
   const resources=prepared||await resourcesFor(s);if(!hooks.active())return;
+  const all=s;
+  s=analysisArchive(s);
   const docs=new Map(s.documents.map(d=>[d.id,d])),attempts=[];
   const focus=[];
   const themes=themeHistory(s,docs,resources);
@@ -36,7 +40,7 @@ export async function mountHistory(app,s,hooks,prepared){
   const retests=retestHistory(s,docs,resources);
   if(!hooks.active())return;
   const roundCounts=new Map();
-  for(const a of s.sessions){
+  for(const a of all.sessions){
     if(a.kind==='worksheet')continue;
     const d=docs.get(a.doc);if(!d||d.deleted)continue;
     // Count blank rounds too, in the same order as the reader's round picker.
@@ -45,12 +49,12 @@ export async function mountHistory(app,s,hooks,prepared){
     const grade=gradeSummary(a);
     attempts.push({doc:d.hash&&!d.libraryHidden?d.id:null,attempt:a.id,number,flags:uncertainNumbers(a).size,date:a.solvedAt||a.grading?.updated,subjects:[d.subject],title:d.title,score:grade?grade.correct+' / '+grade.total+' · '+grade.score+'점':a.grading?'부분 채점 · 오답 '+a.grading.wrong.length+'개':'풀이 완료 · 점수 미기록'});
   }
-  for(const w of s.worksheets||[])if(w.attempts.length)for(const row of worksheetHistory(w,docs))attempts.push(row);
+  for(const w of all.worksheets||[])if(w.attempts.length)for(const row of worksheetHistory(w,docs))attempts.push(row);
   for(const a of attempts)a.day=studyDay(a.date);
   attempts.sort((a,b)=>b.date.localeCompare(a.date));
   let {subject,period,limit}=historyView;
   let range=rangeFor(period,today,historyView.custom);
-  app.innerHTML='<div class="toolbar"><h1>학습 기록</h1><div class="row"><button id="history-coach">AI 학습 코치</button><button id="history-export">기간별 기록 추출</button></div></div>'+
+  app.innerHTML='<div class="toolbar"><h1>학습 기록</h1><div class="row"><button id="history-analysis">회차별 분석 설정</button><button id="history-coach">AI 학습 코치</button><button id="history-export">기간별 기록 추출</button></div></div>'+
     rangeControls('history',period)+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+esc(v)+'" aria-pressed="'+(v===subject)+'">'+esc(v||'전체')+'</button>').join('')+'</div><div id="history-stats"></div>'+
     '<details id="history-trend" class="analysis-section"><summary>'+icon('weak',17)+'첫 풀이와 재풀이 정답률</summary><div id="history-chart"></div></details>'+
     '<section id="history-loop"></section><section id="history-themes" aria-label="교재 테마 분석"></section><div id="history-focus"></div><div id="history-retests"></div>'+
@@ -73,6 +77,8 @@ export async function mountHistory(app,s,hooks,prepared){
     Object.assign(historyView,{subject,period,limit,custom:period==='직접 지정'?range:[]});
     const result=selectCounts(subject,...range),m=result.total,inside=v=>v.day>=range[0]&&v.day<=range[1]&&(!subject||v.subjects.includes(subject));
     const list=attempts.filter(inside);
+    const excluded=new Set((all.studyModes||[]).filter(m=>m.mode==='off').map(m=>m.id));
+    const counted=a=>!excluded.has((a.sheet?'sheet:':'paper:')+a.attempt);
     const flags=focus.filter(r=>!r.reason&&r.day>=range[0]&&r.day<=range[1]&&(!subject||subject===r.subject)).length;
     $('#history-stats').hidden=!attempts.length&&!focus.length&&!m.wrong&&!m.tested;
     const rate=result.accuracy===null?'':' data-graded style="--accuracy:'+result.accuracy+'%"';
@@ -81,7 +87,7 @@ export async function mountHistory(app,s,hooks,prepared){
     loop.show(subject,range);
     panel.show(range,changed);
     mountFocus($('#history-focus'),focus,docs,subject,range,hooks.openReader);
-    mountRetests($('#history-retests'),retests(subject,range),timeHistory(list,subject),docs,hooks.openReader);
+    mountRetests($('#history-retests'),retests(subject,range),timeHistory(list.filter(counted),subject),docs,hooks.openReader);
     trend.hidden=!m.tested;
     compare();
     const attemptsHost=$('#history-attempts');
@@ -91,7 +97,7 @@ export async function mountHistory(app,s,hooks,prepared){
       const flags=part?a.subjectFlags.get(subject):a.flags;
       const times=(subject?[subject]:a.subjects).filter(n=>a.minutes?.[n]).map(n=>n+' '+a.minutes[n]+'분');
       const text='<strong>'+esc(a.title)+' <b>'+a.number+'회</b></strong><span>'+
-        esc(a.day+' · '+(part?subject+' '+part:a.score)+(flags?' · △ '+flags:'')+(times.length?' · '+times.join(' · '):''))+'</span>';
+        esc((counted(a)?'':'분석 제외 · ')+a.day+' · '+(part?subject+' '+part:a.score)+(flags?' · △ '+flags:'')+(times.length?' · '+times.join(' · '):''))+'</span>';
       return a.attempt&&(a.sheet||a.doc&&hooks.openRound)?
         '<button data-round-index="'+i+'">'+text+icon('chevron',17)+'</button>':'<div>'+text+'</div>';
     }).join('')||(attempts.length?
@@ -117,6 +123,10 @@ export async function mountHistory(app,s,hooks,prepared){
   app.querySelectorAll('[data-h-sub]').forEach(b=>b.onclick=()=>{subject=b.dataset.hSub;app.querySelectorAll('[data-h-sub]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));limit=30;draw(true)});
   $('#history-weak').onclick=()=>hooks.go('취약 영역');$('#history-mock').onclick=()=>hooks.go('실전 모의고사');
   $('#history-review').onclick=()=>hooks.go('오늘의 복습');$('#history-workbook').onclick=()=>hooks.go('맞춤 문제지');
+  $('#history-analysis').onclick=guard(async()=>{
+    const {analysisControls}=await import('./analysis-controls.js');
+    return analysisControls({subject,refresh:hooks.refresh,active:hooks.active});
+  });
   $('#history-coach').onclick=guard(async()=>{const {openStudyCoach}=await import('./study-coach-ui.js');return openStudyCoach({subject,range},hooks)});
   $('#history-export').onclick=guard(async()=>{const m=await import('./study-ui.js');if(hooks.active())return m.openStudyLog(hooks.refresh,s,{subject,period,range})});$('#history-more').onclick=()=>{limit+=30;draw()};draw();
   return ()=>{loop.cancel();panel.cancel?.()};
@@ -124,6 +134,8 @@ export async function mountHistory(app,s,hooks,prepared){
 
 export function mountReview(app,s,index,hooks,mode){
   if(mode==='취약 영역')return import('./diagnosis-ui.js').then(m=>m.mountDiagnosis(app,s,index,hooks));
+  const active=analysisArchive(s);
+  if(active!==s){s=active;index=notebookIndex(s)}
   const today=studyDay(new Date()),queue=reviewQueue(index.rows,reviewEvidence(s,index.rows),today);
   const intake=queue.filter(e=>e.intake);
   async function print(rows){
@@ -149,7 +161,7 @@ export function mountReview(app,s,index,hooks,mode){
   if(mode==='맞춤 문제지')$('#review-kind').value=repeated.length?'repeated':'all';
   if(!stored){
     $('#review-kind').value=intake.length?'intake':'due';
-    review.insertAdjacentHTML('afterbegin','<p class="sub review-route">당일 정리 → 1일 → 3일 → 7일 → 14일 → 30일<br>이해 표시는 재풀이와 따로 기록해요. 다시 틀리면 처음부터, 반복 오답은 더 짧게 복습해요.</p>');
+    review.insertAdjacentHTML('afterbegin','<p class="sub review-route">당일에 다시 맞혀도 내일 한 번 더 확인해요. 이후에는 반복 오답과 과목별 복습 결과에 따라 간격을 조정해요.</p>');
   }
   let selected=[];
   function draw(){

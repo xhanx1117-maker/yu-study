@@ -1,7 +1,7 @@
 import {guideSubject} from './b5-types.js';
 
 // Optional annotations never decide the grade. Preserve legacy names for old archives.
-const common=['시간 부족','단순 실수'];
+const common=['시간 부족','단순 실수','확신한 오답'];
 const language=['어휘 부족','문법·구문 부족','논리 추론 실패','지문 이해 실패','선지 판단 실패'];
 const major=['개념 미숙지','판례 미숙지','유사 개념 혼동','예외 규정 누락','숫자·기간 혼동','지엽적 지식 부족'];
 export const reasonsFor=(subject,doubt=false)=>[...(guideSubject(subject)?language:major),...common,...(doubt?['추측 정답']:[])];

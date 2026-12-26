@@ -1,3 +1,4 @@
+import {analysisArchive} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {studyDay} from './study-events.js';
 import {gradeSummary,uncertainNumbers} from './paper-grading.js';
@@ -11,6 +12,7 @@ const symptoms={correct:0,uncertain:1,wrong:2};
 // Keep the source ID + original number throughout. Paper serial numbers may repeat
 // the same question. Use the least certain outcome at equal timestamps.
 export function dailyPlan(s,visible,today=studyDay(new Date())){
+  s=analysisArchive(s);
   const docs=new Map(visible.filter(d=>!d.deleted&&!d.libraryHidden&&!isPsatVerbal(d)).map(d=>[d.id,d]));
   const questions=new Map(s.questions.map(q=>[q.id,q])),wrong=new Map(),last=new Map();
   const within=(d,n)=>d&&Number.isInteger(n)&&n>=1&&n<=d.count;
@@ -29,8 +31,8 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
     if(!within(doc,q?.number))continue;
     const time=Date.parse(e.date);
     if(!Number.isFinite(time))continue;
-    const row=wrong.get(e.q)||{id:e.q,question:q,doc,count:0,time:-Infinity};
-    row.count++;
+    const row=wrong.get(e.q)||{id:e.q,question:q,doc,count:0,time:-Infinity,events:[]};
+    row.count++;row.events.push(e);
     if(row.time<time){row.time=time;row.latest=e.date}
     if(row.count===1)track(q.doc,q.number,key(q.doc,q.number));
     wrong.set(e.q,row);setLast(e.q,'wrong',e.date,time);

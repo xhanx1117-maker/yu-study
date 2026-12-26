@@ -250,7 +250,8 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    duration=draft?.duration!==undefined?draft.duration:shownAttempt?.grading?.minutes??null;
    $('#paper-minutes').value=duration||'';
    drawDetails?.();
-   const stamp=session+'|'+(shownAttempt?.grading?.revision||'');
+   const policy=v.studyModes?.find(m=>m.id==='paper:'+session);
+   const stamp=session+'|'+(shownAttempt?.grading?.revision||'')+'|'+(policy?.revision||'');
    if(recommendationKey!==stamp){
      recommendationKey=stamp;
      const links=$('#wrong-explanations');
@@ -285,6 +286,13 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
        }
        explain('오답 확인',shownAttempt.grading.wrong,'wrongExplanation');
        explain('△ 다시 보기',[...flagBaseline],'uncertainExplanation');
+     }
+     if(shownAttempt?.grading){
+       const {analysisControls,paceBreakdown}=await import('./analysis-controls.js');
+       if(!alive()||recommendationKey!==stamp)return;
+       const button=document.createElement('button');button.textContent=policy?.mode==='off'?'분석 제외 · 변경':'이번 회차 분석 설정';
+       button.onclick=guard(()=>analysisControls({id:'paper:'+shownAttempt.id,refresh:()=>panel(),active:alive}));
+       links.append(button);links.insertAdjacentHTML('beforeend',paceBreakdown(shownAttempt.grading.pace));
      }
      const host=$('#next-after-grade');host.replaceChildren();
      if(summary){

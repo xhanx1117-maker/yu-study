@@ -48,6 +48,7 @@ extension StudyController {
                     return [msg,document.title,document.body.innerText.slice(0,52)].join(' ');
                     """)
                 note("trace",UIDevice.current.systemVersion+" "+result)
+                try clockProof()
                 try await projectionProof()
                 await snap("00-home")
                 let status=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
@@ -64,6 +65,41 @@ extension StudyController {
                 note("failed",String(describing:error)+"\n"+String(describing:e.userInfo)+"\n"+text)
             }
         }
+    }
+    private func clockProof() throws {
+        var clock=QuestionClock()
+        clock.reset(nil,count:4,only:nil,enabled:true)
+        clock.start(at:0)
+        clock.select(1,exact:true,at:1)
+        clock.pause(at:13)
+        clock.start(at:300)
+        clock.mark(1,choice:3,at:316)
+        clock.mark(2,choice:3,at:328)
+        clock.select(3,at:328)
+        clock.mark(3,choice:4,at:490)
+        clock.explained(4)
+        let value=clock.snapshot() ?? [:]
+        let bytes=try JSONSerialization.data(withJSONObject:value)
+        let saved=try JSONDecoder().decode(SavedPace.self,from:bytes)
+        try check(saved.seconds==41 && saved.items["1"]?.seconds==28 && saved.items["1"]?.quality=="focus",
+                  "timing excludes background interval")
+        try check(saved.items["2"]?.quality=="low" && saved.items["3"]?.quality=="low" &&
+                  saved.items["4"]?.assisted==true && clock.snapshot()==nil,
+                  "weak time evidence and assisted marks")
+        clock.reset(saved,count:4,only:1,enabled:true)
+        clock.start(at:500);clock.select(1,exact:true,at:500)
+        clock.mark(1,choice:2,at:513)
+        let next=try JSONSerialization.data(withJSONObject:clock.snapshot() ?? [:])
+        let resumed=try JSONDecoder().decode(SavedPace.self,from:next)
+        try check(resumed.items.count==1 && resumed.items["1"]?.seconds==41 && resumed.seconds==54,"resumed timing")
+        clock.reset(nil,count:4,only:nil,enabled:false)
+        clock.mark(1,choice:3,at:600)
+        try check(clock.snapshot()==nil,"locked grade does not gain more time")
+        let size=CGSize(width:120,height:240),p=CGPoint(x:45,y:100)
+        let a=PencilZone(page:1,n:1,x:0,y:0,w:0.5,h:0.6)
+        let b=PencilZone(page:1,n:2,x:0.2,y:0,w:0.5,h:0.6)
+        try check(PencilZone.number([a],page:1,point:p,size:size)==1 &&
+                  PencilZone.number([a,b],page:1,point:p,size:size)==nil,"never allocate overlapping regions")
     }
     private func check(_ ok:Bool,_ what:String)throws {
         if !ok {throw StudyError("Failed check: "+what)}

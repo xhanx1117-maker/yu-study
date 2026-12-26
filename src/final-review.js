@@ -37,7 +37,9 @@ export function recallCue(item){
 
 // Active mistakes and the latest unresolved △ only. A grade in the audit log
 // alone must not bring a deleted notebook entry back into the final packet.
+import {analysisArchive} from './analysis-policy.js';
 export function finalItems(s,index,subject='',today=studyDay(new Date())){
+  s=analysisArchive(s);
   const visible=d=>d&&!d.deleted&&!d.libraryHidden&&!isPsatVerbal(d)&&(!subject||d.subject===subject);
   const rows=notebookIndex(s).rows.filter(r=>visible(r.doc));
   const plan=reviewQueue(rows,reviewEvidence(s,rows),today,{includePaused:true});

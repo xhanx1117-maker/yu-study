@@ -1,3 +1,4 @@
+import {remapPace} from './pace-model.js';
 import {state,get,transaction,change,hash} from './db.js';
 import {prunePencil} from './ink-store.js';
 import {resetPrefix,practicePrefix} from './ink-records.js';
@@ -141,7 +142,8 @@ export async function finishPractice(title,draft,items,signal,submission){
       return {choice,doubt:!!doubt,keys:rows[k].answers,...(!choice?{omitted:true}:{}),...(manual.has(i+1)?{manual:true}:{}),...(pencil?{pencil:true}:{}),...(blue?{blue:true}:{})};
     })};
     keepWorksheet(s,{id,title,hash:digest,refs,created,topicPractice:true,practiceRunId:draft.token,topicPicks,attempts:[]});
-    markWorksheet(s,id,attemptId,'',wrong,true,uncertain,undefined,details);
+    const saved=markWorksheet(s,id,attemptId,'',wrong,true,uncertain,undefined,details);
+    if(draft.pace)saved.pace=remapPace(draft.pace,result.positions);
     writes.push([digest,file]);
   },writes);
   const archive=await state(),sheet=archive.worksheets?.find(w=>w.id===id);

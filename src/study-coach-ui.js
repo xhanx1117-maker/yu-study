@@ -1,3 +1,4 @@
+import {analysisArchive} from './analysis-policy.js';
 import {practiceQuestion} from './practice-paper.js';
 import {queryStudy} from './study-query.js';
 import {sourceAnnotations} from './mark-details.js';
@@ -76,10 +77,11 @@ async function coachExport(s,resources,papers,rows,subject,range,audit){
 }
 
 export async function openStudyCoach({subject,range},hooks){
-  const s=await state(),resources=await resourcesFor(s),index=notebookIndex(s,{resources});
+  const raw=await state(),s=analysisArchive(raw),resources=await resourcesFor(raw),index=notebookIndex(s,{resources});
   const papers=availablePapers(s,resources),rows=scopedWrongRows(index.rows,subject,range);
   const log=await queryStudy(range[0]||'0001-01-01',range[1],subject||'');
-  const audit=compareLog(s,log,rows);
+  const allowed=new Set(s.sessions.map(a=>a.id));
+  const audit=compareLog(s,raw===s?log:log.filter(e=>!e.session||allowed.has(e.session)),rows);
   const mismatches=[...audit.logOnly,...audit.notebookOnly];
   if(!hooks.active())return;
   const panel=modal('<h2>AI 학습 코치</h2><p class="sub">'+esc((subject||'전체 과목')+' · '+(range[0]||'처음')+' ~ '+range[1]+' · 오답 '+rows.length+'문항')+'</p>'+

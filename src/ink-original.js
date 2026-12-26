@@ -11,6 +11,22 @@ async function localCrop(doc,n){
   const entry=(await localFrames)[doc.hash];
   return typeof entry==='string'?framesFor(entry,doc.count,n):undefined;
 }
+// Only assign pen activity to a known, unambiguous region of this exact PDF.
+// No expensive OCR or guessed full-page fallbacks during board startup.
+export async function paceRegions(doc,targets){
+  const {questionFrames}=await import('./ink-frames.js');
+  const zones=[];
+  for(let n=1;n<=doc.count;n++){
+    const regions=doc.practicePaper?.questions?.find(q=>q.number===n)?.regions||
+      framesFor(questionFrames.get(doc.hash),doc.count,n)||await localCrop(doc,n)||doc.detected?.[n]?.regions;
+    const points=targets.numbers.get(n);
+    if(!regions?.length||!points?.length||!regions.every(safe)||
+       points.some(p=>!regions.some(r=>p.page===r.page&&insideFrame(p,r))))continue;
+    for(const {page,x,y,w,h,shared} of regions)if(!shared&&(w<.98||h<.98))zones.push({page,n,x,y,w,h});
+  }
+  return zones;
+}
+
 export async function findFrames(row,targets,session){
   const {doc,number:n}=row;
   const points=targets.numbers.get(n)||[];

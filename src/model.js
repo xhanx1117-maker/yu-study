@@ -1,3 +1,5 @@
+import {validPace} from './pace-model.js';
+import {validateStudyModes} from './analysis-policy.js';
 import {validDuration} from './mark-details.js';
 import {validatePractice} from './practice-paper.js';
 import {checkDrill} from './drill-pack.js';
@@ -58,6 +60,7 @@ export function classify(s,data){if(data?.version!==1||!Array.isArray(data.resul
  seen.add(q.id);const subject=s.documents.find(d=>d.id===q.doc)?.subject;const ids=[...(r.primaryThemeId===null?[]:[r.primaryThemeId]),...r.secondaryThemeIds];if(new Set(ids).size!==ids.length||ids.some(id=>!all.find(t=>t.id===id&&t.enabled&&t.subject===subject)))throw Error('문항 과목과 테마 ID를 확인하세요.');
  }return data.results}
 export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 백업 버전');
+  if(s.studyModes!==undefined)validateStudyModes(s.studyModes);
   if(s.nextPaperPreferences!==undefined)validateNextPreferences(s.nextPaperPreferences);
   if(s.paceTargets!==undefined&&(!s.paceTargets||typeof s.paceTargets!=='object'||Array.isArray(s.paceTargets)||
     Object.entries(s.paceTargets).some(([name,n])=>!['국어','영어','행정법','행정학'].includes(name)||!Number.isInteger(n)||n<1||n>120)))throw Error('과목별 목표 시간을 확인하세요.');
@@ -79,6 +82,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
  const docs=new Map(s.documents.map(d=>[d.id,d])),qs=new Map(s.questions.map(q=>[q.id,q])),sessions=new Map(s.sessions.map(a=>[a.id,a.doc]));
  const doc=id=>docs.get(id),q=id=>qs.get(id);
  if(s.worksheets!==undefined)checkWorksheets(s.worksheets,docs);
+ if(s.sessions.some(a=>!validPace(a.grading?.pace,a.grading?.total))||(s.worksheets||[]).some(w=>w.attempts.some(a=>!validPace(a.pace,w.refs.length))))throw Error('문항별 풀이 시간 기록을 확인하세요.');
  if(s.removedTraining!==undefined)checkTrainingRemovals(s.removedTraining);
  validateCollections(s);
  for(const d of s.documents)if(d.practicePaper!==undefined){

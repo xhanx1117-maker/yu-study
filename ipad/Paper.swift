@@ -62,6 +62,8 @@ struct Paper: Codable {
     var minutes: Int
     var manual: [Int]
     var recordedWrong: Int
+    var pace: SavedPace?=nil
+    var zones: [PencilZone]?=nil
     var count: Int { sizes.count }
     var picked: Int { marks.values.reduce(0) { $0+($1.choice == 0 ? 0 : 1) } }
     var flagged: Int { marks.values.reduce(0) { $0+($1.doubt ? 1 : 0) } }

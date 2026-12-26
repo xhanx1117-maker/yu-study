@@ -37,6 +37,7 @@ extension BoardController {
                 let outcome=try JSONDecoder().decode(Grading.self,from:Data(response.utf8))
                 setBusy(false)
                 if let check=outcome.pending,!check.isEmpty {
+                    questionClock.pause()
                     let modal=ManualKeysView(check,sizes:s.sizes)
                     modal.apply={ [weak self] values in self?.grade(values) }
                     present(modal,animated:true);return
@@ -44,6 +45,7 @@ extension BoardController {
                 guard let wrong=outcome.wrong,let marks=outcome.marks,marks.count==s.count else {
                     throw StudyError("채점 상태를 서재에서 다시 확인해 주세요.")
                 }
+                questionClock=QuestionClock()
                 paper?.marks=marks;paper?.graded=true;paper?.locked=true
                 paper?.manual=outcome.manual ?? []
                 paper?.recordedWrong=wrong.count

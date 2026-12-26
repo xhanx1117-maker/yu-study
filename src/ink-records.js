@@ -1,3 +1,4 @@
+import {validPace} from './pace-model.js';
 import {usableStroke} from './ink-model.js';
 
 export const inkPrefix='pencil:1:';
@@ -40,7 +41,7 @@ export function validRecord(row){
     !between(row.number,0,300)||!between(row.page,0,100000)||!token(row.revision)||!stamp(row.updated)||
     !Array.isArray(row.parents)||row.parents.length>128||!row.parents.every(token))return false;
   if(row.page)return (row.pencilKit===undefined||typeof row.pencilKit==='string'&&row.pencilKit.length<=48*1024*1024&&/^[A-Za-z0-9+/]*={0,2}$/.test(row.pencilKit))&&Array.isArray(row.strokes)&&row.strokes.length<=30000&&row.strokes.every(usableStroke);
-  if(row.number||!validPicks(row.marks)||!between(row.count,1,300))return false;
+  if(row.number||!validPicks(row.marks)||!between(row.count,1,300)||!validPace(row.pace,row.count))return false;
   if(row.manual!==undefined&&(!row.grade||!Array.isArray(row.manual)||!row.manual.length||
     row.manual.length>row.count||new Set(row.manual).size!==row.manual.length||
     !row.manual.every(n=>between(n,1,row.count)&&row.keys?.[n]?.length)))return false;
@@ -65,7 +66,7 @@ export function checkPencilBackup(pencil){
   }
   for(const d of pencil.drafts){
     if(!validSubject(d?.subject)||!token(d.token)||!token(d.revision)||!Array.isArray(d.refs)||!d.refs.length||
-      d.refs.length>20000||!between(d.position,0,d.refs.length-1)||!validPicks(d.marks,d.refs.length,0)||
+      d.refs.length>20000||!validPace(d.pace,d.refs.length)||!between(d.position,0,d.refs.length-1)||!validPicks(d.marks,d.refs.length,0)||
       !d.refs.every(r=>token(r?.key)&&token(r.stable)&&typeof r.content==='string'&&typeof r.answers==='string'&&[4,5].includes(r.size)))fail();
   }
 }

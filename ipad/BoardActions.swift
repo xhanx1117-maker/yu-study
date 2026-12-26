@@ -135,20 +135,23 @@ extension BoardController {
         return UIMenu(title:s.title,children:rows)
     }
     func help(){
+        questionClock.pause()
         let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 도구를 한 번 더 누르면 굵기를 바꿀 수 있어요. 올가미로 필기를 골라 옮기거나 삭제할 수 있어요. 손가락 두 개로 확대하고 한 손가락으로 이동해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
         let a=UIAlertController(title:"필기 풀이",message:text,preferredStyle:.alert)
-        a.addAction(UIAlertAction(title:"확인",style:.default))
+        a.addAction(UIAlertAction(title:"확인",style:.default){ [weak self] _ in self?.resumeClock() })
         present(a,animated:true)
     }
     func timeInput(){
-        let a=UIAlertController(title:"풀이 시간",message:"분 단위로 입력해 주세요.",preferredStyle:.alert)
+        questionClock.pause()
+        let a=UIAlertController(title:"풀이 시간",message:"분 단위로 입력해 주세요. 문항별 시간은 자동으로 추정하고, 직접 입력한 전체 시간은 따로 보관해요.",preferredStyle:.alert)
         a.addTextField { tf in
             tf.keyboardType = .numberPad
             if let m=self.paper?.minutes,m>0 {tf.text=String(m)}
             tf.placeholder="선택"
         }
-        a.addAction(UIAlertAction(title:"취소",style:.cancel))
+        a.addAction(UIAlertAction(title:"취소",style:.cancel){ [weak self] _ in self?.resumeClock() })
         a.addAction(UIAlertAction(title:"적용",style:.default){ [weak self,weak a] _ in
+            self?.resumeClock()
             let text=a?.textFields?.first?.text?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
             guard let value=Int(text.isEmpty ? "0":text),(0...999).contains(value) else {self?.notify("1~999분 범위에서 입력해 주세요.");return}
             self?.paper?.minutes=value;self?.bar.refresh()
@@ -246,7 +249,11 @@ extension BoardController {
         guard let id=paper?.scope else {return}
         paper?[n]=value
         activeN=n
-        connection.send("mark",["scope":id,"n":n,"mark":value.dictionary],replace:"a\(n)")
+        resumeClock()
+        questionClock.mark(n,choice:value.choice)
+        var data:[String:Any]=["scope":id,"n":n,"mark":value.dictionary]
+        if let pace=questionClock.snapshot() {data["pace"]=pace}
+        connection.send("mark",data,replace:"a\(n)")
         bar.applyCount()
         panel.refresh(focus:follow ? n:nil)
         for tile in tiles where tile.live && tile.anchors.contains(where:{$0.n==n}) {tile.paint(animated:n)}
@@ -296,6 +303,7 @@ extension BoardController {
         }
     }
     func flush(_ scope:String) async throws {
+        if paper?.scope==scope {queueClock()}
         for tile in tiles where tile.live {tile.capture()}
         while !encoding.isEmpty {
             let tasks=Array(encoding.values)
@@ -305,6 +313,7 @@ extension BoardController {
     }
 
     @objc func suspended(){
+        questionClock.pause()
         wheel?.hide(animated:false)
         remember()
         guard let id=paper?.scope,safeSave == .invalid,!disconnected else {return}
@@ -323,6 +332,7 @@ extension BoardController {
         UIApplication.shared.endBackgroundTask(token)
     }
     @objc func activated(){
+        resumeClock()
         if presentedViewController==nil { becomeFirstResponder();saveState() }
     }
     func saveState(){

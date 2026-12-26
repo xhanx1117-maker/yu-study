@@ -1,12 +1,12 @@
-name: Yu study iPad
+name: Yu study iPad 1.2
 on:
   push:
-    branches: [ipad/pencil-01]
+    branches: [ipad/study-120]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: yu-ipad-os27
+  group: yu-ipad-study-120
   cancel-in-progress: true
 jobs:
   ipad:

@@ -49,6 +49,7 @@ export async function reopen(){
  if(!skipped||skipped.details?.[1]?.choice!==0||skipped.details?.[1]?.note!=='미응답'||skipped.wrong.includes(2))throw Error('blank grading did not survive');
  if(!g||JSON.stringify(g.grading.wrong)!=='[1]')throw Error('missing grading');
  const rows=await entries('pencil:1:');
+ if(g.grading.pace?.items?.[2]?.choice!==2||g.grading.pace?.items?.[4]?.doubt!==true||!rows.some(r=>r.attempt===g.id&&r.page===0&&r.pace?.items?.[4]?.doubt===true))throw Error('timing did not survive');
  if(!rows.some(r=>r.attempt===g.id&&r.page===1&&r.strokes.length===2))throw Error('missing ink');
  if(!rows.some(r=>r.attempt===g.id&&r.page===0&&r.marks?.[2]?.blue))throw Error('missing marked answer');
  return location.protocol+' relaunch: PDF checksum, wrong question, sketch and blue answer preserved';

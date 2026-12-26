@@ -1,3 +1,4 @@
+import {paceWindow,mergeClock} from './pace-model.js';
 import {encoded,sendPad} from './ipad-host.js';
 import {openInk} from './ink-store.js';
 import {validPicks} from './ink-records.js';
@@ -71,7 +72,7 @@ export async function dispatch(ticket,op,data={}){
       if(!Number.isSafeInteger(start)||start<0||start>=s.file.size)throw stale();
       return encoded(s.file.slice(start,start+768*1024));
     }
-    if(!['ink','mark','grade','flush'].includes(op))throw stale();
+    if(!['ink','mark','pace','grade','flush'].includes(op))throw stale();
     if(s.store.error)await s.store.retry();
     if(s.retryDraft)await s.retryDraft();
     if(op==='ink'){
@@ -81,6 +82,8 @@ export async function dispatch(ticket,op,data={}){
         throw Error('필기 범위를 확인하지 못했어요. 이 화면에서 저장을 다시 시도해 주세요.');
       s.store.set(page,{strokes,projection:2,...(pencilKit?{pencilKit}:{})});
       s.inkChanged();
+    }else if(op==='pace'){
+      await s.clock(data.pace);
     }else if(op==='mark'){
       await s.mark(data);
     }else if(op==='grade'){
@@ -94,7 +97,7 @@ if(typeof window!=='undefined')window.yuStudyPadDispatch=dispatch;
 
 export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,baseDoc,newRound,isLocked,
   leave,valid,signal,title,page,roundName,manual,initial}) {
-  let marks={},locked=false,graded=false,sizes={},pending,targets,original,complete,record,minutes;
+  let marks={},locked=false,graded=false,sizes={},pending,targets,zones,original,complete,record,minutes;
   const ctx={file,valid,
     async move(op){
       if(op==='page')throw stale();
@@ -106,6 +109,9 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       if(!attempt||!valid())throw stale();
       this.scope=attempt.id;
       [this.store,targets]=await Promise.all([openInk(attempt.id,doc.hash),positions()]);
+      if(!valid())throw stale();
+      const {paceRegions}=await import('./ink-original.js');
+      zones=await paceRegions(doc,targets).catch(()=>[]);
       if(!valid())throw stale();
       sizes={};
       for(let n=1;n<=doc.count;n++)sizes[n]=targets.size(n)||(doc.practicePaper||doc.generatedItem?.drill?4:5);
@@ -124,7 +130,7 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
     packet(){
       const geometry=[...targets.pages.values()].flat().filter(t=>t.page>=1&&t.page<=pdf.numPages);
       return {hash:doc.hash,title,subtitle:roundName(),topic:false,position:Math.max(0,(initial||1)-1),
-        focus:initial||0,startPage:page(),sizes:Object.values(sizes),targets:geometry,marks:replyMarks(marks),
+        focus:initial||0,startPage:page(),sizes:Object.values(sizes),targets:geometry,zones,pace:record.pace,marks:replyMarks(marks),
         locked,graded,minutes,manual:record.manual||[],frames:[],sourceCount:pdf.numPages,
         single:!!doc.generatedItem?.drill,recordedWrong:complete?.wrong?.length||0};
     },
@@ -141,11 +147,18 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
     inkChanged(){
       if(!locked&&!this.store.get(0).count)this.store.set(0,{marks,count:doc.count});
     },
-    mark({n,mark}){
+    clock(data){
+      if(locked)throw issue();
+      const pace=mergeClock(this.store.get(0).pace,data,doc.count,marks);
+      this.store.set(0,{marks,count:doc.count,pace});
+    },
+    mark({n,mark,pace}){
       if(locked||!Number.isInteger(n)||!sizes[n])throw issue();
       const pick=plainMark(mark,sizes[n]);
-      marks=update(marks,n,pick);
-      this.store.set(0,{marks,count:doc.count});
+      const next=update(marks,n,pick),old=this.store.get(0).pace;
+      const time=pace?mergeClock(old,pace,doc.count,next):old;
+      marks=next;
+      this.store.set(0,{marks,count:doc.count,...(time?{pace:time}:{})});
     },
     flush(){return this.store?.flush()},
     async grade({answers,confirmations,minutes:duration}){
@@ -212,15 +225,22 @@ export async function nativeTopics({title,items,read,draft,save,flushed,retryDra
     writablePage:n=>view.some(f=>f.page===n),
     packet(){
       return {hash:fileDoc.hash,title,subtitle:[items[index].title,source+'번'].filter(Boolean).join(' · '),
-        topic:true,position:index,focus:0,startPage:view[0].page,
+        topic:true,position:index,pace:paceWindow(draft.pace,index+1),focus:0,startPage:view[0].page,
         sizes:items.map(r=>r.size),targets,frames:view,locked:!!outcome,graded:!!outcome,manual:outcome?.manual||[],minutes:0,sourceCount:0,
         single:false,recordedWrong:outcome?.wrong.length||0,marks:outcome?.marks||replyMarks(picks())};
     },
-    mark({n,mark}){
+    clock(data){
+      if(outcome||token!==this.scope)throw issue();
+      draft.pace=mergeClock(draft.pace,data,items.length,picks(),index+1);
+      save();
+    },
+    mark({n,mark,pace}){
       const item=items[n-1];
       if(outcome||!Number.isInteger(n)||!item||token!==this.scope)throw issue();
       const pick=plainMark(mark,item.size);
+      if(pace)draft.pace=mergeClock(draft.pace,pace,items.length,{...picks(),[n]:pick},index+1);
       draft.marks=update(draft.marks,n-1,{...pick,pencil:true});
+      if(draft.pace?.items[n])draft.pace={...draft.pace,items:{...draft.pace.items,[n]:{...draft.pace.items[n],choice:pick.choice,doubt:pick.doubt}}};
       save();
     },
     inkChanged(){if(!outcome&&!draft.revision)save()},

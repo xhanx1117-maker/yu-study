@@ -1,3 +1,4 @@
+import {analysisArchive} from './analysis-policy.js';
 import {performanceIndex} from './performance.js';
 import {trainingSignals} from './training-signal.js';
 import {notebookIndex} from './notebook-model.js';
@@ -8,7 +9,8 @@ import {compact,gradeOf} from './exam-identity.js';
 
 // Share a read-only analysis only during one visit to the recommendations page.
 export function recommendationData(s,index){
-  const notebook=notebookIndex(s),data=diagnosisIndex(s,notebook,index);
+  s=analysisArchive(s);
+  const notebook=notebookIndex(s,{resources:index}),data=diagnosisIndex(s,notebook,index);
   let history;
   return (subject,now,range)=>{
     const day=studyDay(now);
@@ -38,6 +40,8 @@ export function reviewTargets(plan,subject,focusKey){
     if(topic.subject!==subject||focusKey&&topic.key!==focusKey||!topic.theme&&!topic.concept)continue;
     const key=topic.theme||topic.key;
     const target=groups.get(key)||{key,label:topic.theme?topic.group.unit.themeTitle:topic.label,count:0,repeat:0,score:0};
+    target.core=target.core||topic.core!==false;
+    target.evidence=(target.evidence||0)+(topic.evidence??topic.items.length);
     target.count+=topic.items.length;
     target.repeat+=topic.repeated;
     target.score+=topic.score;
@@ -48,12 +52,12 @@ export function reviewTargets(plan,subject,focusKey){
   for(const target of groups.values()){
     const row=plan?.trends?.get(target.key);
     const valid=row&&row.signalDay>=target.last&&!(target.retryMiss&&row.improved);
-    target.urgent=Boolean(target.repeat||target.count>=2);
+    target.urgent=target.core&&Boolean(target.repeat||target.evidence>=1.5);
     if(!valid)continue;
     target.status=row.status;target.reason=row.label;
     if(focusKey)continue;
     target.recovering=row.improved;
-    target.urgent=!row.improved;
+    target.urgent=target.core&&!row.improved;
     target.weight=row.improved ? .24 : row.repeat?1.35:1.2;
     target.score*=target.weight;
   }
@@ -78,10 +82,10 @@ export function matchTopics(plan,subject,focusKey,targets=reviewTargets(plan,sub
       if(!t)return;
       const target=targets.get(t.theme||t.key),primary=kind==='주 테마';
       const direct=primary||kind==='세부 개념';
-      const strength=weight*(1+Math.min(2,primary?target.score:t.score))*(target.weight||1);
+      const strength=weight*(1+Math.min(2,primary?target.score:t.score))*(target.weight||1)*(target.core?1:.56);
       if(!best||Number(direct)>Number(best.direct)||direct===best.direct&&best.strength<strength)
         best={label:primary||kind==='보조 테마'?t.group.unit.themeTitle:t.label,
-          key:target.key,urgent:direct&&target.urgent,direct,kind,strength,
+          key:target.key,core:target.core,urgent:direct&&target.urgent,direct,kind,strength,
           repeated:!target.recovering&&Boolean(primary?target.repeat:t.repeated),pending:primary?target.count:t.items.length,
           trend:direct&&target.reason||''};
     }

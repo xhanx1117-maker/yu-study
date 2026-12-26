@@ -1,3 +1,5 @@
+import {paceContext} from './pace-model.js';
+import {analysisArchive,evidenceFor} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {learningPlan} from './learning-plan.js';
 import {isPsatVerbal} from './psat-scope.js';
@@ -90,7 +92,7 @@ function visitStudyEvents(s,questions,visit,{byPosition=false}={}){
       // markWorksheet creates one source session for every document.
       if(!first.has(r.doc))first.set(r.doc,i);
       visit(r.doc,r.number,a.confirmedAt||a.updated,'grade',!wrong.has(i+1),'',null,a.id+'/source-'+first.get(r.doc),undefined,
-        !wrong.has(i+1)&&doubts.size>0&&doubts.has(byPosition?i+1:r.doc+'#'+r.number));
+        !wrong.has(i+1)&&doubts.size>0&&doubts.has(byPosition?i+1:r.doc+'#'+r.number),i+1);
     });
   }
   for(const v of s.reviews||[]){
@@ -144,6 +146,8 @@ export function historyCounts(s,docs,resources,onFocus,onRecord){
   };
 }
 export function diagnosisIndex(s,notebook,resources){
+  s=analysisArchive(s);
+  const evidenceMeta=evidenceFor(s,notebook.docs,resources);
   const dates=new Map(),events=[],units=new Map(),references=new Map(),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const tags=new Map((s.bankTags||[]).map(t=>[t.id,t])),paperByDoc=new Map();
   const questions=new Map(s.questions.map(q=>[q.id,q]));
@@ -179,18 +183,21 @@ export function diagnosisIndex(s,notebook,resources){
     const {key,theme,concept}=topicFor(d.subject,id,paper,n,local,tags,themeMap);
     const groups=levels(d.subject,theme,concept);
     for(const g of groups)g.linked.add(key);
-    const value={id,key,subject:d.subject,groups};references.set(id,value);return value;
+    const value={id,key,doc,number:n,subject:d.subject,groups};references.set(id,value);return value;
   }
-  function add(r,time,kind,correct=false,reason='',event=null,session,source,uncertain=false){
+  function add(r,time,kind,correct=false,reason='',event=null,session,source,uncertain=false,serial){
     if(!r||!time)return;
     const clock=typeof time==='string'&&time.endsWith('Z')?time.slice(0,13):time;
     if(!dates.has(clock))dates.set(clock,studyDay(time));
-    const day=dates.get(clock);if(day)events.push({...r,day,time,kind,correct,reason,event,session,source,uncertain});
+    const day=dates.get(clock);if(day)events.push({...r,day,time,kind,correct,reason,event,session,source,uncertain,...evidenceMeta(r.doc,r.number,session,serial)});
   }
   visitStudyEvents(s,questions,(doc,n,...fields)=>add(ref(doc,n),...fields));
   events.sort((a,b)=>a.day.localeCompare(b.day)||a.time.localeCompare(b.time));
-  const seen=new Set();
+  const seen=new Set(),first=new Set();
   for(const e of events){
+    if(e.kind==='grade'){
+      e.fresh=!first.has(e.key);first.add(e.key);
+    }
     if(e.kind==='wrong'){e.repeat=seen.has(e.key);seen.add(e.key)}
     for(const g of e.groups){g.history.push(e);if(e.kind==='wrong')g.wrongs.push(e)}
   }
@@ -244,7 +251,9 @@ export function diagnosisIndex(s,notebook,resources){
       g.stale=Boolean(g.lastKnown&&at(g.lastKnown)<=cutoff);
       g.mastery=g.marked.size<3?'검증 부족':g.wrong||g.pendingConfidence?.size?'복습 권장':g.accuracy>=90?'정답 근거 충분':'추가 점검';
     }
-    const result={subject,from,to,total,subjects,days,groups:[...stats.values()],evidence:[...evidence.values()],accuracy:ratio(total.correct,total.tested)};
+    const timeline=events.slice(start,stop).filter(e=>!subject||e.subject===subject);
+    const pace=paceContext(events.slice(0,stop),s.paceTargets);
+    const result={subject,from,to,total,subjects,days,timeline,pace,groups:[...stats.values()],evidence:[...evidence.values()],accuracy:ratio(total.correct,total.tested)};
     let plan,audit,prior;
     Object.defineProperty(result,'prior',{get:()=>prior===undefined?(prior=previousGrades(subject,from,to,start)):prior});
     Object.defineProperty(result,'audit',{get:()=>audit??=auditAttempts(events,start,stop,subject)});

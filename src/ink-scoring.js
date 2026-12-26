@@ -45,11 +45,12 @@ export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,
     signal.throwIfAborted();
     const current=check(archive);
     if(sourceStamp(archive,doc)!==stamp)throw Error('채점 도중 정답 정보가 바뀌어 저장하지 않았어요. 다시 채점해 주세요.');
-    const saved=saveGrade(archive,current,attempt.id,wrong,{finish:true,edits,expected:attempt.grading?.revision||'',uncertain,minutes});
+    const pace=store.get?.(0)?.pace;
+    const saved=saveGrade(archive,current,attempt.id,wrong,{finish:true,edits,expected:attempt.grading?.revision||'',uncertain,minutes,pace});
     for(const q of archive.questions.filter(q=>q.doc===doc.id)){
       const crop=regionRecord(baseDoc(current),q);if(crop!==q)Object.assign(q,crop);
     }
-    record=store.confirm({count:doc.count,marks,keys,grade:saved.revision,...(manual.length?{manual}:{})});
+    record=store.confirm({count:doc.count,marks,keys,grade:saved.revision,...(pace?{pace}:{}),...(manual.length?{manual}:{})});
   },[],false,(meta,read)=>record.save(meta,read));
   record.accept();
   return result;

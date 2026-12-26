@@ -1,0 +1,100 @@
+import {gradeOf,identity} from './exam-identity.js';
+import {versioned} from './replica.js';
+import {studyDay} from './study-events.js';
+
+export const studyModes=Object.freeze({normal:'일반 학습',exam:'실전 모의시험',advanced:'심화 훈련',practice:'단순 연습',off:'분석에서 제외'});
+export const modeFactor=Object.freeze({normal:1,exam:1,advanced:.7,practice:.35,off:0});
+const token=v=>typeof v==='string'&&v.length>0&&v.length<=1024;
+export const baseAttempt=id=>id?.replace(/\/source-\d+$/u,'');
+export const policyKey=(id,sheet=false)=>(sheet?'sheet:':'paper:')+id;
+export function validateStudyModes(rows){
+  if(!Array.isArray(rows)||new Set(rows.map(r=>r?.id)).size!==rows.length||rows.some(r=>
+    !r||!token(r.id)||!/^(paper|sheet):.+$/u.test(r.id)||!Object.hasOwn(studyModes,r.mode)||
+    !token(r.revision)||!Array.isArray(r.parents)||!r.parents.every(token)))throw Error('회차별 분석 설정을 확인하세요.');
+}
+export function mergeStudyModes(local=[],incoming=[],choices){
+  const map=new Map(local.map(r=>[r.id,r]));
+  for(const r of incoming)map.set(r.id,versioned(map.get(r.id),r,'회차별 분석 설정 · '+r.id,choices));
+  return [...map.values()];
+}
+export function changeStudyModes(s,updates){
+  const originals=new Set(s.sessions.filter(a=>a.kind!=='worksheet').map(a=>policyKey(a.id)));
+  for(const w of s.worksheets||[])for(const a of w.attempts)originals.add(policyKey(a.id,true));
+  const map=new Map((s.studyModes||[]).map(r=>[r.id,r]));
+  for(const {id,mode,revision} of updates){
+    const old=map.get(id);
+    if(!originals.has(id)||!Object.hasOwn(studyModes,mode)||old?.revision!==revision)
+      throw Error('풀이 회차가 변경됐어요. 다시 열어 주세요.');
+    if((old?.mode||'normal')===mode)continue;
+    map.set(id,{id,mode,revision:crypto.randomUUID(),parents:old?[...old.parents,old.revision]:[]});
+  }
+  s.studyModes=[...map.values()];
+}
+export function studyRounds(s){
+  const docs=new Map(s.documents.map(d=>[d.id,d])),modes=new Map((s.studyModes||[]).map(m=>[m.id,m]));
+  const rows=[],counts=new Map(),events=new Map(s.events.map(e=>[e.session,e.date]));
+  function add(id,a,title,subjects,number,date,score,clock){
+    const m=modes.get(id);
+    rows.push({id,title,subjects,number,day:studyDay(date),date,score,mode:m?.mode||'normal',revision:m?.revision,clock});
+  }
+  for(const a of s.sessions){
+    const d=docs.get(a.doc);
+    if(!d||d.deleted||a.kind==='worksheet')continue;
+    const number=1+(counts.get(d.id)||0);counts.set(d.id,number);
+    if(!a.grading&&!a.solvedAt&&!events.has(a.id))continue;
+    const g=a.grading;
+    add(policyKey(a.id),a,d.title||d.filename||d.subject,[d.subject],number,a.solvedAt||g?.updated||events.get(a.id)||a.date,
+      g?.confirmed?g.total-g.wrong.length+' / '+g.total:g?'부분 채점':'개별 기록',g?.pace);
+  }
+  for(const w of s.worksheets||[])for(const [i,a] of w.attempts.entries()){
+    const subs=[...new Set(w.refs.map(r=>docs.get(r.doc)?.subject).filter(n=>n&&(!a.gradedSubject||a.gradedSubject===n)))];
+    if(subs.length)add(policyKey(a.id,true),a,w.title||'맞춤 문제지',subs,i+1,a.confirmedAt||a.updated||a.created,
+      (a.confirmed?'':'부분 채점 · ')+'오답 '+a.wrong.length+'개',a.pace);
+  }
+  return rows.sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)||b.number-a.number);
+}
+
+// Views only. Keep raw grades, notebook entries and exposure history in the archive.
+export function analysisArchive(s){
+  if(!s.studyModes?.some(m=>m.mode==='off'))return s;
+  const off=new Set(s.studyModes.filter(m=>m.mode==='off').map(m=>m.id));
+  const hidden=new Set(s.sessions.filter(a=>off.has(a.kind==='worksheet'?
+    policyKey(baseAttempt(a.id),true):policyKey(a.id))).map(a=>a.id));
+  return {...s,sessions:s.sessions.filter(a=>!hidden.has(a.id)),events:s.events.filter(e=>!hidden.has(e.session)),
+    reviews:(s.reviews||[]).filter(r=>!off.has(policyKey(r.worksheetAttempt,true))&&!hidden.has(r.session)),
+    worksheets:(s.worksheets||[]).map(w=>({...w,attempts:w.attempts.filter(a=>!off.has(policyKey(a.id,true)))}))};
+}
+export function gradeWeight(doc,paper){
+  if(!doc)return 1;
+  if(doc.practicePaper||doc.type==='모의고사'||doc.generatedItem)return .8;
+  const d=doc.classificationLocked?doc:{...doc,exam:paper?.exam||doc.exam,grade:paper?.grade||doc.grade};
+  const key=identity(d),grade=key.grade||gradeOf(d.title);
+  if(/국회|군무원|소방|경찰/.test(key.exam))return .4;
+  if(grade==='7급')return .5;
+  if(key.exam==='서울시')return .9;
+  return grade&&grade!=='9급' ? .4 : 1;
+}
+
+// Never infer confidence from an unchecked triangle. Time and doubt are
+// secondary evidence only when tied to the exact source answer.
+export function evidenceFor(s,docs,resources){
+  const policies=new Map((s.studyModes||[]).map(m=>[m.id,m.mode]));
+  const sessions=new Map(s.sessions.map(a=>[a.id,a])),works=new Map(),weights=new Map();
+  for(const w of s.worksheets||[])for(const a of w.attempts||[])works.set(a.id,{a,w});
+  const tags=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
+  return (doc,number,id,serial)=>{
+    if(!weights.has(doc)){
+      const d=docs.get(doc);
+      weights.set(doc,gradeWeight(d,d&&(resources?.paperFor?.(d)||tags.get(d.officialPaperId))));
+    }
+    const session=sessions.get(id),sheet=session?.kind==='worksheet'||/\/source-\d+$/u.test(id||'');
+    const attempt=sheet?baseAttempt(id):id,work=sheet?works.get(attempt):null;
+    const mode=policies.get(policyKey(attempt,sheet))||'normal';
+    const sourceWeight=weights.get(doc);
+    const weight=sourceWeight*modeFactor[mode];
+    const pace=work?work.a.pace:session?.grading?.pace;
+    const position=!work?number:serial||(pace?1+work.w.refs.findIndex(r=>r.doc===doc&&r.number===number):0);
+    const sample=pace?.items?.[position];
+    return {mode,weight,sourceWeight,...(sample?{sample}:{})};
+  };
+}

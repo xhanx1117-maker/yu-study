@@ -207,6 +207,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         pad.tool=owner.pens.pencil
         pad.isRulerActive=false
         let timer=StrokeClock(target:nil,action:nil)
+        timer.tile=self
         timer.allowedTouchTypes=[NSNumber(value:inkTouchKind.rawValue)]
         timer.cancelsTouchesInView=false
         timer.delaysTouchesBegan=false;timer.delaysTouchesEnded=false

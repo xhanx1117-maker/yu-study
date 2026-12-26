@@ -154,7 +154,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
     activeN=n;
     if(!s.locked){
       s.marks=chooseAnswer(s.marks,n,choice,doc.count,s.sizes[n]);
-      s.store.set(0,{marks:s.marks,count:doc.count});loaded=s.store.get(0);
+      s.store.set(0,{marks:s.marks,count:doc.count,pace:s.store.get(0).pace});loaded=s.store.get(0);
     }
     sync(s);
   }

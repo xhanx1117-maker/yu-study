@@ -20,6 +20,7 @@ import {projectId,currentProfile} from './project-context.js';
 import {paperDrafts} from './grade-drafts.js';
 import {mergeEdits,mergeBooks,versioned} from './replica.js';
 import {mergeRetirements} from './personal-sync.js';
+import {mergeStudyModes} from './analysis-policy.js';
 import {mergeNextPreferences} from './next-paper-preferences.js';
 import {mergeBookletPreferences} from './booklet-preferences.js';
 import {mergeBookletPairs} from './booklet-catalog.js';
@@ -98,6 +99,7 @@ export function checkInventory(raw){
 }
 function mergeRecords(existing,incoming,choices,map,proofs){
   mergeEdits(existing,incoming,'archive','프로젝트',choices);
+  if(incoming.studyModes)existing.studyModes=mergeStudyModes(existing.studyModes,incoming.studyModes,choices);
   if(incoming.nextPaperPreferences)existing.nextPaperPreferences=mergeNextPreferences(existing.nextPaperPreferences,incoming.nextPaperPreferences,choices);
   if(incoming.bookletPreferences)existing.bookletPreferences=mergeBookletPreferences(existing.bookletPreferences,incoming.bookletPreferences,choices);
   if(incoming.verifiedBookletPairs)existing.verifiedBookletPairs=mergeBookletPairs(existing.verifiedBookletPairs,incoming.verifiedBookletPairs);
