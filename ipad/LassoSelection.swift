@@ -176,7 +176,10 @@ struct LassoPage {
         case .remove:rows.removeAll{$0.picked}
         case .front:rows=rows.filter{!$0.picked}+rows.filter{$0.picked}
         case .back:rows=rows.filter{$0.picked}+rows.filter{!$0.picked}
-        default:rows.append(contentsOf:copies)
+        case .duplicate:
+            // A copy of a clipped stroke must not split or re-mask its source.
+            rows=base.entries()+copies
+        default:break
         }
         rows.sort{$0.tag.layer<$1.tag.layer}
         base=InkStack.assembled(rows)
@@ -195,8 +198,9 @@ struct InkFragment {
             guard let selection=pages[p] else {continue}
             for row in selection.rows {
                 guard let w=row.placement else {continue}
-                let area=row.stroke.lassoBounds.intersection(w.region).applying(w.shift)
-                guard !area.isNull else {continue}
+                let clipped=row.stroke.lassoBounds.intersection(w.region)
+                guard !clipped.isEmpty else {continue}
+                let area=clipped.applying(w.shift)
                 box=box.union(area)
                 var s=row.stroke
                 s.transform=s.transform.concatenating(w.shift)

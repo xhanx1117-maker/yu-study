@@ -42,7 +42,7 @@ extension StudyController {
                   b.drawings[id]?.strokes[1].ink.color.inkComponents?.rgb != InkPalette.green,"style only changes the copy")
         editor.edit(.remove)
         try check(b.drawings[id]?.strokes.count==2,"remove copy")
-        while b.recentEdits.count>count {b.travel(redo:false)}
+        for _ in 0..<max(0,b.recentEdits.count-count) {b.travel(redo:false)}
         editor.options=LassoOptions()
         editor.pick(box(whole))
         editor.edit(.group)
@@ -63,13 +63,14 @@ extension StudyController {
         try check(editor.fragment?.drawing.strokes.count==2,"tap selects an explicit group")
         editor.edit(.ungroup)
         try check(b.sheetInk(id).tags.values.allSatisfy{$0.group==0},"ungroup without changing layer")
+        let beforePreview=b.sheetInk(id)
         let center=CGPoint(x:215,y:175)
         let end=CGPoint(x:225,y:190)
         try check(editor.start(center),"drag grouped ink")
         editor.track(end)
-        try check(b.sheetInk(id).drawing==tagged.drawing,"move preview leaves durable page intact")
+        try check(b.sheetInk(id)==beforePreview,"move preview leaves durable page intact")
         editor.clear()
-        try check(b.sheetInk(id).drawing==tagged.drawing && !b.penActive,"cancelled lasso drag restores page")
+        try check(b.sheetInk(id)==beforePreview && !b.penActive,"cancelled lasso drag restores page")
         editor.pick(box(whole))
         try check(editor.start(center),"move begins")
         editor.end(end)
@@ -82,7 +83,7 @@ extension StudyController {
         editor.end(CGPoint(x:grip.x+42,y:grip.y+18))
         try check((editor.fragment?.bounds.width ?? 0)>before.width,"corner proportionally scales selection")
         await snap("lasso-handles")
-        while b.recentEdits.count>count {b.travel(redo:false)}
+        for _ in 0..<max(0,b.recentEdits.count-count) {b.travel(redo:false)}
         try check(b.sheetInk(id)==original && b.inkTags[id]==nil,"undo lasso stack leaves no metadata")
         editor.clear()
         // A two-point marker crosses the box. Its two outer portions must
@@ -94,6 +95,10 @@ extension StudyController {
         scope.select(box(CGRect(x:105,y:337,width:75,height:71)),window:window,options:LassoOptions(),tap:false)
         guard let fragment=InkFragment([1:scope]) else {throw StudyError("cropped mask selection")}
         try check(fragment.bounds.width<78,"cropped lasso clips the copied center")
+        var duplicated=scope
+        duplicated.apply(.duplicate(CGAffineTransform(translationX:0,y:24)))
+        try check(duplicated.rows.count==2 && !duplicated.rows[0].picked && duplicated.rows[1].picked,
+                  "copying a partial stroke keeps the original intact")
         scope.apply(.remove)
         let restored=try PKDrawing(data:scope.base.drawing.dataRepresentation())
         guard let stroke=restored.strokes.first,let mask=stroke.mask else {throw StudyError("missing lasso mask")}
