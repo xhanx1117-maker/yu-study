@@ -222,7 +222,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         }
         if paper != nil { bar.strip.update() }
     }
-    func load(_ method:String,index:Int=0) {
+    func load(_ method:String,index:Int=0,readAfter:Bool=false,filterAfter:Bool=false) {
         guard !busy,!penActive,!disconnected else {return}
         if method=="fresh" {hideReading(animated:false)}
         setBusy(true,method=="fresh" ? "새 회차 준비 중":"시험지 여는 중")
@@ -238,7 +238,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
                 if dock.shown {
                     dock.configure(activeN)
                     dock.render()
-                }
+                }else if readAfter {openReading(filterAfter ? nil:activeN)}
                 if method=="open" && page.info.locked {
                     #if SIM_CHECK
                     if !skipChoice { offerRound() }

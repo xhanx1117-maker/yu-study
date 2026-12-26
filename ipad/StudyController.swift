@@ -20,6 +20,9 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private var startupStage = "S10"
     private let messenger = Messenger()
     private var web: WKWebView!
+    #if SIM_CHECK
+    var simWeb:WKWebView {web}
+    #endif
     private var attempt = 0
     private var finished = false
     private var failed = false

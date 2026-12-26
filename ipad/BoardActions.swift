@@ -130,7 +130,7 @@ extension BoardController {
         rows.append(menuAction("너비에 맞추기","arrow.left.and.right"){ $0.fit() })
         rows.append(menuAction(s.topic ? "이 문항 필기 PDF 저장":"필기 PDF 저장","square.and.arrow.down"){ $0.exportPDF() })
         rows.append(menuAction("필기 사용법","questionmark.circle"){ $0.help() })
-        let erase=menuAction(s.topic ? "이 문항의 필기 지우기":"이 페이지 필기 지우기","eraser",destructive:true){ $0.clearPage() }
+        let erase=menuAction(s.topic ? "이 문항의 필기 지우기":"이 페이지 필기 지우기","eraser",disabled:!showInk,destructive:true){ $0.clearPage() }
         rows.append(UIMenu(title:"",options:.displayInline,children:[erase]))
         return UIMenu(title:s.title,children:rows)
     }
@@ -225,6 +225,7 @@ extension BoardController {
         if redo {recentEdits.append(handle)} else {futureEdits.append(handle)}
         switch handle {
         case let .pen(p,before,after):
+            if !showInk {toggleInk()}
             replaceInk(p,redo ? after:before)
             if !tiles.contains(where:{ $0.page==p && $0.live }) {scrollToPage(p)}
         case let .pick(n,before,after):

@@ -11,14 +11,14 @@ dialog.pad-reading[open] {inset:0;display:block;width:100%;height:100%;max-heigh
 .pad-reading .mock-reading .review-page :is(.review-problem,.review-solution){display:block;position:relative;
   min-height:0;max-height:none;min-width:0;width:100%;height:100%;margin:0;overflow:auto;overscroll-behavior:contain;
   border:0;border-radius:0;background:var(--surface);padding:0 14px 18px;scrollbar-width:thin}
-.pad-reading .mock-reading .review-page .review-problem{padding-block:0}
+.pad-reading .mock-reading .review-page .review-problem{padding-block:0;min-height:0}
 .pad-reading .mock-reading .review-page.has-passage .review-problem{padding-block:10px;border-bottom:1px solid var(--edge)}
-.pad-reading .pad-top{display:flex;align-items:center;padding:0 10px;gap:8px;min-height:40px;border-bottom:1px solid var(--edge)}
+.pad-reading .pad-top{height:44px;display:flex;align-items:center;padding:0 10px;gap:8px;min-height:40px;border-bottom:1px solid var(--edge)}
 .pad-reading .pad-top button {display:inline-flex;align-items:center;justify-content:center;padding:4px 6px;min-height:38px;
   font-size:13px;font-weight:560;white-space:nowrap;border:none;background:transparent;box-shadow:none;color:var(--ink)}
 .pad-reading .pad-top [aria-expanded=true],.pad-reading .pad-top [aria-pressed=true]{color:var(--accent)}
 .pad-reading .pad-top [data-larger]{font-size:16px;min-width:38px}
-.pad-reading .pad-links{flex:1;min-width:0;color:var(--muted);overflow-x:auto;white-space:nowrap;font-size:12px;scrollbar-width:none}
+.pad-reading .pad-links{flex:1;height:42px;min-width:0;color:var(--muted);overflow-x:auto;white-space:nowrap;font-size:12px;scrollbar-width:none}
 .pad-reading .pad-links .pad-guide {color:var(--accent);font-size:12.5px}
 .pad-reading .mock-reading .lesson-tabs {position:sticky;top:0;z-index:3;overflow-x:auto;
   margin:0 -14px;padding:0 7px;background:var(--surface);scrollbar-width:none}
@@ -31,3 +31,51 @@ dialog.pad-reading[open] {inset:0;display:block;width:100%;height:100%;max-heigh
   .pad-reading .has-passage .pad-top{grid-column:span 2}
   .pad-reading .has-passage .review-problem{box-shadow:inset -1px 0 var(--edge)}
 }
+
+/* The sheet and its native navigation stay on white paper even when the
+   library is in dark mode. Scope paper colors to the embedded review. */
+dialog.pad-reading[open] {
+  color-scheme:light;--base:var(--light-base);--surface:var(--light-surface);--soft:var(--light-soft);
+  --ink:var(--light-ink);--accent:var(--light-accent);--muted:var(--light-muted);--edge:var(--light-edge);
+  --wash:var(--light-wash);--on:var(--light-on);--divider:#e7e7e9;--danger:#ac3836;--control-edge:var(--accent);
+  --lesson-good:#116c5b;--lesson-warm:#864208;--lesson-good-bg:#e5f1ef;
+}
+dialog.pad-reading[open] .pad-top {gap:6px;padding-inline:8px;min-height:43px}
+dialog.pad-reading[open] .pad-links {display:flex;align-items:center;min-width:0;column-gap:5px}
+dialog.pad-reading[open] .pad-top .pad-guide {flex:none;gap:9px;font-size:13px;line-height:1.4;padding-inline:8px;min-height:40px}
+dialog.pad-reading[open] .pad-guide+.pad-guide {position:relative;padding-left:14px}
+.pad-guide+.pad-guide::before {content:'';height:15px;width:1px;background:var(--edge);position:absolute;top:calc(50% - 7px);left:1px}
+.pad-guide span {display:inline-flex;align-items:center;gap:4px}
+.pad-guide span:last-child {font-weight:500;color:var(--muted)}
+dialog.pad-reading[open] .pad-top :is([data-passage],[data-larger]){font-weight:550;color:#66676b}
+dialog.pad-reading[open] .pad-top :is([aria-expanded=true],[aria-pressed=true]){color:#115dba;background:#edf5ff}
+.pad-reading .lesson-tabs button,.pad-reading .pad-top button {-webkit-tap-highlight-color:transparent}
+dialog.pad-reading[open] .pad-top button:active {background:#f3f3f6}
+dialog.pad-reading[open] .pad-top button:focus:not(:focus-visible){outline:0}
+dialog.pad-reading[open] .review-solution {font-size:15px;line-height:1.62;word-break:keep-all;overflow-wrap:anywhere}
+dialog.pad-reading[open] .lesson-content .review-answer {margin-inline:0}
+dialog.pad-reading[open] .review-solution .lesson-tabs {border-radius:0}
+dialog.pad-reading[open] .review-solution .lesson-tabs button {flex:1 0 auto;min-width:58px;border-radius:0;min-height:44px;font-size:13px}
+dialog.pad-reading[open] .mock-reading .review-solution .lesson-content {padding:14px 0 9px}
+dialog.pad-reading[open] .review-page .review-problem .lesson-source {display:none}
+dialog.pad-reading[open] .review-page:not(.has-passage) .review-problem {visibility:hidden}
+dialog.pad-reading[open] .review-page .review-problem .read-guide{margin:0 0 8px}
+dialog.pad-reading[open] .mock-reading.larger :is(.review-problem,.review-solution){font-size:18px;line-height:1.65}
+@media(max-width:400px){
+  dialog.pad-reading[open] .review-solution .lesson-tabs button {font-size:12.5px;padding-inline:5px}
+}
+dialog.pad-reading[open] .pad-top {position:relative;z-index:6}
+dialog.pad-reading[open] .pad-top>.pad-links .pad-guide{flex:0 1 auto;max-width:100%;min-width:0;justify-content:flex-start;padding-inline:3px}
+.pad-links .pad-guide span:first-child:not(:only-child),.pad-related .pad-guide span:first-child:not(:only-child) {
+  display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;min-width:0
+}
+.pad-guide span:last-child{flex:none}
+dialog.pad-reading[open] .pad-top .pad-more {flex:none;padding-inline:3px;min-width:34px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pad-related[hidden]{display:none}
+dialog.pad-reading[open] .pad-related {
+  position:absolute;top:calc(100% - 3px);right:12px;background:var(--surface);width:min(330px,94vw);max-height:54vh;
+  overflow:auto;border:1px solid var(--edge);border-radius:13px;box-shadow:0 5px 22px #10121722;padding:4px 0
+}
+dialog.pad-reading[open] .pad-related .pad-guide{width:100%;padding:6px 12px;gap:9px;min-height:46px;justify-content:space-between}
+dialog.pad-reading[open] .pad-related .pad-guide+.pad-guide{border-top:1px solid var(--edge);border-radius:0}
+dialog.pad-reading[open] .pad-related .pad-guide+.pad-guide::before{display:none}

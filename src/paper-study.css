@@ -300,29 +300,29 @@
   }
   .review-page [data-pair]:not(button){padding:.15em .27em;margin-inline:-.27em;border-radius:.36em}
   .review-page :is([data-pair],li[value])[aria-pressed=true],
-  #modal .review-page .review-original [data-analyze][aria-pressed=true]{
+  :is(#modal,.pad-reading) .review-page .review-original [data-analyze][aria-pressed=true]{
     color:inherit;background-color:var(--read-marker);border-radius:.32em
   }
-  #modal .review-page :is([data-pair],li[value],.review-choice)[data-choice-result]{
+  :is(#modal,.pad-reading) .review-page :is([data-pair],li[value],.review-choice)[data-choice-result]{
     box-shadow:inset 2px 0 0 var(--feedback);
     background-color:color-mix(in srgb,var(--feedback) 6%,transparent);padding-inline-start:.58em;
   }
-  #modal .review-page [data-choice-result]:is([data-pair],li[value],.review-choice)[aria-pressed=true]{
+  :is(#modal,.pad-reading) .review-page [data-choice-result]:is([data-pair],li[value],.review-choice)[aria-pressed=true]{
     background:var(--read-marker)
   }
   .review-page .review-choice[data-choice-result]>b:first-child,
   .review-page li[value][data-choice-result]::marker,
   .review-page [data-choice-result].lesson-option>div :is(b,span),
-  #modal .review-page button.inline-answer[data-choice-result]{
+  :is(#modal,.pad-reading) .review-page button.inline-answer[data-choice-result]{
     color:var(--feedback);font-weight:670
   }
   #modal .review-page button.inline-answer[data-choice-result]:not([aria-pressed=true]){
     background:color-mix(in srgb,var(--feedback) 12%,transparent)
   }
-  #modal .review-page .lesson-option[data-choice-result=wrong]{
+  :is(#modal,.pad-reading) .review-page .lesson-option[data-choice-result=wrong]{
     border-color:transparent;background:color-mix(in srgb,var(--feedback) 6%,transparent)
   }
-  #modal .review-page .lesson-option.is-selected{box-shadow:0 0 0 1px var(--ink)}
+  :is(#modal,.pad-reading) .review-page .lesson-option.is-selected{box-shadow:0 0 0 1px var(--ink)}
   .review-page .reading-options li[data-choice-result] .option-verdict::after{
     content:'내 답';grid-column:1/-1;justify-self:start;color:var(--feedback);
     background:color-mix(in srgb,var(--feedback) 8%,transparent);font-size:.86em;font-weight:620;

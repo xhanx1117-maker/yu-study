@@ -60,6 +60,7 @@ export function createPadReview(ticket){
     dialog.oncancel=e=>e.preventDefault();
     document.body.append(dialog);
     dialog.showModal();
+    dialog.querySelector('[data-passage]').blur();
     watch=new MutationObserver(sync);
     watch.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open'],childList:true});
     function size(v){
@@ -89,12 +90,39 @@ export function createPadReview(ticket){
       const links=problem.querySelector('.read-guide');
       // Retain the original guide nodes and their listeners. The top bar
       // forwards a tap without changing the active option's exact page.
-      for(const link of links?.querySelectorAll('button')||[]){
+      const all=[...(links?.querySelectorAll('button')||[])];
+      const related=document.createElement('div');
+      related.className='pad-related';
+      related.hidden=true;
+      let toggle;
+      function showRelated(value){
+        related.hidden=!value;
+        toggle?.setAttribute('aria-expanded',String(value));
+      }
+      for(const [index,link] of all.entries()){
         const badge=document.createElement('button');
         badge.type='button';badge.className='pad-guide';
-        badge.textContent=link.textContent.trim();
-        badge.onclick=()=>link.click();
-        $('.pad-links').append(badge);
+        for(const child of link.childNodes)badge.append(child.cloneNode(true));
+        badge.setAttribute('aria-label',link.getAttribute('aria-label')||link.textContent.trim());
+        badge.onclick=()=>{showRelated(false);link.click()};
+        (index ? related : $('.pad-links')).append(badge);
+      }
+      if(all.length>1){
+        toggle=document.createElement('button');
+        toggle.type='button';
+        toggle.className='pad-more';
+        toggle.textContent='+'+(all.length-1);
+        toggle.setAttribute('aria-label','관련 필기노트 '+(all.length-1)+'개');
+        toggle.setAttribute('aria-expanded','false');
+        toggle.onclick=()=>showRelated(related.hidden);
+        $('.pad-top').insertBefore(toggle,bigger);
+        $('.pad-top').append(related);
+        dialog.addEventListener('pointerdown',e=>{
+          if(!related.hidden&&!related.contains(e.target)&&e.target!==toggle)showRelated(false);
+        },{signal,capture:true});
+        dialog.addEventListener('keydown',e=>{
+          if(e.key==='Escape'&&!related.hidden){e.stopPropagation();showRelated(false);toggle.focus()}
+        },{signal});
       }
       if(!$('.pad-links').childElementCount&&links)$('.pad-links').textContent=links.textContent.trim();
       const selection=new MutationObserver(()=>{

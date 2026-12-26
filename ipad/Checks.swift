@@ -4,7 +4,6 @@ import WebKit
 import PencilKit
 
 extension StudyController {
-    private var simWeb:WKWebView { view.subviews.compactMap { $0 as? WKWebView }.first! }
     private var reportFolder:URL { FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0] }
     func runChecks() {
         Task {
@@ -111,6 +110,7 @@ extension StudyController {
         await snap("02-page")
         try await testPalette(b)
         try matchAll(tile)
+        try await exerciseToolbar(b)
         b.select(.sky)
         b.eraserShortcut();try check(b.pens.tool == .eraser,"eraser")
         b.eraserShortcut();try check(b.pens.tool == .black,"black")
@@ -135,6 +135,7 @@ extension StudyController {
         try check(b.drawings[1]?.strokes.count==2,"two strokes")
         b.travel(redo:false);try check(b.drawings[1]?.strokes.count==1,"undo")
         b.travel(redo:true);try check(b.drawings[1]?.strokes.count==2,"redo")
+        try await exerciseEdit(b,tile)
         let e=InkCodec.encode(b.drawings[1]!,size:tile.size)
         let data=InkPage(page:1,strokes:e.1,pencilKit:e.0)
         try check(InkCodec.decode(data,size:tile.size).strokes.count==2 && e.1.count==2 && e.1[0].tool=="yellow" && e.1[1].tool=="sky","portable and PencilKit representations")
@@ -184,7 +185,12 @@ extension StudyController {
         b.finish()
         try await wait("embedded answer"){b.dock.ready}
         try check(b.dock.shown && b.dock.current==1 && !b.panelVisible && b.dock.group==1 && b.stage.bounds.width>300,"inline answer with wrong filter")
+        let stageSize=b.stage.bounds.size
+        try check(simWeb.isDescendant(of:b.dock) && b.dock.container.frame.height>130,"active web reader inside the same board")
         await snap("09-explain")
+        b.dock.setGuide(true)
+        try check((b.dock.bounds.width>stageSize.width || b.dock.bounds.height>stageSize.height) && b.dock.guide,"full-size note")
+        b.dock.setGuide(false)
         b.reviewNumber(2)
         try await wait("second answer"){b.dock.ready && b.dock.current==2}
         let printed=try await script("return document.querySelector('.pad-reading[open]')?.dataset.serial")
@@ -217,7 +223,13 @@ extension StudyController {
         try check(b.paper?.graded==true && b.paper?.recordedWrong==19 && b.paper?[1].wrong==true &&
                   b.paper?[1].choice==0 && b.paper?[1].keys.isEmpty==false && b.paper?[4].doubt==true &&
                   b.paper?[4].wrong==true && b.paper?[2].wrong==false,"omitted answers and flagged omission scored")
+        try check(b.paper?[4].omitted==true && b.paper?[2].omitted==false,"blank distinct from wrong selection")
         await snap("10-blank")
+        b.openReading(4)
+        try await wait("omitted answer review"){b.dock.ready && b.dock.current==4}
+        try check(b.dock.shown && b.dock.group==0 && b.activeN==4,"direct navigation")
+        b.hideReading(animated:false)
+        await delay(190)
         b.close()
         try await wait("leave fresh round"){self.presentedViewController==nil && self.activeTicket==nil}
     }
@@ -256,11 +268,71 @@ extension StudyController {
         try await wait("theme change while reading"){!b.busy && b.dock.ready && b.dock.current==3}
         try check(b.paper?.graded==true && b.paper?[1].wrong==true && b.paper?.position==2,"topic navigation keeps grading")
         await snap("13-topic-review")
-        b.hideReading()
+        b.hideReading(animated:false)
+        await delay(220)
+        b.openReading(2)
+        try await wait("direct other topic"){!b.busy && b.dock.ready && b.dock.current==2}
+        try check(b.paper?.position==1 && b.activeN==2 && b.paper?.graded==true,"OMR opens matching topic and explanation")
+        b.hideReading(animated:false)
         b.close()
         try await wait("theme grade handoff"){self.presentedViewController==nil && self.activeTicket==nil}
         let answer=try await script("return window.probeTopicFinished")
         try check(answer=="close-2-3-5","topic OMR handoff")
+    }
+    private func exerciseToolbar(_ b:BoardController) async throws {
+        let strip=b.bar.strip
+        let wide=b.stage.bounds.width
+        try check(!strip.isHidden && strip.superview===b.view && wide>240 && abs(b.fitScale*b.column.bounds.width+4-wide)<1.1,"full width paper")
+        b.toggleTools()
+        try check(strip.isHidden && b.stage.bounds.width>wide+40,"focus mode")
+        b.toggleTools()
+        await delay(280)
+        b.pageChooser()
+        await snap("04-pages")
+        try check(b.presentedViewController is UITableViewController,"page gallery")
+        b.presentedViewController?.dismiss(animated:false)
+        await delay(160)
+        for p:Pen in [.yellow,.eraser] {
+            b.select(p)
+            strip.thickness.sendActions(for:.touchUpInside)
+            await snap("05-"+p.rawValue)
+            try check(b.currentBrush != nil && (b.currentBrush?.view.bounds.height ?? 0)>200,"anchored brush options")
+            b.currentBrush?.dismiss(animated:false)
+            await delay(130)
+        }
+        b.select(.black)
+        let initial=b.pens.width
+        b.pens.millimetres=0.35
+        try check(abs(b.pens.millimetres-0.35)<0.005 && abs(PenSettings().width-b.pens.width)<0.001,"persist pen width")
+        b.pens.width=initial
+        let stroke=InkCodec.stroke([CGPoint(x:10,y:47),CGPoint(x:41,y:49),CGPoint(x:94,y:48)],pen:.black,width:1.7)
+        let level=StraightInk.finish(stroke,width:1.7,zoom:1,held:true,marker:false)
+        let ordinary=StraightInk.finish(stroke,width:1.7,zoom:1,held:false,marker:false)
+        try check(level != nil && level?.path.first?.location.y==level?.path.last?.location.y && ordinary==nil,"only held or marker lines")
+        let bent=InkCodec.stroke([CGPoint(x:62,y:51),CGPoint(x:73,y:73),CGPoint(x:114,y:29)],pen:.yellow,width:14)
+        try check(StraightInk.finish(bent,width:14,zoom:1.1,held:false,marker:true)==nil,"curves preserved")
+    }
+    private func exerciseEdit(_ b:BoardController,_ tile:PaperTile) async throws {
+        guard let pad=tile.canvas,let original=b.drawings[tile.page] else {throw StudyError("no ink")}
+        b.useMode(.lasso)
+        try check(pad.tool is PKLassoTool,"native selection")
+        b.useMode(.pan)
+        try check(!pad.isUserInteractionEnabled && b.paperArea.panGestureRecognizer.allowedTouchTypes.contains(NSNumber(value:UITouch.TouchType.pencil.rawValue)),"pencil pan")
+        b.select(.black)
+        b.toggleInk()
+        try check(pad.isHidden && b.drawings[tile.page]==original,"hide ink non-destructively")
+        b.toggleInk()
+        b.pens.markerOnly=true;b.select(.eraser)
+        await delay(130)
+        try check(pad.drawing.strokes.count==1 && pad.drawing.strokes.first?.ink.inkType == .marker,"marker only")
+        pad.drawing=PKDrawing()
+        tile.capture()
+        try check(b.drawings[tile.page]?.strokes.count==1 && b.drawings[tile.page]?.strokes.first?.ink.inkType != .marker,"untouched pen")
+        b.travel(redo:false)
+        b.pens.markerOnly=false;b.select(.black)
+        await delay(160)
+        try check(!pad.isHidden && b.drawings[tile.page]==original && pad.drawing==original,"undo isolated marker edit")
+        note("trace","Drawing, visibility, hand, toolbox, eraser isolation, finishing checks passed")
     }
     private func testPalette(_ b:BoardController) async throws {
         let safe=b.view.safeAreaLayoutGuide.layoutFrame.insetBy(dx:9,dy:9)

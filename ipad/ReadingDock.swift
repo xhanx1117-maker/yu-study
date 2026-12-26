@@ -220,12 +220,16 @@ extension BoardController {
             (s[activeN].wrong ? activeN:(1...s.count).first(where:{s[$0].wrong}) ?? activeN):activeN)
         guard (1...s.count).contains(initial) else {return}
         if dock.shown {reviewNumber(initial);return}
+        if s.topic && initial != s.position+1 {
+            load("page",index:initial-1,readAfter:true,filterAfter:requested==nil)
+            return
+        }
         wheel?.hide(animated:false)
         let picture=stage.snapshotView(afterScreenUpdates:false)
         if let picture {picture.frame=stage.frame;view.insertSubview(picture,aboveSubview:stage)}
         panelVisible=false
         dock.isHidden=false
-        let n=s.topic && initial != s.position+1 ? s.position+1:initial
+        let n=initial
         dock.configure(n,filter:requested==nil && s.graded && s[n].wrong ? 1:0)
         view.setNeedsLayout();view.layoutIfNeeded()
         mountReader?(dock.container)
@@ -246,7 +250,7 @@ extension BoardController {
         let same=dock.current==n
         dock.configure(n)
         jump(n)
-        if !same {dock.render()}
+        if !same || !dock.ready {dock.render()}
     }
     func hideReading(animated:Bool=true){
         guard dock.shown else {return}
