@@ -53,7 +53,11 @@ export function decodeTargets(line,count){
 }
 export function targetIndex(all,count){
   const pages=new Map(),numbers=new Map();
-  for(const a of all){
+  const headings=new Set(all.filter(t=>!t.choice).map(t=>t.n));
+  for(const t of all){
+    // Decide once across the entire document, before a split item is sliced
+    // into pages. Some single-question extracts have no heading at all.
+    const a=t.choice===1&&!headings.has(t.n)?{...t,gradeMargin:true}:t;
     if(!pages.has(a.page))pages.set(a.page,[]);
     pages.get(a.page).push(a);
     if(!numbers.has(a.n))numbers.set(a.n,[]);

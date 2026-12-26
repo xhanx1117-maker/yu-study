@@ -1,3 +1,4 @@
+import {buildGradePencils} from './pencil-grades.mjs';
 import {installShell} from './cache-shell.mjs';
 import {mkdir,readFile,writeFile,cp,readdir,rm,access} from 'node:fs/promises';
 import path from 'node:path';
@@ -9,6 +10,7 @@ export async function buildApp(portable=true){
   const {version}=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
   if(portable) await rm(dist,{recursive:true,force:true});
   await mkdir(dist,{recursive:true});
+  await buildGradePencils(dist);
   const copy=(from,to)=>cp(from,path.join(dist,to),{recursive:true});
   const legacyIcons=new Map();
   const icons=[['yu',192,'icon-192.png'],['yu',512,'icon-512.png'],['yu','touch-180','apple-touch-icon.png'],

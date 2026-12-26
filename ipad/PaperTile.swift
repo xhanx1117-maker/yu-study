@@ -144,6 +144,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     let anchors:[OptionAnchor]
     private let base=UIImageView()
     private let detail=UIImageView()
+    private let corrections=UIView()
     private let marks=UIView()
     private var lowJob:DispatchWorkItem?
     private var highJob:DispatchWorkItem?
@@ -177,8 +178,12 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         backgroundColor = .white
         clipsToBounds=true
         layer.cornerRadius=0
+        // Keep dark original type above pencil corrections just as for the
+        // highlighter. Selected option disks must still cover printed digits.
+        corrections.isUserInteractionEnabled=false
         marks.isUserInteractionEnabled=false
-        for v in [base,detail,marks] { addSubview(v) }
+        for v in [corrections,base,detail,marks] { addSubview(v) }
+        corrections.frame=bounds
         base.frame=bounds
         marks.frame=bounds
         base.layer.magnificationFilter = .linear
@@ -385,6 +390,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         committed=PKDrawing();displayed=PKDrawing();isolated=false
         frozen?.removeFromSuperview();frozen=nil
         pendingLine=false
+        corrections.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
         marks.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
         lastMark=[:]
     }
@@ -500,9 +506,16 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         lastMark=selected;renderedResults=results;hiddenMarks=hide
         CATransaction.begin();CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        corrections.layer.sublayers?.forEach{$0.removeFromSuperlayer()}
         marks.layer.sublayers?.forEach{$0.removeFromSuperlayer()}
         for symbol in symbols(paper,show:owner.showResults) {
             switch symbol {
+            case let .pencil(stamp):
+                let layer=CALayer()
+                layer.frame=stamp.rect
+                layer.contents=stamp.pigment.cgImage
+                layer.minificationFilter = .trilinear
+                corrections.layer.addSublayer(layer)
             case let .stroke(points,thickness,color):
                 line(points,width:thickness,color:color)
             case let .number(p,r,choice,color):
@@ -539,12 +552,29 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         let results=paper.graded && show
         if paper.graded && !show {return []}
         var out=[PaperSymbol]()
+        // Inspect all pages before falling back to a single margin mark.
+        let headings=Set(paper.targets.lazy.filter{$0.choice==0}.map(\.n))
+        var firstChoices=[Int:CGRect]()
+        if results {
+            for a in anchors where a.choice==1 {
+                let v=a.center(size),w=a.w*size.width,h=a.h*size.height
+                firstChoices[a.n]=CGRect(x:v.x-region.minX-w/2,y:v.y-region.minY-h/2,width:w,height:h)
+            }
+        }
         for a in anchors {
             guard let mark=paper.marks[String(a.n)] else { continue }
             let v=a.center(size)
             let p=CGPoint(x:v.x-region.minX,y:v.y-region.minY)
-            guard bounds.contains(p) else {continue}
+            guard bounds.contains(p),crop.contains(v) else {continue}
             let w=a.w*size.width,h=a.h*size.height
+            let margin=a.choice==1 && !headings.contains(a.n)
+            var edge=p.x-w/2,top=p.y-h/2
+            if results && (a.choice==0 || margin),
+               let stamp=GradePencil(a.n,mark,p,width:w,height:h,bounds:bounds,margin:margin,firstChoice:firstChoices[a.n]) {
+                out.append(.pencil(stamp))
+                edge=min(edge,stamp.leftEdge)
+                top=stamp.rect.minY
+            }
             if a.choice>0 {
                 let key=results && mark.wrong && mark.keys.contains(a.choice)
                 if !key && mark.choice != a.choice {continue}
@@ -552,10 +582,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
                 let r=max(w,h)*0.56+0.35
                 out.append(.number(p,r,a.choice,color))
             }else{
-                if results && mark.wrong { out.append(.stroke([CGPoint(x:p.x-w*0.45,y:p.y+h*0.77),CGPoint(x:p.x+w*0.45,y:p.y-h*0.77)],2.6,Pen.red.color)) }
                 if mark.doubt {
-                    let s=max(4.4,min(7,h*0.54)), l=p.x-w*0.5-s-2
-                    let x=l<s ? p.x:l, y=l<s ? p.y-h*0.6-s-1:p.y
+                    let s=min(7,h*0.52,max(3.4,(edge-2.6)/2)),l=edge-s-2
+                    let x=l<s ? p.x:l, y=l<s ? top-s-2:p.y
                     let tip=CGPoint(x:x,y:y-s)
                     out.append(.stroke([tip,CGPoint(x:x-s,y:y+s*0.75),CGPoint(x:x+s,y:y+s*0.75),tip],1.6,UIColor(rgb:0xa0690e)))
                 }

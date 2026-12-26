@@ -4,6 +4,7 @@ import {inkTools,strokeColor,strokeOpacity,penOptions,usableStroke,toPage,inkPat
 import {decodeTargets,targetIndex,hitTarget,detectTargets,knownTargets,insideFrame,framesFor,inFrame,writingFrame} from '../src/ink-targets.js';
 import {chooseAnswer,answerKeys,markAnswers,resultMarks,confirmedKeys} from '../src/ink-grade.js';
 import {markShapes} from '../src/ink-art.js';
+import {gradePigment} from '../scripts/pencil-grades.mjs';
 import {validRecord,validTopicPicks,practiceInkSource,checkPencilBackup,packPencil,keyOf} from '../src/ink-records.js';
 import {practiceIndex,practiceHistory,practiceDraft} from '../src/topic-practice.js';
 import {printedPositions} from '../src/choice-positions.js';
@@ -253,6 +254,64 @@ test('only confirmed errors display a red correction, including accepted alterna
   assert.deepEqual(visible(true).filter(v=>v.kind==='choice').map(v=>[v.digit,v.color]),[[1,'#101113'],[2,'#da2b30'],[4,'#da2b30']]);
   m[1].wrong=false;
   assert.deepEqual(visible(true).map(v=>v.kind),['flag','choice']);
+});
+
+test('red pencil is stable for accepted alternatives, absent on draft or undecided records',()=>{
+  const targets=[0,1,2,3,4,5].map(choice=>({n:1,choice,x:.24,y:.1+choice*.02,w:.018,h:.01,page:1}));
+  const shapes=(m,graded=true)=>markShapes(targets,{1:m},1.4,{graded});
+  const ok={choice:5,keys:[4,5],wrong:false,doubt:true,blue:true};
+  const shown=shapes(ok);
+  assert.deepEqual(shown.map(s=>s.kind),['ring','flag','choice']);
+  assert.ok(shown[1].points.every(([x])=>x<shown[0].left+shown[0].sw*.066));
+  assert.deepEqual(shown,shapes(ok));
+  assert.equal(shown[2].digit,5);
+  assert.equal(shown[2].color,'#299fdc');
+  assert.deepEqual(shapes(ok,false).map(s=>s.kind),['flag','choice']);
+  for(const m of [{},{choice:0},{choice:1,keys:[]},{choice:3,keys:[4]},{...ok,omitted:true}]){
+    assert.ok(!shapes(m).some(s=>s.file));
+  }
+  const blank=shapes({choice:0,wrong:true,omitted:true,keys:[2,3]});
+  assert.deepEqual(blank.map(s=>s.kind),['slash','choice','choice']);
+  assert.deepEqual(blank.slice(1).map(s=>s.digit),[2,3]);
+  assert.equal(new Set(Array.from({length:8},(_,i)=>markShapes(
+    [{...targets[0],n:i+1}],{[i+1]:ok},1.4,{graded:true})[0].file)).size,8);
+});
+
+test('the red pencil keeps its open tail clear of a tightly spaced first option',()=>{
+  const t=[{n:1,choice:0,x:.11,y:.115,w:.018,h:.008,page:1},
+    {n:1,choice:1,x:.12,y:.125,w:.013,h:.0095,page:1}];
+  const [s,disk]=markShapes(t,{1:{choice:1,wrong:false,keys:[1]}},1.4,{graded:true});
+  assert.equal(s.kind,'ring');
+  for(let i=0;i<8;i++){
+    const pixels=gradePigment(true,i);
+    assert.deepEqual(pixels,gradePigment(true,i));
+    let end=0,count=0;
+    for(let k=3;k<pixels.length;k+=4){
+      if(!pixels[k])continue;
+      const u=((k>>2)%256+.5)/256,v=((k>>10)+.5)/256;
+      assert.ok(Math.hypot(u-.5,v-.5)>.24);
+      if(v>.91&&u>.6)end++;
+      count++;
+      assert.ok(Math.hypot(s.left+u*s.sw-disk.x,s.top+v*s.sh-disk.y)>disk.r+.5);
+    }
+    assert.ok(count>7600&&end>0&&end<24);
+  }
+});
+
+test('one pencil mark per item across pages, including extracts without a printed heading',()=>{
+  const targets=[0,1,2,3,4].map(choice=>({n:1,choice,x:.05,y:.19+choice*.1,w:.015,h:.01,page:choice?2:1}));
+  for(const blank of [false,true])for(const noHeading of [false,true]){
+    const idx=targetIndex(targets.slice(+noHeading),1);
+    const m={1:{choice:blank?0:2,wrong:blank,keys:[2]}};
+    const shapes=[1,2].flatMap(page=>markShapes(idx.page(page),m,1.4,{graded:true}));
+    const stamps=shapes.filter(s=>s.file);
+    assert.equal(stamps.length,1);
+    assert.equal(stamps[0].kind,blank?'slash':'ring');
+    const placed=stamps[0];
+    if(noHeading)assert.ok(placed.left+placed.sw<50-8);
+    else assert.ok(placed.top<.19*1400);
+    assert.equal(shapes.filter(s=>s.kind==='choice').length,1);
+  }
 });
 
 const rec={attempt:'round:a',hash,page:0,number:0,revision:'r2',updated:'2026-01-02T12:00:00Z',parents:['r1'],marks,keys,count:3,grade:'saved',manual:[1]};

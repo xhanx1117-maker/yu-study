@@ -75,6 +75,35 @@ extension StudyController {
             }
         }
     }
+    private func verifyCorrections(_ board:BoardController,correct:[Int],missed:[Int],_ name:String)throws {
+        guard let paper=board.paper else {throw StudyError(name)}
+        let pages=board.tiles
+        func results(_ show:Bool)->[GradePencil] {
+            pages.flatMap{$0.symbols(paper,show:show)}.compactMap { mark -> GradePencil? in
+                if case let .pencil(sign)=mark {return sign}
+                return nil
+            }
+        }
+        let stamps=results(true),again=results(true)
+        try check(stamps.filter{$0.correct}.map(\.number).sorted()==correct &&
+                  stamps.filter{!$0.correct}.map(\.number).sorted()==missed &&
+                  stamps.map(\.rect)==again.map(\.rect) && stamps.allSatisfy{$0.pigment.cgImage?.width==256},
+                  "pencil results "+name)
+        if paper.graded {try check(results(false).isEmpty,"hidden corrections "+name)}
+    }
+    private func verifyGradeEdges()throws {
+        let r=CGRect(x:0,y:0,width:1000,height:1415)
+        func stamp(_ value:Pick,_ side:Bool=false)->GradePencil? {
+            GradePencil(3,value,CGPoint(x:48,y:129),width:14,height:14,bounds:r,margin:side)
+        }
+        let ok=Pick(choice:5,keys:[4,5])
+        let side=stamp(ok,true)
+        try check(stamp(ok)?.correct==true && side?.correct==true && (side?.rect.maxX ?? 48)<40 &&
+                  stamp(Pick(choice:2))==nil && stamp(Pick())==nil &&
+                  stamp(Pick(choice:1,keys:[2]))==nil &&
+                  stamp(Pick(wrong:true,keys:[3],omitted:true))?.correct==false,
+                  "alternative, margin, missing keys, omitted")
+    }
     private func check(_ ok:Bool,_ what:String)throws {
         if !ok {throw StudyError("Failed check: "+what)}
         note("trace",what)
@@ -184,10 +213,17 @@ extension StudyController {
         note("trace",beforeGrade)
         try check(b.paper?.picked==20,"20 saved")
         b.jump(1,animated:false)
+        try verifyCorrections(b,correct:[],missed:[],"draft")
         await snap("08-marked")
         b.finish()
         try await wait("grade") {!b.busy}
+        try verifyGradeEdges()
+        try verifyCorrections(b,correct:Array(2...20),missed:[1],"submitted")
         await snap("09-graded")
+        b.showResults=false;b.refresh()
+        await snap("09-unmarked")
+        b.showResults=true;b.refresh()
+        await snap("09-reshown")
         let exported=try await b.makePDF()
         try FileManager.default.copyItem(at:exported,to:reportFolder.appendingPathComponent("written.pdf"))
         let state=try await script("return JSON.stringify(await probeState())")
@@ -237,6 +273,7 @@ extension StudyController {
         await delay(1100)
         let b=try await begin()
         try check(b.paper?.graded==true && b.paper?[2].blue==true && b.drawings[1]?.strokes.count==2,"re-open preserved")
+        try verifyCorrections(b,correct:Array(2...20),missed:[1],"reopened")
         await snap("10-saved")
         let old=b.paper?.scope
         b.load("fresh")
@@ -256,6 +293,7 @@ extension StudyController {
                   b.paper?[1].choice==0 && b.paper?[1].keys.isEmpty==false && b.paper?[4].doubt==true &&
                   b.paper?[4].wrong==true && b.paper?[2].wrong==false,"omitted answers and flagged omission scored")
         try check(b.paper?[4].omitted==true && b.paper?[2].omitted==false,"blank distinct from wrong selection")
+        try verifyCorrections(b,correct:[2],missed:Array(1...20).filter{$0 != 2},"unanswered")
         await snap("10-blank")
         b.openReading(4)
         try await wait("omitted answer review"){b.dock.ready && b.dock.current==4}
@@ -299,6 +337,7 @@ extension StudyController {
         b.reviewNumber(3)
         try await wait("theme change while reading"){!b.busy && b.dock.ready && b.dock.current==3}
         try check(b.paper?.graded==true && b.paper?[1].wrong==true && b.paper?.position==2,"topic navigation keeps grading")
+        try verifyCorrections(b,correct:[3],missed:[],"multiple accepted")
         await snap("13-topic-review")
         b.hideReading(animated:false)
         await delay(220)
@@ -487,6 +526,8 @@ extension StudyController {
         let entry=InkCodec.encode(PKDrawing(strokes:strokes),size:size)
         let data=InkPage(page:1,strokes:entry.1,pencilKit:nil)
         let restoredInk=InkCodec.decode(data,size:size).strokes
+        note("trace","Portable palette · "+String(describing:entry.1.map{[$0.rgb ?? -1,$0.points.count]}) +
+            " visible ranges "+String(describing:strokes[0].maskedPathRanges)+" restored "+String(restoredInk.count))
         try check(restoredInk.count==2 && entry.1[0].tool=="yellow" && restoredInk[0].ink.color.inkComponents?.rgb==InkPalette.green && restoredInk[1].ink.color.inkComponents?.rgb==0x394ac9,"portable colours survive without native data")
         try check(abs((entry.1[0].alpha ?? 0)-p.opacity)<0.02 && entry.1[1].alpha==nil,"marker opacity stays independent")
         try await colorPDF(b)
@@ -550,8 +591,10 @@ extension StudyController {
         defer {tile.apply(PKDrawing())}
         for (key,example) in [("lift",saved),("restored",decoded),("vector",portable)] {
             guard example.strokes.count==1,let value=example.strokes.first,
-                  value.ink.inkType == .marker,let mask=value.mask,
-                  value.maskedPathRanges.count==1 else {throw StudyError("missing marker edge "+key)}
+                  value.ink.inkType == .marker,let mask=value.mask else {throw StudyError("missing marker edge "+key)}
+            let segments=InkCodec.lines(example,size:tile.size)
+            try check(segments.count==1 && segments.first?.points.first==820 &&
+                      segments.first?.points.dropLast().last==2850,"unbroken visible marker from start to tip "+key)
             let box=mask.cgPath.boundingBoxOfPath.applying(value.transform)
             let mid=CGPoint(x:box.midX,y:box.midY)
             let local=value.transform.inverted()
@@ -563,6 +606,14 @@ extension StudyController {
             tile.apply(example)
             await snap("caps-"+key)
         }
+        // Remove a strip between two visible sections, then use only the
+        // vector backup. Neither a missing segment nor a bridged gap is OK.
+        let cut=UIBezierPath(rect:CGRect(x:-9,y:-5,width:89,height:10))
+        cut.append(UIBezierPath(rect:CGRect(x:120,y:-5,width:92,height:10)))
+        let pieces=PKStroke(ink:ink.ink,path:ink.path,transform:ink.transform,mask:cut)
+        let rows=InkCodec.lines(PKDrawing(strokes:[pieces]),size:tile.size)
+        try check(rows.count==2 && rows[0].points.first==820 && rows[1].points.dropLast().last==2850 &&
+                  rows[0].points[2]<1620 && rows[1].points[0]>2020,"portable marker respects erased gap")
         // A line which doubles back outside its endpoints is still freehand.
         let crossing=InkCodec.stroke([start,end,CGPoint(x:104,y:155)],pen:.yellow,width:15)
         try check(crossing.mask==nil,"unclipped marker reversal")

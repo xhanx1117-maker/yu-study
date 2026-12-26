@@ -23,6 +23,7 @@ export async function annotatedCopy(blob,pdf,pages,targets,marks,graded,signal){
   if(doc.getPageCount()!==pdf.numPages)throw Error('원본 쪽수를 확인해 주세요.');
   const rgb=hex=>lib.rgb(...[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255));
   const cap=lib.LineCapStyle.Round;
+  const pigments=new Map();
   let digits;
   for(let i=1;i<=pdf.numPages;i++){
     signal?.throwIfAborted();
@@ -38,6 +39,16 @@ export async function annotatedCopy(blob,pdf,pages,targets,marks,graded,signal){
         ...(s.tool==='yellow'?{borderOpacity:strokeOpacity(s),blendMode:lib.BlendMode.Multiply}:{})});
     }
     for(const shape of markShapes(points,marks,aspect,{graded})){
+      if(shape.file){
+        if(!pigments.has(shape.file)){
+          const response=await fetch(new URL(shape.file,document.baseURI),{signal});
+          if(!response.ok)throw Error('채점 표시를 불러오지 못했어요. 시험지를 다시 열어 주세요.');
+          pigments.set(shape.file,await doc.embedPng(await response.arrayBuffer()));
+        }
+        page.drawImage(pigments.get(shape.file),{x:shape.left,y:H-shape.top-shape.sh,
+          width:shape.sw,height:shape.sh,blendMode:lib.BlendMode.Multiply});
+        continue;
+      }
       const color=rgb(shape.color);
       if(shape.kind==='choice'){
         digits??=await doc.embedFont(lib.StandardFonts.HelveticaBold);
