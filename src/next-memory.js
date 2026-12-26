@@ -38,7 +38,7 @@ export function practiceTurns(events,today){
 export function subjectRotation(available,events,plan,today){
   const list=[...new Set(available)];
   const turns=practiceTurns(events,today).filter(t=>list.includes(t.subject)&&days(today,t.day)<28);
-  const burden=new Map(),due=new Map(),answered=new Map();
+  const burden=new Map(),due=new Map(),waiting=new Map(),answered=new Map();
   for(const t of plan?.ranked||[]){
     if(!t.subject)continue;
     burden.set(t.subject,(burden.get(t.subject)||0)+Math.max(0,t.score||0));
@@ -49,7 +49,9 @@ export function subjectRotation(available,events,plan,today){
     if(!old||timeOrder(e,old)>0||e.day===old.day&&!e.correct)answered.set(key,e);
   }
   for(const e of answered.values()){
-    if(e.day<today&&(!e.correct||e.uncertain||e.sample?.assisted))due.set(e.subject,(due.get(e.subject)||0)+1);
+    if(e.day>=today||e.correct&&!e.uncertain&&!e.sample?.assisted)continue;
+    due.set(e.subject,(due.get(e.subject)||0)+1);
+    if(days(today,e.day)>7&&!e.correct)waiting.set(e.subject,(waiting.get(e.subject)||0)+(e.weight??1));
   }
   const horizon=Math.max(2,list.length+1);
   return list.map((subject,i)=>{
@@ -57,7 +59,7 @@ export function subjectRotation(available,events,plan,today){
     const recent=turns.slice(0,horizon).filter(r=>r.subject===subject);
     const neglected=turns.length>=horizon&&(at<0||at>=horizon);
     const risk=Math.min(7,Math.log1p(burden.get(subject)||0)*2)+Math.min(3,Math.log1p(due.get(subject)||0));
-    const focus=plan?.focus?.subject===subject?3:0;
+    const focus=(plan?.focus?.subject===subject?3:0)+Math.min(5,Math.log1p((waiting.get(subject)||0)/5)*2);
     const spacing=at<0?Math.min(turns.length,horizon):Math.min(at,horizon);
     const penalty=(at===0?12:0)+recent.length*2;
     return {subject,i,score:focus+risk+spacing*1.7-penalty,neglected};

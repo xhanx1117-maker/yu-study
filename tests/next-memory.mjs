@@ -183,3 +183,28 @@ test('a transfer problem must be unseen, on-topic, a different question and outs
   assert.equal(chooseRevisit(build({targetExam:{day:day(16)}}),rows).item.transfer,0);
   assert.equal(chooseRevisit(build({}),[{...rows[0],held:1}]).item.transfer,0);
 });
+
+test('long-waiting misses retain a place even behind a full pack of chronic mistakes',()=>{
+  const recent=[];
+  for(const day of [6,12,18,25,32])for(let q=1;q<=9;q++)
+    recent.push(event(day,q,false,{session:'retry-'+day+'/source-0',fresh:false}));
+  const pool=simulate([[1,20]],{when:34,more:recent});
+  const review=chooseRevisit(pool,[]).item;
+  assert.equal(review.type,'review');
+  const ns=review.refs.map(r=>r.number);
+  assert.ok(ns.some(n=>n<=9));assert.ok(ns.filter(n=>n>9).length>=3);
+  assert.equal(new Set(ns).size,ns.length);
+  assert.ok(ns.length<=8);assert.equal(review.misses,ns.length);
+});
+
+test('when papers run out alternate overdue full tests with weak points and never bury an old error',()=>{
+  const source=simulate([[1,0]],{when:50});
+  assert.equal(source.retakes[0].waiting,20);
+  const full={day:day(49),count:20,newCount:0};
+  const short={day:day(48),count:6,newCount:0};
+  const turns=[full,short];
+  assert.equal(chooseRevisit({...source,turns},[]).item.type,'retake');
+  assert.equal(chooseRevisit({...source,turns:[full,full,short]},[]).item.type,'review');
+  const old=simulate([[1,2]],{when:50});
+  assert.equal(chooseRevisit({...old,turns},[]).item.type,'review');
+});

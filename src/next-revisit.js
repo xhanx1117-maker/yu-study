@@ -102,7 +102,7 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
     for(let i=completed.length-1;i>=0&&completed[i].trouble<=.1;i--)run++;
     const gap=prior?.trouble>=.25?10:run?Math.min(120,21*2**Math.min(3,run-1)):14;
     if(age<gap)continue;
-    let miss=0,dueCount=0,reviewed=0,recent=0,blocked=false;
+    let miss=0,dueCount=0,reviewed=0,recent=0,waiting=0,blocked=false;
     const seen=new Set();
     for(let n=1;n<=d.count;n++){
       if(held(d,n)){blocked=true;break}
@@ -114,11 +114,12 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
       if(item.last>day)reviewed++;
       if(days(today,item.last)<3)recent++;
       if(item.overdue>=0){dueCount++;if(item.urgent)miss++}
+      if(item.overdue>=21)waiting++;
     }
     if(blocked||recent||reviewed&&dueCount<d.count*.4)continue;
     const weight=catalog.get(d.id).weight;
-    const score=weight*(Math.min(age/gap,4)*4+Math.min(miss,6)*2+dueCount/d.count*4+(prior?.trouble||0)*12);
-    retakes.push({id:'retake:'+id,type:'retake',d,age,day,gap,miss,dueCount,score,rounds:completed.length,
+    const score=weight*(Math.min(age/gap,4)*4+Math.min(miss,6)*2+dueCount/d.count*4+waiting/d.count*6+(prior?.trouble||0)*12);
+    retakes.push({id:'retake:'+id,type:'retake',d,age,day,gap,miss,dueCount,waiting,score,rounds:completed.length,
       previous:a.grading?.confirmed?Math.round(100*(d.count-a.grading.wrong.length)/d.count):null});
   }
   retakes.sort((a,b)=>b.score-a.score||b.age-a.age||a.id.localeCompare(b.id));
@@ -136,6 +137,12 @@ function reviewSet(schedule,rows){
     chosen.push(r);used.add(r.key);
     if(r.topic)perTopic.set(r.topic,1+(perTopic.get(r.topic)||0));
   };
+  // Leave space for long-waiting errors. A handful of repeatedly missed
+  // items must never occupy every seat in every short review.
+  const oldest=due.filter(r=>r.rating<3&&r.overdue>=7)
+    .sort((a,b)=>b.overdue-a.overdue||b.score-a.score);
+  const fair=Math.min(3,Math.ceil(oldest.length/4));
+  for(const r of oldest.slice(0,fair))add(r);
   for(const r of due){
     if(chosen.length>=6)break;
     if(!r.topic||(perTopic.get(r.topic)||0)<2)add(r);
@@ -165,6 +172,11 @@ function reviewSet(schedule,rows){
       if(transfer>=2)break;
     }
   }
+  if(oldest.length>6)for(const r of oldest){
+    if(refs.length>=8)break;
+    if(used.has(r.key))continue;
+    add(r);refs.push({doc:r.latest.doc,number:r.latest.number});
+  }
   const misses=chosen.filter(r=>r.miss).length;
   return {type:'review',id:'review:'+schedule.today+':'+chosen[0].latest.subject,refs,misses,transfer,
     topics:[...new Set(chosen.filter(r=>r.priorRisk&&r.topic).map(r=>{
@@ -187,7 +199,11 @@ export function chooseRevisit(schedule,rows){
   // A second miss on a different day deserves one prompt follow-up.
   // Still reserve a turn for fresh work after two repeats in a row.
   const repeat=pack?.repeat&&firstToday&&!(reviewed&&recent[1]&&recent[1].newCount*2<recent[1].count);
-  const full=retake&&!repeat&&(!pack||overdue&&(!lastReview||lastReview.count<10)||lastReview?.count<10&&retake.miss);
+  // When intact new papers have run out, an overdue full paper can clear
+  // a backlog efficiently. Keep every third turn for short weak-point drills.
+  const sweep=!rows.length&&retake&&retake.waiting>=retake.d.count*.7&&recent.slice(0,2).some(t=>t.count<10)&&
+    !schedule.due.some(r=>r.rating<3&&r.overdue>=7);
+  const full=retake&&!repeat&&(!pack||sweep||overdue&&(!lastReview||lastReview.count<10)||lastReview?.count<10&&retake.miss);
   const item=full?retake:pack||retake;
   const alternate=full?pack:retake;
   const lead=!!item&&(!rows.length||repeat||(!reviewed||days(schedule.today,last.day)>7)&&

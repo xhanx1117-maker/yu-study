@@ -136,13 +136,18 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
   const snapshot=()=>({stamp,focus:{topic,range},mode,more,rotated:[...rotated],includeReserved,reservedId});
   remember?.(snapshot);
   async function refresh(){
-    const updated=await state();
-    if(!box.isConnected)return;
-    if(cycle&&mode==='auto'&&gradeStamp(updated)!==stamp){
-      window.scrollTo(0,0);return cycle.restart(updated);
-    }
-    onGrade?.(updated);
-    await mountNext(box,updated,source,open,updated,snapshot(),remember,undefined,onGrade,cycle);
+    // A closed drill exposes the previous recommendation while its new
+    // grade is loading. Do not let a fast second tap reopen that old set.
+    box.inert=true;box.setAttribute('aria-busy','true');
+    try{
+      const updated=await state();
+      if(!box.isConnected)return;
+      if(cycle&&mode==='auto'&&gradeStamp(updated)!==stamp){
+        window.scrollTo(0,0);return await cycle.restart(updated);
+      }
+      onGrade?.(updated);
+      await mountNext(box,updated,source,open,updated,snapshot(),remember,undefined,onGrade,cycle);
+    }finally{box.inert=false;box.removeAttribute('aria-busy')}
   }
   function record(item,action,sheetId){
     return Promise.resolve(logRecommendation(item,action,sheetId)).then(async()=>{
