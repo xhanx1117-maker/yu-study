@@ -26,6 +26,7 @@ final class ColorField:UIControl {
     var wheel=false {didSet{if oldValue != wheel {configure()}}}
     private func configure(){
         accessibilityLabel=wheel ? "컬러휠":"색상 격자"
+        accessibilityIdentifier=wheel ? "field.wheel":"field.grid"
         swatches.isHidden=wheel
         for v in [ring,sv,tone,tint] {v.isHidden = !wheel}
         setNeedsLayout()

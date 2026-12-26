@@ -68,6 +68,7 @@ final class InkColorPopover:UIViewController,UITextFieldDelegate,UIColorPickerVi
     private var bank:InkPalette {marker ? (owner?.pens.markers ?? InkPalette(marker:true)):(owner?.pens.writers ?? InkPalette(marker:false))}
     private var lastSelection:Int?
     private var addFromSystem=false
+    private var replacingHex=false
     override func viewDidLoad(){
         super.viewDidLoad()
         marker=owner?.pens.isMarker ?? false
@@ -235,7 +236,9 @@ final class InkColorPopover:UIViewController,UITextFieldDelegate,UIColorPickerVi
         if mode==2 {
             if !free {hint.text="팔레트 관리에서 저장한 색을 정리할 수 있어요."}
             else if !book.favorites.contains(book.selected) {hint.text="지금 고른 색을 계속 쓰려면 +를 눌러 저장하세요."}
-            else {hint.text=marker ? "형광펜은 선지를 표시해도 정답이 입력되지 않아요.":"검정과 하늘색 펜으로 선지 번호를 체크하면\n답안에 바로 반영돼요."}
+            else if marker {hint.text="형광펜으로 선지 번호에 표시해도 답안은 바뀌지 않아요."}
+            else if owner.pens.automatic {hint.text="검정과 하늘색 펜으로 선지 번호를 체크하면\n답안에 바로 반영돼요."}
+            else {hint.text="선지 자동 인식이 꺼져 있어요.\n펜을 다시 눌러 설정을 바꿀 수 있어요."}
             let actions=book.saved.map { rgb in
                 UIAction(title:InkPalette.name(rgb)+" 지우기",image:UIImage(systemName:"minus.circle"),attributes:.destructive){ [weak self] _ in
                     self?.unpin(rgb)
@@ -298,6 +301,7 @@ final class InkColorPopover:UIViewController,UITextFieldDelegate,UIColorPickerVi
         return true
     }
     func textFieldDidEndEditing(_ textField:UITextField) {
+        guard !replacingHex else {return}
         if let rgb=InkPalette.parse(textField.text ?? "") {choose(rgb)}
         else {presentValue(bank.selected)}
     }
@@ -305,6 +309,12 @@ final class InkColorPopover:UIViewController,UITextFieldDelegate,UIColorPickerVi
     @objc private func commitColor(){choose(field.rgb)}
     func choose(_ rgb:Int,pin:Bool=false){
         guard let owner,owner.pens.isMarker==marker,owner.pens.tool != .eraser else {return}
+        if hex.isFirstResponder {
+            replacingHex=true
+            hex.text=InkPalette.hex(rgb)
+            hex.resignFirstResponder()
+            replacingHex=false
+        }
         if pin {owner.pens.updateBank{_=$0.pin(rgb)}}
         owner.selectTint(rgb,marker:marker)
         refresh()
@@ -335,6 +345,12 @@ final class InkColorPopover:UIViewController,UITextFieldDelegate,UIColorPickerVi
             p.sourceView=anchor;p.sourceRect=anchor.bounds
         }
         present(panel,animated:PaperStyle.speed>0)
+    }
+    func colorPickerViewController(_ viewController:UIColorPickerViewController,didSelect color:UIColor,continuously:Bool) {
+        guard !continuously,let rgb=color.inkComponents?.rgb else {return}
+        // The system panel may stay up for several selections. Pin only
+        // the final one on dismissal, never an intermediate slider value.
+        choose(rgb)
     }
     func colorPickerViewControllerDidFinish(_ viewController:UIColorPickerViewController){
         if let rgb=viewController.selectedColor.inkComponents?.rgb {
