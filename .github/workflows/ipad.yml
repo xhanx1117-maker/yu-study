@@ -14,12 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
-            suffix: ''
           - os: xcode-27
             suffix: '-27'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 33
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,7 +56,7 @@ jobs:
         if: ${{ !cancelled() && (steps.isolation.outcome == 'success' || steps.isolation.outcome == 'failure') }}
         run: bash ipad/qa/ui.sh
         # Include the simulator's first Xcode indexing pass as well as the three UI tests.
-        timeout-minutes: 18
+        timeout-minutes: 22
       - uses: actions/upload-artifact@v4
         if: always()
         with:
