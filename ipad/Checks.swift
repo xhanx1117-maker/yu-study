@@ -10,7 +10,11 @@ extension StudyController {
             do {
                 if ProcessInfo.processInfo.arguments.contains("-CheckReopen") {
                     let state = try await script("return await (await import(new URL('check.js',document.baseURI).href)).reopen()")
-                    note("restart",state)
+                    let pens=PenSettings()
+                    try check(pens.isMarker && pens.markers.selected==InkPalette.green && abs(pens.millimetres-5.4)<0.001,"marker survives process restart")
+                    pens.tool=pens.lastColor
+                    try check(pens.tool == .custom && pens.writers.selected==0x394ac9 && pens.writers.saved.contains(0x394ac9) && abs(pens.millimetres-0.35)<0.001,"pen survives process restart")
+                    note("restart",state+" • pen and marker selections and widths restored")
                     return
                 }
                 if ProcessInfo.processInfo.arguments.contains("-FingerTests") {
@@ -58,6 +62,12 @@ extension StudyController {
                 try await exercise(b)
                 try await reopen()
                 try await topicProbe()
+                let prefs=PenSettings()
+                prefs.pick(0x394ac9,marker:false)
+                prefs.millimetres=0.35
+                prefs.updateBank{_=$0.pin(0x394ac9)}
+                prefs.pick(InkPalette.green,marker:true)
+                prefs.millimetres=5.4
                 note("passed","ready, Worker, IndexedDB, sample PDF, viewport, Pencil drawing, selection, grading, history, new round")
             }catch{
                 let text=(try? await script("return JSON.stringify([document.body.innerText.slice(-360),window.probeError])")) ?? ""
@@ -422,6 +432,7 @@ extension StudyController {
         let restoredInk=InkCodec.decode(data,size:size).strokes
         try check(restoredInk.count==2 && entry.1[0].tool=="yellow" && restoredInk[0].ink.color.inkComponents?.rgb==InkPalette.green && restoredInk[1].ink.color.inkComponents?.rgb==0x394ac9,"portable colours survive without native data")
         try check(abs((entry.1[0].alpha ?? 0)-p.opacity)<0.02 && entry.1[1].alpha==nil,"marker opacity stays independent")
+        try await colorPDF(b)
         b.selectTint(0,marker:true)
         try check(p.tool == .yellow && !p.tool.canAnswer && p.pencil is PKInkingTool,"black marker cannot act as black pen")
         b.select(.black)
@@ -429,6 +440,29 @@ extension StudyController {
         try check(p.tool == .custom && !p.tool.canAnswer,"navy pen remains ink")
         b.select(.sky)
         try check(p.tool.canAnswer && p.bank.selected==InkPalette.sky,"answer pen restored")
+    }
+    // Render through the release path and the portable fallback. Separate
+    // sheets let the reviewer compare pigment and opacity after round trips.
+    private func colorPDF(_ b:BoardController) async throws {
+        guard let tile=b.tiles.first,let s=b.paper,let bytes=b.renderer?.source else {throw StudyError("colour export")}
+        let rgbs=InkPalette.base(false)+InkPalette.base(true)+[0x091f32,0xb51ba4,0x087046,0x394ac9,0x000005]
+        var strokes=[PKStroke]()
+        for (i,rgb) in rgbs.enumerated() {
+            for (j,alpha) in [CGFloat(1),0.15,0.42,0.7].enumerated() {
+                let y=105+i*93,x=128+232*j
+                let ink=PKInk(j==0 ? .monoline:.marker,color:UIColor(rgb:rgb).withAlphaComponent(alpha))
+                let line=[CGPoint(x:x-94,y:y),CGPoint(x:x,y:y),CGPoint(x:x+94,y:y)]
+                strokes.append(InkCodec.stroke(line,pen:j==0 ? .custom:.yellow,width:j==0 ? 6:17,ink:ink))
+            }
+        }
+        let encoded=InkCodec.encode(PKDrawing(strokes:strokes),size:tile.size)
+        let sheets=[encoded.0,""].map { encodedData ->WrittenPage in
+            let v=InkPage(page:tile.page,strokes:encoded.1,pencilKit:encodedData,projection:2)
+            return WrittenPage(tile,s,show:false,ink:InkCodec.decode(v,size:tile.size))
+        }
+        let url=reportFolder.appendingPathComponent("colors.pdf")
+        try await Task.detached {try WrittenPage.write(sheets,from:bytes,to:url)}.value
+        try check(encoded.1.count==48 && CGPDFDocument(url as CFURL)?.numberOfPages==2,"native and portable pigment proof sheets")
     }
     private func exerciseEdit(_ b:BoardController,_ tile:PaperTile) async throws {
         guard let pad=tile.canvas,let original=b.drawings[tile.page] else {throw StudyError("no ink")}

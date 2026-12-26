@@ -64,6 +64,53 @@ import XCTest
         XCTAssertTrue(blue.isSelected)
         app.buttons["검정"].tap()
         shot("ink-end")
+        // Crossing a distractor with either a note colour or a marker must
+        // keep the selected answer. A tool change restores its own colour.
+        let navy=app.buttons["남색"]
+        navy.tap()
+        page(79,226).press(forDuration:0.17,thenDragTo:page(116,214))
+        settle()
+        XCTAssertTrue(blue.isSelected)
+        XCTAssertEqual(sheet.value as? String,"ink-2")
+        let marker=app.buttons["형광펜"]
+        marker.tap()
+        let green=app.buttons["초록"]
+        XCTAssertTrue(green.waitForExistence(timeout:3))
+        green.tap()
+        page(79,199).press(forDuration:0.15,thenDragTo:page(286,200))
+        settle()
+        XCTAssertTrue(blue.isSelected)
+        XCTAssertEqual(sheet.value as? String,"ink-3")
+        shot("green-note")
+        let pen=app.buttons["펜"]
+        pen.tap()
+        XCTAssertTrue(navy.waitForExistence(timeout:3) && navy.isSelected)
+        marker.tap()
+        XCTAssertTrue(green.waitForExistence(timeout:3) && green.isSelected)
+        green.tap()
+        let grid=app.descendants(matching:.any).matching(identifier:"field.grid").firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:4))
+        grid.coordinate(withNormalizedOffset:CGVector(dx:0.31,dy:0.73)).tap()
+        settle()
+        shot("picked-grid")
+        app.buttons["컬러휠"].tap()
+        let hue=app.descendants(matching:.any).matching(identifier:"field.wheel").firstMatch
+        XCTAssertTrue(hue.waitForExistence(timeout:4))
+        let c=hue.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.06))
+        let f=hue.coordinate(withNormalizedOffset:CGVector(dx:0.77,dy:0.18))
+        c.press(forDuration:0.1,thenDragTo:f)
+        settle(0.3)
+        hue.coordinate(withNormalizedOffset:CGVector(dx:0.6,dy:0.42)).tap()
+        shot("changed-wheel")
+        app.buttons["이 색상 저장"].tap()
+        app.buttons["팔레트"].tap()
+        settle()
+        shot("custom-marker")
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.73,dy:0.43)).tap()
+        settle()
+        XCTAssertTrue(blue.isSelected)
+        pen.tap()
+        app.buttons["검정"].tap()
     }
     func testWindowAndPinch()throws{
         continueAfterFailure=false
