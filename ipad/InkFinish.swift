@@ -180,7 +180,7 @@ final class RulerPreview {
         }
         path.fillColor=nil
         path.lineWidth=width
-        path.lineCap = pens.isMarker ? .square:.round
+        path.lineCap = .round
         path.strokeColor=pens.color.cgColor
         path.actions=["path":NSNull(),"position":NSNull(),"bounds":NSNull()]
         path.frame=tile.bounds.offsetBy(dx:-box.minX,dy:-box.minY)

@@ -70,7 +70,9 @@ struct WrittenPage {
             patch.draw(in:rect)
         }
         if let ink,!ink.strokes.isEmpty {
-            ink.image(from:region,scale:scale).draw(in:rect)
+            // Retain searchable PDF text and protect its black strokes,
+            // including on cropped topic sheets and overlapping markers.
+            ink.image(from:region,scale:scale).draw(in:rect,blendMode:.multiply,alpha:1)
         }
         for element in symbols {element.draw()}
     }

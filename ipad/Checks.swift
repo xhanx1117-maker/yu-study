@@ -202,6 +202,7 @@ extension StudyController {
         try check(b.restorePosition() && abs(b.paperArea.contentOffset.y+b.paperArea.contentInset.top)<2,"restore at page top")
         try check(canvas.drawingPolicy == .pencilOnly && !canvas.isScrollEnabled && b.fingerZoom.isEnabled && b.fingerZoom.view === b.stage && b.paperArea.pinchGestureRecognizer?.isEnabled != true,"pinch priority")
         await snap("02-page")
+        try await markerProof(b,tile,zoom:false)
         try await testPalette(b)
         try matchAll(tile)
         try await exerciseToolbar(b)
@@ -224,6 +225,7 @@ extension StudyController {
         let p=CGPoint(x:103,y:144)
         let q=canvas.convert(p,from:tile)
         try check(hypot(q.x/canvas.zoomScale-p.x,q.y/canvas.zoomScale-p.y)<0.5,"ink coordinates at zoom")
+        try await markerProof(b,tile,zoom:true)
         let line=InkCodec.stroke([CGPoint(x:290,y:153),CGPoint(x:318,y:152),CGPoint(x:387,y:151)],pen:.yellow,width:15)
         tile.addInk(line)
         tile.addInk(InkCodec.stroke([CGPoint(x:58,y:189),CGPoint(x:77,y:207),CGPoint(x:97,y:169)],pen:.sky,width:2.1))
@@ -617,6 +619,36 @@ extension StudyController {
         try check(p.tool == .custom && !p.tool.canAnswer,"navy pen remains ink")
         b.select(.sky)
         try check(p.tool.canAnswer && p.bank.selected==InkPalette.sky,"answer pen restored")
+    }
+    // Same glyphs at normal size, under a sharpened zoom crop, from saved
+    // PencilKit data, and in the shared PDF. No changes to the answer model.
+    private func markerProof(_ b:BoardController,_ tile:PaperTile,zoom:Bool) async throws {
+        guard let s=b.paper,let bytes=b.renderer?.source,let canvas=tile.canvas,
+              canvas.drawing.strokes.isEmpty else {throw StudyError("marker test page")}
+        let prefix=zoom ? "06":"02"
+        if zoom {await snap(prefix+"-marker-before")}
+        let samples:[(CGFloat,Int,CGFloat)]=[(132,InkPalette.yellow,0.25),(155,InkPalette.yellow,0.42),
+            (199,InkPalette.yellow,0.42),(199,InkPalette.yellow,0.42),(226,InkPalette.green,0.42),
+            (253,InkPalette.violet,0.42),(280,InkPalette.yellow,0.70)]
+        let strokes=samples.map { y,rgb,alpha -> PKStroke in
+            let ink=PKInk(.marker,color:UIColor(rgb:rgb).withAlphaComponent(alpha))
+            return InkCodec.stroke([68,248,447].map{CGPoint(x:$0,y:y)},pen:.yellow,width:20,ink:ink)
+        }
+        let drawing=PKDrawing(strokes:strokes)
+        defer {tile.apply(PKDrawing())}
+        tile.apply(drawing)
+        await snap(prefix+"-marker-text")
+        try check(canvas.drawing.strokes.count==samples.count,"marker comparison strokes")
+        if zoom {return}
+        let saved=try PKDrawing(data:drawing.dataRepresentation())
+        tile.apply(PKDrawing())
+        await delay(80)
+        tile.apply(saved)
+        await snap(prefix+"-marker-restored")
+        let sheets=[PKDrawing(),saved].map{WrittenPage(tile,s,show:false,ink:$0)}
+        let url=reportFolder.appendingPathComponent("contrast.pdf")
+        try await Task.detached {try WrittenPage.write(sheets,from:bytes,to:url)}.value
+        try check(CGPDFDocument(url as CFURL)?.numberOfPages==2,"unmarked and highlighted PDF pair")
     }
     // Render through the release path and the portable fallback. Separate
     // sheets let the reviewer compare pigment and opacity after round trips.
