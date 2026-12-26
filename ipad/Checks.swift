@@ -221,8 +221,8 @@ extension StudyController {
         try check(b.drawings[1]?.strokes.count==2,"two strokes")
         b.travel(redo:false);try check(b.drawings[1]?.strokes.count==1,"undo")
         b.travel(redo:true);try check(b.drawings[1]?.strokes.count==2,"redo")
-        try await exerciseEdit(b,tile)
         try await exerciseHeldLine(b,tile)
+        try await exerciseEdit(b,tile)
         let e=InkCodec.encode(b.drawings[1]!,size:tile.size)
         let data=InkPage(page:1,strokes:e.1,pencilKit:e.0)
         try check(InkCodec.decode(data,size:tile.size).strokes.count==2 && e.1.count==2 && e.1[0].tool=="yellow" && e.1[1].tool=="sky","portable and PencilKit representations")
@@ -467,6 +467,7 @@ extension StudyController {
         pad.drawing=raw
         tile.canvasViewDidEndUsingTool(pad)
         try await wait("line rendered") {pad.layer.mask==nil}
+        await snap("06-held-saved")
         let set=pad.drawing
         let reopened=try PKDrawing(data:set.dataRepresentation())
         guard let saved=reopened.strokes.last else {throw StudyError("missing pivot")}
@@ -479,6 +480,26 @@ extension StudyController {
         try check(pad.drawing.strokes.last?.path.last?.location==finish,"one redo restores pivot")
         b.travel(redo:false)
         try check(b.drawings[tile.page]==old && pad.drawing.strokes.count==old.strokes.count,"roundtrip restores paper")
+        try checkInk(pad.drawing,old,"pivot removed")
+        // Simulate a delayed callback containing both a superseded stroke
+        // and a new pen contact. The discarded stroke must never be saved.
+        let stale=InkCodec.stroke(points,pen:.red,width:1.6)
+        let navy=PKInk(.monoline,color:UIColor(rgb:InkPalette.navy))
+        let current=InkCodec.stroke([start,finish],pen:.custom,width:2,ink:navy)
+        tile.canvasViewDidBeginUsingTool(pad)
+        var staleResult=old
+        staleResult.strokes.append(contentsOf:[stale,current])
+        pad.drawing=staleResult
+        tile.canvasViewDidEndUsingTool(pad)
+        await delay(90)
+        var expected=old
+        expected.strokes.append(current)
+        try checkInk(pad.drawing,expected,"live drawing after a stale update")
+        guard let savedRevision=b.drawings[tile.page] else {throw StudyError("lost drawing revision")}
+        try checkInk(savedRevision,expected,"stored drawing after a stale update")
+        b.travel(redo:false)
+        try checkInk(pad.drawing,old,"undo on new branch")
+        b.select(.black)
         note("trace","Pivot 360, live line, correction, lift, one undo and redo passed")
     }
     private func exerciseColors(_ b:BoardController) async throws {
@@ -566,6 +587,25 @@ extension StudyController {
         try await Task.detached {try WrittenPage.write(sheets,from:bytes,to:url)}.value
         try check(encoded.1.count==48 && CGPDFDocument(url as CFURL)?.numberOfPages==2,"native and portable pigment proof sheets")
     }
+    // Canvas revisions can differ after replacing a set of strokes on a
+    // live branch. Compare every point of these unmasked test strokes, their
+    // tools and transforms, and check a full save/restore as well.
+    private func checkInk(_ drawing:PKDrawing,_ expected:PKDrawing,_ name:String)throws {
+        try check(drawing.strokes.count==expected.strokes.count,name+" stroke count")
+        for (a,b) in zip(drawing.strokes,expected.strokes) {
+            guard a.ink.inkType==b.ink.inkType,
+                  a.ink.color.inkComponents?.rgb==b.ink.color.inkComponents?.rgb,
+                  a.ink.color.inkComponents?.alpha==b.ink.color.inkComponents?.alpha,
+                  a.transform==b.transform,a.mask==nil,b.mask==nil,
+                  a.path.count==b.path.count else {throw StudyError(name+" tool, mask or transform")}
+            for (p,q) in zip(a.path,b.path) {
+                guard p.location==q.location,p.size==q.size,p.force==q.force,
+                      p.opacity==q.opacity,p.azimuth==q.azimuth,p.altitude==q.altitude,
+                      p.timeOffset==q.timeOffset else {throw StudyError(name+" changed path")}
+            }
+        }
+        note("trace",name+" ink and all points unchanged")
+    }
     private func exerciseEdit(_ b:BoardController,_ tile:PaperTile) async throws {
         guard let pad=tile.canvas,let original=b.drawings[tile.page] else {throw StudyError("no ink")}
         b.useMode(.lasso)
@@ -585,7 +625,12 @@ extension StudyController {
         b.travel(redo:false)
         b.pens.markerOnly=false;b.select(.black)
         await delay(160)
-        try check(!pad.isHidden && b.drawings[tile.page]==original && pad.drawing==original,"undo isolated marker edit")
+        note("trace","Marker restoration · visible \(!pad.isHidden) · revision \(b.drawings[tile.page]==original) · mirror \(pad.drawing==original)")
+        try check(!pad.isHidden && b.drawings[tile.page]==original,"undo isolated marker edit retains stored revision")
+        try checkInk(pad.drawing,original,"undo marker visible")
+        let copy=try PKDrawing(data:pad.drawing.dataRepresentation())
+        let baseline=try PKDrawing(data:original.dataRepresentation())
+        try checkInk(copy,baseline,"undo marker after archive")
         note("trace","Drawing, visibility, hand, toolbox, eraser isolation, finishing checks passed")
     }
     private func testPalette(_ b:BoardController) async throws {
