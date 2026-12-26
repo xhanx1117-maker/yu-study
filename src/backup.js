@@ -46,7 +46,7 @@ async function portableMeta(s,studyLog){
   }
   parts.push(']}');return new Blob(parts,{type:'application/json'});
 }
-export async function transferPackage({known=null,recordsOnly=false}={}){
+export async function transferPackage({known=null,recordsOnly=false,onPacked}={}){
   return exclusive(async()=>{
     const snapshot=await transaction(['meta','studyLog'],'readonly',({meta,studyLog},read,done)=>{
       const result={},chunks=[];
@@ -70,10 +70,11 @@ export async function transferPackage({known=null,recordsOnly=false}={}){
     const manifest={format:partial?'yu-study-delta':'yu-study',version:1,project:projectId,profile:currentProfile(),created,files:keys,metadataHash:await hash(meta),...(partial?{included}:{})};
     async function* members(){
       yield {path:'archive.json',blob:meta};yield {path:'manifest.json',blob:new Blob([JSON.stringify(manifest)])};
-      for(const k of included){
+      for(const [index,k] of included.entries()){
         const blob=await get('files',k);
         if(!blob||await hash(blob)!==k)throw Error('백업 원본 무결성 오류');
         yield {path:'files/'+k,blob};
+        if(onPacked&&(index%8===0||index===included.length-1))onPacked(index+1,included.length);
       }
     }
     return {blob:await makeZip(members()),manifest,included:included.length};
@@ -81,7 +82,7 @@ export async function transferPackage({known=null,recordsOnly=false}={}){
 }
 import {onPad,sendFile} from './ipad-host.js';
 export async function backup(onProgress){
-  const {blob,manifest}=await transferPackage();
+  const {blob,manifest}=await transferPackage(onPad&&onProgress?{onPacked:(i,n)=>onProgress(i/n,i,n)}:{});
   const name='Yu-study-backup-'+manifest.created.slice(0,10)+'.zip';
   if(onPad){if(!await sendFile(blob,name,false,onProgress))return false}
   else download(blob,name);

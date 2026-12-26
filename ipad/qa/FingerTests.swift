@@ -15,6 +15,56 @@ import XCTest
         let value=app.buttons["zoom"].value as? String ?? ""
         return Int(value.split(separator:" ").last?.filter{$0.isNumber} ?? "") ?? 0
     }
+    // The only substitution is .direct as the selected ink input type.
+    // Use the PDF's known geometry rather than calling answer() or drawing
+    // with a programmatic PKStroke.
+    func testPencilRouting()throws{
+        continueAfterFailure=false
+        app.launchArguments=["-FingerTests","-RouteProbe","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]
+        XCUIDevice.shared.orientation = .landscapeRight
+        app.launch()
+        defer { app.terminate() }
+        let omr=app.buttons["omr"]
+        XCTAssertTrue(omr.waitForExistence(timeout:45))
+        XCUIDevice.shared.orientation = .landscapeRight
+        settle(1.1)
+        let answer=app.buttons["choice.1.1"]
+        if !answer.exists {omr.tap();settle()}
+        XCTAssertTrue(answer.waitForExistence(timeout:6))
+        let sheet=app.scrollViews["paper"]
+        XCTAssertTrue(sheet.waitForExistence(timeout:6))
+        let box=sheet.frame
+        let z=(box.width-20)/1000
+        func page(_ x:CGFloat,_ y:CGFloat)->XCUICoordinate {
+            sheet.coordinate(withNormalizedOffset:CGVector(dx:(10+x*z)/box.width,dy:(10+y*z)/box.height))
+        }
+        print("Surrogate",box,z)
+        page(79,199).tap();settle(0.33)
+        shot("ink-pick")
+        XCTAssertTrue(answer.isSelected)
+        page(79,199).tap();settle(0.25)
+        XCTAssertFalse(answer.isSelected)
+        app.buttons["하늘색"].tap()
+        page(79,253).tap();settle(0.25)
+        let blue=app.buttons["choice.1.3"]
+        XCTAssertTrue(blue.isSelected)
+        page(156,158).press(forDuration:0.12,thenDragTo:page(319,157))
+        settle(0.5)
+        print("Surrogate draw",sheet.value ?? "nil")
+        shot("ink-write")
+        XCTAssertEqual(sheet.value as? String,"ink-1")
+        app.buttons["빨강"].tap()
+        page(79,226).press(forDuration:0.2,thenDragTo:page(108,214))
+        settle(0.5)
+        XCTAssertTrue(blue.isSelected)
+        XCTAssertEqual(sheet.value as? String,"ink-2")
+        app.buttons["undo"].tap()
+        settle(0.3)
+        XCTAssertEqual(sheet.value as? String,"ink-1")
+        XCTAssertTrue(blue.isSelected)
+        app.buttons["검정"].tap()
+        shot("ink-end")
+    }
     func testWindowAndPinch()throws{
         continueAfterFailure=false
         app.launchArguments=["-FingerTests","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]

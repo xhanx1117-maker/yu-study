@@ -238,6 +238,11 @@ extension BoardController {
     private func replaceInk(_ page:Int,_ value:PKDrawing) {
         guard let s=paper,let geometry,page>=1,page<geometry.pages.count else {return}
         drawings[page]=value
+        #if SIM_CHECK
+        if ProcessInfo.processInfo.arguments.contains("-RouteProbe") {
+            paperArea.accessibilityValue="ink-\(value.strokes.count)"
+        }
+        #endif
         for tile in tiles where tile.page==page && tile.live {tile.apply(value)}
         let stamp=(versions[page] ?? 0)+1
         versions[page]=stamp
@@ -298,6 +303,19 @@ extension BoardController {
         a.addAction(UIAlertAction(title:"필기 PDF 저장",style:.default){[weak self] _ in self?.issueVisible=false;self?.exportPDF()})
         a.addAction(UIAlertAction(title:"복구용 데이터 보관",style:.default){[weak self] _ in self?.issueVisible=false;self?.shareRecovery()})
         a.addAction(UIAlertAction(title:"저장 다시 시도",style:.default){[weak self] _ in self?.issueVisible=false;self?.connection.retry()})
+        a.addAction(UIAlertAction(title:"마지막 저장 상태로 나가기",style:.destructive){[weak self] _ in
+            guard let self else {return}
+            self.issueVisible=false
+            let confirm=UIAlertController(title:"저장하지 못한 변경을 포기할까요?",message:"마지막 저장 이후의 필기와 답은 사라져요. 보관하려면 취소하고 필기 PDF를 저장해 주세요.",preferredStyle:.alert)
+            confirm.addAction(UIAlertAction(title:"취소",style:.cancel))
+            confirm.addAction(UIAlertAction(title:"나가기",style:.destructive){[weak self] _ in
+                guard let self,self.connection.failure != nil else {return}
+                for t in self.encoding.values {t.cancel()}
+                self.encoding.removeAll()
+                self.exit("close")
+            })
+            self.present(confirm,animated:true)
+        })
         present(a,animated:true)
     }
     func reason(_ error:Error)->String {

@@ -271,7 +271,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         lastBounds = .zero
         layoutBusy=false
         view.setNeedsLayout();view.layoutIfNeeded()
-        if info.focus>0 && !info.topic { jump(info.focus,fold:false,animated:false) }
+        if info.focus>0 && info.focus<=info.count && !info.topic { revealNumber(info.focus,animated:false) }
         else if !restorePosition(){scrollToPage(info.startPage,animated:false)}
         showVisible();sharpenSoon()
         refresh(full:true,focus:activeN)
@@ -331,7 +331,10 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         let box=paperArea.bounds
         let o=CGPoint(x:box.midX,y:box.midY)
         let p=column.convert(o,from:paperArea)
-        return (p.x,p.y,effectiveScale/max(0.01,fitScale))
+        // At the top, keep the heading in view when the OMR closes,
+        // the device rotates or the paper reopens at a different width.
+        let atStart=paperArea.contentOffset.y+paperArea.contentInset.top<=1.5
+        return (p.x,atStart ? 0:p.y,max(1,effectiveScale/max(0.01,fitScale)))
     }
     private func place(_ x:CGFloat,_ y:CGFloat) {
         let s=effectiveScale
@@ -444,6 +447,10 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
             if n != s.position+1 {load("page",index:n-1)}
             return
         }
+        revealNumber(n,animated:animated)
+    }
+    private func revealNumber(_ n:Int,animated:Bool) {
+        guard let s=paper else {return}
         activeN=n
         panel.refresh(focus:n)
         guard let target=s.targets.first(where:{$0.n==n}),

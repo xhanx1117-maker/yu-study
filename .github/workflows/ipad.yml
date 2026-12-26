@@ -6,11 +6,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: yu-ipad-release
+  group: yu-ipad-os27
   cancel-in-progress: true
 jobs:
   ipad:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 26
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +38,7 @@ jobs:
       - name: Bundle study interface
         run: npm install --ignore-scripts --no-fund --no-audit && npm run build
       - name: Run isolated iPad checks
+        id: isolation
         run: bash ipad/simulator.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -46,6 +47,7 @@ jobs:
           path: build/checks
           retention-days: 2
       - name: Check two-finger gestures and OMR in the simulator
+        if: ${{ !cancelled() && (steps.isolation.outcome == 'success' || steps.isolation.outcome == 'failure') }}
         run: bash ipad/qa/ui.sh
         timeout-minutes: 11
       - uses: actions/upload-artifact@v4

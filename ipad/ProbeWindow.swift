@@ -4,7 +4,7 @@ import PencilKit
 
 // Only the simulator target contains this local, synthetic-input trace.
 final class ProbeWindow:UIWindow {
-    private let enabled=ProcessInfo.processInfo.arguments.contains("-FingerTests")
+    private let enabled=ProcessInfo.processInfo.arguments.contains("-FingerTests") && !ProcessInfo.processInfo.arguments.contains("-RouteProbe")
     private var last=Date.distantPast
     private var lastState=""
     private var log=""

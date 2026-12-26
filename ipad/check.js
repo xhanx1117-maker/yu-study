@@ -5,7 +5,7 @@ export async function seed(){
  const [{items,digest},array]=await Promise.all([fetch('./demo.json').then(r=>r.json()),fetch('./demo.pdf').then(r=>r.arrayBuffer())]);
  const blob=new Blob([array],{type:'application/pdf'});
  if(await hash(blob)!==digest)throw Error('fixture checksum');
- const created=new Date().toISOString(),id='sample-paper',session='paper-attempt';
+ const created=new Date().toISOString(),id='sample-paper',session=crypto.randomUUID();
  const doc={id,title:'영어 실전 연습',filename:'test.pdf',count:items.length,exam:'국가직',year:'2026',form:'A',
       type:'기출문제지',subject:'영어',hash:digest,size:blob.size,session,created,tags:'',page:1,scanned:true,detected:{}};
  const db=initial();

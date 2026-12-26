@@ -45,6 +45,15 @@ final class PaperRenderer {
     }
 }
 
+// XCTest cannot generate hardware Apple Pencil events. The simulator's
+// isolated routing test substitutes direct input into this same recognizer.
+private let inkTouchKind:UITouch.TouchType = {
+    #if SIM_CHECK
+    if ProcessInfo.processInfo.arguments.contains("-RouteProbe") {return .direct}
+    #endif
+    return .pencil
+}()
+
 // PencilKit gets ordinary handwriting immediately. Reserve only strokes
 // starting on an answer target. A non-check gesture there is committed as ink.
 final class NumberGesture: UIGestureRecognizer {
@@ -58,7 +67,7 @@ final class NumberGesture: UIGestureRecognizer {
     private let trail=CAShapeLayer()
     private let trace=UIBezierPath()
     override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
-        guard let t=touches.first,t.type == .pencil,dots.isEmpty,let tile,let host=tile.owner,
+        guard let t=touches.first,t.type == inkTouchKind,dots.isEmpty,let tile,let host=tile.owner,
               host.canMark,host.pens.tool.canAnswer,host.pens.automatic else { state = .failed;return }
         factor=host.effectiveScale
         let pt=tile.pagePoint(t)
@@ -178,6 +187,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         pad.backgroundColor = .clear
         pad.isOpaque=false
         pad.drawingPolicy = .pencilOnly
+        #if SIM_CHECK
+        if inkTouchKind == .direct {pad.drawingPolicy = .anyInput}
+        #endif
         pad.isScrollEnabled=false
         pad.panGestureRecognizer.isEnabled=false
         pad.pinchGestureRecognizer?.isEnabled=false
@@ -185,7 +197,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         pad.showsHorizontalScrollIndicator=false
         pad.bounces=false
         pad.contentSize=size
-        pad.drawingGestureRecognizer.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.pencil.rawValue)]
+        pad.drawingGestureRecognizer.allowedTouchTypes=[NSNumber(value:inkTouchKind.rawValue)]
         pad.tool=owner.pens.pencil
         pad.isRulerActive=false
         committed=drawing
@@ -194,7 +206,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         if !anchors.isEmpty {
             let route=NumberGesture(target:nil,action:nil)
             route.tile=self
-            route.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.pencil.rawValue)]
+            route.allowedTouchTypes=[NSNumber(value:inkTouchKind.rawValue)]
             route.requiresExclusiveTouchType=true
             route.delaysTouchesBegan=false
             route.delaysTouchesEnded=false

@@ -12,6 +12,11 @@ extension StudyController {
                 if ProcessInfo.processInfo.arguments.contains("-FingerTests") {
                     _=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
                     let board=try await begin()
+                    if ProcessInfo.processInfo.arguments.contains("-RouteProbe") {
+                        board.paperArea.panGestureRecognizer.minimumNumberOfTouches=2
+                        board.select(.black)
+                        board.setLink(true)
+                    }
                     board.bar.answers.accessibilityIdentifier="omr"
                     board.bar.back.accessibilityIdentifier="library"
                     board.bar.strip.undo.accessibilityIdentifier="undo"
@@ -83,6 +88,11 @@ extension StudyController {
     private func exercise(_ b:BoardController) async throws {
         guard let s=b.paper,let tile=b.tiles.first,let canvas=tile.canvas else {throw StudyError("empty")}
         try check(s.count==20 && s.targets.count==101 && s.sizes[18]==5 && !s.locked,"101 anchors and five options")
+        b.scrollToPage(1,animated:false)
+        b.remember()
+        b.scrollToPage(2,animated:false)
+        try check(b.activePage==2,"page navigation")
+        try check(b.restorePosition() && abs(b.paperArea.contentOffset.y+b.paperArea.contentInset.top)<2,"restore at page top")
         try check(canvas.drawingPolicy == .pencilOnly && !canvas.isScrollEnabled && b.paperArea.pinchGestureRecognizer?.isEnabled==true,"pinch priority")
         await snap("02-page")
         try await testPalette(b)

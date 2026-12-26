@@ -471,7 +471,8 @@ async function runRestore(merge=false){
       // Conflict resolution replaces the section. Cover the resumed write as well.
       if(!panel.isConnected)panel=progress();
       return restore(file,{merge,choices,interactive:choices.size===0,onProgress:(i,n)=>{
-        const line=panel.querySelector('[role=status]');if(line)line.textContent='원본 확인 · '+i+' / '+n;
+        const line=panel.querySelector('[role=status]');
+        if(line)line.textContent=onPad&&i===n?'원본 확인 완료 · 풀이 기록을 정리하고 있어요.':'원본 확인 · '+i+' / '+n;
       }});
     });
     if(restored){await show();notice('복원했습니다.')}
@@ -651,7 +652,10 @@ function settings(s,[{storageTools},[{syncTools},syncStatus],{projectTools},{mou
  on('backup',async()=>{
    const panel=modal('<h2>전체 백업</h2><p role="status">원본 PDF와 학습 기록을 ZIP에 담고 있습니다.</p>');
    panel.setAttribute('aria-busy','true');
-   try{const {backup}=await import('./backup.js');const ok=await backup(percent=>{const line=panel.querySelector('[role=status],p');if(line)line.textContent='저장 준비 중 · '+Math.round(percent*100)+'%'});await show();notice(ok===false?'저장을 취소했어요.':onPad?'백업을 파일 앱에 저장했어요.':'백업 ZIP을 생성했습니다.')}finally{if(panel.isConnected)$('#modal').close()}
+   try{const {backup}=await import('./backup.js');const ok=await backup((percent,i,n)=>{
+     const line=panel.querySelector('[role=status],p');
+     if(line)line.textContent=n?'백업 파일 확인 · '+i+' / '+n:'파일 앱으로 내보내는 중 · '+Math.floor(percent*100)+'%';
+   });await show();notice(ok===false?'저장을 취소했어요.':onPad?'백업을 파일 앱에 저장했어요.':'백업 ZIP을 생성했습니다.')}finally{if(panel.isConnected)$('#modal').close()}
  });on('restore',()=>runRestore());on('merge-restore',()=>runRestore(true));
  storageTools(data,s);
  const storage=data.querySelector('[data-settings-panel="storage"]');
