@@ -472,8 +472,15 @@ extension StudyController {
         let reopened=try PKDrawing(data:set.dataRepresentation())
         guard let saved=reopened.strokes.last else {throw StudyError("missing pivot")}
         try check(set.strokes.count==old.strokes.count+1 && reopened.strokes.count==set.strokes.count &&
-                  saved.path.count==2 && saved.path.first?.location==start && saved.path.last?.location==finish,
+                  saved.path.count>=5 && saved.path.first?.location==start && saved.path.last?.location==finish,
                   "360 degree pivot saves endpoints without arc")
+        let dx=finish.x-start.x,dy=finish.y-start.y,len=hypot(dx,dy)
+        let linear=saved.path.allSatisfy { pt in
+            let v=pt.location
+            let error=abs((v.x-start.x)*dy-(v.y-start.y)*dx)/len
+            return error<0.03 && v.x>=start.x && v.x<=finish.x
+        }
+        try check(linear,"saved points stay on the final segment")
         b.travel(redo:false)
         try check(b.drawings[tile.page]==old && pad.drawing.strokes.count==old.strokes.count,"one undo deletes pivot")
         b.travel(redo:true)
@@ -485,7 +492,7 @@ extension StudyController {
         // and a new pen contact. The discarded stroke must never be saved.
         let stale=InkCodec.stroke(points,pen:.red,width:1.6)
         let navy=PKInk(.monoline,color:UIColor(rgb:InkPalette.navy))
-        let current=InkCodec.stroke([start,finish],pen:.custom,width:2,ink:navy)
+        let current=InkCodec.stroke([start,CGPoint(x:214,y:205),finish],pen:.custom,width:2,ink:navy)
         tile.canvasViewDidBeginUsingTool(pad)
         var staleResult=old
         staleResult.strokes.append(contentsOf:[stale,current])
