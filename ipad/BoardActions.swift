@@ -1,0 +1,327 @@
+import UIKit
+import PencilKit
+
+extension BoardController {
+    func refresh(full:Bool=false,focus:Int?=nil) {
+        bar.refresh()
+        panel.refresh(reload:full,focus:focus)
+        for tile in tiles where tile.live {tile.paint()}
+        currentBrush?.update()
+    }
+    func togglePanel(){
+        guard !busy,!penActive else {return}
+        panelVisible.toggle()
+        if !floating {UserDefaults.standard.set(panelVisible,forKey:"yu.pen.panel")}
+        let visible=panelVisible
+        if visible {
+            panel.alpha=0;panel.transform = .identity
+            panel.isHidden=false
+            shade.alpha=0
+        }
+        panel.refresh(focus:activeN)
+        bar.applyCount()
+        if floating {
+            if visible {
+                view.setNeedsLayout();view.layoutIfNeeded()
+                panel.transform=CGAffineTransform(translationX:30,y:0)
+            }
+            UIView.animate(withDuration:PaperStyle.speed,delay:0,options:[.curveEaseOut,.beginFromCurrentState],animations:{
+                self.panel.alpha=visible ? 1:0
+                self.shade.alpha=visible ? 1:0
+                self.panel.transform=visible ? .identity:CGAffineTransform(translationX:30,y:0)
+            },completion:{ [weak self] _ in
+                guard let self,self.panelVisible==visible else {return}
+                self.panel.isHidden = !visible;self.shade.isHidden = !visible
+                self.panel.transform = .identity
+                self.panel.alpha=1;self.shade.alpha=1
+            })
+        } else {
+            // Freeze the displayed PDF while the scroll view reflows at its
+            // new fit scale. The live page, anchor and zoom are already ready
+            // underneath before the old frame fades.
+            let old=stage.snapshotView(afterScreenUpdates:false)
+            if let old {old.frame=stage.frame;view.insertSubview(old,aboveSubview:stage)}
+            view.setNeedsLayout();view.layoutIfNeeded()
+            if visible {panel.transform=CGAffineTransform(translationX:32,y:0)}
+            UIView.animate(withDuration:PaperStyle.speed,delay:0,options:[.beginFromCurrentState,.curveEaseOut],animations:{
+                old?.alpha=0
+                self.panel.alpha=1;self.panel.transform = .identity
+            },completion:{_ in old?.removeFromSuperview()})
+            sharpenSoon()
+        }
+    }
+    func setLink(_ enabled:Bool) {
+        pens.automatic=enabled
+        refresh()
+        if !panelVisible {notify(enabled ? "선지 연동 · 검정과 하늘색":"OMR만 · 시험지에는 자유롭게 필기")}
+    }
+    func nextIssue(flag:Bool){
+        guard let info=paper else {return}
+        for step in 1...info.count {
+            let n=(activeN+step-1)%info.count+1
+            let value=info[n]
+            if flag ? value.doubt : info.locked ? value.wrong : value.choice==0 {
+                jump(n,fold:true);return
+            }
+        }
+    }
+    private func menuAction(_ title:String,_ icon:String,active:Bool=false,disabled:Bool=false,
+                            destructive:Bool=false,_ perform:@escaping (BoardController)->Void)->UIAction{
+        var traits=UIMenuElement.Attributes()
+        if disabled {traits.insert(.disabled)}
+        if destructive {traits.insert(.destructive)}
+        return UIAction(title:title,image:UIImage(systemName:icon),attributes:traits,state:active ? .on:.off) { [weak self] _ in
+            if let self {perform(self)}
+        }
+    }
+    func pageMenu()->UIMenu{
+        var options:[UIMenuElement]=[menuAction("너비에 맞추기","arrow.left.and.right"){ $0.fit() }]
+        if let s=paper,!s.topic,tiles.count>1 {
+            let buttons=tiles.prefix(160).map { tile in
+                let n=tile.page
+                return menuAction("\(n)쪽","doc",active:n==activePage){$0.scrollToPage(n)}
+            }
+            options.append(UIMenu(title:"",options:.displayInline,children:buttons))
+        }
+        return UIMenu(title:"",children:options)
+    }
+    func actions()->UIMenu{
+        guard let s=paper else {return UIMenu(children:[])}
+        var rows=[UIMenuElement]()
+        if connection.failure != nil {rows.append(menuAction("저장 다시 시도","arrow.clockwise"){ $0.connection.retry() })}
+        if !s.locked {
+            rows.append(menuAction("선지 번호로 답 입력","checkmark.circle",active:pens.automatic){ $0.setLink(!$0.pens.automatic) })
+        }
+        if s.graded {rows.append(menuAction("채점 표시","eye",active:showResults){$0.showResults.toggle();$0.refresh()})}
+        if !s.graded || !s.topic {
+            rows.append(menuAction("문항 해설","text.book.closed"){ $0.close("explain") })
+        }
+        if !s.topic {
+            if s.locked {rows.append(menuAction("새 회차로 풀기","doc.badge.plus"){ $0.askNew() })}
+            else {rows.append(menuAction(s.minutes>0 ? "풀이 시간  \(s.minutes)분":"풀이 시간 입력","timer"){ $0.timeInput() })}
+        }
+        rows.append(menuAction("너비에 맞추기","arrow.left.and.right"){ $0.fit() })
+        rows.append(menuAction("필기 사용법","questionmark.circle"){ $0.help() })
+        let erase=menuAction(s.topic ? "이 문항의 필기 지우기":"이 페이지 필기 지우기","eraser",destructive:true){ $0.clearPage() }
+        rows.append(UIMenu(title:"",options:.displayInline,children:[erase]))
+        return UIMenu(title:s.title,children:rows)
+    }
+    func help(){
+        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호를 누르면 △예요.\n\nOMR만 켜면 답안판에서만 마킹해요. 손가락 두 개로 확대하고 한 손가락으로 이동해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
+        let a=UIAlertController(title:"필기 풀이",message:text,preferredStyle:.alert)
+        a.addAction(UIAlertAction(title:"확인",style:.default))
+        present(a,animated:true)
+    }
+    func timeInput(){
+        let a=UIAlertController(title:"풀이 시간",message:"분 단위로 입력해 주세요.",preferredStyle:.alert)
+        a.addTextField { tf in
+            tf.keyboardType = .numberPad
+            if let m=self.paper?.minutes,m>0 {tf.text=String(m)}
+            tf.placeholder="선택"
+        }
+        a.addAction(UIAlertAction(title:"취소",style:.cancel))
+        a.addAction(UIAlertAction(title:"적용",style:.default){ [weak self,weak a] _ in
+            let text=a?.textFields?.first?.text?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+            guard let value=Int(text.isEmpty ? "0":text),(0...999).contains(value) else {self?.notify("1~999분 범위에서 입력해 주세요.");return}
+            self?.paper?.minutes=value;self?.bar.refresh()
+        })
+        present(a,animated:true)
+    }
+    func select(_ pen:Pen){
+        guard !busy,!penActive else {return}
+        pens.tool=pen
+        applyPen()
+    }
+    func applyPen(){
+        for t in tiles where t.live { t.tune() }
+        bar.strip.update()
+        currentBrush?.update()
+    }
+    func palette(at sender:UIView?=nil,expanded:Bool=false,point:CGPoint?=nil) {
+        guard !busy,!penActive else {return}
+        if let shown=currentBrush {
+            if !expanded || sender?.isDescendant(of:shown.view)==false {shown.dismiss(animated:true)}
+            return
+        }
+        guard presentedViewController==nil else {return}
+        let sheet=BrushPopover()
+        sheet.owner=self
+        sheet.modalPresentationStyle = .popover
+        if let pop=sheet.popoverPresentationController {
+            pop.sourceView=view
+            let item=sender ?? bar.strip.thickness
+            if let pt=point,view.bounds.insetBy(dx:12,dy:12).contains(pt) {
+                pop.sourceRect=CGRect(x:pt.x-2,y:pt.y-8,width:4,height:16)
+            }else{ pop.sourceRect=item.convert(item.bounds,to:view) }
+            pop.permittedArrowDirections=[.up,.down]
+            pop.delegate=self
+        }
+        sheet.loadViewIfNeeded()
+        present(sheet,animated:PaperStyle.speed>0)
+    }
+    func adaptivePresentationStyle(for controller:UIPresentationController)->UIModalPresentationStyle{ .none }
+    func pencilInteraction(_ interaction:UIPencilInteraction,didReceiveTap tap:UIPencilInteraction.Tap) {
+        if !busy && !penActive {pens.toggleEraser();applyPen()}
+    }
+    func pencilInteraction(_ interaction:UIPencilInteraction,didReceiveSqueeze squeeze:UIPencilInteraction.Squeeze) {
+        guard squeeze.phase == .ended else {return}
+        palette(point:squeeze.hoverPose?.location)
+    }
+    func penDidBegin(_ p:Int){
+        penActive=true
+        activePage=p
+
+    }
+    func penDidEnd(){penActive=false}
+    private func push(_ value:BoardEdit) {
+        futureEdits.removeAll(keepingCapacity:true)
+        recentEdits.append(value)
+        if recentEdits.count>55 {recentEdits.removeFirst()}
+        bar.strip.update()
+        currentBrush?.update()
+    }
+    func travel(redo:Bool){
+        guard !busy,!penActive,!disconnected else {return}
+        guard let handle = redo ? futureEdits.popLast():recentEdits.popLast() else {return}
+        if redo {recentEdits.append(handle)} else {futureEdits.append(handle)}
+        switch handle {
+        case let .pen(p,before,after):
+            replaceInk(p,redo ? after:before)
+            if !tiles.contains(where:{ $0.page==p && $0.live }) {scrollToPage(p)}
+        case let .pick(n,before,after):
+            if canMark {mark(n,redo ? after:before)}
+        }
+        bar.strip.update()
+        currentBrush?.update()
+    }
+    func answer(_ n:Int,_ value:Int,blue:Bool,fromPanel:Bool=false){
+        guard canMark,let s=paper,(1...s.count).contains(n),(0...s.sizes[n-1]).contains(value) else {return}
+        let before=s[n]
+        var m=before
+        if value==0 {m.doubt.toggle()} else {m.choice=m.choice==value ? 0:value;m.blue=m.choice>0 && blue}
+        push(.pick(n,before,m))
+        mark(n,m,follow:!fromPanel)
+    }
+    private func mark(_ n:Int,_ value:Pick,follow:Bool=true) {
+        guard let id=paper?.scope else {return}
+        paper?[n]=value
+        activeN=n
+        connection.send("mark",["scope":id,"n":n,"mark":value.dictionary],replace:"a\(n)")
+        bar.applyCount()
+        panel.refresh(focus:follow ? n:nil)
+        for tile in tiles where tile.live && tile.anchors.contains(where:{$0.n==n}) {tile.paint()}
+    }
+    func didDraw(page:Int,value:PKDrawing,origin:PaperTile){
+        guard !disconnected,tiles.contains(where:{$0===origin}) else {return}
+        let old=drawings[page] ?? PKDrawing()
+        guard old != value else {return}
+        push(.pen(page,old,value))
+        replaceInk(page,value)
+    }
+    func clearPage(){
+        guard let s=paper,!penActive,!busy else {return}
+        let keys=s.topic ? Set(tiles.map(\.page)) : Set([activePage])
+        var edited=false
+        for p in keys {
+            guard let prior=drawings[p],!prior.strokes.isEmpty else {continue}
+            edited=true
+            push(.pen(p,prior,PKDrawing()))
+            replaceInk(p,PKDrawing())
+        }
+        notify(edited ? "필기만 지웠어요. 실행 취소로 되돌릴 수 있어요.":"지울 필기가 없어요.")
+    }
+    private func replaceInk(_ page:Int,_ value:PKDrawing) {
+        guard let s=paper,let geometry,page>=1,page<geometry.pages.count else {return}
+        drawings[page]=value
+        for tile in tiles where tile.page==page && tile.live {tile.apply(value)}
+        let stamp=(versions[page] ?? 0)+1
+        versions[page]=stamp
+        let size=geometry.pages[page]
+        encoding[page]?.cancel()
+        encoding[page]=Task { [weak self] in
+            // Coalesce the multiple PencilKit changes from a single stroke;
+            // navigation and backgrounding explicitly wait for the last one.
+            try? await Task.sleep(nanoseconds:95_000_000)
+            guard !Task.isCancelled else {return}
+            let (pk,lines)=await Task.detached(priority:.userInitiated){ InkCodec.encode(value,size:size) }.value
+            guard !Task.isCancelled,let self,self.versions[page]==stamp,self.paper?.scope==s.scope else {return}
+            let args:[String:Any]=["scope":s.scope,"page":page,"strokes":lines.map(\.dictionary),"pencilKit":pk]
+            self.connection.send("ink",args,replace:"i\(page)")
+            self.encoding[page]=nil
+        }
+    }
+    func flush(_ scope:String) async throws {
+        for tile in tiles where tile.live {tile.capture()}
+        while !encoding.isEmpty {
+            let tasks=Array(encoding.values)
+            for task in tasks {await task.value}
+        }
+        try await connection.flush(scope)
+    }
+
+    @objc func suspended(){
+        remember()
+        guard let id=paper?.scope,safeSave == .invalid,!disconnected else {return}
+        safeSave=UIApplication.shared.beginBackgroundTask(withName:"YuStudy.save") { [weak self] in
+            Task { @MainActor in self?.finishBackground() }
+        }
+        Task { [weak self] in
+            guard let self else {return}
+            do {try await self.flush(id)} catch { self.saveState() }
+            self.finishBackground()
+        }
+    }
+    private func finishBackground() {
+        guard safeSave != .invalid else {return}
+        let token=safeSave;safeSave = .invalid
+        UIApplication.shared.endBackgroundTask(token)
+    }
+    @objc func activated(){
+        if presentedViewController==nil { becomeFirstResponder();saveState() }
+    }
+    func saveState(){
+        guard connection.failure != nil else {
+            if issueVisible {issueVisible=false;bar.refresh()}
+            return
+        }
+        guard presentedViewController==nil,!busy,!disconnected,!issueVisible else {return}
+        issueVisible=true
+        bar.refresh()
+        let a=UIAlertController(title:"자동 저장이 멈췄어요",message:"저장되지 않은 필기가 있어요. 이 화면을 유지하고 다시 저장해 주세요.\n\n"+reason(connection.failure!),preferredStyle:.alert)
+        a.addAction(UIAlertAction(title:"돌아가기",style:.cancel){[weak self] _ in self?.issueVisible=false})
+        a.addAction(UIAlertAction(title:"저장 다시 시도",style:.default){[weak self] _ in self?.issueVisible=false;self?.connection.retry()})
+        present(a,animated:true)
+    }
+    func reason(_ error:Error)->String {
+        if let value=error as? StudyError {return value.localizedDescription}
+        if error is DecodingError {return "시험지 정보의 형식을 확인해 주세요."}
+        return "서재에서 원본과 기기의 저장 공간을 확인해 주세요."
+    }
+    func showError(_ error:Error) {
+        #if SIM_CHECK
+        print("board",String(describing:error))
+        #endif
+        if let failure=connection.failure {notify(reason(failure));saveState();return}
+        notify(reason(error))
+    }
+    func renderError(_ page:Int){
+        if !renderReported {renderReported=true;notify("\(page)쪽을 불러오지 못했어요. 원본을 확인해 주세요.")}
+    }
+    func notify(_ text:String){
+        toastWork?.cancel()
+        toast.text=text
+        toast.isHidden=false;toast.alpha=1
+        positionToast()
+        let task=DispatchWorkItem { [weak self] in
+            guard let self else {return}
+            UIView.animate(withDuration:PaperStyle.speed,animations:{self.toast.alpha=0},completion:{_ in self.toast.isHidden=self.toast.alpha==0})
+        }
+        toastWork=task;DispatchQueue.main.asyncAfter(deadline:.now()+2.8,execute:task)
+        UIAccessibility.post(notification:.announcement,argument:text)
+    }
+    func positionToast(){
+        let size=toast.sizeThatFits(CGSize(width:max(120,min(425,stage.bounds.width-62)),height:128))
+        let h=size.height+23
+        toast.frame=CGRect(x:stage.frame.midX-size.width/2-18,y:stage.frame.maxY-h-39,width:size.width+36,height:h)
+    }
+}

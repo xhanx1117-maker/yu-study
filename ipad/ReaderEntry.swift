@@ -1,4 +1,432 @@
 import UIKit
+import PencilKit
+
 extension StudyController {
-    func openBoard(_ ticket: String) { leaveBoard(ticket, action: "cancel") }
+    func openBoard(_ ticket:String) {
+        view.endEditing(true)
+        let board=BoardController(connection:BoardConnection(ticket,self))
+        board.onExit={ [weak self] action in self?.leaveBoard(ticket, action:action) }
+        board.modalPresentationStyle = .overFullScreen
+        board.modalTransitionStyle = .crossDissolve
+        present(board, animated:!UIAccessibility.isReduceMotionEnabled)
+    }
+}
+
+enum BoardEdit {
+    case pen(Int,PKDrawing,PKDrawing)
+    case pick(Int,Pick,Pick)
+}
+
+final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilInteractionDelegate,UIPopoverPresentationControllerDelegate {
+    let connection:BoardConnection
+    let pens=PenSettings()
+    let bar=BoardBar()
+    let panel=AnswerPanel()
+    let shade=UIControl()
+    let paperArea=UIScrollView()
+    let column=UIView()
+    let stage=UIView()
+    let pageBadge=uiButton("",nil,label:"페이지와 확대 비율")
+    let spinner=UIActivityIndicatorView(style:.medium)
+    let block=UIView()
+    let status=uiLabel(14,.medium)
+    let toast=uiLabel(14,.medium,.white)
+    let marker=UIPencilInteraction()
+    var onExit:((String)->Void)?
+    var paper:Paper?
+    var geometry:PaperGeometry?
+    var renderer:PaperRenderer?
+    var tiles=[PaperTile]()
+    var drawings=[Int:PKDrawing]()
+    var renderReported=false
+    var busy=false
+    var hasAppeared=false
+    var layoutBusy=false
+    var lastBounds=CGRect.zero
+    var lastBadge=""
+    var activePage=1
+    var activeN=1
+    var panelVisible=false
+    var showResults=true
+    var penActive=false
+    var readyToSave=false
+    var disconnected=false
+    var issueVisible=false
+    var isUnmapped=false
+    var currentScale:CGFloat=1
+    var recentEdits=[BoardEdit]()
+    var futureEdits=[BoardEdit]()
+    var fitScale:CGFloat=1
+    var zoomStage:CGSize = .zero
+    var acting:Task<Void,Never>?
+    var sharpWork:DispatchWorkItem?
+    var toastWork:DispatchWorkItem?
+    var safeSave: UIBackgroundTaskIdentifier = .invalid
+    var encoding=[Int:Task<Void,Never>]()
+    var versions=[Int:Int]()
+    var canMark:Bool { !busy && !disconnected && connection.failure==nil && paper?.locked==false }
+    var canUndo:Bool { !recentEdits.isEmpty && !busy }
+    var canRedo:Bool { !futureEdits.isEmpty && !busy }
+    var effectiveScale:CGFloat { max(0.05,paperArea.zoomScale) }
+    var floating:Bool { view.bounds.width < 1040 }
+    var top:CGFloat { view.safeAreaInsets.top }
+    var automaticPanel:Bool { UserDefaults.standard.object(forKey:"yu.pen.panel") as? Bool ?? !floating }
+    var positionKey:String { "yu.pen.position."+(paper?.scope ?? "") }
+    var currentBrush:BrushPopover? { presentedViewController as? BrushPopover }
+
+    init(connection:BoardConnection) {
+        self.connection=connection
+        super.init(nibName:nil,bundle:nil)
+        modalPresentationCapturesStatusBarAppearance=true
+    }
+    required init?(coder:NSCoder){fatalError()}
+    override var preferredStatusBarStyle:UIStatusBarStyle { .darkContent }
+    override var prefersHomeIndicatorAutoHidden:Bool { true }
+    override var canBecomeFirstResponder:Bool {true}
+    override func viewDidLoad(){
+        super.viewDidLoad()
+        overrideUserInterfaceStyle = .light
+        view.backgroundColor = .white
+        view.tintColor=PaperStyle.ink
+        bar.owner=self;panel.owner=self
+        stage.backgroundColor=PaperStyle.area
+        stage.clipsToBounds=true
+        view.addSubview(stage)
+        stage.addSubview(paperArea)
+        paperArea.addSubview(column)
+        stage.addSubview(pageBadge)
+        paperArea.contentInsetAdjustmentBehavior = .never
+        paperArea.delegate=self
+        paperArea.bounces=true
+        paperArea.bouncesZoom=true
+        paperArea.alwaysBounceVertical=false
+        paperArea.decelerationRate = .normal
+        paperArea.delaysContentTouches=false
+        paperArea.canCancelContentTouches=true
+        paperArea.panGestureRecognizer.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue),NSNumber(value:UITouch.TouchType.indirectPointer.rawValue)]
+        if #available(iOS 13.4,*) {paperArea.panGestureRecognizer.allowedScrollTypesMask = .all}
+        paperArea.pinchGestureRecognizer?.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
+        let tap=UITapGestureRecognizer(target:self,action:#selector(doubleTap(_:)))
+        tap.numberOfTapsRequired=2
+        tap.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
+        tap.cancelsTouchesInView=false
+        paperArea.addGestureRecognizer(tap)
+        marker.delegate=self
+        view.addInteraction(marker)
+        pageBadge.titleLabel?.font = .monospacedDigitSystemFont(ofSize:12,weight:.medium)
+        pageBadge.setTitleColor(PaperStyle.dim,for:.normal)
+        pageBadge.backgroundColor=UIColor.white.withAlphaComponent(0.94)
+        pageBadge.layer.borderColor=PaperStyle.line.cgColor
+        pageBadge.layer.borderWidth=0.6
+        pageBadge.layer.cornerRadius=16
+        pageBadge.showsMenuAsPrimaryAction=true
+        shade.backgroundColor=UIColor.black.withAlphaComponent(0.11)
+        shade.addAction(UIAction { [weak self] _ in self?.togglePanel() },for:.touchUpInside)
+        for v in [shade,panel,bar,block,toast] as [UIView]{ view.addSubview(v) }
+        panel.isHidden=true;shade.isHidden=true
+        toast.isHidden=true
+        toast.textAlignment = .center
+        toast.layer.cornerRadius=15
+        toast.layer.masksToBounds=true
+        toast.backgroundColor=PaperStyle.ink.withAlphaComponent(0.94)
+        toast.numberOfLines=3
+        toast.lineBreakMode = .byWordWrapping
+        status.textAlignment = .center
+        status.textColor=PaperStyle.dim
+        block.backgroundColor=UIColor.white.withAlphaComponent(0.84)
+        block.addSubview(spinner);block.addSubview(status)
+        block.isHidden=true
+        bar.isHidden=true
+        connection.changed={ [weak self] in self?.saveState() }
+        let nc=NotificationCenter.default
+        nc.addObserver(self,selector:#selector(suspended),name:UIApplication.willResignActiveNotification,object:nil)
+        nc.addObserver(self,selector:#selector(activated),name:UIApplication.didBecomeActiveNotification,object:nil)
+        nc.addObserver(self,selector:#selector(memoryPressure),name:UIApplication.didReceiveMemoryWarningNotification,object:nil)
+        nc.addObserver(self,selector:#selector(hostLost),name:.studyHostLost,object:nil)
+    }
+    override func viewDidAppear(_ animated:Bool){
+        super.viewDidAppear(animated)
+        becomeFirstResponder()
+        guard !hasAppeared else {return}
+        hasAppeared=true
+        load("open")
+    }
+    func setBusy(_ value:Bool, _ message:String=""){
+        busy=value
+        block.isHidden = !value
+        if value {
+            status.text=message
+            block.alpha=0
+            spinner.startAnimating()
+            UIView.animate(withDuration:0.12,delay:0.16,options:[.beginFromCurrentState,.allowUserInteraction],animations:{self.block.alpha=1})
+        } else {
+            block.layer.removeAllAnimations()
+            spinner.stopAnimating()
+        }
+        if paper != nil { bar.strip.update() }
+    }
+    func load(_ method:String,index:Int=0) {
+        guard !busy,!penActive,!disconnected else {return}
+        setBusy(true,method=="fresh" ? "새 회차 준비 중":"시험지 여는 중")
+        acting=Task { [weak self] in
+            guard let self else {return}
+            do {
+                if let old=paper {try await flush(old.scope); remember()}
+                let page=try await connection.load(method,index:index)
+                try Task.checkCancellation()
+                install(page,first:method=="open")
+                setBusy(false)
+                refresh(full:true,focus:activeN)
+                if method=="open" && page.info.locked {
+                    #if SIM_CHECK
+                    if !skipChoice { offerRound() }
+                    #else
+                    offerRound()
+                    #endif
+                }
+            } catch {
+                setBusy(false)
+                if connection.failure != nil {saveState();return}
+                // If a topic failed part-way through switching, never let
+                // stale on-screen ink be saved into the new scope.
+                if method=="page" || method=="fresh" || paper==nil {
+                    let dialog=UIAlertController(title:"시험지를 열 수 없어요",message:reason(error),preferredStyle:.alert)
+                    dialog.addAction(UIAlertAction(title:"서재로",style:.default){ [weak self] _ in self?.exit("close") })
+                    dialog.addAction(UIAlertAction(title:"다시 열기",style:.cancel){ [weak self] _ in self?.load(method=="page" ? "page":"open",index:index) })
+                    present(dialog,animated:true)
+                } else {showError(error)}
+            }
+        }
+    }
+    #if SIM_CHECK
+    var skipChoice=false
+    #endif
+    func install(_ page:BoardPage, first:Bool) {
+        let info=page.info
+        sharpWork?.cancel()
+        layoutBusy=true
+        for tile in tiles {tile.detach();tile.removeFromSuperview()}
+        tiles.removeAll();drawings.removeAll();versions.removeAll()
+        renderer=PaperRenderer(page.source)
+        geometry=page.geometry
+        paper=info;renderReported=false
+        recentEdits.removeAll();futureEdits.removeAll()
+        showResults=true
+        activeN=info.position+1
+        activePage=info.startPage
+        let width=page.geometry.cuts.map{ $0.frame.w*1000 }.max() ?? 1000
+        let anchorGroups=Dictionary(grouping:info.targets,by:\.page)
+        isUnmapped=Set(info.targets.filter{$0.choice>0}.map(\.n)).count < (info.topic ? 1:info.count)
+        if first { panelVisible = (!floating && automaticPanel) || (isUnmapped && !floating) }
+        if info.topic && floating {panelVisible=false}
+        let stored=Dictionary(grouping:info.pages,by:\.page)
+        var y:CGFloat=0
+        for cut in page.geometry.cuts {
+            let size=page.geometry.pages[cut.page]
+            let tile=PaperTile(cut,size,anchorGroups[cut.page] ?? [])
+            tile.frame.origin=CGPoint(x:(width-tile.bounds.width)/2,y:y)
+            column.addSubview(tile);tiles.append(tile)
+            y+=tile.bounds.height+(info.topic ? 8:13)
+            if drawings[cut.page]==nil,let row=stored[cut.page]?.first {drawings[cut.page]=InkCodec.decode(row,size:size)}
+        }
+        paperArea.maximumZoomScale=20;paperArea.minimumZoomScale=0.02
+        paperArea.zoomScale=1
+        column.frame=CGRect(x:0,y:0,width:width,height:max(1,y-(info.topic ? 8:13)))
+        paperArea.contentSize=column.bounds.size
+        bar.isHidden=false
+        lastBounds = .zero
+        layoutBusy=false
+        view.setNeedsLayout();view.layoutIfNeeded()
+        if info.focus>0 && !info.topic { jump(info.focus,fold:false,animated:false) }
+        else if !restorePosition(){scrollToPage(info.startPage,animated:false)}
+        showVisible();sharpenSoon()
+        refresh(full:true,focus:activeN)
+        if isUnmapped && !info.locked {notify("일부 번호는 답안판에서 직접 표시해 주세요.")}
+    }
+
+    override func viewDidLayoutSubviews(){
+        super.viewDidLayoutSubviews()
+        guard !layoutBusy else {return}
+        let safe=view.safeAreaLayoutGuide.layoutFrame
+        let w=safe.width,h=bar.height(w)
+        bar.frame=CGRect(x:safe.minX,y:safe.minY,width:w,height:h)
+        let y=bar.frame.maxY, space=max(1,safe.maxY-y)
+        let panelWidth:CGFloat=min(292,max(238,w-30))
+        let panelOpen=panelVisible && paper != nil
+        let isOverlay=floating
+        let dock:CGFloat=panelOpen && !isOverlay ? panelWidth:0
+        let newStage=CGRect(x:safe.minX,y:y,width:w-dock,height:space)
+        panel.isHidden = !panelOpen;shade.isHidden = !panelOpen || !isOverlay
+        shade.frame=CGRect(x:safe.minX,y:y,width:w,height:space)
+        panel.frame=CGRect(x:safe.maxX-panelWidth,y:y,width:panelWidth,height:space)
+        stage.frame=newStage
+        block.frame=view.bounds
+        spinner.center=CGPoint(x:view.bounds.midX,y:view.bounds.midY-21)
+        status.frame=CGRect(x:20,y:view.bounds.midY+1,width:view.bounds.width-40,height:32)
+        if !toast.isHidden {positionToast()}
+        guard paper != nil,newStage.width>1,newStage.height>1 else {return}
+        if lastBounds != newStage {
+            let saved=lastBounds == .zero ? nil : anchor()
+            layoutBusy=true
+            paperArea.frame=stage.bounds
+            let x=stage.bounds.width
+            pageBadge.frame=CGRect(x:x-125,y:stage.bounds.height-40,width:113,height:32)
+            lastBounds=newStage
+            fitScale=min((x-20)/max(1,column.bounds.width),paper?.topic==true ? 2.05:1.45)
+            fitScale=max(0.12,fitScale)
+            paperArea.minimumZoomScale=fitScale
+            paperArea.maximumZoomScale=max(4.5,fitScale*4)
+            paperArea.zoomScale=min(paperArea.maximumZoomScale,fitScale*max(1,saved?.2 ?? 1))
+            updatePadding()
+            if let saved {place(saved.0,saved.1)}
+            else {paperArea.contentOffset=CGPoint(x:-paperArea.contentInset.left,y:-paperArea.contentInset.top)}
+            layoutBusy=false
+            showVisible();sharpenSoon()
+        }
+    }
+    private func updatePadding(){
+        let b=paperArea.bounds
+        let h=max(10,(b.width-column.bounds.width*paperArea.zoomScale)/2)
+        let top:CGFloat = paper?.topic==true && column.bounds.height*paperArea.zoomScale < b.height-55 ? 20:10
+        let bottom:CGFloat=48
+        let new=UIEdgeInsets(top:top,left:h,bottom:bottom,right:h)
+        if paperArea.contentInset != new {paperArea.contentInset=new}
+    }
+    func anchor()->(CGFloat,CGFloat,CGFloat){
+        let box=paperArea.bounds
+        let o=CGPoint(x:box.midX,y:box.midY)
+        let p=column.convert(o,from:paperArea)
+        return (p.x,p.y,effectiveScale/max(0.01,fitScale))
+    }
+    private func place(_ x:CGFloat,_ y:CGFloat) {
+        let s=effectiveScale
+        let b=paperArea.bounds
+        offset(CGPoint(x:x*s-b.width/2,y:y*s-b.height/2),animated:false)
+    }
+    func offset(_ p:CGPoint,animated:Bool){
+        let i=paperArea.contentInset,b=paperArea.bounds,s=effectiveScale
+        let x=max(-i.left,min(p.x,column.bounds.width*s-b.width+i.right))
+        let y=max(-i.top,min(p.y,column.bounds.height*s-b.height+i.bottom))
+        paperArea.setContentOffset(CGPoint(x:x,y:y),animated:animated && PaperStyle.speed>0)
+    }
+    func remember(){
+        guard paper != nil,!layoutBusy,!paperArea.isZooming else {return}
+        let (x,y,z)=anchor()
+        if !x.isFinite || !y.isFinite || !z.isFinite {return}
+        UserDefaults.standard.set([Double(x),Double(y),Double(z)],forKey:positionKey)
+    }
+    func restorePosition()->Bool {
+        guard let pos=UserDefaults.standard.array(forKey:positionKey) as? [Double],pos.count==3,
+              pos.allSatisfy(\.isFinite),pos[2]>=1,pos[2]<10 else {return false}
+        paperArea.zoomScale=min(paperArea.maximumZoomScale,CGFloat(pos[2])*fitScale)
+        updatePadding();place(CGFloat(pos[0]),CGFloat(pos[1]))
+        return true
+    }
+    func viewForZooming(in scrollView:UIScrollView)->UIView? {column}
+    func scrollViewDidZoom(_ scrollView:UIScrollView) {
+        if layoutBusy {return}
+        updatePadding()
+        updateBadge()
+    }
+    func scrollViewDidScroll(_ scrollView:UIScrollView) {
+        if !layoutBusy && !scrollView.isZooming {showVisible()}
+    }
+    func scrollViewDidEndZooming(_ scrollView:UIScrollView,with view:UIView?,atScale scale:CGFloat){
+        guard !layoutBusy else {return}
+        updatePadding();showVisible();sharpenSoon();remember()
+    }
+    func scrollViewDidEndDecelerating(_ scrollView:UIScrollView){sharpenSoon();remember()}
+    func scrollViewDidEndDragging(_ scrollView:UIScrollView,willDecelerate decelerate:Bool) { if !decelerate { sharpenSoon();remember()} }
+    func scrollViewDidEndScrollingAnimation(_ scrollView:UIScrollView){showVisible();sharpenSoon();remember()}
+    @objc func doubleTap(_ gesture:UITapGestureRecognizer){
+        guard !busy, !penActive, !paperArea.isZooming,let s=paper else {return}
+        let pt=gesture.location(in:column)
+        let restore=effectiveScale>fitScale*1.08
+        let zoom=restore ? fitScale:min(paperArea.maximumZoomScale,fitScale*(s.topic ? 1.55:1.94))
+        let width=paperArea.bounds.width/zoom,height=paperArea.bounds.height/zoom
+        let x = s.topic || restore ? pt.x : (pt.x>column.bounds.width/2 ? column.bounds.width*0.75:column.bounds.width*0.25)
+        let target=CGRect(x:x-width/2,y:pt.y-height/2,width:width,height:height)
+        paperArea.zoom(to:target,animated:PaperStyle.speed>0)
+    }
+    func fit(){
+        let y=anchor().1
+        UIView.animate(withDuration:PaperStyle.speed,delay:0,options:[.beginFromCurrentState,.curveEaseOut],animations:{
+            self.paperArea.zoomScale=self.fitScale
+            self.updatePadding();self.place(self.column.bounds.midX,y)
+        },completion:{_ in self.showVisible();self.sharpenSoon();self.remember()})
+    }
+    func showVisible() {
+        guard !layoutBusy,let renderer,let info=paper, paperArea.bounds.width>1 else {return}
+        let rect=column.convert(paperArea.bounds,from:paperArea)
+        let extra=rect.insetBy(dx:-35,dy:-min(340,rect.height*0.42))
+        let far=rect.insetBy(dx:-100,dy:-max(610,rect.height*0.76))
+        var best=CGFloat.infinity, number=activePage
+        for tile in tiles {
+            let frame=tile.frame
+            if frame.intersects(extra){
+                if !tile.live {
+                    tile.attach(self,renderer:renderer,drawing:drawings[tile.page] ?? PKDrawing(),scale:effectiveScale)
+                }
+                let d=abs(frame.midY-rect.midY)
+                if d<best {number=tile.page;best=d}
+            } else if tile.live && !frame.intersects(far) { tile.detach() }
+        }
+        if number != activePage && !info.topic { activePage=number }
+        updateBadge()
+    }
+    func sharpenSoon(){
+        sharpWork?.cancel()
+        let item=DispatchWorkItem { [weak self] in
+            guard let self, let renderer=self.renderer,!self.paperArea.isZooming else {return}
+            for tile in self.tiles where tile.live {
+                let visible=tile.convert(self.paperArea.bounds,from:self.paperArea).intersection(tile.bounds)
+                if !visible.isEmpty {
+                    tile.sharpen(renderer,visible:visible,zoom:self.effectiveScale,displayScale:self.traitCollection.displayScale)
+                }
+            }
+        }
+        sharpWork=item;DispatchQueue.main.asyncAfter(deadline:.now()+0.08,execute:item)
+    }
+    func updateBadge(){
+        guard let s=paper else {return}
+        let size=Int((100*effectiveScale/max(0.01,fitScale)).rounded())
+        let badge=s.topic ? "\(size)%" : "\(activePage) / \(tiles.count)   ·   \(size)%"
+        guard badge != lastBadge else {return}
+        pageBadge.setTitle(badge,for:.normal)
+        pageBadge.accessibilityValue=badge
+        lastBadge=badge
+        if pageBadge.menu==nil || !paperArea.isZooming {pageBadge.menu=pageMenu()}
+    }
+    func scrollToPage(_ n:Int,animated:Bool=true) {
+        guard let tile=tiles.first(where:{$0.page==n}) ?? tiles.first else {return}
+        offset(CGPoint(x:-paperArea.contentInset.left,y:tile.frame.minY*effectiveScale-12),animated:animated)
+        showVisible();sharpenSoon()
+    }
+    func jump(_ n:Int,fold:Bool=false,animated:Bool=true) {
+        guard let s=paper, (1...s.count).contains(n),!busy,!penActive else {return}
+        if fold && floating && panelVisible {togglePanel()}
+        if s.topic {
+            if n != s.position+1 {load("page",index:n-1)}
+            return
+        }
+        activeN=n
+        panel.refresh(focus:n)
+        guard let target=s.targets.first(where:{$0.n==n}),
+              let tile=tiles.first(where:{$0.page==target.page}) else {return}
+        let pos=target.center(tile.size)
+        let x=(tile.frame.minX+pos.x-tile.region.minX)*effectiveScale
+        let y=(tile.frame.minY+pos.y-tile.region.minY)*effectiveScale
+        offset(CGPoint(x:x-45,y:y-62),animated:animated)
+        if !animated {showVisible(); sharpenSoon()}
+    }
+    func adjacent(_ delta:Int) {
+        guard let info=paper else {return}
+        if info.topic {jump(info.position+1+delta)}
+        else {scrollToPage(max(1,min(tiles.count,activePage+delta)))}
+    }
+    @objc func memoryPressure(){
+        let rect=column.convert(paperArea.bounds,from:paperArea)
+        for tile in tiles where tile.live && !rect.intersects(tile.frame) { tile.detach() }
+        connection.memo=nil
+    }
 }

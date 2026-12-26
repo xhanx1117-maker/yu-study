@@ -53,7 +53,7 @@ struct Paper: Codable {
     let topic, single: Bool
     let sizes: [Int]
     let targets: [OptionAnchor]
-    let pages: [InkPage]
+    var pages: [InkPage]
     let frames: [Cut]
     var marks: [String:Pick]
     var locked, graded: Bool
