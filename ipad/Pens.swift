@@ -19,7 +19,7 @@ enum Pen: String, CaseIterable {
         switch self { case .yellow:return 5...32; case .eraser:return 4...58; default:return 0.6...6 }
     }
     var normal: CGFloat {
-        switch self { case .black:return 1.8;case .sky:return 2.1;case .red:return 1.9;case .yellow:return 14;case .eraser:return 18 }
+        switch self { case .yellow:return 3.3/0.21;case .eraser:return 18;default:return 0.35/0.21 }
     }
     var canAnswer: Bool { self == .black || self == .sky }
     var kind: PKInkingTool.InkType { self == .yellow ? .marker : .monoline }
@@ -38,12 +38,48 @@ extension UIColor {
     }
 }
 
+enum BoardMode {case write,lasso,pan}
+
 @MainActor
 final class PenSettings {
     private let defaults:UserDefaults
     static let base="yu.pen.v1."
+    var mode:BoardMode = .write
+    var lastColor:Pen = .black
+    var previous:Pen = .black
     var tool:Pen = .black {
-        didSet { if tool != .eraser { defaults.set(tool.rawValue,forKey:Self.base+"pen") } }
+        didSet {
+            mode = .write
+            if oldValue != .eraser {previous=oldValue}
+            if tool != .eraser {
+                defaults.set(tool.rawValue,forKey:Self.base+"pen")
+                if tool != .yellow {
+                    lastColor=tool
+                    defaults.set(tool.rawValue,forKey:Self.base+"writer")
+                }
+            }
+        }
+    }
+    var pressure=false {didSet{defaults.set(pressure,forKey:Self.base+"pressure")}}
+    var holdLine=true {didSet{defaults.set(holdLine,forKey:Self.base+"holdLine")}}
+    var markerLine=true {didSet{defaults.set(markerLine,forKey:Self.base+"markerLine")}}
+    var opacity:CGFloat=0.42 {didSet{defaults.set(Double(opacity),forKey:Self.base+"opacity")}}
+    var markerOnly=false {didSet{defaults.set(markerOnly,forKey:Self.base+"markerOnly")}}
+    var returnAfterErasing=false {didSet{defaults.set(returnAfterErasing,forKey:Self.base+"return")}}
+    var isolateMarker:Bool {mode == .write && tool == .eraser && markerOnly}
+    var color:UIColor {tool == .yellow ? tool.color.withAlphaComponent(opacity):tool.color}
+    // Ink is persisted per thousandth of the page. Presets are in mm
+    // relative to a 210 mm A4 study sheet, regardless of zoom or orientation.
+    var millimetres:CGFloat {
+        get {width*0.21}
+        set {width=newValue/0.21}
+    }
+    var widthLabel:String {
+        tool == .eraser ? String(format:"%.0f",width) : Self.measure(millimetres)
+    }
+    static func measure(_ value:CGFloat)->String {
+        let small=abs((value*10).rounded()-value*10)>0.001
+        return String(format:small ? "%.2f mm":"%.1f mm",Double(value))
     }
     var part=false { didSet { defaults.set(part,forKey:Self.base+"part") } }
     var automatic=true { didSet { defaults.set(automatic,forKey:Self.base+"auto") } }
@@ -57,25 +93,33 @@ final class PenSettings {
     }
     init(_ defaults:UserDefaults = .standard) {
         self.defaults=defaults
-        self.part=defaults.bool(forKey:Self.base+"part")
+        self.lastColor=Pen(rawValue:defaults.string(forKey:Self.base+"writer") ?? "") ?? .black
+        self.pressure=defaults.bool(forKey:Self.base+"pressure")
+        self.holdLine=defaults.object(forKey:Self.base+"holdLine") as? Bool ?? true
+        self.markerLine=defaults.object(forKey:Self.base+"markerLine") as? Bool ?? true
+        self.markerOnly=defaults.bool(forKey:Self.base+"markerOnly")
+        self.returnAfterErasing=defaults.bool(forKey:Self.base+"return")
+        if defaults.object(forKey:Self.base+"opacity") != nil {self.opacity=min(0.7,max(0.15,CGFloat(defaults.double(forKey:Self.base+"opacity"))))}
+        self.part=defaults.object(forKey:Self.base+"part") as? Bool ?? true
         self.automatic=defaults.object(forKey:Self.base+"auto") as? Bool ?? true
         self.tool=Pen(rawValue:defaults.string(forKey:Self.base+"pen") ?? "") ?? .black
     }
     var pencil: PKTool {
+        if mode == .lasso {return PKLassoTool()}
         if tool == .eraser { return part ? PKEraserTool(.bitmap,width:width) : PKEraserTool(.vector) }
-        return PKInkingTool(tool.kind,color:tool.pigment,width:width)
+        return PKInkingTool(pressure && tool != .yellow ? .pen:tool.kind,color:color,width:width)
     }
     func toggleEraser() { tool = tool == .eraser ? .black : .eraser }
 }
 
 enum InkCodec {
-    static func stroke(_ points:[CGPoint], pen:Pen,width:CGFloat) -> PKStroke {
+    static func stroke(_ points:[CGPoint], pen:Pen,width:CGFloat,ink:PKInk?=nil) -> PKStroke {
         let source=points.count == 1 ? [points[0],CGPoint(x:points[0].x+0.02,y:points[0].y)] : points
         let dots=source.enumerated().map { i,p in
             PKStrokePoint(location:p,timeOffset:TimeInterval(i)/120,size:CGSize(width:width,height:width),
                           opacity:1,force:1,azimuth:0,altitude:.pi/2)
         }
-        return PKStroke(ink:PKInk(pen.kind,color:pen.pigment),path:PKStrokePath(controlPoints:dots,creationDate:Date()))
+        return PKStroke(ink:ink ?? PKInk(pen.kind,color:pen.pigment),path:PKStrokePath(controlPoints:dots,creationDate:Date()))
     }
     static func decode(_ page:InkPage?,size:CGSize,legacy:CGAffineTransform = .identity) -> PKDrawing {
         guard let page else { return PKDrawing() }

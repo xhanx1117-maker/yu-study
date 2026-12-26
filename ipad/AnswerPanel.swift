@@ -47,7 +47,7 @@ private final class AnswerRow:UITableViewCell {
         contentView.addSubview(jump)
         contentView.addSubview(flag)
         jump.titleLabel?.font = .monospacedDigitSystemFont(ofSize:14,weight:.semibold)
-        jump.addAction(UIAction { [weak self] _ in if let self { self.owner?.jump(self.n,fold:true) } },for:.touchUpInside)
+        jump.addAction(UIAction { [weak self] _ in if let self { if self.owner?.paper?.graded==true { self.owner?.openReading(self.n) } else { self.owner?.jump(self.n,fold:true) } } },for:.touchUpInside)
         flag.addAction(UIAction { [weak self] _ in if let self { self.owner?.answer(self.n,0,blue:false) } },for:.touchUpInside)
         for dot in dots {
             contentView.addSubview(dot)
@@ -87,7 +87,7 @@ private final class AnswerRow:UITableViewCell {
         let wrong=grade&&mark.wrong
         jump.setTitleColor(wrong ? Pen.red.color:PaperStyle.ink,for:.normal)
         jump.titleLabel?.font = .monospacedDigitSystemFont(ofSize:14,weight:focus ? .bold:.medium)
-        jump.accessibilityValue=wrong ? "오답":(mark.choice>0 && !hide ? "\(mark.choice)번 표시":"")
+        jump.accessibilityValue=wrong ? (mark.omitted==true ? "미응답":"오답"):(mark.choice>0 && !hide ? "\(mark.choice)번 표시":"")
         flag.symbol(mark.doubt && !hide ? "triangle.fill":"triangle",size:13,weight:.medium)
         flag.tintColor=mark.doubt && !hide ? PaperStyle.gold:UIColor(rgb:0xb3b5ba)
         flag.accessibilityLabel="\(n)번 헷갈림 표시"

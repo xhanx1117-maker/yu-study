@@ -50,99 +50,174 @@ extension UIButton {
     l.lineBreakMode = .byTruncatingTail
     return l
 }
-final class NibButton:UIButton {
+enum InkChrome {
+    static let rail=UIColor(rgb:0x202023)
+    static let shell=UIColor(rgb:0x1e1e21)
+    static let raised=UIColor(rgb:0x303033)
+    static let label=UIColor(rgb:0xf5f5f7)
+    static let subtle=UIColor(rgb:0xb6b6be)
+    static let accent=UIColor(rgb:0x509bff)
+    static let hairline=UIColor.white.withAlphaComponent(0.105)
+    @MainActor static func style(_ b:UIButton,_ active:Bool=false) {
+        b.tintColor=active ? accent:label
+        b.setTitleColor(active ? accent:label,for:.normal)
+        b.setTitleColor(subtle.withAlphaComponent(0.3),for:.disabled)
+        b.accessibilityTraits=active ? [.button,.selected]:[.button]
+        b.isPointerInteractionEnabled=true
+    }
+}
+
+final class InkSwatch:UIButton {
     let pen:Pen
-    let disk=UIView()
-    let check=UIImageView()
+    private let disk=UIView(),halo=UIView()
     init(_ pen:Pen) {
         self.pen=pen
         super.init(frame:.zero)
         accessibilityLabel=pen.name
-        disk.isUserInteractionEnabled=false
-        check.isUserInteractionEnabled=false
-        addSubview(disk);addSubview(check)
-        disk.backgroundColor=pen == .eraser ? .clear:pen.color
-        check.contentMode = .center
+        disk.isUserInteractionEnabled=false;halo.isUserInteractionEnabled=false
+        addSubview(halo);addSubview(disk)
+        disk.backgroundColor=pen.color
+        disk.layer.borderWidth=1.0
+        disk.layer.borderColor=UIColor.white.withAlphaComponent(pen == .black ? 0.38:0.16).cgColor
+        halo.layer.borderColor=InkChrome.accent.cgColor
+        halo.layer.borderWidth=2.4
+        isPointerInteractionEnabled=true
     }
     required init?(coder:NSCoder){fatalError()}
-    override var isHighlighted:Bool { didSet { alpha=isHighlighted ? 0.58:1 } }
+    override var isHighlighted:Bool { didSet { alpha=isHighlighted ? 0.62:1 } }
     func update(_ selected:Bool) {
-        if accessibilityTraits.contains(.selected) != selected {accessibilityTraits=selected ? [.button,.selected]:[.button]}
-        render(selected)
+        accessibilityTraits=selected ? [.button,.selected]:[.button]
+        halo.isHidden = !selected
     }
-    private func render(_ selected:Bool) {
-        let s:CGFloat=selected ? 26:21
-        disk.frame=CGRect(x:bounds.midX-s/2,y:bounds.midY-s/2,width:s,height:s)
-        disk.layer.cornerRadius=s/2
-        let icon = pen == .eraser ? (selected ? "eraser.fill" : "eraser") : "checkmark"
-        check.image=UIImage(systemName:icon,withConfiguration:UIImage.SymbolConfiguration(pointSize:pen == .eraser ? 18:12,weight:pen == .eraser ? .regular:.bold))
-        check.isHidden=pen != .eraser && !selected
-        check.frame=bounds
-        check.tintColor=pen == .yellow || pen == .eraser ? PaperStyle.ink:.white
-        disk.backgroundColor=pen == .eraser ? (selected ? UIColor(rgb:0xdfe0e3):.clear):pen.color
+    override func layoutSubviews(){
+        super.layoutSubviews()
+        let d=min(25,bounds.height-10)
+        for (v,r) in [(disk,d),(halo,d+7)] {
+            v.frame=CGRect(x:bounds.midX-r/2,y:bounds.midY-r/2,width:r,height:r)
+            v.layer.cornerRadius=r/2
+        }
     }
-    override func layoutSubviews() { super.layoutSubviews();render(accessibilityTraits.contains(.selected)) }
 }
 
-final class ToolStrip: UIView {
-    let nibs=Pen.allCases.map { NibButton($0) }
-    let thickness=uiButton("","line.3.horizontal.decrease",label:"굵기와 지우개 설정")
-    let separator=UIView()
+final class ToolStrip:UIScrollView {
+    weak var owner:BoardController?
+    let pages=uiButton("","square.grid.2x2",label:"페이지 목록")
+    let pen=uiButton("","pencil.tip",label:"펜")
+    let highlighter=uiButton("","highlighter",label:"형광펜")
+    let eraser=uiButton("","eraser.fill",label:"지우개")
+    let lasso=uiButton("","lasso",label:"올가미")
+    let hand=uiButton("","hand.raised.fill",label:"손 도구")
     let undo=uiButton("","arrow.uturn.backward",label:"실행 취소")
     let redo=uiButton("","arrow.uturn.forward",label:"다시 실행")
-    var history=true {didSet{setNeedsLayout()}}
-    weak var owner:BoardController?
+    let colors:[InkSwatch]=[.black,.sky,.red,.yellow].map(InkSwatch.init)
+    let separators=[UIView(),UIView(),UIView()]
+    let nib=UIView()
+    var thickness:UIButton {
+        switch owner?.pens.tool {
+        case .yellow:return highlighter
+        case .eraser:return eraser
+        default:return pen
+        }
+    }
     override init(frame:CGRect){
         super.init(frame:frame)
-        backgroundColor=PaperStyle.soft
-        layer.cornerRadius=15;layer.cornerCurve = .continuous
-        for b in nibs {
-            addSubview(b)
-            b.addAction(UIAction { [weak self,weak b] _ in
-                guard let self, let b,let owner=self.owner else { return }
-                if owner.pens.tool==b.pen {owner.palette(at:b,expanded:true)}
-                else {owner.select(b.pen)}
+        backgroundColor=InkChrome.rail
+        showsVerticalScrollIndicator=false
+        delaysContentTouches=false
+        contentInsetAdjustmentBehavior = .never
+        scrollsToTop=false
+        for v in separators {v.backgroundColor=InkChrome.hairline;addSubview(v)}
+        for b in [pages,pen,highlighter,eraser,lasso,hand,undo,redo] {
+            addSubview(b);InkChrome.style(b)
+            b.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize:20,weight:.medium),forImageIn:.normal)
+            b.accessibilityHint=[pen,highlighter,eraser].contains(b) ? "선택한 도구를 다시 누르면 설정이 열려요.":nil
+        }
+        nib.isUserInteractionEnabled=false
+        nib.layer.cornerRadius=1.5
+        addSubview(nib)
+        for color in colors {
+            addSubview(color)
+            color.addAction(UIAction{[weak self,weak color] _ in
+                guard let self,let owner=self.owner,let color else {return}
+                if owner.pens.mode == .write && owner.pens.tool==color.pen {
+                    owner.palette(at:color,expanded:true)
+                } else {owner.select(color.pen)}
             },for:.touchUpInside)
         }
-        thickness.symbol("line.3.horizontal.decrease", size:16,weight:.medium)
-        for v in [thickness,separator,undo,redo] {addSubview(v)}
-        separator.backgroundColor=PaperStyle.line
-        thickness.addAction(UIAction { [weak self] _ in
-            guard let self else {return}
-            self.owner?.palette(at:self.thickness,expanded:true)
-        },for:.touchUpInside)
-        undo.addAction(UIAction { [weak self] _ in self?.owner?.travel(redo:false) },for:.touchUpInside)
-        redo.addAction(UIAction { [weak self] _ in self?.owner?.travel(redo:true) },for:.touchUpInside)
+        pages.addAction(UIAction{[weak self] _ in self?.owner?.pageChooser()},for:.touchUpInside)
+        for b in [pen,highlighter,eraser] {
+            b.addAction(UIAction{[weak self,weak b] _ in
+                guard let self,let b,let owner=self.owner else {return}
+                if owner.pens.mode == .write && self.thickness===b {
+                    owner.palette(at:b,expanded:true)
+                }else{
+                    owner.select(b===self.eraser ? .eraser:b===self.highlighter ? .yellow:owner.lastWriter)
+                }
+            },for:.touchUpInside)
+        }
+        lasso.addAction(UIAction{[weak self] _ in self?.owner?.useMode(.lasso)},for:.touchUpInside)
+        hand.addAction(UIAction{[weak self] _ in self?.owner?.useMode(.pan)},for:.touchUpInside)
+        undo.addAction(UIAction{[weak self] _ in self?.owner?.travel(redo:false)},for:.touchUpInside)
+        redo.addAction(UIAction{[weak self] _ in self?.owner?.travel(redo:true)},for:.touchUpInside)
     }
     required init?(coder:NSCoder){fatalError()}
     override func layoutSubviews(){
         super.layoutSubviews()
-        let w=(bounds.width-(history ? 14:6))/(history ? 8:6)
-        for (i,b) in (nibs.map{$0 as UIButton}+[thickness]).enumerated() {
-            b.frame=CGRect(x:3+CGFloat(i)*w,y:0,width:w,height:bounds.height)
+        let w=bounds.width,h=bounds.height
+        guard w>1,h>1 else {return}
+        let row=max(43,min(52,floor((h-46)/12)))
+        var y:CGFloat=4
+        func group(_ views:[UIButton],_ divider:Int) {
+            for v in views {
+                v.frame=CGRect(x:2,y:y,width:w-4,height:row)
+                y+=row
+            }
+            if divider<3 {
+                separators[divider].frame=CGRect(x:12,y:y+5,width:w-24,height:0.5)
+                y+=11
+            }
         }
-        for v in [undo,redo,separator] {v.isHidden = !history}
-        separator.frame=CGRect(x:7+6*w,y:11,width:1,height:bounds.height-22)
-        undo.frame=CGRect(x:11+6*w,y:0,width:w,height:bounds.height)
-        redo.frame=undo.frame.offsetBy(dx:w,dy:0)
+        group([pages],0)
+        group([pen,highlighter,eraser,lasso,hand],1)
+        group([undo,redo],2)
+        group(colors,3)
+        let sz=CGSize(width:w,height:y+6)
+        if contentSize != sz {contentSize=sz}
+        positionNib()
     }
-    func update() {
+    private func positionNib(){
         guard let owner else {return}
-        for b in nibs { b.update(owner.pens.tool==b.pen) }
-        undo.isEnabled=owner.canUndo
-        redo.isEnabled=owner.canRedo
-        thickness.accessibilityValue=String(format:"%.1f",owner.pens.width)
+        let mode=owner.pens.mode
+        let active=mode == .pan ? hand:mode == .lasso ? lasso:thickness
+        nib.backgroundColor=InkChrome.accent
+        nib.frame=CGRect(x:0,y:active.frame.midY-10,width:3,height:20)
+    }
+    func update(){
+        guard let owner else {return}
+        let mode=owner.pens.mode
+        InkChrome.style(pen,mode == .write && thickness===pen)
+        InkChrome.style(highlighter,mode == .write && thickness===highlighter)
+        InkChrome.style(eraser,mode == .write && thickness===eraser)
+        InkChrome.style(lasso,mode == .lasso)
+        InkChrome.style(hand,mode == .pan)
+        for b in colors {b.update(mode == .write && owner.pens.tool==b.pen)}
+        undo.isEnabled=owner.canUndo;redo.isEnabled=owner.canRedo
+        undo.alpha=owner.canUndo ? 1:0.32;redo.alpha=owner.canRedo ? 1:0.32
+        thickness.accessibilityValue=owner.pens.widthLabel
+        positionNib()
     }
 }
 
 final class BoardBar:UIView {
-    let back=uiButton("","chevron.backward",label:"저장하고 닫기")
-    let name=uiLabel(15,.semibold)
-    let detail=uiLabel(12,.regular,PaperStyle.dim)
+    let back=uiButton("","chevron.backward",label:"문제지로 돌아가기")
+    let collapse=uiButton("","sidebar.left",label:"도구 모음 접기")
+    let name=uiLabel(16,.semibold,InkChrome.label)
+    let detail=uiLabel(11.5,.regular,InkChrome.subtle)
     let strip=ToolStrip()
     let answers=uiButton("","list.bullet.rectangle",label:"답안판")
     let finish=uiButton("채점")
-    let extra=uiButton("","ellipsis.circle",label:"더 보기")
+    let extra=uiButton("","ellipsis",label:"더 보기")
+    let dismissButton=uiButton("","xmark",label:"저장하고 목록으로 닫기")
     let rule=UIView()
     let moveLeft=uiButton("","chevron.left",label:"이전 문항")
     let moveRight=uiButton("","chevron.right",label:"다음 문항")
@@ -151,11 +226,21 @@ final class BoardBar:UIView {
     var owner:BoardController? {get{strip.owner} set{strip.owner=newValue}}
     override init(frame:CGRect){
         super.init(frame:frame)
-        backgroundColor = .white
-        for element in [back,name,detail,strip,answers,finish,extra,rule,moveLeft,position,moveRight] as [UIView] {addSubview(element)}
-        rule.backgroundColor=PaperStyle.line
-        finish.primary()
+        backgroundColor=InkChrome.rail
+        overrideUserInterfaceStyle = .dark
+        for v in [name,detail,rule]{addSubview(v)}
+        for b in [back,collapse,answers,extra,dismissButton,moveLeft,position,moveRight] {
+            addSubview(b);InkChrome.style(b)
+        }
+        addSubview(finish)
+        rule.backgroundColor=InkChrome.hairline
+        finish.layer.cornerRadius=16
+        finish.titleLabel?.font = .systemFont(ofSize:14,weight:.semibold)
+        finish.accessibilityIdentifier="board-grade"
+        dismissButton.accessibilityIdentifier="board-close"
         back.addAction(UIAction { [weak self] _ in self?.owner?.close() },for:.touchUpInside)
+        dismissButton.addAction(UIAction { [weak self] _ in self?.owner?.close("library") },for:.touchUpInside)
+        collapse.addAction(UIAction{[weak self] _ in self?.owner?.toggleTools()},for:.touchUpInside)
         answers.addAction(UIAction { [weak self] _ in self?.owner?.togglePanel() },for:.touchUpInside)
         finish.addAction(UIAction { [weak self] _ in self?.owner?.finish() },for:.touchUpInside)
         extra.showsMenuAsPrimaryAction=true
@@ -163,147 +248,67 @@ final class BoardBar:UIView {
         moveRight.addAction(UIAction { [weak self] _ in self?.owner?.adjacent(1) },for:.touchUpInside)
         position.addAction(UIAction { [weak self] _ in self?.owner?.togglePanel() },for:.touchUpInside)
         position.titleLabel?.font = .monospacedDigitSystemFont(ofSize:13,weight:.semibold)
-        answers.titleLabel?.font = .monospacedDigitSystemFont(ofSize:13,weight:.semibold)
+        answers.titleLabel?.font = .monospacedDigitSystemFont(ofSize:13,weight:.medium)
     }
     required init?(coder:NSCoder){fatalError()}
-    func height(_ width:CGFloat)->CGFloat { width<712 ? 104:60 }
+    func height(_ width:CGFloat)->CGFloat {54}
     override func layoutSubviews(){
         super.layoutSubviews()
-        let w=bounds.width,narrow=w<712
-        let y:CGFloat=narrow ? 3:8
-        back.frame=CGRect(x:5,y:y,width:42,height:44)
-        extra.frame=CGRect(x:w-48,y:y,width:44,height:44)
-        finish.frame=CGRect(x:w-113,y:y+3,width:64,height:38)
-        let aw:CGFloat = narrow && w<510 || topic && w>=712 && w<932 ? 40:103
-        answers.frame=CGRect(x:finish.frame.minX-aw-6,y:y+3,width:aw,height:38)
-        let end=answers.frame.minX-7
-        let sw=min(367,narrow ? w-16:max(304,w-444))
-        let swX=narrow ? (w-sw)/2 : min((w-sw)/2 + (topic ? min(78,max(0,1030-w)):0),end-sw)
-        strip.frame=CGRect(x:swX,y:narrow ? 52:y,width:sw,height:44)
-        let lineEnd=(narrow ? end:swX)-5
-        let navWidth:CGFloat=topic ? min(142,max(106,lineEnd-49)):0
-        let start=47+navWidth
-        let availableWidth=max(0,lineEnd-start)
-        name.frame=CGRect(x:start,y:y+4,width:availableWidth,height:20)
-        detail.frame=CGRect(x:start,y:y+24,width:availableWidth,height:17)
-        name.isHidden=availableWidth<56
-        detail.isHidden=name.isHidden
-        for b in [moveLeft,moveRight,position] {b.isHidden = !topic}
-        if topic {
-            let side=min(40,navWidth*0.29)
-            moveLeft.frame=CGRect(x:45,y:y,width:side,height:44)
-            position.frame=CGRect(x:45+side,y:y,width:navWidth-side*2,height:44)
-            moveRight.frame=CGRect(x:45+navWidth-side,y:y,width:side,height:44)
-        }
+        let w=bounds.width,y:CGFloat=5
+        back.frame=CGRect(x:4,y:y,width:42,height:44)
+        collapse.frame=CGRect(x:46,y:y,width:42,height:44)
+        dismissButton.frame=CGRect(x:w-48,y:y,width:44,height:44)
+        extra.frame=dismissButton.frame.offsetBy(dx:-44,dy:0)
+        finish.frame=CGRect(x:w-158,y:y+5,width:62,height:34)
+        let aw:CGFloat=w<540 ? 40:111
+        answers.frame=CGRect(x:finish.frame.minX-aw-10,y:y+4,width:aw,height:36)
+        let nav=topic && w>=505
+        for b in [moveLeft,moveRight,position] {b.isHidden = !nav}
+        let navWidth:CGFloat=nav ? 142:0
+        let end=answers.frame.minX-navWidth-6
+        moveLeft.frame=CGRect(x:end,y:y,width:40,height:44)
+        position.frame=CGRect(x:end+40,y:y,width:62,height:44)
+        moveRight.frame=CGRect(x:end+102,y:y,width:40,height:44)
+        let width=max(0,end-100)
+        name.frame=CGRect(x:96,y:detail.isHidden ? y:y+1,width:width,height:detail.isHidden ? 44:23)
+        detail.frame=CGRect(x:96,y:y+24,width:width,height:18)
+        name.isHidden=width<50
         rule.frame=CGRect(x:0,y:bounds.height-0.5,width:w,height:0.5)
         applyCount()
     }
-    func applyCount() {
-        guard let paper=owner?.paper else {return}
-        let value=paper.graded && owner?.showResults==true ? "\(paper.count-paper.recordedWrong) / \(paper.count)" : "\(paper.picked) / \(paper.count)"
-        answers.setTitle(answers.bounds.width<55 ? "" : "  "+value,for:.normal)
+    func applyCount(){
+        guard let owner,let paper=owner.paper else {return}
+        let scored=paper.graded && owner.showResults
+        let pct=Int((Double(paper.count-paper.recordedWrong)/Double(paper.count)*100).rounded())
+        let value=scored ? "\(pct)점":"\(paper.picked) / \(paper.count)"
+        let title=scored ? "  \(value)   답안":"  "+value
+        answers.setTitle(answers.bounds.width<55 ? "":title,for:.normal)
         answers.accessibilityLabel="답안판 · "+value
-        answers.framed(owner?.panelVisible==true)
+        InkChrome.style(answers,owner.panelVisible)
+        answers.backgroundColor=owner.panelVisible ? InkChrome.raised:.clear
+        finish.backgroundColor=owner.dock.shown && paper.graded ? InkChrome.accent:InkChrome.label
+        finish.setTitleColor(owner.dock.shown && paper.graded ? .white:InkChrome.shell,for:.normal)
     }
-    func refresh() {
+    func refresh(){
         guard let owner,let paper=owner.paper else {return}
         strip.update()
         if topic != paper.topic {topic=paper.topic;setNeedsLayout()}
         name.text=paper.title
         let scored=paper.graded && owner.showResults
-        let score=Int((Double(paper.count-paper.recordedWrong)/Double(max(1,paper.count))*100).rounded())
-        detail.text=owner.connection.failure != nil ? "저장 확인 필요" : (scored ? "\(score)점  ·  ":"")+paper.subtitle
-        detail.textColor=owner.connection.failure != nil ? Pen.red.color : PaperStyle.dim
+        let status=owner.connection.failure != nil
+        let blank=paper.marks.values.filter{$0.omitted==true && $0.wrong}.count
+        let answer=scored ? "정답 \(paper.count-paper.recordedWrong)  ·  오답 \(paper.recordedWrong-blank)"+(blank>0 ? "  ·  미응답 \(blank)":""):paper.subtitle
+        detail.text=status ? "저장 확인 필요":answer
+        detail.textColor=status ? UIColor(rgb:0xff7973):InkChrome.subtle
+        detail.isHidden=(detail.text ?? "").isEmpty || bounds.width<395
+        collapse.accessibilityLabel=owner.toolsHidden ? "도구 모음 펼치기":"도구 모음 접기"
+        InkChrome.style(collapse,owner.toolsHidden)
         position.setTitle("\(paper.position+1)/\(paper.count)",for:.normal)
         moveLeft.isEnabled=paper.position>0;moveRight.isEnabled=paper.position+1<paper.count
         finish.setTitle(paper.graded ? "해설" : paper.locked ? "새 회차":"채점",for:.normal)
         finish.accessibilityLabel=paper.graded ? "문항 해설":paper.locked ? "새 회차":"전체 채점 완료"
         extra.menu=owner.actions()
+        setNeedsLayout()
         applyCount()
-    }
-}
-
-final class BrushPopover:UIViewController {
-    weak var owner:BoardController?
-    private let presets=UISegmentedControl(items:["얇게","보통","굵게"])
-    private var widths:[CGFloat] {
-        switch owner?.pens.tool {
-        case .yellow:return [8,14,24]
-        case .eraser:return [8,18,36]
-        default:return [1,owner?.pens.tool.normal ?? 1.8,3.4]
-        }
-    }
-    private let label=uiLabel(14,.semibold)
-    private let sample=UIView()
-    private let width=UISlider()
-    private let erase=UISegmentedControl(items:["획 지우기","부분 지우기"])
-    private let reset=uiButton("기본 굵기",nil,size:12)
-    private var eraseMode:Bool {owner?.pens.tool == .eraser}
-    override func viewDidLoad(){
-        super.viewDidLoad()
-        view.backgroundColor = .white
-        overrideUserInterfaceStyle = .light
-        label.font = .monospacedDigitSystemFont(ofSize:14,weight:.semibold)
-        presets.addTarget(self,action:#selector(presetChanged),for:.valueChanged)
-        for v in [presets,label,sample,width,erase,reset] as [UIView]{view.addSubview(v)}
-        width.minimumTrackTintColor=PaperStyle.ink
-        erase.addTarget(self,action:#selector(typeChanged),for:.valueChanged)
-        width.addTarget(self,action:#selector(change),for:.valueChanged)
-        reset.addTarget(self,action:#selector(resetSize),for:.touchUpInside)
-        update()
-    }
-    override func viewDidLayoutSubviews(){
-        super.viewDidLayoutSubviews()
-        let w=view.bounds.width
-        let top=view.safeAreaInsets.top
-        erase.frame=CGRect(x:16,y:top+12,width:w-32,height:34)
-        let y=top+(eraseMode ? 51:6)
-        label.frame=CGRect(x:18,y:y,width:w*0.41,height:40)
-        reset.frame=CGRect(x:w-93,y:y,width:82,height:40)
-        width.frame=CGRect(x:18,y:y+39,width:w-36,height:40)
-        sample.center=CGPoint(x:w*0.56,y:y+20)
-        presets.frame=CGRect(x:16,y:y+86,width:w-32,height:34)
-    }
-    @objc private func presetChanged(){
-        let index=presets.selectedSegmentIndex
-        guard widths.indices.contains(index) else {return}
-        owner?.pens.width=widths[index]
-        owner?.applyPen()
-    }
-    @objc private func typeChanged(){owner?.pens.part=erase.selectedSegmentIndex==1;owner?.applyPen()}
-    @objc private func change(){
-        guard let pens=owner?.pens else {return}
-        let f:CGFloat=pens.tool == .eraser ? 1 : pens.tool == .yellow ? 2:10
-        pens.width=(CGFloat(width.value)*f).rounded()/f
-        owner?.applyPen()
-    }
-    @objc private func resetSize(){
-        guard let pens=owner?.pens else {return}
-        if eraseMode {pens.part=true}
-        pens.width=pens.tool.normal;owner?.applyPen()
-    }
-    func update(){
-        guard let pens=owner?.pens else {return}
-        let t=pens.tool, w=pens.width
-        let partial = !eraseMode || pens.part
-        let bounds=CGSize(width:334,height:eraseMode ? (partial ? 187:60):142)
-        if preferredContentSize != bounds {preferredContentSize=bounds}
-        presets.selectedSegmentIndex=widths.firstIndex(where:{abs($0-w)<0.01}) ?? UISegmentedControl.noSegment
-        presets.setTitle(eraseMode ? "작게":"얇게",forSegmentAt:0)
-        presets.setTitle(eraseMode ? "크게":"굵게",forSegmentAt:2)
-        label.text=t.name+"   "+String(format:"%.1f",w)
-        width.minimumValue=Float(t.limits.lowerBound);width.maximumValue=Float(t.limits.upperBound)
-        if !width.isTracking {width.value=Float(w)}
-        width.accessibilityValue=String(format:"%.1f",w)
-        width.minimumTrackTintColor=t == .eraser ? PaperStyle.ink:t.color
-        width.accessibilityLabel="굵기"
-        sample.backgroundColor=eraseMode ? UIColor(white:0.8,alpha:1):t.pigment
-        let penWidth=min(28,w)
-        sample.bounds=CGRect(x:0,y:0,width:eraseMode ? penWidth:56,height:penWidth)
-        sample.layer.cornerRadius=penWidth/2
-        erase.isHidden = !eraseMode
-        erase.selectedSegmentIndex=pens.part ? 1:0
-        for element in [width,reset,sample,label,presets] as [UIView] {element.isHidden = !partial}
-        view.setNeedsLayout()
     }
 }

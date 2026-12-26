@@ -26,7 +26,7 @@ function update(marks,n,mark){
   return next;
 }
 const replyMarks=marks=>Object.fromEntries(Object.entries(marks).map(([n,m])=>[n,{
-  choice:m.choice||0,doubt:!!m.doubt,blue:!!m.blue,wrong:!!m.wrong,keys:m.keys||[]
+  choice:m.choice||0,doubt:!!m.doubt,blue:!!m.blue,wrong:!!m.wrong,keys:m.keys||[],omitted:!!m.omitted
 }]));
 const check=target=>target&&target.valid()&&!target.closed;
 export async function openNative(context){
