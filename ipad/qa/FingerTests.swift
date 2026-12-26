@@ -150,10 +150,12 @@ import XCTest
         XCTAssertTrue(clock.waitForExistence(timeout:6))
         settle(1.1)
         let bounds=clock.frame
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "The timer input must release the page after start")
         shot("timer-on")
         clock.tap();settle()
         shot("timer-menu")
         selectRow("일시정지")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "Keep the answer sheet available after pausing")
         shot("timer-paused")
         XCTAssertEqual(clock.frame,bounds)
         let paused=clock.value as? String ?? ""

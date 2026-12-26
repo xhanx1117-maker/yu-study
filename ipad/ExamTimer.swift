@@ -144,10 +144,18 @@ extension BoardController {
             tf.accessibilityLabel="제한 시간(분)"
             tf.clearButtonMode = .whileEditing
         }
-        a.addAction(UIAlertAction(title:"취소",style:.cancel){ [weak self] _ in self?.resumeClock() })
-        let start=UIAlertAction(title:"시작",style:.default){ [weak self,weak a] _ in
+        // Give key handling back to the board, including when a subsequent
+        // menu temporarily moves focus away from it on iPad.
+        let finishEditing:()->Void = { [weak self,weak a] in
+            a?.textFields?.first?.resignFirstResponder()
             guard let self,self.paper?.scope==s.scope else {return}
             self.resumeClock()
+            self.becomeFirstResponder()
+        }
+        a.addAction(UIAlertAction(title:"취소",style:.cancel){ _ in finishEditing() })
+        let start=UIAlertAction(title:"시작",style:.default){ [weak self,weak a] _ in
+            finishEditing()
+            guard let self,self.paper?.scope==s.scope else {return}
             guard let n=Int(a?.textFields?.first?.text ?? ""),(1...999).contains(n) else {
                 self.notify("1~999분 범위에서 입력해 주세요.");return
             }
