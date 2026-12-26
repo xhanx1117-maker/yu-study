@@ -126,12 +126,7 @@ extension BoardController {
         if s.locked {
             if !s.topic {rows.append(menuAction("새 회차로 풀기","doc.badge.plus"){ $0.askNew() })}
         }else{
-            let timer:UIMenuElement
-            if exam != nil {
-                timer=menuAction("타이머","clock"){ $0.showTimerControls() }
-            }else{
-                timer=menuAction("타이머","clock"){ $0.examSettings() }
-            }
+            let timer=menuAction("타이머","clock"){ $0.showTimerControls() }
             if s.topic {rows.append(timer)}
             else {
                 let manual=menuAction(s.minutes>0 ? "풀이 시간  \(s.minutes)분":"풀이 시간 입력","pencil"){ $0.timeInput() }

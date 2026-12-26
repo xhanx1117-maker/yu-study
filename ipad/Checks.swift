@@ -157,10 +157,42 @@ extension StudyController {
         try await wait("PDF image or initial data") { b.tiles.first?.imageReady==true && !b.busy }
         return b
     }
+    private func clockLayout(_ b:BoardController) throws {
+        let sample=BoardBar(frame:.zero)
+        sample.owner=b
+        sample.refresh()
+        let timer=sample.countdown
+        var tested=0
+        for topic in [false,true] {
+            sample.topic=topic
+            for width:CGFloat in [320,354,375,390,504,505,539,540,609,610,744,834,1024,1194,1366] {
+                sample.frame=CGRect(x:0,y:0,width:width,height:54)
+                sample.setNeedsLayout()
+                sample.layoutIfNeeded()
+                let leading=sample.collapse.isHidden ? sample.back:sample.collapse
+                let from=sample.moveRight.isHidden ? leading:sample.moveRight
+                guard !timer.isHidden,timer.bounds.width>=44,timer.bounds.height>=44,
+                      from.frame.maxX<=timer.frame.minX,
+                      timer.frame.maxX+6==sample.answers.frame.minX,
+                      sample.moveLeft.isHidden || leading.frame.maxX<=sample.moveLeft.frame.minX,
+                      sample.name.isHidden || sample.name.frame.maxX<=timer.frame.minX
+                else {throw StudyError("timer layout "+String(Int(width)))}
+                tested+=1
+            }
+        }
+        try check(tested==30,b.exam==nil ? "idle clock left of OMR for 30 layouts":"running clock left of OMR for 30 layouts")
+    }
     private func exercise(_ b:BoardController) async throws {
         guard let s=b.paper,let tile=b.tiles.first,let canvas=tile.canvas else {throw StudyError("empty")}
         try check(s.count==20 && s.targets.count==101 && s.sizes[18]==5 && !s.locked,"101 anchors and five options")
+        b.bar.layoutIfNeeded()
+        let clock=b.bar.countdown
+        try check(b.exam==nil && !clock.isHidden && clock.digits.isHidden && clock.symbolName=="clock" &&
+                  clock.frame.width==44 && clock.accessibilityLabel=="타이머 설정","idle setup icon without a countdown")
+        try clockLayout(b)
+        await snap("02-timer-idle")
         b.beginExam(ExamWindow(minutes:25))
+        try clockLayout(b)
         try check(b.exam != nil && b.canMark && b.bar.countdown.symbolName=="clock","timer remains optional")
         b.view.layoutIfNeeded()
         try check(!b.bar.countdown.isHidden && b.bar.countdown.frame.width>=44 && !b.bar.countdown.frame.intersects(b.bar.answers.frame), "compact timer target")
@@ -194,6 +226,9 @@ extension StudyController {
         b.switchExam();try check(b.canMark, "start after reset")
         b.endExam();b.restoreExam()
         try check(!b.timeUp && b.canMark && b.exam==nil && b.paper?[1].choice==2, "preserve answers across the entire timer cycle")
+        b.bar.layoutIfNeeded()
+        try check(!clock.isHidden && clock.symbolName=="clock" && clock.digits.isHidden && clock.digits.text==nil &&
+                  clock.accessibilityValue==nil && clock.frame.width==44,"stopping restores the clock and clears the remaining time")
         b.answer(1,2,blue:false,fromPanel:true)
         b.scrollToPage(1,animated:false)
         b.remember()
@@ -323,6 +358,7 @@ extension StudyController {
         await delay(1100)
         let b=try await begin()
         try check(b.paper?.graded==true && b.paper?[2].blue==true && b.drawings[1]?.strokes.count==2,"re-open preserved")
+        try check(b.bar.countdown.isHidden,"no timer on graded records")
         await snap("10-saved")
         let old=b.paper?.scope
         b.load("fresh")
@@ -390,6 +426,9 @@ extension StudyController {
         try check(b.paper?.topic==true && b.paper?.count==3 && b.tiles.count==1 &&
                   b.tiles[0].region.width<600 && b.paper?.targets.count==5,"individual question crop")
         b.answer(1,2,blue:true)
+        b.bar.layoutIfNeeded()
+        try check(!b.bar.countdown.isHidden && b.bar.countdown.digits.isHidden &&
+                  b.bar.countdown.frame.maxX+6==b.bar.answers.frame.minX,"topic clock beside OMR")
         b.beginExam(ExamWindow(minutes:3));b.switchExam()
         let tile=b.tiles[0]
         tile.addInk(InkCodec.stroke([CGPoint(x:119,y:155),CGPoint(x:238,y:156)],pen:.yellow,width:14))

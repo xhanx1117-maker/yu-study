@@ -198,16 +198,20 @@ import XCTest
         XCTAssertTrue(omr.waitForExistence(timeout:45))
         settle(1)
         let clock=app.buttons["exam-countdown"]
-        XCTAssertFalse(clock.exists)
+        XCTAssertTrue(clock.waitForExistence(timeout:6))
+        XCTAssertTrue(clock.isHittable)
+        XCTAssertEqual(clock.label,"타이머 설정")
+        let idle=clock.frame,omrFrame=omr.frame
+        XCTAssertGreaterThanOrEqual(idle.width,44)
+        XCTAssertLessThanOrEqual(idle.maxX,omrFrame.minX)
+        shot("timer-idle")
         func selectRow(_ title:String){
             let item=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@",title)).firstMatch
             XCTAssertTrue(item.waitForExistence(timeout:6),title)
             item.tap()
             settle()
         }
-        app.buttons["더 보기"].tap()
-        selectRow("풀이 시간")
-        selectRow("타이머")
+        clock.tap()
         let start=app.alerts.buttons["시작"]
         XCTAssertTrue(start.waitForExistence(timeout:6))
         shot("timer-setup")
@@ -215,6 +219,9 @@ import XCTest
         XCTAssertTrue(clock.waitForExistence(timeout:6))
         settle(1.1)
         let bounds=clock.frame
+        XCTAssertEqual(omr.frame,omrFrame)
+        XCTAssertEqual(bounds.maxX,idle.maxX,accuracy:1)
+        XCTAssertGreaterThan(bounds.width,idle.width)
         XCTAssertFalse(app.keyboards.firstMatch.exists, "The timer input must release the page after start")
         shot("timer-on")
         clock.tap();settle()
@@ -247,8 +254,20 @@ import XCTest
         XCTAssertTrue(stop.waitForExistence(timeout:6))
         shot("timer-stop")
         stop.tap();settle()
-        XCTAssertFalse(clock.exists)
-        XCTAssertTrue(omr.exists)
+        XCTAssertTrue(clock.isHittable)
+        XCTAssertEqual(clock.frame,idle)
+        XCTAssertEqual(clock.label,"타이머 설정")
+        XCTAssertEqual(omr.frame,omrFrame)
+        clock.tap()
+        let cancel=app.alerts.buttons["취소"]
+        XCTAssertTrue(cancel.waitForExistence(timeout:6))
+        cancel.tap();settle(1)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertTrue(clock.isHittable)
+        XCTAssertEqual(clock.label,"타이머 설정")
+        XCTAssertEqual(clock.frame,idle)
+        XCTAssertTrue(omr.isHittable)
+        shot("timer-cancelled")
     }
     func testWindowAndPinch()throws{
         continueAfterFailure=false

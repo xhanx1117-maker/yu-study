@@ -317,21 +317,24 @@ final class BoardBar:UIView {
         dismissButton.frame=CGRect(x:w-48,y:y,width:44,height:44)
         extra.frame=dismissButton.frame.offsetBy(dx:-44,dy:0)
         finish.frame=CGRect(x:w-158,y:y+5,width:62,height:34)
-        let aw:CGFloat=w<540 || (topic && owner?.exam != nil && w<610) ? 40:111
+        let aw:CGFloat=w<540 || (topic && !countdown.isHidden && w<610) ? 40:111
         answers.frame=CGRect(x:finish.frame.minX-aw-10,y:y+4,width:aw,height:36)
         let nav=topic && w>=505
         for b in [moveLeft,moveRight,position] {b.isHidden = !nav}
         let navWidth:CGFloat=nav ? 142:0
-        let end=answers.frame.minX-navWidth-6
-        moveLeft.frame=CGRect(x:end,y:y,width:40,height:44)
-        position.frame=CGRect(x:end+40,y:y,width:62,height:44)
-        moveRight.frame=CGRect(x:end+102,y:y,width:40,height:44)
-        let smallClock=owner?.exam != nil && end<168
-        collapse.isHidden=smallClock
-        let start:CGFloat=smallClock ? 48:96
-        let clockWidth:CGFloat=owner?.exam==nil ? 0:min(82,max(44,end-start))
+        // Anchor the clock to the OMR. Only its left edge moves when time appears.
+        let end=answers.frame.minX-6
+        let room=end-navWidth
+        let idle=owner?.exam==nil
+        collapse.isHidden = !countdown.isHidden && room < (idle ? 140:168)
+        let start:CGFloat=collapse.isHidden ? 48:96
+        let clockWidth:CGFloat=countdown.isHidden ? 0:idle ? 44:min(82,max(44,room-start))
         countdown.frame=CGRect(x:end-clockWidth,y:y,width:clockWidth,height:44)
-        let width=max(0,end-start-4-clockWidth)
+        let left=room-clockWidth
+        moveLeft.frame=CGRect(x:left,y:y,width:40,height:44)
+        position.frame=CGRect(x:left+40,y:y,width:62,height:44)
+        moveRight.frame=CGRect(x:left+102,y:y,width:40,height:44)
+        let width=max(0,left-start-4)
         name.frame=CGRect(x:start,y:detail.isHidden ? y:y+1,width:width,height:detail.isHidden ? 44:23)
         detail.frame=CGRect(x:start,y:y+24,width:width,height:18)
         name.isHidden=width<50
@@ -369,8 +372,8 @@ final class BoardBar:UIView {
         moveLeft.isEnabled=paper.position>0;moveRight.isEnabled=paper.position+1<paper.count
         finish.setTitle(paper.graded ? "해설" : paper.locked ? "새 회차":"채점",for:.normal)
         finish.accessibilityLabel=paper.graded ? "문항 해설":paper.locked ? "새 회차":"전체 채점 완료"
-        countdown.isHidden=owner.exam==nil
-        if let exam=owner.exam {showExam(exam)}
+        countdown.isHidden=paper.locked
+        showExam(owner.exam)
         extra.menu=owner.actions()
         setNeedsLayout()
         applyCount()

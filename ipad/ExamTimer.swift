@@ -152,8 +152,12 @@ extension BoardController {
         return options
     }
     func showTimerControls(){
-        guard let s=paper,exam != nil,!s.locked,!busy,!disconnected,!penActive,
+        guard let s=paper,!s.locked,!busy,!disconnected,!penActive,
               presentedViewController==nil,bar.countdown.window != nil else {return}
+        guard exam != nil else {
+            if canMark {examSettings()}
+            return
+        }
         let popup=TimerChoicesController()
         popup.choices=timerChoices
         popup.choose={ [weak self] item in
@@ -236,7 +240,7 @@ extension BoardController {
     }
 }
 
-// A single, fixed symbol slot keeps the numerals still as the clock pauses.
+// Use one target for setup and controls. Keep digits fixed when pausing.
 final class ExamTimeButton:UIButton {
     private let glyph=UIImageView()
     let digits=uiLabel(14,.semibold,InkChrome.label)
@@ -244,8 +248,6 @@ final class ExamTimeButton:UIButton {
     override init(frame:CGRect) {
         super.init(frame:frame)
         accessibilityIdentifier="exam-countdown"
-        accessibilityLabel="타이머"
-        accessibilityHint="남은 시간을 누르면 타이머를 조작할 수 있어요."
         isAccessibilityElement=true
         isPointerInteractionEnabled=true
         glyph.contentMode = .scaleAspectFit
@@ -257,6 +259,7 @@ final class ExamTimeButton:UIButton {
         digits.isAccessibilityElement=false
         addSubview(glyph)
         addSubview(digits)
+        show(nil)
     }
     required init?(coder:NSCoder){fatalError()}
     override var isHighlighted:Bool {
@@ -264,20 +267,38 @@ final class ExamTimeButton:UIButton {
     }
     override func layoutSubviews(){
         super.layoutSubviews()
+        if digits.isHidden {
+            glyph.frame=CGRect(x:bounds.midX-8.5,y:bounds.midY-8.5,width:17,height:17)
+            digits.frame = .zero
+            return
+        }
         let size:CGFloat=14,gap:CGFloat=4
         let width=min(ceil(digits.intrinsicContentSize.width)+1,max(0,bounds.width-size-gap))
         let x=floor((bounds.width-size-gap-width)/2)
         glyph.frame=CGRect(x:x,y:bounds.midY-size/2,width:size,height:size)
         digits.frame=CGRect(x:x+size+gap,y:0,width:width,height:bounds.height)
     }
-    func show(_ window:ExamWindow) {
+    func show(_ window:ExamWindow?) {
+        let idle=window == nil
+        let symbol=window.map { $0.waiting ? "play.circle":$0.paused ? "pause.circle":"clock" } ?? "clock"
+        let changed=digits.isHidden != idle
+        if changed || symbolName != symbol {
+            symbolName=symbol
+            digits.isHidden=idle
+            accessibilityLabel=idle ? "타이머 설정":"타이머"
+            accessibilityHint=idle ? "시간을 분 단위로 설정해요.":"남은 시간을 누르면 타이머를 조작할 수 있어요."
+            let config=UIImage.SymbolConfiguration(pointSize:idle ? 16:12,weight:.regular)
+            glyph.image=UIImage(systemName:symbol,withConfiguration:config)
+            setNeedsLayout()
+        }
+        guard let window else {
+            digits.text=nil
+            glyph.tintColor=InkChrome.label
+            accessibilityValue=nil
+            return
+        }
         let now=Date.timeIntervalSinceReferenceDate
         let text=window.label(at:now),seconds=window.left(at:now)
-        let symbol=window.waiting ? "play.circle":window.paused ? "pause.circle":"clock"
-        if symbolName != symbol {
-            symbolName=symbol
-            glyph.image=UIImage(systemName:symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:12,weight:.regular))
-        }
         if digits.text != text {digits.text=text;setNeedsLayout()}
         let urgent=seconds<=60
         digits.textColor=urgent ? UIColor(rgb:0xffad86):InkChrome.label
@@ -287,5 +308,5 @@ final class ExamTimeButton:UIButton {
 }
 
 extension BoardBar {
-    func showExam(_ window:ExamWindow){countdown.show(window)}
+    func showExam(_ window:ExamWindow?){countdown.show(window)}
 }
