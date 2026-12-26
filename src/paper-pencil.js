@@ -238,7 +238,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
           if(signal.aborted)return;
           await reload();
           if(signal.aborted)return;
-          if(action==='library'){q('#view-back')?.click();return}
+          if(action==='library'||action==='close'&&pad.recommended){q('#view-back')?.click();return}
           if(action==='review'){
             const button=q('[data-reader-review]');
             if(button){button.click();return}
@@ -340,7 +340,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
     const touch=state?.board?.touch;
     if(touch&&value>1&&value<=3.5&&value!==touch.zoom)touch.zoomBy(value-touch.zoom);
   }
-  return {round,showPage,updateControls,finish,end,restoreZoom,stopMotion:()=>state?.board?.touch.cancel(),refreshPositions(){request=null},
+  return {round,showPage,updateControls,finish,end,openPad:launchPad,restoreZoom,stopMotion:()=>state?.board?.touch.cancel(),refreshPositions(){request=null},
     async print(blob,options){
       if(!current)return false;
       const attempt=current;

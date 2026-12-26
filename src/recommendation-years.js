@@ -31,11 +31,14 @@ function examYears(doc,paper){
   return {actual,conflict,listed:[...listed].filter(y=>!recruitment.has(y))};
 }
 
-export function recommendationYears(documents,paperFor){
+export function recommendationYears(documents,paperFor,asOf='2026-12-31'){
+  const yearLimit=Number(asOf.slice(0,4));
   const examined=[],files=new Map();
   for(const doc of documents){
     const paper=paperFor(doc),evidence=examYears(doc,paper),hash=doc.hash||paper?.pdfHash;
     const group=files.get(hash)||{years:new Set(),conflict:false};
+    // Do not surface a future sitting or another booklet of the same PDF.
+    if([doc.examDate,doc.date,paper?.examDate,paper?.date].some(date=>validDay(date)&&date>asOf))group.conflict=true;
     if(hash){
       if(evidence.conflict)group.conflict=true;
       for(const y of [evidence.actual,...evidence.listed])if(y)group.years.add(y);
@@ -46,7 +49,7 @@ export function recommendationYears(documents,paperFor){
   const eligible=new Map();
   for(const {doc,evidence,group} of examined){
     const y=Number(evidence.actual);
-    if(!evidence.conflict&&!group.conflict&&group.years.size<=1&&y>=2015&&y<=2026)eligible.set(doc.id,y);
+    if(!evidence.conflict&&!group.conflict&&group.years.size<=1&&y>=2015&&y<=yearLimit)eligible.set(doc.id,y);
   }
   return eligible;
 }

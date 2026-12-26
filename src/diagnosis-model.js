@@ -293,7 +293,7 @@ export function diagnosisIndex(s,notebook,resources){
   // Reuse the same normalized, chronological attempts for the recommendation
   // screen. Earlier attempts are needed to distinguish a first try from a retry.
   function observations(subject,to){
-    return events.slice(0,lower(events,to,true)).filter(e=>e.subject===subject);
+    return events.slice(0,lower(events,to,true)).filter(e=>!subject||e.subject===subject);
   }
   return {select,observations};
 }

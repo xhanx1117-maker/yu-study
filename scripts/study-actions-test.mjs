@@ -143,7 +143,7 @@ try{
   const after=await state(),a=after.sheets.at(-1).attempts.at(-1);
   assert.deepEqual(a.wrong,[1]);assert.deepEqual(a.uncertain,[2]);assert.equal(a.pace.items[1].choice,1);
   assert.equal(a.pace.items[2].doubt,true);assert.equal(after.events,before.events+1);
-  await click('[data-drill-next]');await el(start).waitFor();await shot('updated');
+  await click('[data-drill-next]');await el('.plan-note').filter({hasText:'오늘 완료'}).waitFor();await el(start).waitFor();await shot('updated');
   assert.equal(await el('[data-resume-drill]').count(),0);
   assert.match(await el('.plan-note').innerText(),/오늘 완료/);
   await click('.score-context>summary');
@@ -161,11 +161,112 @@ try{
   await click('[data-sweep-run=new]');await el('.study-drill [data-pick="2"]').waitFor();await click('.study-drill [data-save]');
   await el('#study-sweep').waitFor();
   await click('#brand-home');await click('#home-next');await el('#next-results article').first().waitFor();
+  const pickedSubject=()=>el('[data-next-subject][aria-pressed=true]').getAttribute('data-next-subject');
+  const firstSubject=await pickedSubject();
   await shot('next',true);
+  assert.equal(await el('[data-revisit="review"]').count(),1);
+  await click('[data-start-revisit]');
+  await el('.study-drill [data-serial]').waitFor();
+  const scheduled=await el('.study-drill [data-serial] option').count();
+  assert.ok(scheduled>0&&scheduled<=8);
+  for(let i=0;i<scheduled;i++){
+    if(i)await click('.study-drill [data-next]');
+    await click('.study-drill [data-pick="2"]');
+  }
+  await click('.study-drill [data-grade]');await click('.study-drill [data-submit]');await click('[data-drill-next]');
+  await el('[data-next-subject="'+firstSubject+'"][aria-pressed=true]').waitFor({state:'hidden'});
+  await el('#next-results article').first().waitFor();
+  assert.notEqual(await pickedSubject(),firstSubject);
+  const reviewed=await state();
+  assert.equal(reviewed.sheets.length,2);
+  assert.deepEqual(reviewed.sheets.at(-1).attempts.at(-1).wrong,[]);
+  await click('[data-next-subject="'+firstSubject+'"]');
+  await el('#next-results [data-next-mode]').waitFor();
+  assert.equal(await el('[data-revisit]').count(),0);
+  await shot('next-fresh',true);
+  await el('[data-next-mode]').selectOption('weak');
   await click('#next-results [data-quick-run]');await click('.study-drill [data-pick="2"]');
   await click('.study-drill [data-grade]');await click('.study-drill [data-submit]');await click('[data-drill-next]');
   await el('#next-results article').first().waitFor();
-  assert.equal((await state()).sheets.length,2);
+  assert.equal((await state()).sheets.length,3);
+  const earlier=await page.evaluate(async()=>{
+    const {change}=await import('/proof-src/db.js');
+    const ago=new Date(Date.now()-60*86400000).toISOString();
+    let name;
+    await change(s=>{
+      const used=new Set(s.worksheets.flatMap(w=>w.refs.map(r=>r.doc)));
+      const a=s.sessions.find(a=>['trial-2-0','trial-3-0'].includes(a.id)&&!used.has(a.doc));
+      name=s.documents.find(d=>d.id===a.doc).subject;
+      a.date=a.solvedAt=a.grading.updated=ago;
+      for(const e of s.events.filter(e=>e.session===a.id))e.date=ago;
+    });
+    return name;
+  });
+  await page.goto(base+'/yu-study/');await click('#home-next');
+  await el('#next-results article').first().waitFor();
+  await click('[data-next-subject="'+earlier+'"]');await el('#next-results article').first().waitFor();
+  for(let i=0;i<5&&!await el('[data-revisit="retake"]').count();i++){
+    await click('[data-swap]');await el('#next-results>div:not([inert]) [data-swap]').waitFor();
+  }
+  await el('[data-revisit="retake"]').waitFor();
+  await shot('next-retake',true);
+  const past=await state();
+  await click('[data-start-revisit]');await el('#sessions option').nth(1).waitFor({state:'attached'});
+  const retaken=await state();
+  assert.deepEqual(retaken.sessions.slice(0,-1),past.sessions);
+  assert.equal(retaken.sessions.length,past.sessions.length+1);
+  await click('#view-back');await el('#next-results article').first().waitFor();
+  // Exercise the exact ticket/grade/close protocol that the iPad board uses.
+  // The previous empty attempt should be resumed, not duplicated or reset.
+  await page.addInitScript(()=>{
+    Object.defineProperty(window,'yuDevice',{value:{platform:'iPad',version:'1.2.0'}});
+    if(!window.webkit)Object.defineProperty(window,'webkit',{value:{}});
+    Object.defineProperty(window.webkit,'messageHandlers',{value:{yuPad:{postMessage:async m=>{
+      if(m.action==='open')window.padTicket=m.ticket;
+      return 'ok';
+    }}}});
+  });
+  await page.goto(base+'/yu-study/');await click('#home-next');
+  await el('#next-results article').first().waitFor();
+  await click('[data-next-subject="'+earlier+'"]');await el('#next-results article').first().waitFor();
+  for(let i=0;i<5&&!await el('[data-revisit="retake"]').count();i++){
+    await click('[data-swap]');await el('#next-results>div:not([inert]) [data-swap]').waitFor();
+  }
+  await click('[data-revisit="retake"] [data-start-revisit]');
+  await page.waitForFunction(()=>!!window.padTicket);
+  const play=()=>page.evaluate(async()=>{
+    const ticket=window.padTicket;
+    window.padTicket=null;
+    const request=async(op,data={})=>{
+      const result=await window.yuStudyPadDispatch(ticket,op,data);
+      if(result.startsWith('!:'))throw Error(op+' '+result);
+      return result;
+    };
+    const {scope,sizes,locked,marks}=JSON.parse(await request('open'));
+    if(locked||Object.keys(marks).length)throw Error('Expected a clean editable attempt');
+    const answers=sizes.map((_,i)=>i?2:1);
+    for(const [i,choice] of answers.entries()){
+      await request('mark',{scope,n:i+1,mark:{choice,doubt:i===1}});
+    }
+    const result=JSON.parse(await request('grade',{scope,answers,confirmations:{},minutes:0}));
+    await request('leave',{action:'close'});
+    return {wrong:result.wrong,pending:result.pending,scope};
+  });
+  const retry=await play();
+  assert.deepEqual(retry.wrong,[1]);
+  await el('#next-results article').first().waitFor();
+  assert.notEqual(await pickedSubject(),earlier);
+  const closed=await state();
+  assert.deepEqual(closed.sessions.slice(0,-1),past.sessions);
+  assert.deepEqual(closed.sessions.at(-1),[1]);
+  assert.equal(closed.sessions.length,retaken.sessions.length);
+  await el('[data-next-mode]').selectOption('weak');await click('#next-results [data-open]');
+  await page.waitForFunction(()=>!!window.padTicket);
+  const first=await play();
+  assert.notEqual(first.scope,retry.scope);
+  assert.deepEqual(first.wrong,[1]);
+  await el('#next-results article').first().waitFor();
+  assert.equal((await state()).events,closed.events+1);
   assert.deepEqual(errors,[]);
   console.log('Passed study actions and next paper drills in '+(kit?'WebKit':'Chromium'));
 }catch(error){

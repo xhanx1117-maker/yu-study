@@ -40,3 +40,12 @@ test('all subjects and both recommendation modes retain old wrong concepts and a
     assert.equal(JSON.stringify(archive),before);
   }
 });
+
+test('newly released originals become available on their administration date in the next exam year',()=>{
+  const exams=[original('spring',{examDate:'2027-04-15'}),original('summer',{date:'2027-06-12'}),
+    original('alias',{hash:'summer',heldYear:'2027'})];
+  const at=day=>[...recommendationYears(exams,()=>null,day).keys()];
+  assert.deepEqual(at('2027-04-14'),[]);
+  assert.deepEqual(at('2027-04-15'),['spring']);
+  assert.deepEqual(at('2027-06-12'),['spring','summer','alias']);
+});

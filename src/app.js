@@ -247,6 +247,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
      const companion=(next,anchor)=>show('자료실',next,number,{anchor,resume:true,round:readerRoute?.round});
      const end=await prepared.reader(id,()=>turn===revision,number,s,companion,{
        ...position,files:readerFiles,signal:readerAbort.signal,openNext:openReader,back:()=>router.back()||root('자료실'),
+       onRecommendOpen:()=>{if(turn===revision)delete readerRoute.recommended},
        onSelectRound:()=>{if(turn===revision)readerRoute.round=null}
      });
      if(turn===revision)cleanup=end;else end?.();
@@ -352,7 +353,12 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    const {mountNextPage}=await import('./next-paper-ui.js');
    if(turn!==revision)return;
    await mountNextPage(app,s,position.nextSubject,openReader,()=>router.back()||root('홈'),
-     position.practice,snapshot=>{practiceSnapshot=snapshot},()=>turn===revision,()=>openImport());
+     position.practice,snapshot=>{if(turn===revision)practiceSnapshot=snapshot},()=>turn===revision,()=>openImport(),
+     (id,retry)=>{
+       if(turn!==revision)return;
+       rememberList();router.step();
+       return show('자료실',id,undefined,{recommended:retry?'retake':'new'});
+     });
  }else if(name==='테마별 기출'){
    const {mountTopicPractice}=await import('./topic-practice-ui.js');
    if(turn!==revision)return;

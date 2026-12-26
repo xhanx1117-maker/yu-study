@@ -1,3 +1,7 @@
+import {gradeStamp,subjectRotation} from './next-memory.js';
+import {revisitPool} from './next-revisit.js';
+import {recommendedOrder,revisitCard} from './next-revisit-ui.js';
+import {loadScheduler} from './recall-store.js';
 import {analysisArchive} from './analysis-policy.js';
 import {originalKey,printMarks,recentPrint} from './printed-state.js';
 import {automaticBooklets} from './automatic-booklet-store.js';
@@ -54,7 +58,7 @@ async function questionProfiles(s,subject,files,box){
   }
   return {profiles,unavailable};
 }
-export async function mountNextPage(app,s,restoredSubject,open,back,restore={},remember,active=()=>true,bring){
+export async function mountNextPage(app,s,restoredSubject,open,back,restore={},remember,active=()=>true,bring,launch){
   const index=await resourcesFor(s);
   if(!active())return;
   if(bring&&!index.virtual.length&&!s.documents.some(d=>!d.deleted&&materialKind(d)==='문제지')){
@@ -77,9 +81,18 @@ export async function mountNextPage(app,s,restoredSubject,open,back,restore={},r
   }
   const recent=[...latest.values()].sort((a,b)=>b.at.localeCompare(a.at))[0]?.d.subject;
   const available=new Set([...docs.values(),...index.virtual].filter(d=>!d.libraryHidden&&!isPsatVerbal(d)&&d.hash).map(d=>d.subject));
-  const priority=restoredSubject?null:analysis('',new Date(),restore.focus?.range).focus?.subject;
-  const first=subjects.includes(restoredSubject)?restoredSubject:
-    [priority,recent,...subjects].find(sub=>subjects.includes(sub)&&available.has(sub))||subjects[0];
+  if(restore.stamp&&restore.stamp!==gradeStamp(s)&&restore.mode==='auto'){
+    restoredSubject=undefined;restore={};
+  }
+  const manual=subjects.includes(restoredSubject),now=new Date();
+  const plan=manual?null:analysis('',now,restore.focus?.range);
+  const order=manual?[restoredSubject]:subjectRotation([recent,...subjects].filter(sub=>subjects.includes(sub)&&available.has(sub)),
+    plan.observations(),plan,studyDay(now));
+  if(!order.length)order.push(subjects[0]);
+  const cycle={
+    launch:launch||((id)=>open(id)),
+    restart:updated=>mountNextPage(app,updated,undefined,open,back,{},remember,active,bring,launch)
+  };
   app.innerHTML='<div class="toolbar"><h1>다음 시험지 추천</h1><button id="next-back">‹ 뒤로</button></div>'+
     '<div class="subject-tabs" aria-label="추천 과목">'+subjects.map(sub=>'<button data-next-subject="'+sub+'">'+sub+'</button>').join('')+'</div><div id="next-results"></div>';
   const tabs=app.querySelector('.subject-tabs'),results=app.querySelector('#next-results');
@@ -92,23 +105,24 @@ export async function mountNextPage(app,s,restoredSubject,open,back,restore={},r
     slot.setAttribute('aria-busy','true');
     try{
       await mountNext(slot,s,latest.get(subject)?.d||{subject},open,current,settings,remember,analysis,
-        updated=>{s=updated;analysis=null});
+        updated=>{s=updated;analysis=null},cycle);
+      return !slot.isConnected||!!slot.querySelector("article,[data-resume-drill]");
     }
     finally{slot.removeAttribute('aria-busy')}
   }
   app.querySelector('#next-back').onclick=back;
   tabs.onclick=guard(e=>{const b=e.target.closest('[data-next-subject]');if(b&&b.getAttribute('aria-pressed')!=='true')return pick(b.dataset.nextSubject)});
-  await pick(first);
+  for(const sub of order){if(!active()||await pick(sub))break}
 }
 
-export async function mountNext(box,s,source,open,archive=null,restore={},remember,analysis,onGrade){
+export async function mountNext(box,s,source,open,archive=null,restore={},remember,analysis,onGrade,cycle){
   const deferKey='next-paper:deferred:'+source.subject;
   const [index,keys,current,deferred,records]=await Promise.all([resourcesFor(s),
     transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done)),archive||state(),get('meta',deferKey),feedbackRecords(source.subject)]);
   if(!box.isConnected)return;
   const papers=[...s.documents,...index.virtual],files=new Set(keys),groups=materialIndex(papers);
-  const [{profiles,unavailable},automatic]=await Promise.all([questionProfiles(s,source.subject,files,box),
-    automaticBooklets(s,{subject:source.subject,active:()=>box.isConnected}).catch(()=>[])]);
+  const [{profiles,unavailable},automatic,lib]=await Promise.all([questionProfiles(s,source.subject,files,box),
+    automaticBooklets(s,{subject:source.subject,active:()=>box.isConnected}).catch(()=>[]),cycle?loadScheduler().catch(()=>null):null]);
   const booklets=bookletGroups(papers.map(d=>({d})),s,index,new Map(),automatic);
   if(!box.isConnected)return;
   const now=new Date(),range=restore.focus?.range;
@@ -117,13 +131,18 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
   let prefs=current.nextPaperPreferences||[],expanded=localStorage.getItem(preference)==='1',managing=false,busy=false;
   let mode=Object.hasOwn(goals,restore.mode)?restore.mode:restore.focus?.topic?'weak':'auto',more=Boolean(restore.more),topic=restore.focus?.topic;
   let includeReserved=Boolean(restore.includeReserved),reservedId=restore.reservedId,feedback;
-  const snapshot=()=>({focus:{topic,range},mode,more,rotated:[...rotated],includeReserved,reservedId});
+  const stamp=gradeStamp(s);
+  let schedule,visitKey;
+  const snapshot=()=>({stamp,focus:{topic,range},mode,more,rotated:[...rotated],includeReserved,reservedId});
   remember?.(snapshot);
   async function refresh(){
     const updated=await state();
     if(!box.isConnected)return;
+    if(cycle&&mode==='auto'&&gradeStamp(updated)!==stamp){
+      window.scrollTo(0,0);return cycle.restart(updated);
+    }
     onGrade?.(updated);
-    await mountNext(box,updated,source,open,updated,snapshot(),remember,undefined,onGrade);
+    await mountNext(box,updated,source,open,updated,snapshot(),remember,undefined,onGrade,cycle);
   }
   function record(item,action,sheetId){
     return Promise.resolve(logRecommendation(item,action,sheetId)).then(async()=>{
@@ -173,14 +192,20 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     const reserve=strategy==='weak'&&!focusKey?reservePapers(pool,now):{reserved:[],available:pool};
     const rows=includeReserved?pool:reserve.available;
     const challenge=strategy==='challenge'&&!fallback;
-    const byId=new Map(rows.map(r=>[r.id,r]));
-    const pending=rows.filter(r=>!rotated.has(r.id));
-    const ranked=[...(strategy!=='weak'||focusKey?pending:practiceAlternatives(pending)),...[...rotated].map(id=>byId.get(id)).filter(Boolean)];
+    const mix=cycle&&mode==='auto'&&!topic&&!includeReserved;
+    if(mix&&(!schedule||visitKey!==expanded)){
+      schedule=revisitPool({archive:{...s,nextPaperPreferences:prefs},subject:source.subject,plan,papers,files,index,profiles,booklets,now,lib,expanded});
+      visitKey=expanded;
+    }
+    const papersOnly=strategy==='weak'&&!focusKey?practiceAlternatives(rows):rows;
+    const order=recommendedOrder(mix?schedule:null,papersOnly,rotated);
+    const visit=order[0]?.type?order[0]:null;
+    const ranked=order.filter(r=>!r.type);
     const pin=includeReserved&&reserve.reserved.find(r=>r.id===reservedId);
     if(pin)ranked.unshift(...ranked.splice(ranked.indexOf(pin),1));
     const excluded=prefs.filter(r=>r.mode!=='available'&&r.subject===source.subject);
     const receipts=printMarks();
-    const cards=ranked.slice(0,more?3:1).map((item,i)=>{
+    const cards=visit?revisitCard(visit,source.subject,index,plan.pace):ranked.slice(0,more?3:1).map((item,i)=>{
       const {d,notes}=item,group=groups.groupFor(d.id),p=index.paperFor(d),title=paperDisplayTitle(d,p);
       const details=[!title.includes(item.heldYear)&&item.heldYear+'년 시행',bookletLabel(d.form),d.round&&'제'+d.round+'회',d.date,
         p?.answerHash&&files.has(p.answerHash)||group?.answers.some(a=>files.has(a.hash))||index.hasManualAnswers(d)||index.hasNoteAnswers(d)?'정답 자료 보유':'정답 보유 미확인',
@@ -198,21 +223,26 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     const hint=unavailableUrgent?'<p class="unmet-priority">현재 범위에 집중 보완 주제를 직접 다루는 미풀이 문항이 없어요. '+
       (expanded?'아래에서 다른 연습 기회를 확인하세요.':'‘그 외 시험도 포함’을 선택하면 범위를 넓혀 찾을 수 있어요.')+'</p>':'';
     const top=ranked[0];
-    const headline=fallback?({exam:'온전히 남은 9급 원본이 없어요',gap:'반복 출제된 미학습 주제가 없어요',challenge:'난도 근거 부족'})[mode]:
+    const headline=visit?'자동 추천':fallback?({exam:'온전히 남은 9급 원본이 없어요',gap:'반복 출제된 미학습 주제가 없어요',challenge:'난도 근거 부족'})[mode]:
       focusKey?'진단에서 선택한 약점 · '+topic.label:challenge&&top?.challengeTier===1?'개인별 도전':
       (mode==='auto'?'자동 · ':'')+goals[strategy]+(strategy==='weak'&&plan.active.size?' · 복습 대상 '+plan.active.size+'문항':'');
-    const hintText=fallback?(mode==='challenge'?'확인된 도전 문항이 없어요. ':'')+(top?'다른 기출을 대신 골랐어요.':''):
+    const hintText=visit?'':fallback?(mode==='challenge'?'확인된 도전 문항이 없어요. ':'')+(top?'다른 기출을 대신 골랐어요.':''):
       top?.why||(strategy==='weak'?period:strategy==='exam'?'미풀이 국가직·지방직 9급 원본 우선':
       strategy==='gap'?'최근 다른 기출 2회 이상에서 나온 미학습 주제':
       top?.challengeTier===1?'남은 오답과 같은 주제 · 난도 미확인':'직접 평가와 문항 구조를 참고했어요.');
-    const guidance='<div class="practice-scope"><div><b>'+esc(headline)+'</b><span>'+esc(hintText)+'</span></div>'+
+    const guidance=visit?'':'<div class="practice-scope"><div><b>'+esc(headline)+'</b><span>'+esc(hintText)+'</span></div>'+
       (focusKey?'<button data-unfocus>조건 해제</button>':mode!=='auto'&&mode!=='weak'?'<button data-weak>약점 보완</button>':'')+'</div>';
-    box.innerHTML='<div class="practice-options"><div><h3>'+esc(source.subject)+' · 다음 시험지 <small>2015~2026</small></h3><small class="sub">'+(expanded?'확장 범위 · 타 급수와 국회직·군무원·소방 포함':'기본 범위 · 국가직·지방직·서울시 9급')+'</small></div>'+modeControl+'<label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 그 외 시험도 포함</label></div>'+
-      '<div data-drill-drafts></div>'+guidance+hint+(more&&ranked.length>1?comparison(ranked.slice(0,3),index,challenge):'')+(cards||'<p class="sub" role="status">'+(
+    const periodLabel=visit?'':' <small>2015~'+studyDay(now).slice(0,4)+'</small>';
+    const scopeLabel=visit?.type==='review'?'복습 시기가 된 문항 우선':visit?'지난 채점 결과와 풀이 간격 기준':
+      expanded?'확장 범위 · 타 급수와 국회직·군무원·소방 포함':'기본 범위 · 국가직·지방직·서울시 9급';
+    box.innerHTML='<div class="practice-options"><div><h3>'+esc(source.subject)+' · 다음 시험지'+periodLabel+'</h3><small class="sub">'+scopeLabel+'</small></div>'+modeControl+'<label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 그 외 시험도 포함</label></div>'+
+      '<div data-drill-drafts></div>'+guidance+(visit?'':hint)+(!visit&&more&&ranked.length>1?comparison(ranked.slice(0,3),index,challenge):'')+(cards||'<p class="sub" role="status">'+(
         topic&&mode==='weak'?'이 약점과 연결된 새 문항을 찾지 못했어요. 조건을 해제하면 같은 과목의 다른 시험지를 볼 수 있어요.':
+        mix&&schedule?.future?'다음 복습은 '+esc(schedule.future.slice(5).replace('-', '월 '))+'일이에요. '+emptyHint:
         '현재 범위에서 추천할 '+esc(source.subject)+' 미풀이 원본이 없습니다. '+emptyHint)+'</p>')+
       (unavailable?'<p class="sub">문항 원문을 분석할 수 없는 시험지 '+unavailable+'개</p>':'')+
-      (ranked.length>1?'<div class="row"><button data-swap>다른 시험 추천</button><button data-more aria-expanded="'+more+'">'+(more?'비교 접기':'추천 '+Math.min(3,ranked.length)+'개 비교')+'</button></div>':'')+
+      (order.length>1?'<div class="row"><button data-swap>'+(visit?'다른 추천 보기':'다른 시험 추천')+'</button>'+
+        (!visit&&ranked.length>1?'<button data-more aria-expanded="'+more+'">'+(more?'비교 접기':'추천 '+Math.min(3,ranked.length)+'개 비교')+'</button>':'')+'</div>':'')+
       '<div class="next-tools">'+reservePanel(reserve.reserved,index,includeReserved,reserve.days)+
       feedbackPanel(feedback,records.length)+manager+'</div>';
     const slot=box.querySelector('[data-drill-drafts]');
@@ -240,6 +270,21 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       if(b.hasAttribute('data-clear-feedback')){
         if(!confirm('이 기기의 '+source.subject+' 추천 이력을 초기화할까요? 성적과 풀이 기록은 유지됩니다.'))return;
         await clearFeedback(source.subject);records.length=0;rankings.clear();await draw();return;
+      }
+      if(b.hasAttribute('data-start-revisit')&&visit){
+        if(visit.type==='retake')return cycle.launch(visit.d.id,true);
+        const progress=b.closest('article').querySelector('.next-progress');
+        busy=true;b.disabled=true;progress.textContent='문항과 정답표 확인 중…';
+        try{
+          const {startDrill}=await import('./study-drill.js');
+          if(!b.isConnected)return;
+          await startDrill({refs:visit.refs,archive:s,opener:b,title:source.subject+' · 기억 점검',refresh,openReader:open,origin:'next',
+            onUnavailable:async()=>{
+              if(order.length>1){rotated.delete(visit.id);rotated.add(visit.id);await draw()}
+              notice('원본과 정답을 확인할 수 있는 문항이 없어요.');
+            }});
+        }finally{busy=false;b.disabled=false;progress.textContent=''}
+        return;
       }
       if(b.hasAttribute('data-quick-run')){
         const item=ranked[Number(b.dataset.quickRun)];
@@ -272,7 +317,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         busy=true;box.inert=true;
         try{
           reservedId=undefined;
-          rotated.delete(ranked[0].id);rotated.add(ranked[0].id);
+          rotated.delete(order[0].id);rotated.add(order[0].id);more=false;
           try{await putMeta(deferKey,{day:studyDay(new Date()),ids:[...rotated]})}
           catch{if(box.isConnected)notice('추천 순서를 저장할 수 없어 이 화면에서만 변경했어요.')}
           await draw();
@@ -288,7 +333,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         try{
           let next;
           await change(v=>{setNextPreference(v,entry,mode);next=v.nextPaperPreferences});
-          prefs=next;reservedId=undefined;rankings.clear();rotated.clear();if(restoring)managing=true;
+          prefs=next;schedule=undefined;reservedId=undefined;rankings.clear();rotated.clear();if(restoring)managing=true;
           await draw();
         }finally{busy=false;box.inert=false}
         return;
@@ -299,7 +344,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         const id=item.d.bankOnly?await registerBankPaper(index.paperFor(item.d)):item.d.id;
         if(!b.isConnected)return;
         await record(item,'open');
-        if(b.isConnected)return open(id);
+        if(b.isConnected)return cycle?cycle.launch(id,false):open(id);
         return;
       }
       if(b.hasAttribute('data-print-paper')){

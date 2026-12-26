@@ -1,3 +1,4 @@
+import {onPad} from './ipad-host.js';
 import {pencilReader} from './paper-pencil.js';
 import {priorPrint} from './printed-ui.js';
 import {originalKey,editionHint} from './printed-state.js';
@@ -586,7 +587,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  if(isPaper){
    pencil=pencilReader({
      app,work:workspace,pdf,doc:d,paper,view:sheet,signal:lifetime.signal,baseDoc,
-     pad:{file:blob,newRound,page:()=>page,initial:questionNumber||0,title:paperDisplayTitle(d),
+     pad:{file:blob,newRound,recommended:context.recommended,page:()=>page,initial:questionNumber||0,title:paperDisplayTitle(d),
        roundName:()=>$('#sessions').selectedOptions[0]?.textContent||'',
        explain:()=>showResource(owner,'notes',switchTo,questionNumber||1,session)},
      detected:()=>detected,painted:()=>painted,go,reload:panel,events:()=>baseline.size>0,
@@ -614,5 +615,15 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  // Queue the recent-list write in visit order without blocking the first tap.
  void guard(viewed)(d,group?.paper?.id||context.anchor);
  if(isPaper&&!d.scanned&&!d.analysisState&&alive())guard(scan)();
+ if(isPaper&&context.recommended&&alive()){
+   // The recommendation itself is the launch action. Keep drafts intact
+   // and start a clean round only after an explicit re-test selection.
+   const retry=context.recommended==='retake';
+   context.onRecommendOpen?.();
+   await guard(async()=>{
+     if(retry&&shownAttempt&&(shownAttempt.grading?.confirmed||shownAttempt.solvedAt))await newRound();
+     if(alive()&&onPad)await pencil.openPad();
+   })();
+ }
  return teardown
 }

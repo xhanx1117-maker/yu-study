@@ -236,8 +236,8 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const entry=sitting(d);
     if(entry.id===scopeKey||completed.has(entry.id)||entry.keys.some(key=>excluded.has(key)))blockedEditions.add(editions.id);
   }
-  const years=recommendationYears(originals,d=>index.paperFor(d));
-  const studyYear=Number(studyDay(now).slice(0,4));
+  const asOf=studyDay(now),studyYear=Number(asOf.slice(0,4));
+  const years=recommendationYears(originals,d=>index.paperFor(d),asOf);
   const identityOf=d=>booklets.get(d.id)?.id||sitting(d).id;
   const similarity=themeSimilarity(originals,mapping,identityOf,years,
     d=>priorityFor(d,index.paperFor(d),dimensions(d),true)?.target);
