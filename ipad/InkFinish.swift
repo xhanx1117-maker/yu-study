@@ -27,7 +27,19 @@ struct HeldLine {
         tip=p
     }
     func stroke(_ width:CGFloat,ink:PKInk)->PKStroke {
-        InkCodec.stroke([start,tip],pen:Pen(ink),width:width,ink:ink)
+        // Keep collinear intermediate control points for PencilKit's canvas
+        // renderer. A two-point path may be present in the archive while
+        // dropping out of the on-screen rendering on lift.
+        let dx=tip.x-start.x,dy=tip.y-start.y
+        let count=max(4,min(512,Int(ceil(hypot(dx,dy)/5))))
+        var dots=[start]
+        dots.reserveCapacity(count+1)
+        for i in 1..<count {
+            let k=CGFloat(i)/CGFloat(count)
+            dots.append(CGPoint(x:start.x+k*dx,y:start.y+k*dy))
+        }
+        dots.append(tip)
+        return InkCodec.stroke(dots,pen:Pen(ink),width:width,ink:ink)
     }
 }
 

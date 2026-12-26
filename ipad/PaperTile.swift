@@ -216,7 +216,19 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.09) { [weak self,weak held] in
             if self?.ending === held {self?.retireGuide()}
         }
-        return held.committed
+        let stroke=held.committed
+        #if SIM_CHECK
+        if inkTouchKind == .direct {
+            let a=held.line.start,b=held.line.tip
+            owner?.paperArea.accessibilityLabel="line saved \(a) to \(b)"
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.25) { [weak self] in
+                guard let self,let pad=self.canvas,let last=pad.drawing.strokes.last else {return}
+                let tag="ink \(last.ink.color.inkComponents?.rgb ?? -1) points \(last.path.count) bounds \(last.renderBounds)"
+                self.owner?.paperArea.accessibilityLabel="line saved \(a) to \(b) \(tag) mask \(pad.layer.mask != nil)"
+            }
+        }
+        #endif
+        return stroke
     }
     func canvasViewDidFinishRendering(_ canvasView:PKCanvasView) {
         if canvasView === canvas,!active {retireGuide()}
@@ -435,7 +447,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             let original=committed.strokes.filter{$0.ink.inkType != .marker}
             committed=PKDrawing(strokes:result.strokes+original)
         }else{committed=result}
-        if snapped {canvas.drawing=result}
+        if snapped {canvas.drawing=result;canvas.setNeedsDisplay()}
         owner.didDraw(page:page,value:committed,origin:self)
     }
     func paint(animated changed:Int?=nil) {
