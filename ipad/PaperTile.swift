@@ -58,14 +58,18 @@ final class NumberGesture: UIGestureRecognizer {
     private var width:CGFloat=1
     private var factor:CGFloat=1
     private var tracking=false
+    private var reading=false
     private let trail=CAShapeLayer()
     private let trace=UIBezierPath()
     override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
         guard let t=touches.first,t.type == inkTouchKind,dots.isEmpty,let tile,let host=tile.owner,
-              host.canMark,host.pens.tool.canAnswer,host.pens.automatic else { state = .failed;return }
+              !host.busy,host.showInk,host.pens.mode == .write else {state = .failed;return}
+        reading=host.paper?.graded==true
+        guard reading || (host.canMark && host.pens.tool.canAnswer && host.pens.automatic) else {state = .failed;return}
         factor=host.effectiveScale
         let pt=tile.pagePoint(t)
-        guard AnswerGesture.target(tile.anchors,pt,size:tile.size,scale:factor,loose:true) != nil else {state = .failed;return}
+        guard let initial=AnswerGesture.target(tile.anchors,pt,size:tile.size,scale:factor,loose:!reading),
+              !reading || (initial.choice==0 && host.pens.tool != .eraser && host.pens.tool != .yellow) else {state = .failed;return}
         start=t.timestamp
         tracking=true
         tile.active=true
@@ -95,8 +99,10 @@ final class NumberGesture: UIGestureRecognizer {
         guard let tile,let host=tile.owner,let t=touches.first,!dots.isEmpty else {state = .failed;return}
         add(tile.pagePoint(t))
         if let hit=AnswerGesture.match(tile.anchors,points:dots,duration:t.timestamp-start,size:tile.size,scale:factor),
-           host.canMark {
-            host.answer(hit.n,hit.choice,blue:pen == .sky)
+           (host.canMark && !reading) || (reading && hit.choice==0) {
+            if reading {
+                DispatchQueue.main.async { [weak host] in host?.openReading(hit.n) }
+            } else {host.answer(hit.n,hit.choice,blue:pen == .sky)}
         }else{
             let points=dots.map { CGPoint(x:min(max(tile.region.minX,$0.x),tile.region.maxX),
                                           y:min(max(tile.region.minY,$0.y),tile.region.maxY)) }
@@ -137,6 +143,12 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var highRegion=CGRect.null
     private var highScale:CGFloat=0
     private var committed=PKDrawing()
+    private var displayed=PKDrawing()
+    private var frozen:UIImageView?
+    private var isolated=false
+    private var lastErase=false
+    private var pendingLine=false
+    private weak var clock:StrokeClock?
     private var lastMark:[Int:Pick]=[:]
     private var renderedResults=false, hiddenMarks=false
     var page:Int { cut.page }
@@ -150,7 +162,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         overrideUserInterfaceStyle = .light
         backgroundColor = .white
         clipsToBounds=true
-        layer.cornerRadius=3
+        layer.cornerRadius=0
         marks.isUserInteractionEnabled=false
         for v in [base,detail,marks] { addSubview(v) }
         base.frame=bounds
@@ -194,7 +206,12 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         pad.drawingGestureRecognizer.allowedTouchTypes=[NSNumber(value:inkTouchKind.rawValue)]
         pad.tool=owner.pens.pencil
         pad.isRulerActive=false
-        committed=drawing
+        let timer=StrokeClock(target:nil,action:nil)
+        timer.allowedTouchTypes=[NSNumber(value:inkTouchKind.rawValue)]
+        timer.cancelsTouchesInView=false
+        timer.delaysTouchesBegan=false;timer.delaysTouchesEnded=false
+        pad.addGestureRecognizer(timer);clock=timer
+        committed=drawing;displayed=drawing
         pad.drawing=drawing
         pad.delegate=self
         if !anchors.isEmpty {
@@ -209,12 +226,21 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         }
         canvas=pad
         insertSubview(pad,belowSubview:marks)
+        tune()
         updateResolution(scale)
         paint()
     }
     func tune() {
         guard let owner, let pad=canvas else {return}
+        pad.isHidden = !owner.showInk
+        pad.isUserInteractionEnabled=owner.showInk && owner.pens.mode != .pan
         pad.tool=owner.pens.pencil
+        if isolated != owner.pens.isolateMarker {
+            capture()
+            isolated=owner.pens.isolateMarker
+            display(committed)
+        }
+        frozen?.isHidden = !owner.showInk
     }
     func updateResolution(_ scale:CGFloat) {
         guard let pad=canvas,!active else {return}
@@ -269,7 +295,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         base.image=nil;detail.image=nil;highRegion = .null;highScale=0
         canvas?.delegate=nil;canvas?.removeFromSuperview();canvas=nil
         lastScale=1
-        committed=PKDrawing()
+        committed=PKDrawing();displayed=PKDrawing();isolated=false
+        frozen?.removeFromSuperview();frozen=nil
+        pendingLine=false
         marks.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
         lastMark=[:]
     }
@@ -280,11 +308,33 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         owner?.didDraw(page:page, value:drawing, origin:self)
     }
     func apply(_ drawing:PKDrawing) {
-        guard let canvas,committed != drawing else {return}
-        committed=drawing;canvas.drawing=drawing
+        guard canvas != nil,committed != drawing else {return}
+        committed=drawing
+        display(drawing)
+    }
+    // In marker-only mode the eraser can never reach a pen or a selection
+    // mark. Keep original pen strokes, masks, pressure and transforms intact.
+    private func display(_ drawing:PKDrawing){
+        guard let canvas else {return}
+        if isolated {
+            let locked=PKDrawing(strokes:drawing.strokes.filter{$0.ink.inkType != .marker})
+            let layer=frozen ?? UIImageView(frame:bounds)
+            if layer.superview==nil {insertSubview(layer,aboveSubview:canvas)}
+            frozen=layer
+            let scale=min(2.4,max(1.5,lastScale*1.5),sqrt(4200000/max(1,region.width*region.height)))
+            layer.image=locked.strokes.isEmpty ? nil:locked.image(from:region,scale:scale)
+            layer.isHidden=canvas.isHidden
+            displayed=PKDrawing(strokes:drawing.strokes.filter{$0.ink.inkType == .marker})
+        }else{
+            frozen?.removeFromSuperview();frozen=nil
+            displayed=drawing
+        }
+        if displayed != canvas.drawing {canvas.drawing=displayed}
     }
     func canvasViewDidBeginUsingTool(_ canvasView:PKCanvasView) {
         active=true
+        lastErase=owner?.pens.mode == .write && owner?.pens.tool == .eraser
+        pendingLine=owner?.pens.mode == .write && !lastErase
         owner?.penDidBegin(page)
     }
     func canvasViewDrawingDidChange(_ canvasView:PKCanvasView) {
@@ -294,13 +344,36 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         active=false
         capture()
         owner?.penDidEnd()
+        if lastErase,let owner,owner.pens.returnAfterErasing {
+            DispatchQueue.main.async { [weak owner,weak self] in
+                guard let owner,let self,!self.active,!owner.penActive,owner.pens.tool == .eraser,owner.pens.mode == .write else {return}
+                self.capture()
+                owner.select(owner.pens.previous)
+            }
+        }
     }
     func capture() {
-        guard let canvas,committed != canvas.drawing else {return}
-        committed=canvas.drawing
-        owner?.didDraw(page:page,value:committed,origin:self)
+        guard let canvas,let owner,displayed != canvas.drawing else {return}
+        var result=canvas.drawing
+        var snapped=false
+        if pendingLine && !active && result.strokes.count==displayed.strokes.count+1,
+           let stroke=result.strokes.last,
+           let straight=StraightInk.finish(stroke,width:owner.pens.width,zoom:owner.effectiveScale,
+                held:owner.pens.tool != .yellow && owner.pens.holdLine && clock?.stopped==true,
+                marker:owner.pens.tool == .yellow && owner.pens.markerLine) {
+            result.strokes[result.strokes.count-1]=straight
+            snapped=true
+        }
+        pendingLine=false
+        displayed=result
+        if isolated {
+            let original=committed.strokes.filter{$0.ink.inkType != .marker}
+            committed=PKDrawing(strokes:result.strokes+original)
+        }else{committed=result}
+        if snapped {canvas.drawing=result}
+        owner.didDraw(page:page,value:committed,origin:self)
     }
-    func paint() {
+    func paint(animated changed:Int?=nil) {
         guard live,let owner,let paper=owner.paper else {return}
         var selected=[Int:Pick]()
         for a in anchors {
@@ -332,6 +405,16 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
                 label.foregroundColor=UIColor.white.cgColor
                 disk.addSublayer(label)
                 marks.layer.addSublayer(disk)
+                if let n=changed, PaperStyle.speed>0, anchors.contains(where:{a in
+                    guard a.n==n && a.choice==choice else {return false}
+                    let t=a.center(size)
+                    return abs(p.x+region.minX-t.x)<0.01 && abs(p.y+region.minY-t.y)<0.01
+                }) {
+                    let anim=CABasicAnimation(keyPath:"transform.scale")
+                    anim.fromValue=0.76;anim.toValue=1;anim.duration=0.14
+                    anim.timingFunction=CAMediaTimingFunction(name:.easeOut)
+                    disk.add(anim,forKey:"entry")
+                }
             }
         }
     }

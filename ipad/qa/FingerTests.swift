@@ -34,9 +34,9 @@ import XCTest
         let sheet=app.scrollViews["paper"]
         XCTAssertTrue(sheet.waitForExistence(timeout:6))
         let box=sheet.frame
-        let z=(box.width-20)/1000
+        let z=(box.width-4)/1000
         func page(_ x:CGFloat,_ y:CGFloat)->XCUICoordinate {
-            sheet.coordinate(withNormalizedOffset:CGVector(dx:(10+x*z)/box.width,dy:(10+y*z)/box.height))
+            sheet.coordinate(withNormalizedOffset:CGVector(dx:(2+x*z)/box.width,dy:(2+y*z)/box.height))
         }
         print("Surrogate",box,z)
         page(79,199).tap();settle(0.33)

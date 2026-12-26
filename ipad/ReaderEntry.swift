@@ -70,6 +70,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var activePage=1
     var activeN=1
     var panelVisible=false
+    var toolsHidden=false
+    var showInk=true
     var showResults=true
     var penActive=false
     var readyToSave=false
@@ -93,7 +95,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var effectiveScale:CGFloat { max(0.05,paperArea.zoomScale) }
     var floating:Bool { view.bounds.width < 1040 }
     var top:CGFloat { view.safeAreaInsets.top }
-    var automaticPanel:Bool { UserDefaults.standard.object(forKey:"yu.pen.panel") as? Bool ?? !floating }
+    var automaticPanel:Bool { UserDefaults.standard.object(forKey:"yu.pen.panel110") as? Bool ?? false }
     var positionKey:String { "yu.pen.position."+(paper?.scope ?? "") }
     var currentBrush:BrushPopover? { presentedViewController as? BrushPopover }
 
@@ -103,13 +105,13 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         modalPresentationCapturesStatusBarAppearance=true
     }
     required init?(coder:NSCoder){fatalError()}
-    override var preferredStatusBarStyle:UIStatusBarStyle { .darkContent }
+    override var preferredStatusBarStyle:UIStatusBarStyle { .lightContent }
     override var prefersHomeIndicatorAutoHidden:Bool { true }
     override var canBecomeFirstResponder:Bool {true}
     override func viewDidLoad(){
         super.viewDidLoad()
         overrideUserInterfaceStyle = .light
-        view.backgroundColor = .white
+        view.backgroundColor=InkChrome.rail
         view.tintColor=PaperStyle.ink
         bar.owner=self;panel.owner=self;dock.owner=self
         stage.backgroundColor=PaperStyle.area
@@ -145,7 +147,12 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         tap.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
         tap.cancelsTouchesInView=false
         paperArea.addGestureRecognizer(tap)
-        if pens.tool != .yellow && pens.tool != .eraser {lastWriter=pens.tool}
+        let reading=UITapGestureRecognizer(target:self,action:#selector(tapQuestion(_:)))
+        reading.allowedTouchTypes=tap.allowedTouchTypes
+        reading.cancelsTouchesInView=false
+        reading.require(toFail:tap)
+        paperArea.addGestureRecognizer(reading)
+        lastWriter=pens.lastColor
         let hover=UIHoverGestureRecognizer(target:self,action:#selector(trackHover(_:)))
         hover.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.pencil.rawValue)]
         view.addGestureRecognizer(hover)
@@ -160,7 +167,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         pageBadge.showsMenuAsPrimaryAction=true
         shade.backgroundColor=UIColor.black.withAlphaComponent(0.11)
         shade.addAction(UIAction { [weak self] _ in self?.togglePanel() },for:.touchUpInside)
-        for v in [shade,panel,bar,dock,block,toast] as [UIView]{ view.addSubview(v) }
+        for v in [bar.strip,shade,panel,bar,dock,block,toast] as [UIView]{ view.addSubview(v) }
         panel.isHidden=true;shade.isHidden=true
         toast.isHidden=true
         toast.textAlignment = .center
@@ -266,7 +273,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         geometry=page.geometry
         paper=info;renderReported=false
         recentEdits.removeAll();futureEdits.removeAll()
-        showResults=true
+        if first {showResults=true}
         activeN=info.position+1
         activePage=info.startPage
         let width=page.geometry.cuts.map{ $0.frame.w*1000 }.max() ?? 1000
@@ -311,7 +318,10 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         let panelOpen=panelVisible && paper != nil
         let isOverlay=floating
         let omrWidth:CGFloat=panelOpen && !isOverlay ? panelWidth:0
-        let room=CGRect(x:safe.minX,y:y,width:w-omrWidth,height:space)
+        let left:CGFloat=toolsHidden || paper==nil ? 0:(w<490 ? 46:54)
+        bar.strip.isHidden=left==0
+        bar.strip.frame=CGRect(x:safe.minX,y:y,width:max(46,left),height:space)
+        let room=CGRect(x:safe.minX+left,y:y,width:max(1,w-omrWidth-left),height:space)
         var newStage=room
         if dock.shown {
             let frame=dock.frameFor(room)
@@ -340,12 +350,12 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
             let x=stage.bounds.width
             pageBadge.frame=CGRect(x:x-125,y:stage.bounds.height-40,width:113,height:32)
             lastBounds=newStage
-            fitScale=min((x-20)/max(1,column.bounds.width),paper?.topic==true ? 2.05:1.45)
+            fitScale=min((x-4)/max(1,column.bounds.width),paper?.topic==true ? 2.65:1.8)
             fitScale=max(0.12,fitScale)
-            paperArea.minimumZoomScale=fitScale
+            paperArea.minimumZoomScale=max(0.10,min(fitScale*0.76,(stage.bounds.height-6)/max(1,tiles.first?.bounds.height ?? 1414)))
             paperArea.maximumZoomScale=max(4.5,fitScale*4)
             paperArea.pinchGestureRecognizer?.isEnabled=false
-            paperArea.zoomScale=min(paperArea.maximumZoomScale,fitScale*max(1,saved?.2 ?? 1))
+            paperArea.zoomScale=min(paperArea.maximumZoomScale,max(paperArea.minimumZoomScale,fitScale*(saved?.2 ?? 1)))
             updatePadding()
             if let saved {place(saved.0,saved.1)}
             else {paperArea.contentOffset=CGPoint(x:-paperArea.contentInset.left,y:-paperArea.contentInset.top)}
@@ -355,8 +365,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     }
     private func updatePadding(){
         let b=paperArea.bounds
-        let h=max(10,(b.width-column.bounds.width*paperArea.zoomScale)/2)
-        let top:CGFloat = paper?.topic==true && column.bounds.height*paperArea.zoomScale < b.height-55 ? 20:10
+        let h=max(2,(b.width-column.bounds.width*paperArea.zoomScale)/2)
+        let top:CGFloat = paper?.topic==true && column.bounds.height*paperArea.zoomScale < b.height-55 ? 12:2
         let bottom:CGFloat=48
         let new=UIEdgeInsets(top:top,left:h,bottom:bottom,right:h)
         if paperArea.contentInset != new {paperArea.contentInset=new}
@@ -368,7 +378,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         // At the top, keep the heading in view when the OMR closes,
         // the device rotates or the paper reopens at a different width.
         let atStart=paperArea.contentOffset.y+paperArea.contentInset.top<=1.5
-        return (p.x,atStart ? 0:p.y,max(1,effectiveScale/max(0.01,fitScale)))
+        return (p.x,atStart ? 0:p.y,max(0.06,effectiveScale/max(0.01,fitScale)))
     }
     private func place(_ x:CGFloat,_ y:CGFloat) {
         let s=effectiveScale
@@ -389,8 +399,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     }
     func restorePosition()->Bool {
         guard let pos=UserDefaults.standard.array(forKey:positionKey) as? [Double],pos.count==3,
-              pos.allSatisfy(\.isFinite),pos[2]>=1,pos[2]<10 else {return false}
-        paperArea.zoomScale=min(paperArea.maximumZoomScale,CGFloat(pos[2])*fitScale)
+              pos.allSatisfy(\.isFinite),pos[2]>=0.06,pos[2]<10 else {return false}
+        paperArea.zoomScale=min(paperArea.maximumZoomScale,max(paperArea.minimumZoomScale,CGFloat(pos[2])*fitScale))
         updatePadding();place(CGFloat(pos[0]),CGFloat(pos[1]))
         return true
     }
@@ -443,6 +453,16 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     func scrollViewDidEndDecelerating(_ scrollView:UIScrollView){sharpenSoon();remember()}
     func scrollViewDidEndDragging(_ scrollView:UIScrollView,willDecelerate decelerate:Bool) { if !decelerate { sharpenSoon();remember()} }
     func scrollViewDidEndScrollingAnimation(_ scrollView:UIScrollView){showVisible();sharpenSoon();remember()}
+    @objc private func tapQuestion(_ gesture:UITapGestureRecognizer){
+        guard paper?.graded==true,!penActive,!busy,!pinching,gesture.state == .ended else {return}
+        for tile in tiles where tile.live {
+            let p=gesture.location(in:tile)
+            guard tile.bounds.contains(p) else {continue}
+            let pt=CGPoint(x:p.x+tile.region.minX,y:p.y+tile.region.minY)
+            if let a=AnswerGesture.target(tile.anchors,pt,size:tile.size,scale:effectiveScale),a.choice==0 {openReading(a.n)}
+            return
+        }
+    }
     @objc func doubleTap(_ gesture:UITapGestureRecognizer){
         guard !busy, !penActive, !paperArea.isZooming,let s=paper else {return}
         let pt=gesture.location(in:column)

@@ -10,7 +10,7 @@ final class ReadingDock:UIView {
     private let edge=UIView()
     private let scope=UISegmentedControl(items:["전체","오답","헷갈림"])
     private let previous=uiButton("","chevron.left",label:"이전 해설")
-    private let next=uiButton("","chevron.right",label:"다음 해설")
+    private let forward=uiButton("","chevron.right",label:"다음 해설")
     private let cancel=uiButton("","xmark",label:"해설 닫기")
     private let number=uiButton("1번",nil,label:"해설 문항 선택",size:16)
     private let mine=uiLabel(13,.medium,PaperStyle.dim)
@@ -47,16 +47,16 @@ final class ReadingDock:UIView {
         number.showsMenuAsPrimaryAction=true
         number.accessibilityIdentifier="review-number"
         previous.accessibilityIdentifier="review-previous"
-        next.accessibilityIdentifier="review-next"
+        forward.accessibilityIdentifier="review-next"
         cancel.accessibilityIdentifier="review-close"
         status.textAlignment = .center;status.numberOfLines=4
         mine.textAlignment = .center
         mine.adjustsFontSizeToFitWidth=true;mine.minimumScaleFactor=0.8
         previous.addAction(UIAction{[weak self] _ in self?.advance(-1)},for:.touchUpInside)
-        next.addAction(UIAction{[weak self] _ in self?.advance(1)},for:.touchUpInside)
+        forward.addAction(UIAction{[weak self] _ in self?.advance(1)},for:.touchUpInside)
         cancel.addAction(UIAction{[weak self] _ in self?.owner?.hideReading()},for:.touchUpInside)
         retry.addAction(UIAction{[weak self] _ in self?.render()},for:.touchUpInside)
-        for item in [previous,number,next,scope,cancel,mine,loading,status,retry,edge,divider,container,handle] as [UIView]{addSubview(item)}
+        for item in [previous,number,forward,scope,cancel,mine,loading,status,retry,edge,divider,container,handle] as [UIView]{addSubview(item)}
         let grab=UIPanGestureRecognizer(target:self,action:#selector(resize(_:)))
         host.addGestureRecognizer(grab)
         addSubview(host)
@@ -114,7 +114,7 @@ final class ReadingDock:UIView {
         let compact=w-left<466
         previous.frame=CGRect(x:left,y:top,width:40,height:42)
         number.frame=CGRect(x:left+40,y:top,width:64,height:42)
-        next.frame=CGRect(x:left+104,y:top,width:40,height:42)
+        forward.frame=CGRect(x:left+104,y:top,width:40,height:42)
         cancel.frame=CGRect(x:w-44,y:top,width:42,height:42)
         if compact {
             mine.frame=CGRect(x:left+145,y:top,width:max(1,w-left-190),height:42)
@@ -128,7 +128,7 @@ final class ReadingDock:UIView {
         loading.center=CGPoint(x:w/2,y:(h+y)/2)
         status.frame=CGRect(x:20,y:loading.center.y-50,width:w-40,height:58)
         retry.frame=CGRect(x:w/2-60,y:loading.center.y+14,width:120,height:42)
-        for item in [previous,number,next,scope,cancel,mine,edge,divider,host,handle] as [UIView] {item.isHidden=guide}
+        for item in [previous,number,forward,scope,cancel,mine,edge,divider,host,handle] as [UIView] {item.isHidden=guide}
         container.frame=guide ? bounds:CGRect(x:left,y:y,width:w-left,height:max(1,h-y))
     }
     func setGuide(_ value:Bool){
@@ -156,7 +156,7 @@ final class ReadingDock:UIView {
         if !choices.contains(n){group=0;choices=ids(0,s)}
         current=n
         let at=choices.firstIndex(of:n) ?? 0
-        previous.isEnabled=at>0;next.isEnabled=at+1<choices.count
+        previous.isEnabled=at>0;forward.isEnabled=at+1<choices.count
         scope.selectedSegmentIndex=group
         scope.setEnabled(s.graded && s.recordedWrong>0,forSegmentAt:1)
         scope.setEnabled(s.flagged>0,forSegmentAt:2)
@@ -168,7 +168,7 @@ final class ReadingDock:UIView {
         })
         let m=s[n],digits=["–","①","②","③","④","⑤"]
         let keys=m.keys.map{digits[$0]}.joined()
-        let chosen=m.choice>0 ? "내 답 "+digits[m.choice]:s.graded && m.wrong ? "미응답":""
+        let chosen=m.choice>0 ? "내 답 "+digits[m.choice]:s.graded && m.omitted==true ? "미응답":""
         mine.text=keys.isEmpty ? chosen : [chosen,"정답 "+keys].filter{!$0.isEmpty}.joined(separator:"   ")
         mine.textColor=m.wrong ? UIColor(rgb:0xb03936):PaperStyle.dim
     }

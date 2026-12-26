@@ -52,8 +52,9 @@ extension BoardController {
                 refresh(full:true)
                 if let n=wrong.first {jump(n,fold:true)}
                 let score=Int((Double(s.count-wrong.count)/Double(s.count)*100).rounded())
-                let detail=(s.picked<s.count ? " (미응답 \(s.count-s.picked) 포함)":"")+(confirmed.isEmpty ? "":" · 직접 확인 \(confirmed.count)")
-                notify("\(score)점  ·  정답 \(s.count-wrong.count)  ·  오답 \(wrong.count)"+detail)
+                let blanks=marks.values.filter{$0.omitted==true}.count
+                let detail=(blanks>0 ? "  ·  미응답 \(blanks)":"")+(confirmed.isEmpty ? "":" · 직접 확인 \(confirmed.count)")
+                notify("\(score)점  ·  정답 \(s.count-wrong.count)  ·  오답 \(wrong.count-blanks)"+detail)
             } catch {
                 setBusy(false)
                 showError(error)

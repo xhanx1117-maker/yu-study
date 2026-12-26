@@ -27,6 +27,7 @@ struct Pick: Codable, Equatable {
     var blue=false
     var wrong=false
     var keys:[Int]=[]
+    var omitted:Bool?=nil
     var empty: Bool { choice==0 && !doubt && !wrong }
     var dictionary: [String:Any] { ["choice":choice,"doubt":doubt,"blue":blue] }
 }

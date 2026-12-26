@@ -12,7 +12,7 @@ extension BoardController {
         guard !busy,!penActive else {return}
         if dock.shown {hideReading(animated:false)}
         panelVisible.toggle()
-        if !floating {UserDefaults.standard.set(panelVisible,forKey:"yu.pen.panel")}
+        if !floating {UserDefaults.standard.set(panelVisible,forKey:"yu.pen.panel110")}
         let visible=panelVisible
         if visible {
             panel.alpha=0;panel.transform = .identity
@@ -50,6 +50,31 @@ extension BoardController {
             },completion:{_ in old?.removeFromSuperview()})
             sharpenSoon()
         }
+    }
+    func toggleTools() {
+        guard !busy,!penActive,!pinching,!dock.guide else {return}
+        let old=stage.snapshotView(afterScreenUpdates:false)
+        if let old {old.frame=stage.frame;old.isUserInteractionEnabled=false;view.insertSubview(old,aboveSubview:stage)}
+        toolsHidden.toggle()
+        bar.refresh()
+        view.setNeedsLayout();view.layoutIfNeeded()
+        UIView.animate(withDuration:PaperStyle.speed,delay:0,options:[.curveEaseOut,.allowUserInteraction],animations:{
+            old?.alpha=0
+        },completion:{_ in old?.removeFromSuperview()})
+        sharpenSoon()
+    }
+    func useMode(_ mode:BoardMode) {
+        guard !busy,!penActive,!pinching else {return}
+        if mode != .pan && !showInk {showInk=true;bar.refresh()}
+        pens.mode=mode
+        applyPen()
+    }
+    func toggleInk(){
+        guard !busy,!penActive else {return}
+        showInk.toggle()
+        if !showInk && pens.mode == .lasso {pens.mode = .write}
+        applyPen()
+        bar.refresh()
     }
     func setLink(_ enabled:Bool) {
         pens.automatic=enabled
@@ -93,6 +118,7 @@ extension BoardController {
         if !s.locked {
             rows.append(menuAction("선지 번호로 답 입력","checkmark.circle",active:pens.automatic){ $0.setLink(!$0.pens.automatic) })
         }
+        rows.append(menuAction("필기 표시","pencil.tip",active:showInk){$0.toggleInk()})
         if s.graded {rows.append(menuAction("채점 표시","eye",active:showResults){$0.showResults.toggle();$0.refresh()})}
         if !s.graded || !s.topic {
             rows.append(menuAction("문항 해설","text.book.closed"){ $0.openReading($0.activeN) })
@@ -109,7 +135,7 @@ extension BoardController {
         return UIMenu(title:s.title,children:rows)
     }
     func help(){
-        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호를 누르면 △예요.\n\nOMR만 켜면 답안판에서만 마킹해요. 손가락 두 개로 확대하고 한 손가락으로 이동해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
+        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 도구를 한 번 더 누르면 굵기를 바꿀 수 있어요. 올가미로 필기를 골라 옮기거나 삭제할 수 있어요. 손가락 두 개로 확대하고 한 손가락으로 이동해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
         let a=UIAlertController(title:"필기 풀이",message:text,preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"확인",style:.default))
         present(a,animated:true)
@@ -131,12 +157,18 @@ extension BoardController {
     }
     func select(_ pen:Pen){
         guard !busy,!penActive else {return}
+        if !showInk {showInk=true;bar.refresh()}
         pens.tool=pen
         applyPen()
     }
     func applyPen(){
         if pens.tool != .yellow && pens.tool != .eraser {lastWriter=pens.tool}
         wheel?.update()
+        var kinds:[UITouch.TouchType]=[.direct,.indirectPointer]
+        if pens.mode == .pan || !showInk {kinds.append(.pencil)}
+        let pan=paperArea.panGestureRecognizer
+        let allowed=kinds.map { NSNumber(value:$0.rawValue) }
+        if pan.allowedTouchTypes != allowed {pan.allowedTouchTypes=allowed}
         for t in tiles where t.live { t.tune() }
         bar.strip.update()
         currentBrush?.update()
@@ -157,7 +189,8 @@ extension BoardController {
             if let pt=point,view.bounds.insetBy(dx:12,dy:12).contains(pt) {
                 pop.sourceRect=CGRect(x:pt.x-2,y:pt.y-8,width:4,height:16)
             }else{ pop.sourceRect=item.convert(item.bounds,to:view) }
-            pop.permittedArrowDirections=[.up,.down]
+            pop.backgroundColor=InkChrome.shell
+            pop.permittedArrowDirections=point==nil && !toolsHidden && view.bounds.width>=475 ? .left:[.up,.down,.left,.right]
             pop.delegate=self
         }
         sheet.loadViewIfNeeded()
@@ -215,7 +248,7 @@ extension BoardController {
         connection.send("mark",["scope":id,"n":n,"mark":value.dictionary],replace:"a\(n)")
         bar.applyCount()
         panel.refresh(focus:follow ? n:nil)
-        for tile in tiles where tile.live && tile.anchors.contains(where:{$0.n==n}) {tile.paint()}
+        for tile in tiles where tile.live && tile.anchors.contains(where:{$0.n==n}) {tile.paint(animated:n)}
     }
     func didDraw(page:Int,value:PKDrawing,origin:PaperTile){
         guard !disconnected,tiles.contains(where:{$0===origin}) else {return}
