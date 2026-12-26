@@ -26,7 +26,7 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
   const scope=scopeOf(attempt,hash,number);
   const rows=await pencilSaved(attempt,hash,number);
   const store=new Map(rows.map(r=>[r.page,r]));
-  const waiting=new Map();
+  const committed=new Map(store),waiting=new Map();
   let saving=Promise.resolve(),failure,pending=0;
   const row=page=>store.get(page)||{...scope,page};
   function set(page,data){
@@ -46,13 +46,13 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
     const writing=transaction(['meta'],'readwrite',({meta},read)=>{
       const key=keyOf(next);
       read(meta.get(key),live=>{
-        waiting.delete(page);
+        if(waiting.get(page)===batch)waiting.delete(page);
         if(live?.revision!==old.revision)throw changed();
         meta.put(batch.next,key);
         meta.put(crypto.randomUUID(),revisionKey);
       });
-    }).catch(error=>{
-      waiting.delete(page);
+    }).then(()=>{committed.set(page,batch.next)}).catch(error=>{
+      if(waiting.get(page)===batch)waiting.delete(page);
       if(!failure){failure=error;onError(error)}
     }).finally(()=>pending--);
     saving=Promise.all([saving,writing]).then(()=>{});
@@ -61,6 +61,21 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
     get:row,set,rows:()=>[...store.values()],
     get error(){return failure},get pending(){return pending},
     async flush(){await saving;if(failure)throw failure},
+    // The native queue retains the failed command. Rebase only on commits
+    // acknowledged by THIS writer. A foreign revision still blocks retry.
+    async retry(){
+      await saving;
+      if(!failure)return;
+      failure=undefined;
+      for(const [page,latest] of store){
+        const base=committed.get(page);
+        if(base===latest)continue;
+        store.set(page,base||{...scope,page});
+        set(page,latest);
+      }
+      await saving;
+      if(failure)throw failure;
+    },
     // Commit the key snapshot in the very same transaction as saveGrade().
     confirm(data){
       const old=row(0),next=update(old,data);
@@ -70,7 +85,7 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
           if(live?.revision!==old.revision)throw changed();
           meta.put(next,key);meta.put(crypto.randomUUID(),revisionKey);
         });
-      },accept(){store.set(0,next)}};
+      },accept(){store.set(0,next);committed.set(0,next)}};
     }
   };
 }

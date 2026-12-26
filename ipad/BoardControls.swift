@@ -210,7 +210,9 @@ final class BoardBar:UIView {
         strip.update()
         if topic != paper.topic {topic=paper.topic;setNeedsLayout()}
         name.text=paper.title
-        detail.text=owner.connection.failure != nil ? "저장 확인 필요" : paper.subtitle
+        let scored=paper.graded && owner.showResults
+        let score=Int((Double(paper.count-paper.recordedWrong)/Double(max(1,paper.count))*100).rounded())
+        detail.text=owner.connection.failure != nil ? "저장 확인 필요" : (scored ? "\(score)점  ·  ":"")+paper.subtitle
         detail.textColor=owner.connection.failure != nil ? Pen.red.color : PaperStyle.dim
         position.setTitle("\(paper.position+1)/\(paper.count)",for:.normal)
         moveLeft.isEnabled=paper.position>0;moveRight.isEnabled=paper.position+1<paper.count
@@ -223,7 +225,14 @@ final class BoardBar:UIView {
 
 final class BrushPopover:UIViewController {
     weak var owner:BoardController?
-    private let strip=ToolStrip()
+    private let presets=UISegmentedControl(items:["얇게","보통","굵게"])
+    private var widths:[CGFloat] {
+        switch owner?.pens.tool {
+        case .yellow:return [8,14,24]
+        case .eraser:return [8,18,36]
+        default:return [1,owner?.pens.tool.normal ?? 1.8,3.4]
+        }
+    }
     private let label=uiLabel(14,.semibold)
     private let sample=UIView()
     private let width=UISlider()
@@ -234,8 +243,9 @@ final class BrushPopover:UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .white
         overrideUserInterfaceStyle = .light
-        strip.owner=owner
-        for v in [strip,label,sample,width,erase,reset] as [UIView]{view.addSubview(v)}
+        label.font = .monospacedDigitSystemFont(ofSize:14,weight:.semibold)
+        presets.addTarget(self,action:#selector(presetChanged),for:.valueChanged)
+        for v in [presets,label,sample,width,erase,reset] as [UIView]{view.addSubview(v)}
         width.minimumTrackTintColor=PaperStyle.ink
         erase.addTarget(self,action:#selector(typeChanged),for:.valueChanged)
         width.addTarget(self,action:#selector(change),for:.valueChanged)
@@ -245,43 +255,55 @@ final class BrushPopover:UIViewController {
     override func viewDidLayoutSubviews(){
         super.viewDidLayoutSubviews()
         let w=view.bounds.width
-        strip.frame=CGRect(x:10,y:10,width:w-20,height:44)
-        erase.frame=CGRect(x:16,y:63,width:w-32,height:32)
-        let y:CGFloat=eraseMode ? 99:58
-        label.frame=CGRect(x:18,y:y,width:132,height:36)
-        reset.frame=CGRect(x:w-92,y:y,width:81,height:36)
-        width.frame=CGRect(x:18,y:y+37,width:w-36,height:37)
-        sample.center=CGPoint(x:w*0.56,y:y+18)
+        let top=view.safeAreaInsets.top
+        erase.frame=CGRect(x:16,y:top+12,width:w-32,height:34)
+        let y=top+(eraseMode ? 51:6)
+        label.frame=CGRect(x:18,y:y,width:w*0.41,height:40)
+        reset.frame=CGRect(x:w-93,y:y,width:82,height:40)
+        width.frame=CGRect(x:18,y:y+39,width:w-36,height:40)
+        sample.center=CGPoint(x:w*0.56,y:y+20)
+        presets.frame=CGRect(x:16,y:y+86,width:w-32,height:34)
     }
-    @objc private func typeChanged(){owner?.pens.part=erase.selectedSegmentIndex==1;owner?.applyPen();update()}
+    @objc private func presetChanged(){
+        let index=presets.selectedSegmentIndex
+        guard widths.indices.contains(index) else {return}
+        owner?.pens.width=widths[index]
+        owner?.applyPen()
+    }
+    @objc private func typeChanged(){owner?.pens.part=erase.selectedSegmentIndex==1;owner?.applyPen()}
     @objc private func change(){
         guard let pens=owner?.pens else {return}
         let f:CGFloat=pens.tool == .eraser ? 1 : pens.tool == .yellow ? 2:10
         pens.width=(CGFloat(width.value)*f).rounded()/f
         owner?.applyPen()
-        update()
     }
     @objc private func resetSize(){
         guard let pens=owner?.pens else {return}
         if eraseMode {pens.part=true}
-        pens.width=pens.tool.normal;owner?.applyPen();update()
+        pens.width=pens.tool.normal;owner?.applyPen()
     }
     func update(){
         guard let pens=owner?.pens else {return}
         let t=pens.tool, w=pens.width
         let partial = !eraseMode || pens.part
-        preferredContentSize=CGSize(width:365,height:eraseMode ? (partial ? 182:110):140)
-        strip.update()
+        let bounds=CGSize(width:334,height:eraseMode ? (partial ? 187:60):142)
+        if preferredContentSize != bounds {preferredContentSize=bounds}
+        presets.selectedSegmentIndex=widths.firstIndex(where:{abs($0-w)<0.01}) ?? UISegmentedControl.noSegment
+        presets.setTitle(eraseMode ? "작게":"얇게",forSegmentAt:0)
+        presets.setTitle(eraseMode ? "크게":"굵게",forSegmentAt:2)
         label.text=t.name+"   "+String(format:"%.1f",w)
-        width.minimumValue=Float(t.limits.lowerBound);width.maximumValue=Float(t.limits.upperBound);width.value=Float(w)
+        width.minimumValue=Float(t.limits.lowerBound);width.maximumValue=Float(t.limits.upperBound)
+        if !width.isTracking {width.value=Float(w)}
+        width.accessibilityValue=String(format:"%.1f",w)
+        width.minimumTrackTintColor=t == .eraser ? PaperStyle.ink:t.color
         width.accessibilityLabel="굵기"
         sample.backgroundColor=eraseMode ? UIColor(white:0.8,alpha:1):t.pigment
         let penWidth=min(28,w)
-        sample.bounds=CGRect(x:0,y:0,width:eraseMode ? penWidth:78,height:penWidth)
+        sample.bounds=CGRect(x:0,y:0,width:eraseMode ? penWidth:56,height:penWidth)
         sample.layer.cornerRadius=penWidth/2
         erase.isHidden = !eraseMode
         erase.selectedSegmentIndex=pens.part ? 1:0
-        for element in [width,reset,sample,label] as [UIView] {element.isHidden = !partial}
+        for element in [width,reset,sample,label,presets] as [UIView] {element.isHidden = !partial}
         view.setNeedsLayout()
     }
 }

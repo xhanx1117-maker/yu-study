@@ -58,6 +58,9 @@ export async function dispatch(ticket,op,data={}){
       if(!Number.isSafeInteger(start)||start<0||start>=s.file.size)throw stale();
       return encoded(s.file.slice(start,start+768*1024));
     }
+    if(!['ink','mark','grade','flush'].includes(op))throw stale();
+    if(s.store.error)await s.store.retry();
+    if(s.retryDraft)await s.retryDraft();
     if(op==='ink'){
       const {page,strokes,pencilKit}=data;
       if(!s.writablePage(page)||!Number.isInteger(page)||page<=0||!Array.isArray(strokes)||!strokes.every(usableStroke)||
@@ -69,7 +72,7 @@ export async function dispatch(ticket,op,data={}){
       await s.mark(data);
     }else if(op==='grade'){
       return JSON.stringify(await s.grade(data));
-    }else if(op!=='flush')throw stale();
+    }
     await s.flush();
     return 'ok';
   }catch(error){return '!:'+(error?.message||'학습 기록을 저장하지 못했어요.')}
@@ -150,13 +153,14 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
   return openNative(ctx);
 }
 
-export async function nativeTopics({title,items,read,draft,save,flushed,valid,leave,signal}){
+export async function nativeTopics({title,items,read,draft,save,flushed,retryDraft,valid,leave,signal}){
   let current,fileDoc,view,targets,index,token,source;
-  const ctx={valid,
+  const ctx={valid,retryDraft,
     async move(op,{index:i}){
       if(op==='fresh')throw stale();
       if(op==='open')i=draft.position;
       if(!Number.isInteger(i)||!items[i])throw issue();
+      if(retryDraft)await retryDraft();
       await this.flush();
       const row=await read(i);
       const {doc,number}=row;

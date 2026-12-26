@@ -4,6 +4,13 @@ import {knownTargets,locateTargets,insideFrame,pageFrame,targetIndex,framesFor,w
 import {inkLayer,inkPainter,markShapes,paintMarks} from './ink-art.js';
 
 export {framesFor} from './ink-targets.js';
+let localFrames;
+async function localCrop(doc,n){
+  if(globalThis.yuDevice?.platform!=='iPad'||!doc.hash)return;
+  localFrames??=fetch(new URL('pencil-frame-map.json',document.baseURI)).then(r=>r.ok?r.json():{}).catch(()=>({}));
+  const entry=(await localFrames)[doc.hash];
+  return typeof entry==='string'?framesFor(entry,doc.count,n):undefined;
+}
 export async function findFrames(row,targets,session){
   const {doc,number:n}=row;
   const points=targets.numbers.get(n)||[];
@@ -23,7 +30,7 @@ export async function findFrames(row,targets,session){
   }
   if(!regions&&points.length){
     const {questionFrames}=await import('./ink-frames.js');
-    regions=framesFor(questionFrames.get(doc.hash),doc.count,n);
+    regions=framesFor(questionFrames.get(doc.hash),doc.count,n)||await localCrop(doc,n);
   }
   if(!regions?.length){
     const crop=row.crop;

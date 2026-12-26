@@ -6,11 +6,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: yu-ipad-26
+  group: yu-ipad-fast
   cancel-in-progress: true
 jobs:
   ipad:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 26
     steps:
       - uses: actions/checkout@v4

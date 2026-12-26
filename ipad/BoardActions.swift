@@ -283,7 +283,7 @@ extension BoardController {
     }
     func saveState(){
         guard connection.failure != nil else {
-            if issueVisible {issueVisible=false;bar.refresh()}
+            if issueVisible || bar.detail.text=="저장 확인 필요" {issueVisible=false;bar.refresh()}
             return
         }
         guard presentedViewController==nil,!busy,!disconnected,!issueVisible else {return}
@@ -291,6 +291,7 @@ extension BoardController {
         bar.refresh()
         let a=UIAlertController(title:"자동 저장이 멈췄어요",message:"저장되지 않은 필기가 있어요. 이 화면을 유지하고 다시 저장해 주세요.\n\n"+reason(connection.failure!),preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"돌아가기",style:.cancel){[weak self] _ in self?.issueVisible=false})
+        a.addAction(UIAlertAction(title:"파일로 보관",style:.default){[weak self] _ in self?.issueVisible=false;self?.shareRecovery()})
         a.addAction(UIAlertAction(title:"저장 다시 시도",style:.default){[weak self] _ in self?.issueVisible=false;self?.connection.retry()})
         present(a,animated:true)
     }

@@ -55,6 +55,14 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
       draft.revision=await savePractice(snapshot,draft.revision);
     }).catch(error=>{failure=error;report(error)});
   }
+  async function retryDraft(){
+    if(!failure)return;
+    await saving;
+    if(!failure)return;
+    failure=undefined;
+    save();
+    await flushed();
+  }
   async function flushed(){
     await Promise.all([saving,ink?.flush(),...writes]);
     if(failure)throw failure;
@@ -230,7 +238,7 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
         b.disabled=true;
         try{
           const {nativeTopics}=await import('./ipad-board.js');
-          await nativeTopics({title,items,draft,read,save,flushed,valid:alive,signal,
+          await nativeTopics({title,items,draft,read,save,flushed,retryDraft,valid:alive,signal,
             leave:async action=>{
               if(!alive())return;
               if(action==='grade'){review();return}
