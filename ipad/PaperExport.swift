@@ -2,10 +2,13 @@ import UIKit
 import PencilKit
 
 enum PaperSymbol {
+    case pencil(GradePencil)
     case number(CGPoint,CGFloat,Int,UIColor)
     case stroke([CGPoint],CGFloat,UIColor)
     func draw() {
         switch self {
+        case let .pencil(stamp):
+            stamp.pigment.draw(in:stamp.rect,blendMode:.multiply,alpha:1)
         case let .number(p,r,n,color):
             color.setFill()
             UIBezierPath(ovalIn:CGRect(x:p.x-r,y:p.y-r,width:r*2,height:r*2)).fill()
