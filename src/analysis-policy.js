@@ -2,14 +2,16 @@ import {gradeOf,identity} from './exam-identity.js';
 import {versioned} from './replica.js';
 import {studyDay} from './study-events.js';
 
-export const studyModes=Object.freeze({normal:'일반 학습',exam:'실전 모의시험',advanced:'심화 훈련',practice:'단순 연습',off:'분석에서 제외'});
+export const studyModes=Object.freeze({normal:'기본 반영',advanced:'심화 훈련',practice:'단순 연습',off:'분석에서 제외'});
 export const modeFactor=Object.freeze({normal:1,exam:1,advanced:.7,practice:.35,off:0});
+// Read old timer tags without rewriting any existing archive or introducing a second study mode.
+const effectiveMode=mode=>mode==='exam'?'normal':mode||'normal';
 const token=v=>typeof v==='string'&&v.length>0&&v.length<=1024;
 export const baseAttempt=id=>id?.replace(/\/source-\d+$/u,'');
 export const policyKey=(id,sheet=false)=>(sheet?'sheet:':'paper:')+id;
 export function validateStudyModes(rows){
   if(!Array.isArray(rows)||new Set(rows.map(r=>r?.id)).size!==rows.length||rows.some(r=>
-    !r||!token(r.id)||!/^(paper|sheet):.+$/u.test(r.id)||!Object.hasOwn(studyModes,r.mode)||
+    !r||!token(r.id)||!/^(paper|sheet):.+$/u.test(r.id)||!(r.mode==='exam'||Object.hasOwn(studyModes,r.mode))||
     !token(r.revision)||!Array.isArray(r.parents)||!r.parents.every(token)))throw Error('회차별 분석 설정을 확인하세요.');
 }
 export function mergeStudyModes(local=[],incoming=[],choices){
@@ -23,7 +25,7 @@ export function changeStudyModes(s,updates){
   const map=new Map((s.studyModes||[]).map(r=>[r.id,r]));
   for(const {id,mode,revision} of updates){
     const old=map.get(id);
-    if(!originals.has(id)||!Object.hasOwn(studyModes,mode)||old?.revision!==revision)
+    if(!originals.has(id)||!(mode==='exam'||Object.hasOwn(studyModes,mode))||old?.revision!==revision)
       throw Error('풀이 회차가 변경됐어요. 다시 열어 주세요.');
     if((old?.mode||'normal')===mode)continue;
     map.set(id,{id,mode,revision:crypto.randomUUID(),parents:old?[...old.parents,old.revision]:[]});
@@ -35,7 +37,7 @@ export function studyRounds(s){
   const rows=[],counts=new Map(),events=new Map(s.events.map(e=>[e.session,e.date]));
   function add(id,a,title,subjects,number,date,score,clock){
     const m=modes.get(id);
-    rows.push({id,title,subjects,number,day:studyDay(date),date,score,mode:m?.mode||'normal',revision:m?.revision,clock});
+    rows.push({id,title,subjects,number,day:studyDay(date),date,score,mode:effectiveMode(m?.mode),revision:m?.revision,clock});
   }
   for(const a of s.sessions){
     const d=docs.get(a.doc);
@@ -91,7 +93,7 @@ export function evidenceFor(s,docs,resources){
     }
     const session=sessions.get(id),sheet=isSheet||session?.kind==='worksheet'||/\/source-\d+$/u.test(id||'');
     const attempt=sheet?baseAttempt(id):id,work=sheet?works.get(attempt):null;
-    const mode=policies.get(policyKey(attempt,sheet))||'normal';
+    const mode=effectiveMode(policies.get(policyKey(attempt,sheet)));
     const sourceWeight=weights.get(doc);
     const weight=sourceWeight*modeFactor[mode];
     const pace=work?work.a.pace:session?.grading?.pace;

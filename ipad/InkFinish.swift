@@ -75,7 +75,7 @@ final class StrokeClock:UIGestureRecognizer {
     override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
         stop()
         stopped=false
-        guard let t=touches.first,let tile,let host=tile.owner,host.showInk,!host.busy,!host.examFrozen else {state = .failed;return}
+        guard let t=touches.first,let tile,let host=tile.owner,host.showInk,!host.busy else {state = .failed;return}
         host.pencilActivity(tile,point:tile.pagePoint(t))
         guard host.pens.mode == .write,host.pens.tool != .eraser,
               (host.pens.tool == .yellow ? host.pens.markerLine : host.pens.holdLine) else {

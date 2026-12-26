@@ -8,7 +8,6 @@ struct ExamWindow: Codable {
     private var accumulated:TimeInterval=0
     private(set) var paused=false
     var ended=false
-    var partial=false
     init(minutes:Int,now:TimeInterval=Date.timeIntervalSinceReferenceDate){
         start=now;self.minutes=minutes
     }
@@ -21,9 +20,6 @@ struct ExamWindow: Codable {
         guard (1...999).contains(minutes) else {return 0}
         return Int(ceil(Double(minutes*60)-elapsed(now)))
     }
-    func duration(at now:TimeInterval=Date.timeIntervalSinceReferenceDate)->Int{
-        max(1,Int(ceil(elapsed(now)/60)))
-    }
     mutating func toggle(at now:TimeInterval=Date.timeIntervalSinceReferenceDate){
         guard left(at:now)>0 else {return}
         accumulated=elapsed(now)
@@ -35,7 +31,6 @@ struct ExamWindow: Codable {
         accumulated=0
         ended=false
         paused=true
-        partial=true
     }
     var waiting:Bool {paused && accumulated==0}
     func label(at now:TimeInterval=Date.timeIntervalSinceReferenceDate)->String {
@@ -46,14 +41,14 @@ struct ExamWindow: Codable {
 
 extension BoardController {
     var timeUp:Bool { exam?.left()==0 }
-    var examFrozen:Bool {timeUp || exam?.paused==true}
     var canStartExam:Bool {
-        guard let s=paper,!s.topic,!s.locked,!s.single,s.count>1,
-              !dock.shown,exam==nil else {return false}
+        guard let s=paper,!s.locked,exam==nil else {return false}
         return true
     }
     private var deadlineKey:String? {
-        guard let s=paper,!s.topic else {return nil}
+        guard let s=paper else {return nil}
+        // A themed set can span many source documents. Its draft ID is common to all pages.
+        if s.topic {return s.timerScope.map{"yu.timer120.set." + $0}}
         return "yu.exam120.\(s.scope).\(s.hash)"
     }
     private func persistExam(){
@@ -65,7 +60,8 @@ extension BoardController {
         stopExamTicks()
         exam=nil
         guard let key=deadlineKey,let data=UserDefaults.standard.data(forKey:key) else {return}
-        guard paper?.locked==false,let saved=try? JSONDecoder().decode(ExamWindow.self,from:data),
+        guard paper?.locked==false else {UserDefaults.standard.removeObject(forKey:key);return}
+        guard let saved=try? JSONDecoder().decode(ExamWindow.self,from:data),
               (1...999).contains(saved.minutes) else {UserDefaults.standard.removeObject(forKey:key);return}
         exam=saved
     }
@@ -75,14 +71,11 @@ extension BoardController {
         guard let window=exam else {return}
         if window.left()==0 {
             if !window.ended {
-                questionClock.pause()
                 exam?.ended=true
                 persistExam()
-                queueClock()
-                if !busy {notify("시간 종료 · 답안 확인 후 채점해 주세요.")}
+                if !busy {notify("설정한 시간이 끝났어요.")}
             }
-            applyPen()
-            refresh()
+            bar.refresh()
             return
         }
         bar.showExam(window)
@@ -94,11 +87,9 @@ extension BoardController {
     func beginExam(_ window:ExamWindow){
         guard canStartExam,canMark,(1...999).contains(window.minutes) else {return}
         exam=window
-        if let s=paper,!s.marks.isEmpty || questionClock.hasAnswerHelp {exam?.partial=true}
         persistExam()
-        refresh()
+        bar.refresh()
         tickExam()
-        resumeClock()
     }
     func examMenu()->UIMenu {
         guard let window=exam else {return UIMenu(children:[])}
@@ -116,16 +107,13 @@ extension BoardController {
         if reset {window.reset()}
         else {window.toggle()}
         exam=window
-        if examFrozen {questionClock.pause();queueClock()}
         persistExam()
-        applyPen()
-        refresh()
+        bar.refresh()
         tickExam()
-        resumeClock()
     }
     private func confirmResetExam(){
         guard let window=exam,!busy,!penActive,presentedViewController==nil else {return}
-        let a=UIAlertController(title:"타이머를 초기화할까요?",message:"답안과 필기를 유지하고 \(window.minutes)분으로 돌아가요. 다시 시작할 때까지 멈춰 있어요.",preferredStyle:.alert)
+        let a=UIAlertController(title:"타이머를 초기화할까요?",message:"\(window.minutes)분으로 돌아가요. 시작을 누르면 시간이 흘러요.",preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"취소",style:.cancel))
         a.addAction(UIAlertAction(title:"초기화",style:.default){ [weak self] _ in self?.switchExam(reset:true) })
         present(a,animated:true)
@@ -135,26 +123,23 @@ extension BoardController {
         stopExamTicks()
         exam=nil
         persistExam()
-        applyPen()
-        refresh()
-        resumeClock()
+        bar.refresh()
     }
     func examSettings(){
-        guard let s=paper,!busy,!penActive,!s.topic,!s.locked,presentedViewController==nil else {return}
+        guard let s=paper,!busy,!penActive,!s.locked,presentedViewController==nil else {return}
         if exam != nil {
-            let a=UIAlertController(title:"타이머를 종료할까요?",message:"답안과 필기는 그대로 유지돼요. 시간제한을 해제하면 실전 기록에서 빠져요.",preferredStyle:.alert)
+            let a=UIAlertController(title:"타이머를 종료할까요?",message:"답안과 필기는 그대로 남아요.",preferredStyle:.alert)
             a.addAction(UIAlertAction(title:"취소",style:.cancel))
-            a.addAction(UIAlertAction(title:"종료하고 일반 풀이로",style:.default){ [weak self] _ in self?.endExam() })
+            a.addAction(UIAlertAction(title:"종료",style:.default){ [weak self] _ in self?.endExam() })
             present(a,animated:true)
             return
         }
         guard canStartExam else {return}
         questionClock.pause()
-        let note=s.marks.isEmpty && !questionClock.hasAnswerHelp ? "":" 이미 푼 회차는 일반 풀이로 기록돼요."
-        let a=UIAlertController(title:"실전 타이머",message:"남은 시간을 누르면 일시정지할 수 있어요. 화면을 닫아도 시간이 흐르고, 해설은 채점 후 열려요."+note,preferredStyle:.alert)
+        let a=UIAlertController(title:"타이머",message:"시간을 분 단위로 입력해 주세요. 화면을 닫아도 시간은 흘러요.",preferredStyle:.alert)
         a.addTextField { tf in
             tf.keyboardType = .numberPad
-            tf.text=String(s.count)
+            tf.text=String(min(s.count,999))
             tf.placeholder="1~999분"
             tf.accessibilityLabel="제한 시간(분)"
             tf.clearButtonMode = .whileEditing
@@ -171,22 +156,59 @@ extension BoardController {
         a.addAction(start);a.preferredAction=start
         present(a,animated:true)
     }
-    func submitExam(){
-        guard let s=paper,exam != nil,presentedViewController==nil else {return}
-        let blanks=s.count-s.picked
-        let a=UIAlertController(title:timeUp ? "시간이 끝났어요":"지금 제출할까요?",
-            message:blanks>0 ? "미응답 \(blanks)문항은 오답으로 채점돼요.":"\(s.picked)문항을 모두 표시했어요.",preferredStyle:.alert)
-        a.addAction(UIAlertAction(title:"돌아가기",style:.cancel))
-        a.addAction(UIAlertAction(title:"제출하고 채점",style:.default){ [weak self] _ in self?.grade() })
-        present(a,animated:true)
+}
+
+// A single, fixed symbol slot keeps the numerals still as the clock pauses.
+final class ExamTimeButton:UIButton {
+    private let glyph=UIImageView()
+    let digits=uiLabel(14,.semibold,InkChrome.label)
+    private(set) var symbolName=""
+    override init(frame:CGRect) {
+        super.init(frame:frame)
+        accessibilityIdentifier="exam-countdown"
+        accessibilityLabel="타이머"
+        accessibilityHint="남은 시간을 누르면 타이머를 조작할 수 있어요."
+        isAccessibilityElement=true
+        showsMenuAsPrimaryAction=true
+        isPointerInteractionEnabled=true
+        glyph.contentMode = .scaleAspectFit
+        glyph.tintColor=InkChrome.subtle
+        digits.font = .monospacedDigitSystemFont(ofSize:14,weight:.semibold)
+        digits.adjustsFontSizeToFitWidth=true
+        digits.minimumScaleFactor=0.76
+        digits.textAlignment = .center
+        digits.isAccessibilityElement=false
+        addSubview(glyph)
+        addSubview(digits)
+    }
+    required init?(coder:NSCoder){fatalError()}
+    override var isHighlighted:Bool {
+        didSet {glyph.alpha=isHighlighted ? 0.6:1;digits.alpha=glyph.alpha}
+    }
+    override func layoutSubviews(){
+        super.layoutSubviews()
+        let size:CGFloat=14,gap:CGFloat=4
+        let width=min(ceil(digits.intrinsicContentSize.width)+1,max(0,bounds.width-size-gap))
+        let x=floor((bounds.width-size-gap-width)/2)
+        glyph.frame=CGRect(x:x,y:bounds.midY-size/2,width:size,height:size)
+        digits.frame=CGRect(x:x+size+gap,y:0,width:width,height:bounds.height)
+    }
+    func show(_ window:ExamWindow) {
+        let now=Date.timeIntervalSinceReferenceDate
+        let text=window.label(at:now),seconds=window.left(at:now)
+        let symbol=window.waiting ? "play.circle":window.paused ? "pause.circle":"clock"
+        if symbolName != symbol {
+            symbolName=symbol
+            glyph.image=UIImage(systemName:symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:12,weight:.regular))
+        }
+        if digits.text != text {digits.text=text;setNeedsLayout()}
+        let urgent=seconds<=60
+        digits.textColor=urgent ? UIColor(rgb:0xffad86):InkChrome.label
+        glyph.tintColor=urgent ? digits.textColor:InkChrome.subtle
+        accessibilityValue=(window.waiting ? "시작 대기 · ":window.paused ? "일시정지 · ":"")+text
     }
 }
 
 extension BoardBar {
-    func showExam(_ window:ExamWindow){
-        let label=window.label()
-        if countdown.title(for:.normal) != label {countdown.setTitle(label,for:.normal)}
-        countdown.setTitleColor(window.left()<=60 ? UIColor(rgb:0xffad86):InkChrome.label,for:.normal)
-        countdown.accessibilityValue=(window.paused ? "일시정지 · ":"")+label
-    }
+    func showExam(_ window:ExamWindow){countdown.show(window)}
 }

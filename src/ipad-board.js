@@ -161,13 +161,13 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       this.store.set(0,{marks,count:doc.count,...(time?{pace:time}:{})});
     },
     flush(){return this.store?.flush()},
-    async grade({answers,confirmations,minutes:duration,timed}){
+    async grade({answers,confirmations,minutes:duration}){
       if(locked||manual(attempt)||!valid()||!Array.isArray(answers)||answers.length!==doc.count)throw stale();
       for(let n=1;n<=doc.count;n++){
         const m=marks[n]||{};
         if(answers[n-1] !== (m.choice??0))throw issue();
       }
-      const result=await gradePencil({doc,attempt,store:this.store,marks,sizes,signal,baseDoc,scoreBlanks:true,timed:timed===true,
+      const result=await gradePencil({doc,attempt,store:this.store,marks,sizes,signal,baseDoc,scoreBlanks:true,
         minutes:Number.isInteger(duration)?duration||undefined:getMinutes(),
         confirmations:pending.length&&Object.keys(confirmations||{}).length?confirmations:undefined});
       if(!result.ready){
@@ -228,7 +228,7 @@ export async function nativeTopics({title,items,read,draft,save,flushed,retryDra
     writablePage:n=>view.some(f=>f.page===n),
     packet(){
       return {hash:fileDoc.hash,title,subtitle:[items[index].title,source+'번'].filter(Boolean).join(' · '),
-        topic:true,position:index,pace:paceWindow(draft.pace,index+1),focus:0,startPage:view[0].page,
+        topic:true,position:index,timerScope:draft.token,pace:paceWindow(draft.pace,index+1),focus:0,startPage:view[0].page,
         sizes:items.map(r=>r.size),targets,frames:view,locked:!!outcome,graded:!!outcome,manual:outcome?.manual||[],minutes:0,sourceCount:0,
         single:false,recordedWrong:outcome?.wrong.length||0,marks:outcome?.marks||replyMarks(picks())};
     },

@@ -23,20 +23,17 @@ extension BoardController {
         if dock.shown {hideReading();if s.graded {return}}
         if s.graded {openReading();return}
         if s.locked {askNew();return}
-        if exam != nil {submitExam();return}
         grade()
     }
     func grade(_ confirmed:[String:[Int]]=[:]){
         guard !busy,!penActive,let s=paper,!s.locked else {return}
-        let timed=exam?.partial==false
-        let minutes=timed ? exam?.duration() ?? s.minutes:s.minutes
         setBusy(true,"정답표 대조 중")
         acting=Task { [weak self] in
             guard let self else {return}
             do {
                 try await flush(s.scope)
                 let answers=(1...s.count).map{s[$0].choice}
-                let response=try await connection.invoke("grade",["scope":s.scope,"answers":answers,"confirmations":confirmed,"minutes":minutes,"timed":timed])
+                let response=try await connection.invoke("grade",["scope":s.scope,"answers":answers,"confirmations":confirmed,"minutes":s.minutes])
                 let outcome=try JSONDecoder().decode(Grading.self,from:Data(response.utf8))
                 setBusy(false)
                 if let check=outcome.pending,!check.isEmpty {

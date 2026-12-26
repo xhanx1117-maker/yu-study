@@ -217,7 +217,6 @@ final class ReadingDock:UIView {
 
 extension BoardController {
     func openReading(_ requested:Int?=nil) {
-        guard exam==nil else {notify("실전 해설은 채점 후 열려요.");return}
         guard let s=paper,!busy,!penActive,!disconnected,!dock.guide else {return}
         let initial=requested ?? (s.graded && s.recordedWrong>0 ?
             (s[activeN].wrong ? activeN:(1...s.count).first(where:{s[$0].wrong}) ?? activeN):activeN)

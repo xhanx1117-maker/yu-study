@@ -292,17 +292,23 @@ test('an independent transfer check needs an earlier missed topic and records fa
   assert.equal(r.transfer.n,1);assert.equal(r.transfer.correct,0);
   assert.equal(r.first.n,16);assert.equal(r.retry.n,8);assert.ok(!r.range);
 });
-test('no range from ordinary attempts, duplicates, advanced exams or fewer than five complete exam rounds',()=>{
-  const s=fixture(20),modes=[];
-  for(let i=0;i<6;i++)modes.push({id:grade(s,i,date(4+i),Array.from({length:i},(_,k)=>k+1)),mode:'exam'});
+test('complete fresh papers count equally with and without a timer, but repeats and advanced papers do not inflate the range',()=>{
+  const s=fixture(20),ids=[];
   const report=()=>{const a=summary(s);return achievement(a.result,a.all,a.pool.history)[0]};
-  assert.equal(report().recent.length,0);
-  changeStudyModes(s,modes.slice(0,5));assert.equal(report().range,undefined);
-  changeStudyModes(s,modes.slice(5));
-  assert.deepEqual(report().range,{low:75,high:100,mean:86});
-  changeStudyModes(s,[{id:grade(s,3,date(16),[]),mode:'exam'}]);
+  for(let i=0;i<5;i++)ids.push(grade(s,i,date(4+i),Array.from({length:i},(_,k)=>k+1)));
+  assert.equal(report().recent.length,4);
+  assert.equal(report().range,undefined);
+  ids.push(grade(s,5,date(9),[1,2,3,4,5]));
+  const expected={low:75,high:100,mean:86};
+  assert.deepEqual(report().range,expected);
+  changeStudyModes(s,[{id:ids[0],mode:'exam'}]);
+  assert.deepEqual(report().range,expected);
+  grade(s,3,date(16),[]);
   assert.equal(report().recent.length,5);
-  assert.deepEqual(report().range,{low:75,high:100,mean:86});
+  assert.deepEqual(report().range,expected);
+  changeStudyModes(s,[{id:ids[5],mode:'advanced'}]);
+  assert.equal(report().recent.length,4);
+  assert.equal(report().range,undefined);
 });
 test('future grades cannot extend a scheduled review, recent success on other items can, and exam compression is bounded',()=>{
   const s=fixture();grade(s,0,date(4),[1]);grade(s,0,date(5));grade(s,2,date(8));grade(s,0,date(9));

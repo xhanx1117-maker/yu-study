@@ -62,8 +62,8 @@ function detail(a,i,guide){
 }
 
 function performance(rows,report){
-  if(!rows.some(r=>r.fresh.n||r.retry.n||r.exam.n||r.active||r.checks))return '';
-  const visible=rows.filter(r=>r.fresh.n||r.retry.n||r.exam.n||r.active||r.checks);
+  if(!rows.some(r=>r.fresh.n||r.retry.n||r.active||r.checks))return '';
+  const visible=rows.filter(r=>r.fresh.n||r.retry.n||r.active||r.checks);
   const change=r=>r.change===null?'':(r.change>0?'↑ ':r.change<0?'↓ ':'')+Math.abs(r.change)+'%p';
   const fraction=r=>r.n?r.correct+' / '+r.n:'—';
   return '<section class="action-performance"><h3>과목별 첫 풀이</h3><div class="action-scores">'+visible.map(r=>{
@@ -72,11 +72,11 @@ function performance(rows,report){
       '<b>'+(measured?r.rate+'%':fraction(r.fresh))+'</b><span class="accuracy-track"><i style="width:'+(measured?r.rate:0)+'%"></i></span>'+
       '<small>'+(measured?fraction(r.fresh):r.fresh.n?'기록 수집 중':'첫 풀이 필요')+
       (change(r)?' · '+change(r):r.active?' · 오답 '+r.active:'')+'</small></button>';
-  }).join('')+'</div><details class="score-context"><summary>재풀이 · 실전 점수 · 실력 변화</summary>'+
-    '<table><thead><tr><th>과목</th><th>첫 풀이</th><th>재풀이</th><th>실전</th><th>문항당</th></tr></thead><tbody>'+
-    visible.map(r=>'<tr><th>'+esc(r.subject)+'</th><td>'+fraction(r.fresh)+'</td><td>'+fraction(r.retry)+'</td><td>'+fraction(r.exam)+'</td><td>'+
+  }).join('')+'</div><details class="score-context"><summary>재풀이 · 실력 변화</summary>'+
+    '<table><thead><tr><th>과목</th><th>첫 풀이</th><th>재풀이</th><th>문항당</th></tr></thead><tbody>'+
+    visible.map(r=>'<tr><th>'+esc(r.subject)+'</th><td>'+fraction(r.fresh)+'</td><td>'+fraction(r.retry)+'</td><td>'+
       (r.pace?.measured?secondsText(r.pace.seconds):'—')+'</td></tr>').join('')+'</tbody></table>'+
-    '<p>정답 / 채점 문항 수예요. 첫 풀이와 재풀이는 일반·실전의 9급 중심 기록에서 해설을 먼저 본 문항을 빼고 계산해요. 실전은 직접 실전으로 설정한 회차 전체예요.</p>'+
+    '<p>정답 / 채점 문항 수예요. 9급 중심 기록에서 해설을 먼저 본 문항은 제외해요.</p>'+
     '<p>등락은 종료일 기준 최근 7일과 직전 7일에 첫 풀이가 각각 10문항 이상일 때 표시해요. 문항당 시간은 확인 가능한 첫 풀이 8개 이상부터 최근 최대 100개의 중앙값이에요.</p>'+report+'</details></section>';
 }
 

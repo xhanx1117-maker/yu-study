@@ -269,7 +269,7 @@ final class BoardBar:UIView {
     let strip=ToolStrip()
     let answers=uiButton("","list.bullet.rectangle",label:"답안판")
     let finish=uiButton("채점")
-    let countdown=uiButton("",nil,label:"실전 타이머")
+    let countdown=ExamTimeButton(frame:.zero)
     let extra=uiButton("","ellipsis",label:"더 보기")
     let dismissButton=uiButton("","xmark",label:"저장하고 목록으로 닫기")
     let rule=UIView()
@@ -289,10 +289,6 @@ final class BoardBar:UIView {
         addSubview(finish)
         addSubview(countdown)
         countdown.isHidden=true
-        countdown.showsMenuAsPrimaryAction=true
-        countdown.tintColor=InkChrome.subtle
-        countdown.titleLabel?.font = .monospacedDigitSystemFont(ofSize:14,weight:.semibold)
-        countdown.accessibilityHint="남은 시간을 누르면 일시정지, 초기화, 종료를 선택할 수 있어요."
         rule.backgroundColor=InkChrome.hairline
         finish.layer.cornerRadius=16
         finish.titleLabel?.font = .systemFont(ofSize:14,weight:.semibold)
@@ -320,7 +316,7 @@ final class BoardBar:UIView {
         dismissButton.frame=CGRect(x:w-48,y:y,width:44,height:44)
         extra.frame=dismissButton.frame.offsetBy(dx:-44,dy:0)
         finish.frame=CGRect(x:w-158,y:y+5,width:62,height:34)
-        let aw:CGFloat=w<540 ? 40:111
+        let aw:CGFloat=w<540 || (topic && owner?.exam != nil && w<610) ? 40:111
         answers.frame=CGRect(x:finish.frame.minX-aw-10,y:y+4,width:aw,height:36)
         let nav=topic && w>=505
         for b in [moveLeft,moveRight,position] {b.isHidden = !nav}
@@ -329,7 +325,7 @@ final class BoardBar:UIView {
         moveLeft.frame=CGRect(x:end,y:y,width:40,height:44)
         position.frame=CGRect(x:end+40,y:y,width:62,height:44)
         moveRight.frame=CGRect(x:end+102,y:y,width:40,height:44)
-        let smallClock=owner?.exam != nil && w<395
+        let smallClock=owner?.exam != nil && end<168
         collapse.isHidden=smallClock
         let start:CGFloat=smallClock ? 48:96
         let clockWidth:CGFloat=owner?.exam==nil ? 0:min(82,max(44,end-start))
@@ -376,8 +372,6 @@ final class BoardBar:UIView {
         if let exam=owner.exam {
             showExam(exam)
             countdown.menu=owner.examMenu()
-            let config=UIImage.SymbolConfiguration(pointSize:10,weight:.medium)
-            countdown.setImage(exam.paused ? UIImage(systemName:"pause.fill",withConfiguration:config):nil,for:.normal)
         }else{countdown.menu=nil}
         extra.menu=owner.actions()
         setNeedsLayout()

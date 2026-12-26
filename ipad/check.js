@@ -6,7 +6,7 @@ export async function seed(){
  const blob=new Blob([array],{type:'application/pdf'});
  if(await hash(blob)!==digest)throw Error('fixture checksum');
  const created=new Date().toISOString(),id='sample-paper',session=crypto.randomUUID();
- const doc={id,title:'영어 실전 연습',filename:'test.pdf',count:items.length,exam:'국가직',year:'2026',form:'A',
+ const doc={id,title:'영어 기출문제',filename:'test.pdf',count:items.length,exam:'국가직',year:'2026',form:'A',
       type:'기출문제지',subject:'영어',hash:digest,size:blob.size,session,created,tags:'',page:1,scanned:true,detected:{}};
  const db=initial();
  db.documents.push(doc);db.sessions.push({id:session,doc:id,date:created});
@@ -48,6 +48,7 @@ export async function reopen(){
  const skipped=rounds.find(s=>s.grading.wrong.length===19)?.grading;
  if(!skipped||skipped.details?.[1]?.choice!==0||skipped.details?.[1]?.note!=='미응답'||skipped.wrong.includes(2))throw Error('blank grading did not survive');
  if(!g||JSON.stringify(g.grading.wrong)!=='[1]')throw Error('missing grading');
+ if(g.grading.minutes!==17||db.studyModes?.length)throw Error('countdown changed manual time or analysis policy');
  const rows=await entries('pencil:1:');
  if(g.grading.pace?.items?.[2]?.choice!==2||g.grading.pace?.items?.[4]?.doubt!==true||!rows.some(r=>r.attempt===g.id&&r.page===0&&r.pace?.items?.[4]?.doubt===true))throw Error('timing did not survive');
  if(!rows.some(r=>r.attempt===g.id&&r.page===1&&r.strokes.length===2))throw Error('missing ink');

@@ -80,14 +80,14 @@ extension StudyController {
         let window=ExamWindow(minutes:25,now:900)
         let copy=try JSONDecoder().decode(ExamWindow.self,from:JSONEncoder().encode(window))
         try check(copy.left(at:900)==1500 && copy.left(at:901.2)==1499 && copy.left(at:2399.9)==1 && copy.left(at:2400)==0 && copy.left(at:860)==0, "exam deadline, including background and clock rollback")
-        try check(copy.label(at:900)=="25:00" && copy.duration(at:961)==2 && copy.duration(at:4800)==25, "exam duration bounded by limit")
+        try check(copy.label(at:900)=="25:00" && copy.label(at:2399.9)=="00:01" && copy.label(at:2400)=="시간 종료", "timer display")
         var countdown=copy
         countdown.toggle(at:909.5)
         try check(countdown.paused && countdown.left(at:9999)==1491, "pause stays frozen across background")
         countdown.toggle(at:9999)
         try check(!countdown.paused && countdown.left(at:10000.5)==1489, "resume preserves fractional seconds")
         countdown.reset(at:12000)
-        try check(countdown.waiting && countdown.left(at:15000)==1500 && countdown.partial, "reset holds full time and excludes restarted exams")
+        try check(countdown.waiting && countdown.left(at:15000)==1500, "reset holds the full time until started")
         var clock=QuestionClock()
         clock.reset(nil,count:4,only:nil,enabled:true)
         clock.start(at:0)
@@ -159,26 +159,33 @@ extension StudyController {
         guard let s=b.paper,let tile=b.tiles.first,let canvas=tile.canvas else {throw StudyError("empty")}
         try check(s.count==20 && s.targets.count==101 && s.sizes[18]==5 && !s.locked,"101 anchors and five options")
         b.beginExam(ExamWindow(minutes:25))
-        b.openReading(1)
-        try check(b.exam != nil && !b.dock.shown && b.canMark, "timed paper hides answers")
+        try check(b.exam != nil && b.canMark && b.bar.countdown.symbolName=="clock","timer remains optional")
         b.view.layoutIfNeeded()
         try check(!b.bar.countdown.isHidden && b.bar.countdown.frame.width>=44 && !b.bar.countdown.frame.intersects(b.bar.answers.frame), "compact timer target")
         await snap("02-timer")
+        let digitFrame=b.bar.countdown.digits.frame
         b.restoreExam();b.tickExam()
         try check(b.exam?.minutes==25, "return to timed paper")
         b.switchExam();b.restoreExam();b.tickExam()
-        try check(!b.canMark && b.exam?.paused==true && b.bar.countdown.menu?.children.count==3, "pause and controls survive reopening")
+        try check(b.canMark && b.exam?.paused==true && b.bar.countdown.menu?.children.count==3, "pause and controls survive reopening")
+        b.bar.countdown.layoutIfNeeded()
+        try check(b.bar.countdown.symbolName=="pause.circle" && b.bar.countdown.digits.frame==digitFrame, "fixed clock and digits on pause")
         await snap("02-paused")
-        b.switchExam();try check(b.canMark && b.exam?.paused==false, "resume input")
+        b.answer(1,1,blue:false,fromPanel:true)
+        try check(b.paper?.picked==1 && b.canUndo && b.exam?.paused==true, "answer while paused")
+        b.switchExam();try check(b.canMark && b.exam?.paused==false, "resume only countdown")
         b.endExam()
         b.beginExam(ExamWindow(minutes:1,now:Date.timeIntervalSinceReferenceDate-90))
-        b.answer(1,1,blue:false)
-        try check(b.timeUp && b.paper?.picked==0 && !b.canMark && !canvas.isUserInteractionEnabled, "expired exam blocks ink and marking")
+        try check(b.timeUp && b.paper?.picked==1 && b.canMark && canvas.isUserInteractionEnabled, "expired countdown leaves ink and marking active")
+        b.answer(1,2,blue:false,fromPanel:true)
+        try check(b.paper?[1].choice==2 && !b.busy,"continue without submission")
         b.switchExam(reset:true)
-        try check(!b.canMark && b.exam?.waiting==true && b.exam?.left()==60, "reset expired timer")
+        try check(b.canMark && b.exam?.waiting==true && b.exam?.left()==60 && b.bar.countdown.symbolName=="play.circle", "reset expired timer")
+        await snap("02-ready")
         b.switchExam();try check(b.canMark, "start after reset")
         b.endExam();b.restoreExam()
-        try check(!b.timeUp && b.canMark && b.exam==nil, "preserve answers in standard mode")
+        try check(!b.timeUp && b.canMark && b.exam==nil && b.paper?[1].choice==2, "preserve answers across the entire timer cycle")
+        b.answer(1,2,blue:false,fromPanel:true)
         b.scrollToPage(1,animated:false)
         b.remember()
         b.scrollToPage(2,animated:false)
@@ -245,6 +252,7 @@ extension StudyController {
         let answers=try JSONDecoder().decode([Int].self,from:Data(keys.utf8))
         for n in 3...s.count { b.answer(n,answers[n-1],blue:n%3==0,fromPanel:true) }
         b.paper?.minutes=17
+        b.beginExam(ExamWindow(minutes:25))
         try await b.flush(s.scope)
         let beforeGrade=try await script("return JSON.stringify(await probeState())")
         note("trace",beforeGrade)
@@ -253,6 +261,7 @@ extension StudyController {
         await snap("08-marked")
         b.finish()
         try await wait("grade") {!b.busy}
+        try check(b.exam==nil && b.paper?.minutes==17, "grade while running without overriding manual minutes")
         await snap("09-graded")
         let exported=try await b.makePDF()
         try FileManager.default.copyItem(at:exported,to:reportFolder.appendingPathComponent("written.pdf"))
@@ -302,6 +311,13 @@ extension StudyController {
         await delay(430)
         b.answer(2,2,blue:true)
         b.answer(4,0,blue:false)
+        b.beginExam(ExamWindow(minutes:10))
+        b.openReading(3)
+        try await wait("answer help while countdown runs"){b.dock.ready && b.dock.current==3}
+        try check(b.exam != nil && b.paper?[2].choice==2,"timer leaves explanations and answers available")
+        b.hideReading(animated:false)
+        await delay(260)
+        b.endExam()
         b.finish()
         try await wait("blanks graded"){!b.busy}
         try check(b.paper?.graded==true && b.paper?.recordedWrong==19 && b.paper?[1].wrong==true &&
@@ -326,12 +342,14 @@ extension StudyController {
         try check(b.paper?.topic==true && b.paper?.count==3 && b.tiles.count==1 &&
                   b.tiles[0].region.width<600 && b.paper?.targets.count==5,"individual question crop")
         b.answer(1,2,blue:true)
+        b.beginExam(ExamWindow(minutes:3));b.switchExam()
         let tile=b.tiles[0]
         tile.addInk(InkCodec.stroke([CGPoint(x:119,y:155),CGPoint(x:238,y:156)],pen:.yellow,width:14))
         await snap("11-topic")
         b.adjacent(1)
         try await wait("theme switch"){!b.busy && b.tiles.first?.imageReady==true}
         try check(b.paper?.position==1 && b.paper?[1].blue==true && (b.drawings[1]?.strokes.count ?? 0)==0,"neighbouring crop has no ink")
+        try check(b.exam?.paused==true && b.exam?.minutes==3,"same timer after changing the question source")
         b.answer(2,3,blue:false)
         b.jump(3)
         try await wait("five options"){!b.busy && b.tiles.first?.imageReady==true}
@@ -343,6 +361,7 @@ extension StudyController {
         b.jump(1)
         try await wait("restore drawing"){!b.busy && b.tiles.first?.imageReady==true}
         try check(b.drawings[1]?.strokes.count==1 && b.paper?[3].choice==5,"topic ink restored")
+        b.switchExam()
         b.finish()
         try await wait("theme grade"){!b.busy}
         try check(b.paper?.graded==true && b.paper?.recordedWrong==1 && b.paper?[3].keys==[4,5],"topic OMR stored in place")

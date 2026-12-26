@@ -21,7 +21,7 @@ export async function analysisControls({subject='',id,refresh,active=()=>true}={
     '<p class="sub">분석에서 빼도 점수와 필기, 오답노트는 그대로예요. 한 번 푼 문제는 미풀이로 바뀌지 않아요.</p>'+
     (id?'':'<div class="row"><input data-round-query type="search" aria-label="회차 검색" placeholder="시험명, 과목, 날짜" value="'+esc(subject)+'"><label class="tick"><input type="checkbox" data-off-only>제외만</label></div>')+
     '<div data-round-list></div><div class="analysis-apply"><small data-count role="status"></small><button data-save-rounds class="primary" disabled>적용</button></div>'+
-    '<details><summary>학습 목적에 따른 차이</summary><p class="sub">9급 준비 기준으로 국가직·지방직 9급은 100%, 서울시 9급은 90%, 동형은 80%, 7급은 50%, 국회직·군무원·소방은 40%로 반영해요. 일반과 실전은 이 비중을 유지해요. 실전 표시는 실전 점수 요약에도 사용해요. 심화는 여기에 70%, 단순 연습은 35%를 곱해요. 점수는 변하지 않아요.</p></details></div>',
+    '<details><summary>학습 목적에 따른 차이</summary><p class="sub">9급 준비 기준으로 국가직·지방직 9급은 100%, 서울시 9급은 90%, 동형은 80%, 7급은 50%, 국회직·군무원·소방은 40%로 반영해요. 타이머 사용 여부는 반영 비중에 영향을 주지 않아요. 심화는 여기에 70%, 단순 연습은 35%를 곱해요. 점수는 변하지 않아요.</p></details></div>',
     {isDirty:()=>changed.size>0,swipeClose:true});
   const el=sel=>panel.querySelector(sel),list=el('[data-round-list]'),save=el('[data-save-rounds]');
   const normalize=v=>v.normalize('NFKC').replace(/\s/g,'').toLowerCase();

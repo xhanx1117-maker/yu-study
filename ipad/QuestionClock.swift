@@ -61,7 +61,6 @@ struct QuestionClock {
         guard enabled,last==nil else {return}
         last=now
     }
-    var hasAnswerHelp:Bool {rows.values.contains{$0.assisted}}
     private mutating func settle(at now:TimeInterval) {
         guard let previous=last else {return}
         let delta=now-previous

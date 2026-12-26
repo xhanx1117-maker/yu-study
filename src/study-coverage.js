@@ -27,7 +27,7 @@ export function achievement(result,all,history,actions=[]){
     if(e.kind!=='grade')continue;
     const round=baseAttempt(e.session)+'|'+e.subject;
     const r=rounds.get(round)||{n:0,eligible:true};
-    r.n++;if(!core(e)||!e.fresh||e.mode!=='exam')r.eligible=false;
+    r.n++;if(!core(e)||!e.fresh)r.eligible=false;
     rounds.set(round,r);
     if(!core(e))continue;
     const prior=targets.get(topic);

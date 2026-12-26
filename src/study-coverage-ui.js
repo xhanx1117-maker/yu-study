@@ -14,8 +14,8 @@ export function progressReport(result,all,history,actions){
     fraction(r.inTime)+'</td><td>'+(r.minutes?r.minutes+'분':'—')+'</td></tr>').join('');
   const trend=rows.map(r=>{
     const lines=[];
-    if(r.range)lines.push('최근 실전 5회 '+r.range.low+'~'+r.range.high+'점 · 평균 '+r.range.mean+'점');
-    else if(r.recent.length)lines.push('실전 '+r.recent.length+' / 5회 · 표본 수집 중');
+    if(r.range)lines.push('최근 5회 '+r.range.low+'~'+r.range.high+'점 · 평균 '+r.range.mean+'점');
+    else if(r.recent.length)lines.push('첫 풀이 '+r.recent.length+' / 5회 · 표본 수집 중');
     if(r.better.length)lines.push('회복 '+r.better.slice(0,2).join(' · '));
     if(r.newTopics.length)lines.push('이번 주 점검 '+r.newTopics.slice(0,2).join(' · '));
     if(!lines.length)return '';
@@ -25,7 +25,7 @@ export function progressReport(result,all,history,actions){
     (trend?'<ul>'+trend+'</ul>':'')+
     '<p>첫 풀이 중 △ 없이 맞힌 수와 목표 시간 안에 맞힌 수예요. 시간은 측정된 문항만 포함해요. 시간 배분은 오늘 계획의 남은 분량이에요.</p>'+
     '<p>새 문제 적용은 오답 다음 날부터 60일 안에 같은 개념의 다른 문제를 처음 풀어, △나 뚜렷한 지연 없이 맞힌 결과예요.</p>'+
-    '<p>실전은 처음 본 9급 국가직·지방직 또는 동형 전 문항을 실전으로 설정하고 혼자 푼 최근 5회예요. 범위는 실제 최고·최저점이에요. 주간 변화는 지난 7일과 그 전 7일을 비교해요.</p></div>';
+    '<p>최근 5회는 국가직·지방직 9급 또는 동형 한 회를 처음부터 혼자 푼 점수예요. 주간 변화는 지난 7일과 그 전 7일을 비교해요.</p></div>';
 }
 
 export function loadCoverage(host,{archive,pool,all,pace,at,subject,notebook,hooks,saved,remember}){

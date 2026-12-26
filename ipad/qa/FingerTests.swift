@@ -122,6 +122,64 @@ import XCTest
         settle()
         XCTAssertEqual(sheet.value as? String,"ink-3")
     }
+    func testTimerControls()throws{
+        continueAfterFailure=false
+        app.launchArguments=["-FingerTests","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        defer { app.terminate() }
+        let omr=app.buttons["omr"]
+        XCTAssertTrue(omr.waitForExistence(timeout:45))
+        settle(1)
+        let clock=app.buttons["exam-countdown"]
+        XCTAssertFalse(clock.exists)
+        func selectRow(_ title:String){
+            let item=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@",title)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout:6),title)
+            item.tap()
+            settle()
+        }
+        app.buttons["더 보기"].tap()
+        selectRow("풀이 시간")
+        selectRow("타이머")
+        let start=app.alerts.buttons["시작"]
+        XCTAssertTrue(start.waitForExistence(timeout:6))
+        shot("timer-setup")
+        start.tap()
+        XCTAssertTrue(clock.waitForExistence(timeout:6))
+        settle(1.1)
+        let bounds=clock.frame
+        shot("timer-on")
+        clock.tap();settle()
+        shot("timer-menu")
+        selectRow("일시정지")
+        shot("timer-paused")
+        XCTAssertEqual(clock.frame,bounds)
+        let paused=clock.value as? String ?? ""
+        XCTAssertTrue(paused.contains("일시정지"))
+        settle(1.2)
+        XCTAssertEqual(clock.value as? String,paused)
+        clock.tap();settle()
+        shot("timer-resume")
+        selectRow("이어하기")
+        XCTAssertFalse((clock.value as? String ?? "").contains("일시정지"))
+        clock.tap();settle()
+        selectRow("초기화")
+        let reset=app.alerts.buttons["초기화"]
+        XCTAssertTrue(reset.waitForExistence(timeout:6))
+        reset.tap();settle()
+        XCTAssertTrue((clock.value as? String ?? "").contains("20:00"))
+        clock.tap();settle()
+        selectRow("시작")
+        clock.tap();settle()
+        selectRow("타이머 종료")
+        let stop=app.alerts.buttons["종료"]
+        XCTAssertTrue(stop.waitForExistence(timeout:6))
+        shot("timer-stop")
+        stop.tap();settle()
+        XCTAssertFalse(clock.exists)
+        XCTAssertTrue(omr.exists)
+    }
     func testWindowAndPinch()throws{
         continueAfterFailure=false
         app.launchArguments=["-FingerTests","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]

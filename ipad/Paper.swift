@@ -69,6 +69,7 @@ struct Paper: Codable {
     var minutes: Int
     var manual: [Int]
     var recordedWrong: Int
+    var timerScope: String?=nil
     var pace: SavedPace?=nil
     var zones: [PencilZone]?=nil
     var count: Int { sizes.count }

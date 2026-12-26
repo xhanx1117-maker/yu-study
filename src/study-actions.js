@@ -53,7 +53,7 @@ export function subjectSignals(result,all){
   const rows=new Map();
   for(const subject of subjects){
     if(result.subject&&subject!==result.subject)continue;
-    rows.set(subject,{subject,fresh:tally(),retry:tally(),exam:tally(),week:tally(),previous:tally(),
+    rows.set(subject,{subject,fresh:tally(),retry:tally(),week:tally(),previous:tally(),
       active:0,checks:0,newWeak:0,pace:result.pace.base.get(subject)});
   }
   for(const e of all){
@@ -61,7 +61,6 @@ export function subjectSignals(result,all){
     const r=rows.get(e.subject),age=days(result.to,e.day);
     if(tracked(e)&&e.fresh&&age>=0&&age<14)add(age<7?r.week:r.previous,e);
     if(e.day<result.from)continue;
-    if(e.mode==='exam')add(r.exam,e);
     if(tracked(e))add(e.fresh?r.fresh:r.retry,e);
   }
   for(const q of result.plan.active.values()){
