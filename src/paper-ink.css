@@ -60,7 +60,7 @@ svg.ink-layer{
 .ink-tools .ink-fly small{line-height:1.55;color:var(--muted);font-size:.75rem;word-break:keep-all}
 .ink-tools.quiet [data-pen="see"]{text-decoration:line-through}
 .ink-launch{display:flex;align-items:center;margin-inline-start:auto;gap:2px;white-space:nowrap}
-.ink-launch button#pencil-toggle{padding-inline:12px;border:1px solid var(--rule);min-height:39px}
+.ink-launch button#pencil-toggle{padding-inline:12px;border:1px solid var(--rule);min-height:46px}
 .ink-launch #pencil-toggle[aria-pressed=true]{background:var(--ink);color:var(--base);border-color:transparent}
 .ink-launch .ink-progress{font-size:var(--type-meta);font-variant-numeric:tabular-nums;color:var(--muted)}
 .pencil-mode .paper-grading>:is(.grade-modes,.numbers,.grade-editor,.quick-marks,#jump-paper),.pencil-mode .region-tools,

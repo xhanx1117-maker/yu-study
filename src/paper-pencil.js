@@ -19,8 +19,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
   const area=document.createElement('div'),status=document.createElement('button');
   area.className='ink-answers';area.hidden=true;
   q('.grade-round').after(area);
-  status.type='button';status.className='ink-progress';status.hidden=true;
-  toggle.before(status);
+  status.type='button';status.className='ink-progress';
   let state,loaded,serial=0,desired=false,starting=false,current,ready=false,request,requestCount;
   let activeN=1;
   const valid=s=>!signal.aborted&&state===s&&!s.life.signal.aborted;
@@ -32,7 +31,8 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
       toggle.innerHTML=icon('marker',18)+title;
     }
     toggle.disabled=!!starting||!!state?.grading;
-    status.hidden=!state&&!loaded;
+    if(!state&&!loaded)status.remove();
+    else if(!status.parentElement)toggle.before(status);
     const count=answered(state?.marks||loaded?.marks||{});
     status.textContent=state?count+' / '+doc.count:'필기 답안 '+count+' / '+doc.count;
     status.setAttribute('aria-label',state?'답안판 보기 · '+count+'문항 응답':'필기 답안 다시 열기');
