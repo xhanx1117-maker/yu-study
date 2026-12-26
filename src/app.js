@@ -93,7 +93,7 @@ function rememberList(){
 const router=navigation(()=>{
   if(pendingTab)return pendingTab.snapshot;
   rememberList();
-  return {section,workspace:app.querySelector('.round-modes [aria-pressed=true]')?.dataset.workspace,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
+  return {section,workspace:app.querySelector('[data-theme-print]')?'theme-print':app.querySelector('.round-modes [aria-pressed=true]')?.dataset.workspace,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
     notebook:notebookSnapshot(),history:historySnapshot(),y:window.scrollY};
 },async (view,direction)=>{
   pendingTab=null;restoreLibrary(view.library);restoreNotebook(view.notebook);restoreHistory(view.history);restoreDetail=view.overlay?.detail;
@@ -379,7 +379,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    if(turn===revision)cleanup=leave;else leave?.();
 
  }else if(name==='실전 모의고사'){
-   const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader,landing?.workspace);collectionSeed=null}
+   const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader,landing?.workspace,()=>router.back()||root('홈'));collectionSeed=null}
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
    await prepared[0].mountReview(app,s,notebookIndex(s,{resources:prepared[1]}),{enterLibrary,refresh:()=>show(name,undefined,undefined,{practice:practiceSnapshot?.()},null,{y:window.scrollY}),active:()=>turn===revision,openReader,
      restore:position.practice,remember:snapshot=>{practiceSnapshot=snapshot},

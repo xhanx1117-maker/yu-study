@@ -85,10 +85,18 @@ export async function storedRegions(doc){
   const file=await get('files',doc.hash);if(!file)return {};
   const pdf=await openPdf(file);try{const areas=await detect(pdf,doc.count);await putMeta(cache,areas);return areas}finally{await pdf.destroy()}
 }
-export function mountMock(app,s,seed,openReader,workspace){
+export function mountMock(app,s,seed,openReader,workspace,back){
+  // A targeted reprint requested from a diagnosis or history is a separate
+  // view. Never show the retired theme or size selectors on the mock screen.
+  if(seed||workspace==='theme-print'){
+    app.innerHTML='<div class="toolbar"><h1>선택 테마 출력</h1><button id="theme-print-back">‹ 뒤로</button></div><div id="collection-workspace" data-theme-print></div>';
+    app.querySelector('#theme-print-back').onclick=guard(back||(()=>history.back()));
+    const view=mountCollection(app.querySelector('#collection-workspace'),s,seed,()=>{},openReader);
+    return ()=>view.dispose();
+  }
   const formats=formatsFor(subjects),enabled=formats.length>0;
   app.innerHTML='<div class="toolbar"><h1>실전 동형 모의고사</h1><button id="mock-draft-pick" aria-label="개인 모의고사·신규 원고 가져오기">모의고사 가져오기</button><input type="file" id="mock-draft-file" accept="application/json,.json" hidden></div>'+
-    '<div class="collection-modes round-modes" role="group" aria-label="모의고사">'+(enabled?'<button data-workspace="session">과목별 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="legacy" aria-label="실전 유형·전과목">실전 유형</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="collection-workspace"></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
+    '<div class="collection-modes round-modes" role="group" aria-label="모의고사">'+(enabled?'<button data-workspace="session">과목별 실전</button>':'')+'<button data-workspace="shelf">회차 목록</button><button data-workspace="legacy" aria-label="실전 유형·전과목">실전 유형</button></div><div id="session-workspace" hidden></div><div id="round-workspace" hidden></div><div id="legacy-workspace" hidden></div><div id="mock-drafts"></div><div id="mock-batches"></div>';
   const reviewSlot=app.querySelector('#mock-drafts'),batchBox=app.querySelector('#mock-batches');
   function drawDrafts(notes){
     guard(()=>showDraftBatches(batchBox,notes,printable))();
@@ -158,17 +166,17 @@ export function mountMock(app,s,seed,openReader,workspace){
       if(reviewSlot.isConnected)drawDrafts(notes);
     }),{once:true});
   });
-  const primary=app.querySelector('#collection-workspace'),legacy=app.querySelector('#legacy-workspace'),panel=app.querySelector('#round-workspace');
+  const legacy=app.querySelector('#legacy-workspace'),panel=app.querySelector('#round-workspace');
   const modes=[...app.querySelectorAll('[data-workspace]')],shelf=roundShelf(panel,openReader,enabled?loadEdition:null);
   const quick=app.querySelector('#session-workspace');
-  let collection,cancelPreparation,cancelSession;
+  let cancelPreparation,cancelSession;
   async function loadEdition(archive,edition){
     s=archive;
     cancelSession?.();cancelSession=null;quick.replaceChildren();
     await select(edition?'session':'shelf',edition);
   }
   function activate(mode){
-    primary.hidden=mode!=='all'&&mode!=='mock';legacy.hidden=mode!=='legacy';panel.hidden=mode!=='shelf';
+    legacy.hidden=mode!=='legacy';panel.hidden=mode!=='shelf';
     if(panel.hidden)shelf.hide();
     quick.hidden=mode!=='session';
     if(quick.hidden)cancelSession?.();
@@ -183,16 +191,13 @@ export function mountMock(app,s,seed,openReader,workspace){
     }
     if(mode==='shelf'){cancelPreparation?.();activate(mode);return shelf.refresh()}
     if(mode==='legacy'){if(!legacy.firstChild)cancelPreparation=mountLegacy(legacy,s);activate(mode);return}
-    cancelPreparation?.();
-    if(!collection)collection=mountCollection(primary,s,seed,activate,openReader);
-    if(mode)collection.mode(mode);
   }
   modes.forEach(b=>b.onclick=guard(()=>select(b.dataset.workspace)));
   const hasRounds=s.worksheets?.length||s.documents.some(d=>!d.deleted&&d.type==='모의고사'&&!d.generatedItem&&!d.libraryHidden);
   const previous=modes.some(b=>b.dataset.workspace===workspace)?workspace:null;
   const landing=hasRounds||!enabled?'shelf':'session';
-  guard(()=>select(seed?null:previous||landing))();
-  return ()=>{fileJob.abort();shelf.hide();cancelSession?.();cancelPreparation?.();collection?.dispose()};
+  guard(()=>select(previous||landing))();
+  return ()=>{fileJob.abort();shelf.hide();cancelSession?.();cancelPreparation?.()};
 }
 
 function mountLegacy(app,s){

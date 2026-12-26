@@ -28,8 +28,8 @@ extension BoardController {
     }
     func grade(_ confirmed:[String:[Int]]=[:]){
         guard !busy,!penActive,let s=paper,!s.locked else {return}
-        let minutes=exam?.duration() ?? s.minutes
-        let timed=exam != nil
+        let timed=exam?.partial==false
+        let minutes=timed ? exam?.duration() ?? s.minutes:s.minutes
         setBusy(true,"정답표 대조 중")
         acting=Task { [weak self] in
             guard let self else {return}

@@ -117,7 +117,17 @@ try{
     }
   }
   await page.setViewportSize({width:390,height:844});await button('#home-mock').click();
-  await button('[data-workspace="all"]').click();await total(78,0);
+  assert.equal(await button('[data-workspace="all"],[data-workspace="mock"]').count(),0);
+  // Exercise the collection component directly against a synthetic archive.
+  // Neither retired picker is exposed as a mock-exam tab any longer.
+  async function collection(){
+    await page.evaluate(async()=>{
+      const {mountCollection}=await import('/proof-src/collection-ui.js'),{state}=await import('/proof-src/db.js');
+      const root=document.createElement('div');root.id='collection-workspace';document.querySelector('#app').replaceChildren(root);
+      window.component=mountCollection(root,await state(),{subject:'행정법',themeIds:[]},()=>{},()=>{});
+    });
+  }
+  await collection();await total(78,0);
   await button('#collect-available').click();await total(78,77);await button('#collect-clear').click();await total(78,0);
   const options=page.locator('details').filter({has:button('#collect-collapse')}),presets=page.locator('details').filter({has:button('#preset-save')});
   await button('#collect-book').selectOption('law-book');await input('#collect-from','2023');await input('#collect-to','2026');
@@ -131,14 +141,14 @@ try{
   assert.equal(await page.locator('#modal details[open]').count(),0);await button('[data-crop]').click();await button('[data-original] canvas').waitFor();
   await close();assert.equal(await button('#collect-list article').first().getAttribute('data-result-id'),page2);
   await button('#collect-list [data-check]').first().uncheck();await total(75,74);await button('#collect-only').click();await total(75,74);await button('#collect-only').click();
-  await button('[data-workspace="mock"]').click();
+  await page.evaluate(()=>window.component.mode('mock'));
   assert.equal(await button('#collect-exams input[data-exam*="고시"]').count(),0);
   assert.equal(await button('#collect-list [data-result-id*="out-of-scope"]').count(),0);
   assert.equal((await current()).documents.some(d=>d.id==='out-of-scope-gosi'),true);
   await input('#collect-count','90');await button('#collect-sample').click();await total(75,75);assert.match(await button('#sample-feedback').innerText(),/15문항 부족/);
   await input('#collect-count','9');await button('#collect-sample').click();await total(75,9);await button('#collect-only').click();
   const prev=await button('#collect-list [data-check]').first().getAttribute('data-check');await button('#collect-list [data-swap]').first().click();assert.notEqual(await button('#collect-list [data-check]').first().getAttribute('data-check'),prev);
-  await button('#collect-only').click();await button('[data-workspace="all"]').click();await total(75,9);
+  await button('#collect-only').click();await page.evaluate(()=>window.component.mode('all'));await total(75,9);
   await options.locator(':scope > summary').click();await button('#collect-collapse').check();await page.waitForFunction(()=>document.querySelector('#collect-total').textContent.includes('71개 /'));
   await button('#collect-collapse').uncheck();await input('#collect-volume','40');await options.locator(':scope > summary').click();
   await presets.locator(':scope > summary').click();await button('#preset-title').fill('가상 3개 테마');await button('#preset-save').click();
@@ -194,7 +204,7 @@ try{
     d.detected[5].reviewed=false;delete d.detected[6];d.detected[7].regions[0].shared=true;
     s.questions.find(q=>q.id===d.id+'#8').classificationNeedsReview=true;
   })});
-  await page.reload();await button('#home-mock').click();await button('[data-workspace="all"]').click();await button('#collect-book').selectOption('law-book');
+  await page.reload();await button('#home-weak').waitFor();await collection();await button('#collect-book').selectOption('law-book');
   await input('#collect-from','2025');await input('#collect-to','2025');await total(24,0);
   assert.match(await button('#issues-title').innerText(),/미분류 1 · 원본 누락 0 · 영역 확인 3/);
   await button('#collect-available').click();await total(24,21);

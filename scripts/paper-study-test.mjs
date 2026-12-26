@@ -37,7 +37,13 @@ try{
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     if(process.env.YU_CAPTURE_DIR){await mkdir(process.env.YU_CAPTURE_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.YU_CAPTURE_DIR,'home-'+size.width+'.png')})}
   }
-  await page.locator('#home-bank').click();
+  async function openBank(){
+    await page.locator('[data-menu="1"]').click();
+    const management=page.locator('.library-management');
+    if(!await management.evaluate(d=>d.open))await management.locator('summary').click();
+    await page.locator('#library-bank').click();
+  }
+  await openBank();
   const file=await fixture();
   await page.locator('#bank-file').setInputFiles(file);
   await page.locator('[data-bank-row]').first().waitFor();
@@ -62,7 +68,7 @@ try{
   await page.getByText(/1 \/ 2 · 50점/).waitFor();
   await page.getByRole('button',{name:'홈',exact:true}).click();assert.equal(await page.locator('#home-notes').count(),0);
   await page.locator('#home-mock').click();await page.locator('[data-workspace="legacy"]').click();
-  await page.locator('#mock-sub').selectOption('행정학');await page.locator('#mock-form summary').click();await page.locator('#mock-unseen').uncheck();await page.locator('#mock-n').fill('2');
+  await page.locator('#mock-sub').selectOption('행정학');await page.locator('#mock-form summary').click();await page.locator('#mock-unseen').uncheck();assert.equal(await page.locator('#mock-n').count(),0);
   await page.locator('#mock-form button').click();await page.locator('#mock-print').click();await page.locator('#make-proof').click();
   await page.locator('#proof-keep').click();await page.getByText('보관됨 · 맞춤 문제지에서 채점').waitFor();
   // The worksheet can finish saving while its print preview is still rendering.
@@ -84,13 +90,13 @@ try{
   const chooser=page.waitForEvent('filechooser');await page.locator('#restore').click();
   page.once('dialog',d=>d.accept());await (await chooser).setFiles(backup);
   await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('복원했습니다'));
-  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-bank').click();
+  await page.getByRole('button',{name:'홈',exact:true}).click();await openBank();
   await page.locator('[data-bank-row]').first().click();await page.locator('#bank-read').click();
   await page.waitForFunction(()=>document.querySelector('#paper-score')?.textContent.includes('50점'));
   await page.getByRole('button',{name:'학습 기록',exact:true}).click();await page.locator('#history-workbook').click();await page.locator('[data-sheet]').click();
   await page.locator('#sheet-score').getByText(/50점/).waitFor();
   await page.getByRole('button',{name:'닫기',exact:true}).click();
-  await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-bank').click();
+  await page.getByRole('button',{name:'홈',exact:true}).click();await openBank();
   await page.locator('[data-bank-row]').first().click();await page.locator('#bank-explain').click();
   const generated={kind:'mockQuestion',variant:'기출 변형',questionIds:['PRB-1234567890ABCDEF-Q1'],title:'검토할 창작 문항',body:'가상 사례의 선택지를 고르세요.',
     choices:['예시 가','예시 나'],answer:'1',solution:'별도 정답 근거',optionReasons:['가의 이유','나의 이유']};
@@ -101,15 +107,15 @@ try{
   await review.locator('summary').click();await review.getByRole('button',{name:/검토할 창작 문항/}).click();
   await page.locator('#note-verified').check();await page.locator('#note-save').click();
   await page.getByRole('button',{name:'홈',exact:true}).click();await page.locator('#home-mock').click();await page.locator('[data-workspace="legacy"]').click();
-  await page.locator('#mock-sub').selectOption('행정학');await page.locator('#mock-n').fill('2');await page.locator('#mock-kind').selectOption('mixed');await page.locator('#mock-mix').fill('1');
+  await page.locator('#mock-sub').selectOption('행정학');assert.equal(await page.locator('#mock-n').count(),0);await page.locator('#mock-kind').selectOption('mixed');assert.equal(await page.locator('#mock-mix').count(),0);
   await page.locator('#mock-form summary').click();await page.locator('#mock-unseen').uncheck();await page.locator('#mock-recent').uncheck();await page.locator('#mock-form button').click();
-  await page.locator('#mock-status').getByText(/2 \/ 2문항/).waitFor();await page.locator('#mock-print').click();
+  await page.locator('#mock-status').getByText(/3 \/ 25문항/).waitFor();await page.locator('#mock-print').click();
   await page.locator('.print-more summary').click();await page.locator('#print-orientation').selectOption('landscape');await page.locator('#make-proof').click();await page.locator('#proof-keep').click();
   await page.getByText('보관됨 · 맞춤 문제지에서 채점').waitFor();
   const audit=await page.evaluate(async()=>{const {state,get}=await import('/proof-src/db.js'),s=await state(),w=s.worksheets.find(x=>x.title.includes('혼합')),g=s.documents.find(d=>d.generatedItem);
     const {openPdf}=await import('/proof-src/pdf.js'),pdf=await openPdf(await get('files',w.hash));try{const box=(await pdf.getPage(1)).getViewport({scale:1});
       return {refs:w.refs.length,answer:g.generatedItem.answer,body:g.detected[1].text,subject:g.subject,landscape:box.width>box.height};
     }finally{await pdf.destroy()}});
-  assert.deepEqual([audit.refs,audit.answer,audit.subject,audit.landscape],[2,'1','행정학',true]);assert.doesNotMatch(audit.body,/별도 정답 근거|가의 이유/);
+  assert.deepEqual([audit.refs,audit.answer,audit.subject,audit.landscape],[3,'1','행정학',true]);assert.doesNotMatch(audit.body,/별도 정답 근거|가의 이유/);
   assert.deepEqual(errors,[]);console.log('PASS: three viewports, booklet import/retry, paper grading, JSON explanations, mock draft review, reconstructed and reviewed mixed papers, landscape output, serial grading, separate key and restore.');
 }finally{await context?.close();server.close();}

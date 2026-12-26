@@ -24,7 +24,7 @@
  #app .home-overview #home-history{font-size:13px;min-height:40px;padding:4px 0;gap:5px;font-weight:560}
  #app .home-overview .today-metrics dt{font-size:12px}
  #app .home-overview .today-metrics dd{font-size:13px}
- #app .home-overview #home-target{width:auto;max-width:170px;min-height:42px}
+ #app .home-overview #home-target{width:auto;max-width:170px;min-width:44px;min-height:44px}
  #app .exam-banner-slide{gap:1px}
  #app .home-overview #home-target strong{font-size:14px;font-weight:590}
  #app .exam-banner-name{font-size:11.5px}
@@ -201,4 +201,85 @@
  .sitting-row input{margin:0}
  .sweep-manage{margin:9px 0;border-top:1px solid var(--edge)}
  #app #study-actions .study-insights tr th{word-break:keep-all}
+}
+
+/* The list is an index to the book. Keep the original text in the detail
+   reader and keep the entire line as one generous tap target. */
+@media screen{
+ #app .notebook-heading{margin-block:0 6px}
+ #app .notebook-heading #notebook-ox{background:none;color:var(--muted);padding:4px 6px}
+ #app .notebook-heading~.subject-tabs{margin:0;padding:3px;border-radius:12px;gap:2px}
+ #app .notebook-heading~.subject-tabs button{min-height:38px;font-size:13px;border-radius:10px;gap:6px}
+ #app .note-controls{margin:5px 0}
+ #app .note-controls .notebook-summary{margin:0;min-height:42px}
+ #app .note-controls .notebook-summary button{background:none;color:var(--ink);border:0;font-size:12.5px;padding:4px 9px;min-height:40px;font-weight:520}
+ #app .note-controls .notebook-summary #print{font-weight:600;color:var(--accent)}
+ #app .note-controls .notebook-summary :is(#study-log,#clear-facet){color:var(--muted)}
+ #app .note-controls .notebook-counts{font-size:12px;font-variant-numeric:tabular-nums}
+ #app .notebook-tools{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+ #app .notebook-tools>details>summary{font-size:12.5px;min-height:44px;gap:6px;padding-block:4px}
+ #app .notebook-tools>details>summary>svg{width:15px;height:15px}
+ #app .notebook-tools>details:not([open]){background:transparent;border-color:transparent;box-shadow:none;padding-inline:9px}
+ #app .notebook-tools>details:not([open])>summary{margin-inline:0;padding-inline:0}
+ #app .notebook-tools>details:not([open])>summary::after{width:6px;height:6px;margin-left:3px}
+ #app .notebook-list:not(:empty){padding-inline:clamp(10px,1.85vw,20px);box-shadow:none;border-radius:15px}
+ #app .notebook-card{gap:5px;align-items:center}
+ #app .notebook-card .pick-row{display:flex;align-items:center;justify-content:center;min-width:40px;min-height:48px;padding:0}
+ #app .notebook-card .open-question{
+   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:14px;row-gap:3px;
+   padding:9px 25px 9px 3px;border:0;min-height:58px;letter-spacing:-.015em
+ }
+ #app .notebook-card .note-label,#app .notebook-card .note-index{min-width:0;display:flex;flex-direction:column;gap:3px}
+ #app .notebook-card .note-label{align-items:flex-start}
+ #app .notebook-card .open-question strong{font-size:14px;font-weight:600;letter-spacing:-.019em;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
+ #app .notebook-card .note-code,#app .notebook-card .note-more{color:var(--muted);font-weight:500;font-size:12px;font-variant-numeric:tabular-nums}
+ #app .notebook-card .note-code{margin-right:4px}
+ #app .notebook-card .note-more{margin-left:2px}
+ #app .notebook-card .open-question small{color:var(--muted);font-size:12px;line-height:1.45;font-weight:445;font-variant-numeric:tabular-nums}
+ #app .notebook-card .note-index{justify-self:end;align-items:flex-end;max-width:11rem}
+ #app .notebook-card .note-index:empty{display:none}
+ #app .notebook-card .note-index .theme-line{
+   color:light-dark(#895329,#e0b48e);display:inline-flex;align-self:flex-end;align-items:center;gap:5px;
+   font-size:12.5px;line-height:1.5;font-weight:530;letter-spacing:-.012em;white-space:nowrap;font-variant-numeric:tabular-nums
+ }
+ #app .notebook-card .note-state{font-size:11.5px;font-weight:510;line-height:1.4;word-break:keep-all;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+ #app .notebook-card .note-state.repeat-count{color:light-dark(#984331,#f7b7aa);font-weight:580;line-height:1.35}
+ #app .notebook-card .open-question>svg{right:0;width:14px;height:14px;top:calc(50% - 7px);color:var(--muted);opacity:.62}
+ #app .notebook-card .open-question:active{background:var(--wash)}
+ #app .first-mistakes~.note-controls .notebook-counts{display:none}
+ #app .first-mistakes~.note-controls .notebook-tools{display:none}
+}
+@media screen and (min-width:760px){
+ #app .note-controls:not(:has(details[open])):not(:has(#clear-facet:not([hidden]))){display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}
+ #app .note-controls:not(:has(details[open])) .notebook-tools{display:flex;gap:0}
+ #app .note-controls:not(:has(details[open])) .notebook-summary{flex:1}
+}
+@media screen and (max-width:759px){
+ #app .notebook-tools:has(>details[open]){grid-template-columns:1fr}
+ #app .notebook-card .open-question{padding-inline:2px 20px;column-gap:10px}
+ #app .notebook-card .note-index{max-width:8.3rem}
+}
+@media screen and (max-width:540px){
+ #app .notebook-heading~.subject-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+ #app .notebook-heading~.subject-tabs button{display:flex;flex-direction:column;gap:1px;font-size:12px;min-height:43px;padding-inline:0}
+ #app .notebook-heading~.subject-tabs button b{font-size:10.5px;line-height:1.1}
+ #app .note-controls .notebook-summary button{font-size:12px;padding:4px 6px}
+ #app .notebook-card .open-question strong{font-size:13.5px}
+ #app .notebook-card .note-index{max-width:5.9rem}
+ #app .notebook-card .note-index .theme-line{font-size:12px}
+ #app .notebook-card .note-index .theme-line svg{display:none}
+ #app .notebook-card .note-code,#app .notebook-card .open-question small{font-size:11.5px}
+}
+
+@media screen{
+ #app .notebook-card .note-today,#app .notebook-counts .note-today{display:inline-block;width:5px;height:5px;border-radius:100%;background:light-dark(#39806c,#82b8a6)}
+ #app .notebook-card .note-today{position:absolute;left:-8px;top:calc(50% - 2.5px)}
+ #app .notebook-counts .note-today{margin:0 6px 2px 0}
+}
+@media screen and (min-width:760px){
+ #app .notebook-card .open-question{min-height:49px;padding-block:8px;grid-template-columns:minmax(0,1fr) 105px}
+ #app .notebook-card .note-label{display:grid;align-items:baseline;grid-template-columns:minmax(0,1fr) 211px;gap:12px;justify-self:stretch}
+ #app .notebook-card .note-label strong:only-child,#app .notebook-card .note-label strong:last-child{grid-column:1/-1}
+ #app .notebook-card .note-label small{font-size:12.5px}
+ #app .notebook-card .note-code{display:inline-block;min-width:23px;text-align:left}
 }

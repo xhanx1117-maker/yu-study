@@ -72,7 +72,7 @@ try{
       validate(s);
     },[[digest,blob]]);
   });
-  await page.goto(url);await el('#home-search').waitFor();
+  await page.goto(url);await el('#home-weak').waitFor();
   step='resource links';
   await nav(1);
   await click('[data-card="demo"] [data-resource]');

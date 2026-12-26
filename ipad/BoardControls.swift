@@ -269,6 +269,7 @@ final class BoardBar:UIView {
     let strip=ToolStrip()
     let answers=uiButton("","list.bullet.rectangle",label:"답안판")
     let finish=uiButton("채점")
+    let countdown=uiButton("",nil,label:"실전 타이머")
     let extra=uiButton("","ellipsis",label:"더 보기")
     let dismissButton=uiButton("","xmark",label:"저장하고 목록으로 닫기")
     let rule=UIView()
@@ -286,6 +287,12 @@ final class BoardBar:UIView {
             addSubview(b);InkChrome.style(b)
         }
         addSubview(finish)
+        addSubview(countdown)
+        countdown.isHidden=true
+        countdown.showsMenuAsPrimaryAction=true
+        countdown.tintColor=InkChrome.subtle
+        countdown.titleLabel?.font = .monospacedDigitSystemFont(ofSize:14,weight:.semibold)
+        countdown.accessibilityHint="남은 시간을 누르면 일시정지, 초기화, 종료를 선택할 수 있어요."
         rule.backgroundColor=InkChrome.hairline
         finish.layer.cornerRadius=16
         finish.titleLabel?.font = .systemFont(ofSize:14,weight:.semibold)
@@ -325,10 +332,11 @@ final class BoardBar:UIView {
         let smallClock=owner?.exam != nil && w<395
         collapse.isHidden=smallClock
         let start:CGFloat=smallClock ? 48:96
-        let width=max(0,end-start-4)
+        let clockWidth:CGFloat=owner?.exam==nil ? 0:min(82,max(44,end-start))
+        countdown.frame=CGRect(x:end-clockWidth,y:y,width:clockWidth,height:44)
+        let width=max(0,end-start-4-clockWidth)
         name.frame=CGRect(x:start,y:detail.isHidden ? y:y+1,width:width,height:detail.isHidden ? 44:23)
         detail.frame=CGRect(x:start,y:y+24,width:width,height:18)
-        if let exam=owner?.exam {showExam(exam)}
         name.isHidden=width<50
         rule.frame=CGRect(x:0,y:bounds.height-0.5,width:w,height:0.5)
         applyCount()
@@ -364,8 +372,13 @@ final class BoardBar:UIView {
         moveLeft.isEnabled=paper.position>0;moveRight.isEnabled=paper.position+1<paper.count
         finish.setTitle(paper.graded ? "해설" : paper.locked ? "새 회차":"채점",for:.normal)
         finish.accessibilityLabel=paper.graded ? "문항 해설":paper.locked ? "새 회차":"전체 채점 완료"
-        finish.accessibilityValue=nil
-        if let exam=owner.exam {showExam(exam)}
+        countdown.isHidden=owner.exam==nil
+        if let exam=owner.exam {
+            showExam(exam)
+            countdown.menu=owner.examMenu()
+            let config=UIImage.SymbolConfiguration(pointSize:10,weight:.medium)
+            countdown.setImage(exam.paused ? UIImage(systemName:"pause.fill",withConfiguration:config):nil,for:.normal)
+        }else{countdown.menu=nil}
         extra.menu=owner.actions()
         setNeedsLayout()
         applyCount()

@@ -73,7 +73,7 @@ try{
     await page.waitForFunction(position=>window.history.state.at===position,at);
     await home();
     assert.ok(await el('#watch-time').isVisible());
-    assert.ok(await el('#home-query').isEnabled());
+    assert.ok(await el('#home-weak').isEnabled());
     assert.equal(await el('dialog[open]').count(),0);
     assert.equal(await el('#app').getAttribute('data-section'),'홈');
   };
@@ -100,10 +100,11 @@ try{
   await space(true);await state('idle');assert.equal(await clock(),0);
 
   // Text fields, open dialogs and the folded card must leave Space to the browser.
-  const search=el('#home-query');
+  await page.evaluate(()=>{const f=document.createElement('input');f.id='typing-probe';document.querySelector('#app').prepend(f)});
+  const search=el('#typing-probe');
   await search.fill('a');await page.keyboard.press('Space');await page.keyboard.type('b');
   assert.equal(await search.inputValue(),'a b');await state('idle');
-  await search.fill('');await el('#home-target').click();await el('#modal[open]').waitFor();
+  await search.evaluate(f=>f.remove());await el('#home-target').click();await el('#modal[open]').waitFor();
   await el('#modal').focus();await space(false);await state('idle');
   await el('#modal form button').first().click();await el('#modal').waitFor({state:'hidden'});
   await fold.click();assert.equal(await fold.getAttribute('aria-expanded'),'false');
@@ -262,7 +263,8 @@ try{
   await expand();await focus.waitFor();
   await page.evaluate(()=>window.history.back());await checkReturn(base);
   await state('running');assert.deepEqual(await history(),inProgress);
-  await hint.locator('kbd').tap();await state('stopped');assert.ok(await focus.isHidden());
+  assert.ok(await hint.locator('kbd').isHidden(),'hide the keyboard hint on touch screens');
+  await hint.tap();await state('stopped');assert.ok(await focus.isHidden());
   await time.tap();await state('idle');
   await hint.locator('span').tap();await state('running');
   await expand();await hint.tap();await state('stopped');

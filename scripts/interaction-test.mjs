@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,webkit} from 'playwright';
+import {seedLibrary} from './compact-fixture.mjs';
 import {testServer} from './test-server.mjs';
 
 const engine=process.env.YU_TEST_ENGINE==='webkit'?webkit:chromium;
-const server=testServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const server=testServer({sourceModules:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port+'/yu-study/';
 // Offline installation is covered separately. Keep the compositor probe isolated
 // from hundreds of first-install cache requests on shared runners.
@@ -14,7 +15,7 @@ const folder=process.env.YU_MOTION_DIR;
 try{
   const page=await ctx.newPage();page.setDefaultTimeout(10000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(origin);await page.locator('#home-search').waitFor();await page.bringToFront();
+  await seedLibrary(page,origin);await page.bringToFront();
   const trace={},midpoints={};
   // Mix valid CSS units as a release minifier can do on different hosts.
   await page.evaluate(()=>{
@@ -101,7 +102,7 @@ try{
   await page.locator('[data-menu="2"]').click();await page.locator('#filters').waitFor();
   await page.waitForFunction(()=>document.querySelector('.tab-outgoing').hidden&&!document.querySelector('#app').inert);
   const panel=page.locator('#filters'),summary=panel.locator(':scope>summary');
-  const height=await panel.evaluate(el=>el.getBoundingClientRect().height);assert.ok(height>=44&&height<=48);
+  const height=await panel.evaluate(el=>el.getBoundingClientRect().height);assert.ok(height>=44&&height<=48,'filter control height '+height);
   const opened=await sample('fold-open','#filters>summary','#filters');
   assert.ok(moved('fold-open',215,opened,f=>f.h>height+1&&f.h<opened.at(-1).h-1),report('disclosure height',opened));
   const closed=await sample('fold-close','#filters>summary','#filters');
@@ -138,11 +139,13 @@ try{
   assert.equal(await page.locator('#modal[open] #target-name').inputValue(),'편집 중인 시험');
   page.once('dialog',confirmation=>confirmation.accept());await page.locator('#modal form button').click();
   await page.waitForFunction(()=>!document.querySelector('#modal').open);
-  const daily=page.locator('#home-daily-log');await daily.scrollIntoViewIfNeeded();
+  await page.setViewportSize({width:390,height:352});
+  const daily=page.locator('#home-daily-log');await daily.evaluate(el=>el.scrollIntoView({block:'center'}));
   const at=await page.evaluate(()=>scrollY);assert.ok(at>0);
   await daily.click();await page.locator('#modal[open]').waitFor();await page.keyboard.press('Escape');
   await page.waitForFunction(()=>!document.querySelector('#modal').open);
   assert.ok(Math.abs(await page.evaluate(()=>scrollY)-at)<=1,'restore a scrolled study page');
+  await page.setViewportSize({width:390,height:844});
   const img=page.locator('#brand-home img');assert.equal(await img.evaluate(el=>el.complete&&el.naturalWidth),96);
   const icons=await page.evaluate(async()=>{
     const m=await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
@@ -151,17 +154,15 @@ try{
   });
   assert.deepEqual(icons,[[192,192],[512,512],[180,180],[48,48]]);
   await page.emulateMedia({reducedMotion:'no-preference'});
-  const shelf=page.locator('.subject-shelf');
-  assert.deepEqual(await shelf.locator('button').allTextContents(),['국어','영어','행정법','행정학']);
-  assert.ok(await shelf.locator('button').first().evaluate(el=>el.getBoundingClientRect().height>=44));
-  await shelf.getByRole('button',{name:'행정법',exact:true}).click();
+  assert.equal(await page.locator('.subject-shelf,#home-search,#home-query').count(),0);
+  assert.equal(await page.locator('.home-actions button').count(),4);
+  await page.locator('[data-menu="1"]').click();
+  await page.locator('#lib-subjects [data-lib-sub="행정법"]').click();
   await page.locator('#lib-subjects [data-lib-sub="행정법"][aria-pressed="true"]').waitFor();
-  await page.goBack();await page.locator('#home-search').waitFor();
-  await page.locator('#home-query').fill('국가직');
-  await page.locator('#home-search button').click();
-  await page.locator('#query').waitFor();
+  await page.locator('#query').fill('국가직');
+  await page.locator('[data-card="example"]').waitFor();
   assert.equal(await page.locator('#query').inputValue(),'국가직');
-  await page.goBack();await page.locator('#home-search').waitFor();
+  await page.locator('[data-menu="0"]').click();await page.locator('#home-weak').waitFor();
   await inspectTabGestures(page);
   if(engine===chromium)await nativeTouchGesture(page);
   assert.deepEqual(errors,[]);
@@ -204,13 +205,13 @@ async function inspectTabGestures(page){
     await slide([[0,19],[100,100]]);assert.equal(await stationary(),previous,'vertical gesture stays with the page');
     await slide([[12,0],[24,2]]);assert.equal(await stationary(),previous,'short drag cancelled');
     await slide([[36,1],[75,1]],{split:true});assert.equal(await stationary(),previous,'cancelled touch does not commit');
-    await slide([[38,0],[111,2]],{target:'#home-query'});assert.equal(await stationary(),previous,'text input excluded');
     await slide([[38,0],[111,2]],{x:4});assert.equal(await stationary(),previous,'edge reserved for browser back');
     const ys=await page.evaluate(()=>{scrollTo(0,210);return scrollY});
     for(const i of [1,2,3,4]){
       const xs=await slide([[24,2],[57,3],[114,3]]);
       assert.ok(xs[0]>0&&xs[2]>xs[1]&&xs[1]>xs[0],'workspace follows positive touch displacement');
       await settled(i);await finish();assert.equal(await depth(),++previous);
+      if(i===1){await slide([[38,0],[111,2]],{target:'#query'});assert.equal(await stationary(),previous,'text input excluded')}
       if(i===3){await page.locator('[data-h-sub="행정법"]').click();await page.locator('[data-period="30일"]').click()}
       if(i===4){if(!await page.locator('[data-settings-panel="target"]').evaluate(d=>d.open))await page.locator('[data-settings-panel="target"] > summary').click();await page.locator('[data-settings-panel="target"][open]').waitFor();previous=await depth()}
     }

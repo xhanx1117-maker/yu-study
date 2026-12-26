@@ -45,12 +45,14 @@ try{
   const rows='#history-attempts [data-round-index]';
   await page.goto(url);
   const search='행정법 2026 국가직';
-  await loc('#home-query').fill(search);await loc('#home-query').press('Enter');
+  await click('[data-menu="1"]');await loc('#query').fill(search);
   await ready('[data-doc="doc2"]');
+  await page.waitForFunction(()=>document.querySelectorAll('.material-title[data-doc]').length===1);
   assert.equal(await loc('.material-title[data-doc]').count(),1);
-  await page.goBack();await ready('#home-query');
-  assert.equal(await loc('#home-query').inputValue(),search);
-  await loc('#home-query').press('Enter');await click('[data-doc="doc2"]');
+  await click('[data-doc="doc2"]');await ready('#sessions');
+  await page.goBack();await ready('#query');
+  assert.equal(await loc('#query').inputValue(),search);
+  await click('[data-doc="doc2"]');
   await ready('#sessions');
   assert.equal(await loc('.paper .rect').count(),0);
   await page.evaluate(()=>{window.firstPage=document.querySelector('.paper canvas')});

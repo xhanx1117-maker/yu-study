@@ -100,7 +100,7 @@ try{
   }
 
   // A fresh profile must finish importing all 2,002 pre-index records before timing input.
-  await page.locator('#app:not([inert]) #home-query').waitFor({timeout:70000});
+  await page.locator('#app:not([inert]) #home-weak').waitFor({timeout:70000});
   await nav('오답노트');await open('#filters');await waitCount('[data-q]',28);
   const reads=await transactions(),query='#f-search';
   const ime=await composition(query);

@@ -11,7 +11,9 @@ import {openPrint} from './print-ui.js';
 import {compareRegions} from './region-ui.js';
 import {wrongPeriods,wrongDateRange,datedNotebookRows} from './workbook-selection.js';
 import {studyDay} from './study-events.js';
-import {guidePage,pageLabel} from './guide-catalog.js';
+import {noteLabel} from './notebook-labels.js';
+import {reviewQueue,reviewEvidence} from './review-plan.js';
+import {analysisArchive} from './analysis-policy.js';
 
 let filters=emptyFilters(), editing=false, page=0;
 let filtersOpen=false, groupOpen=false, groupType='kind';
@@ -32,27 +34,27 @@ function uniquePairs(pairs){return [...new Map(pairs.filter(([key])=>key)).entri
 function plainOptions(values){return [...new Set(values.filter(Boolean))].sort().reverse().map(s=>[s,s])}
 const drop=(id,label,choices,current,placeholder='전체')=>'<label>'+label+'<select id="'+id+'">'+selectOptions(choices,current,placeholder)+'</select></label>';
 
-function paperTopic(t){
-  const page=!t.guide&&guidePage(t);
-  return themeName(t)+(page?' · '+pageLabel(page):'');
-}
-function questionCard({question:q,doc,linked,count,matchedEvents}){
-  const id=esc(q.id),title=doc.title||'제목 없는 시험지';
-  const preview=(q.text||doc.detected?.[q.number]?.text||'').trim().slice(0,120);
-  const source=[doc.subject,doc.year,doc.exam].filter(value=>value&&!title.includes(value));
-  const detail=[...source,matchedEvents&&'기간 내 '+matchedEvents.length+'회',(count>1||matchedEvents)&&'누적 '+count+'회',q.status].filter(Boolean).join(' · ');
-  const repeated=count>1&&q.status!=='숙지 완료';
-  const summary=repeated?esc(detail).replace('누적 '+count+'회','<b class="repeat-count">누적 '+count+'회</b>'):esc(detail);
-  const pick=editing?'<label class="pick-row"><input type="checkbox" data-pick="'+id+'" aria-label="'+esc(title+' '+q.number+'번 선택')+'"></label>':'';
+function questionCard(row,review,paper){
+  const id=esc(row.id),v=noteLabel(row,review,paper);
+  const pick=editing?'<label class="pick-row"><input type="checkbox" data-pick="'+id+'" aria-label="'+esc([v.title,v.source,'선택'].filter(Boolean).join(' '))+'"></label>':'';
+  const state=v.repeat?'repeat-count':'';
   return '<article class="notebook-card" data-q="'+id+'">'+pick+
-    '<button class="open-question" data-detail="'+id+'"><strong>'+esc(title)+' <b>'+q.number+'번</b></strong>'+
-    '<small>'+summary+'</small>'+
-    (linked.length?'<span class="theme-line"'+bookThemeAttr(linked[0].subject)+'>'+esc(linked.map(paperTopic).join(' · '))+'</span>':'')+
-    (preview?'<span class="question-text">'+esc(preview)+'</span>':'')+icon('chevron',16)+'</button></article>';
+    '<button class="open-question" data-detail="'+id+'">'+
+      '<span class="note-label">'+(v.due?'<span class="note-today" role="img" aria-label="오늘 복습"></span>':'')+'<strong>'+(v.number?'<span class="note-code">'+esc(v.number)+'</span> ':'')+esc(v.title)+
+        (v.more?' <span class="note-more" aria-label="보조 테마 '+v.more+'개">+'+v.more+'</span>':'')+'</strong>'+
+        (v.source?'<small>'+esc(v.source)+'</small>':'')+'</span>'+
+      '<span class="note-index">'+
+        (v.reference?'<span class="theme-line">'+icon('book',14)+esc(v.reference)+'</span>':'')+
+        (v.status?'<span class="note-state '+state+'">'+esc(v.status)+'</span>':'')+'</span>'+icon('chevron',15)+
+    '</button></article>';
 }
 
 export function mountNotebook(app,archive,hooks){
   const index=notebookIndex(archive,{resources:hooks.resources}),globalCounts=groupCounts(index.rows);
+  const analysis=analysisArchive(archive);
+  const rows=analysis===archive?index.rows:notebookIndex(analysis,{resources:hooks.resources}).rows;
+  const today=studyDay(new Date());
+  const reviews=new Map(reviewQueue(rows,reviewEvidence(analysis,rows),today,{archive:analysis}).map(r=>[r.row.id,r]));
   const scopes=new Map([['',{rows:index.rows,counts:globalCounts,catalog:index.catalog}]]);
   let scope, candidates=[],list=[],themeChoices=[],themeQuery='';
   function selected(){return list.filter(row=>chosen.has(row.id))}
@@ -61,12 +63,12 @@ export function mountNotebook(app,archive,hooks){
     return '<button data-subject="'+name+'">'+(name||'전체')+' <b>'+count+'</b></button>';
   }).join('');
   app.innerHTML='<div class="toolbar notebook-heading"><h1>오답노트</h1><button id="notebook-ox">'+icon('bookmark',16)+' 선지 OX</button><button id="notebook-back" hidden>‹ 뒤로</button></div>'+
-    '<div class="subject-tabs" aria-label="오답 과목">'+tabs+'</div><div class="notebook-tools">'+
+    '<div class="subject-tabs" aria-label="오답 과목">'+tabs+'</div><div class="note-controls"><div class="notebook-tools">'+
     '<details id="filters"><summary>'+icon('filter',18)+'필터 및 정렬</summary><div class="filter-grid"></div>'+
     '<details class="theme-options"><summary>교재 테마</summary><label>테마 검색<input type="search" id="f-theme-search" placeholder="테마 번호, 이름"></label><div class="filter-grid theme-scope"></div><div class="check-list"></div><p id="empty-themes" hidden></p></details>'+
     '<label>문제 텍스트 검색<input id="f-search" type="search" value="'+esc(filters.search)+'" placeholder="문제 본문, 시험지명, 메모"></label>'+button('f-clear','필터 초기화')+'</details>'+
     '<details id="group-panel"><summary>'+icon('layers',18)+'분류별 현황</summary><label>분류 기준<select id="group-type"></select></label><div class="facet-list"></div></details></div>'+
-    '<div class="notebook-summary"><div><p class="notebook-counts" aria-live="polite"></p><button id="clear-facet" hidden></button></div><div class="row">'+button('study-log','학습 기록 추출')+button('edit-notebook','편집')+button('print','','primary')+'</div></div><div class="bulk-bar" hidden><span id="selection-count"></span>'+button('select-all','현재 목록 전체 선택')+button('select-none','선택 해제')+button('bulk-theme','테마 지정')+button('bulk-master','숙지 완료')+button('print-list','현재 목록 전체 출력')+button('bulk-exchange','ChatGPT 분석')+button('bulk-regions','영역 재분석')+button('bulk-remove','선택 제거','danger')+'</div>'+
+    '<div class="notebook-summary"><div><p class="notebook-counts" aria-live="polite"></p><button id="clear-facet" hidden></button></div><div class="row">'+button('study-log','학습 기록 추출')+button('edit-notebook','편집')+button('print','')+'</div></div></div><div class="bulk-bar" hidden><span id="selection-count"></span>'+button('select-all','현재 목록 전체 선택')+button('select-none','선택 해제')+button('bulk-theme','테마 지정')+button('bulk-master','숙지 완료')+button('print-list','현재 목록 전체 출력')+button('bulk-exchange','ChatGPT 분석')+button('bulk-regions','영역 재분석')+button('bulk-remove','선택 제거','danger')+'</div>'+
     '<div class="notebook-list"></div><div class="row pager" hidden>'+button('nb-prev','이전')+'<span id="nb-page"></span>'+button('nb-next','다음')+'</div>'+
     '<div class="notebook-foot">'+button('mistake-trash','오답 휴지통'+(archive.removedMistakes?.length?' ('+new Set(archive.removedMistakes.flatMap(b=>b.events.map(e=>e.q))).size+')':''))+analysisControls()+'</div>';
 
@@ -95,13 +97,13 @@ export function mountNotebook(app,archive,hooks){
 
   function updateSelection(){
     $('#selection-count').textContent='선택 '+chosen.size+'문항';
-    $('#print').textContent=chosen.size?'선택한 '+chosen.size+'문항 출력':'현재 목록 '+list.length+'문항 출력';
+    $('#print').textContent=chosen.size?'선택 '+chosen.size+'문항 출력':list.length+'문항 출력';
     $('#print-list').hidden=!chosen.size||chosen.size===list.length;
     for(const id of ['bulk-master','bulk-theme','bulk-exchange','bulk-regions','bulk-remove','select-none'])$('#'+id).disabled=!chosen.size;
   }
   function drawList(){
     page=Math.max(0,Math.min(page,Math.ceil(list.length/pageSize)-1));
-    cards.innerHTML=list.slice(page*pageSize,(page+1)*pageSize).map(questionCard).join('')||
+    cards.innerHTML=list.slice(page*pageSize,(page+1)*pageSize).map(row=>questionCard(row,reviews.get(row.id),hooks.resources?.paperFor?.(row.doc))).join('')||
       (index.rows.length?'<section class="study-empty"><h2>조건에 맞는 오답이 없어요</h2><button data-all-mistakes>전체 오답 보기</button></section>':
         '<section class="study-empty">'+icon('notebook',26)+'<h2>틀린 문항이 여기에 모여요</h2>'+
         '<p>채점할 때 틀린 번호를 눌러 저장하세요. 헷갈린 정답은 △로 표시해 홈에서 복습할 수 있어요.</p><button data-library>자료실 열기</button></section>');
@@ -136,8 +138,13 @@ export function mountNotebook(app,archive,hooks){
       for(const id of chosen)if(!ids.has(id))chosen.delete(id);
     }
     const n=totals(list),summary='반복 '+n.repeated+'문항 · 미숙지 '+n.learning+'문항';
-    $('.notebook-counts').textContent=invalid||(filters.period==='전체 기간'?summary:
+    const due=list.filter(row=>reviews.get(row.id)?.late===0).length;
+    const counts=$('.notebook-counts');
+    counts.textContent=invalid||(filters.period==='전체 기간'?summary:
       filters.period+' · 기간 내 오답 '+list.reduce((n,r)=>n+r.matchedEvents.length,0)+'회 · '+textCounts(n));
+    if(!invalid&&due&&filters.period==='전체 기간'){
+      counts.innerHTML='<span class="note-today"></span>오늘 복습 '+due+'문항'+(n.repeated?' · 반복 '+n.repeated+'문항':'');
+    }
     const clear=$('#clear-facet'),facet=filters.facet;
     clear.hidden=!facet;
     if(facet){

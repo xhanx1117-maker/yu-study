@@ -1,5 +1,6 @@
 import {chromium,webkit} from 'playwright';
 import assert from 'node:assert/strict';
+import {seedLibrary} from './compact-fixture.mjs';
 import {testServer} from './test-server.mjs';
 const server=testServer({sourceModules:true});
 let browser;
@@ -26,8 +27,8 @@ try{
  await page.goto(root);
  await page.locator('[data-menu="1"]').click();await page.locator('.library-start #bring').waitFor();
  assert.equal(await page.locator('.library-years').isVisible(),false);
- await page.locator('[data-menu="0"]').click();
- await page.locator('#home-query').fill('국가직');await page.locator('#home-query').press('Enter');
+ await seedLibrary(page,root);
+ await page.locator('[data-menu="1"]').click();await page.locator('#query').fill('국가직');
  await page.locator('#lib-category').waitFor();
  const verify=async(dark)=>{
    const values=await styles();
@@ -68,9 +69,8 @@ try{
  await page.reload();
  await page.locator('[data-menu="4"]').click();
  assert.ok(await page.getByRole('radio',{name:'다크'}).isChecked());
- // The empty library hides filters on a fresh load until the first search.
- await page.locator('[data-menu="0"]').click();
- await page.locator('#home-query').fill('국가직');await page.locator('#home-query').press('Enter');
+ // Reload the populated library after changing appearance.
+ await page.locator('[data-menu="1"]').click();await page.locator('#query').fill('국가직');
  await page.locator('#lib-category').waitFor();
  await verify(true);
  console.log('PASS neutral library and active tab, contrast, light/dark persistence and live system changes.');

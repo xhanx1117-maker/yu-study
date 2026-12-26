@@ -92,9 +92,9 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var safeSave: UIBackgroundTaskIdentifier = .invalid
     var encoding=[Int:Task<Void,Never>]()
     var versions=[Int:Int]()
-    var canMark:Bool { !timeUp && !busy && !disconnected && connection.failure==nil && paper?.locked==false }
-    var canUndo:Bool { !recentEdits.isEmpty && !busy && !timeUp }
-    var canRedo:Bool { !futureEdits.isEmpty && !busy && !timeUp }
+    var canMark:Bool { !examFrozen && !busy && !disconnected && connection.failure==nil && paper?.locked==false }
+    var canUndo:Bool { !recentEdits.isEmpty && !busy && !examFrozen }
+    var canRedo:Bool { !futureEdits.isEmpty && !busy && !examFrozen }
     var effectiveScale:CGFloat { max(0.05,paperArea.zoomScale) }
     var floating:Bool { view.bounds.width < 1040 }
     var top:CGFloat { view.safeAreaInsets.top }

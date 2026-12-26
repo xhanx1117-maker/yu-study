@@ -33,10 +33,11 @@ function asset(bytes,type){
   const data=Buffer.from(bytes),hash=createHash('sha256').update(data).digest('hex');
   assets.push({hash,data:[...data],type});return hash;
 }
-for(const [i,subject] of subjects.entries()){
+for(const [i,subject] of [...subjects,'행정학'].entries()){
   const pdf=await PDFDocument.create(),paperId='PRB-'+String(i+1).padStart(16,'0'),exam='국가직 9급';
   const doc={id:'session-source-'+i,title:'2025 '+exam+' '+subject+' 실전 예시',year:'2025',exam,subject,form:'가',
     type:'기출문제지',session:'seed-'+i,count:25,countKnown:true,officialPaperId:paperId,created:date,detected:{}};
+  if(i===4){doc.year='2024';doc.title='2024 국가직 9급 행정학 추가 연습'}
   const rows=[];let page;
   for(let n=1;n<=25;n++){
     const slot=(n-1)%5;if(!slot)page=pdf.addPage([595,842]);
@@ -55,11 +56,13 @@ for(const [i,subject] of subjects.entries()){
   }
   doc.hash=asset(await pdf.save(),'application/pdf');
   const contentHash=asset(JSON.stringify(rows),'application/json');
-  const paper={id:paperId,examId:'EXM-2025-01',title:doc.title,year:doc.year,exam,sourceExam:exam,subjectCode:String(i+1),
+  const paper={id:paperId,examId:i===4?'EXM-2024-01':'EXM-2025-01',title:doc.title,year:doc.year,exam,sourceExam:exam,subjectCode:String(i+1),
     subjectName:subject,subject,form:'가',count:25,available:25,contentHash,pdfHash:doc.hash,answerHash:''};
   checkQuestions(paper,rows);s.officialPapers.push(paper);s.documents.push(doc);
   s.sessions.push({id:doc.session,doc:doc.id,date});
 }
+const swapFixture=structuredClone(s);
+s.documents.pop();s.sessions.pop();s.officialPapers.pop();s.questions.splice(-25);
 s.outputLog=[{id:'prior-print',at:date,type:'문제지',subjects,count:60,
   questions:s.officialPapers.flatMap(p=>Array.from({length:15},(_,i)=>p.id+'-Q'+(i+11)))}];
 checkCatalog(s.officialPapers);validate(s);
@@ -72,17 +75,20 @@ try{
     acceptDownloads:true,hasTouch:true,viewport:{width:834,height:1194},...(!isWebKit&&{executablePath:process.env.YU_BROWSER})});
   page=await context.newPage();page.setDefaultTimeout(30000);
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  async function seed(data){
   await page.goto(origin+'/seed.html');
   await page.evaluate(async({s,assets})=>{
     const db=await import('/proof-src/db.js');
     await db.change(()=>s,assets.map(a=>[a.hash,new Blob([Uint8Array.from(a.data)],{type:a.type})]),true);
-  },{s,assets});
+  },{s:data,assets});
+  }
+  await seed(swapFixture);
   const current=()=>page.evaluate(async()=>(await import('/proof-src/db.js')).state());
   await page.goto(origin+'/yu-study/');
   const session=page.locator('#session-workspace'),shelf=page.locator('#round-workspace');
   await page.locator('#home-mock').click();
   await page.locator('[data-workspace="session"][aria-pressed=true]').waitFor();
-  assert.equal(await session.locator('select[name=per]').inputValue(),'25');
+  assert.equal(await session.locator('select[name=per]').count(),0);
   assert.equal(await session.locator('[data-total]').innerText(),'총 25문항');
   const selected=()=>session.locator('[data-pick][aria-pressed=true]').allTextContents();
   const pick=subject=>session.locator('[data-pick="'+subject+'"]').click();
@@ -101,7 +107,6 @@ try{
     previous=mask;
   }
   assert.deepEqual(await selected(),['행정학']);
-  await session.locator('select[name=per]').selectOption('10');
   await session.locator('form details summary').click();
   await session.locator('input[name=unprinted]').uncheck();
   await session.locator('button[type=submit]').click();
@@ -113,7 +118,7 @@ try{
   await session.locator('[data-undo="0"]').click();assert.equal(await source.textContent(),first);
   await session.locator('input[name=unprinted]').check();
   await session.locator('form details summary').click();
-  await session.locator('select[name=per]').selectOption('25');
+  await seed(s);await page.goto(origin+'/yu-study/');await page.locator('#home-mock').click();
   await all.click();assert.deepEqual(await selected(),subjects);
   await all.click();assert.deepEqual(await selected(),[]);
   await all.click();
@@ -122,13 +127,10 @@ try{
   await session.getByText('15문항 부족',{exact:true}).first().waitFor();
   assert.equal(await session.locator('[data-print-session]').count(),0);
   assert.equal(await session.locator('[data-total]').innerText(),'총 100문항');
-  await session.locator('select[name=per]').selectOption('20');
-  await session.locator('button[type=submit]').click();
-  await session.getByText('10문항 부족',{exact:true}).first().waitFor();
-  assert.equal(await session.locator('[data-print-session]').count(),0);
-  await session.getByRole('button',{name:'과목당 10문항으로 연습'}).click();
+  assert.equal(await session.getByText(/문항으로 연습/).count(),0);
+  await session.getByRole('button',{name:'최근 출력 문항 허용'}).click();
   await session.locator('[data-print-session]').waitFor();
-  assert.match(await session.innerText(),/총 40문항/);
+  assert.match(await session.innerText(),/총 100문항/);
   for(const width of [390,834]){
     await page.setViewportSize({width,height:width===390?844:1194});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -149,8 +151,8 @@ try{
   await page.locator('#proof-keep[data-grade-sheet]').waitFor();
   assert.equal((await current()).worksheets.length,1);
   const saved=await current(),refs=saved.worksheets[0].refs;
-  assert.equal(refs.length,40);assert.equal(new Set(refs.map(r=>r.doc+'#'+r.number)).size,40);
-  assert.deepEqual(refs.map(r=>r.doc),s.documents.flatMap(d=>Array(10).fill(d.id)));
+  assert.equal(refs.length,100);assert.equal(new Set(refs.map(r=>r.doc+'#'+r.number)).size,100);
+  assert.deepEqual(refs.map(r=>r.doc),s.documents.flatMap(d=>Array(25).fill(d.id)));
   assert.deepEqual(saved.printSettings,hints);
   assert.equal(saved.worksheets[0].numbering,'four-subject-v1');
   for(const i of [0,1]){
@@ -161,7 +163,7 @@ try{
   await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-grade]').click();
   await page.locator('#modal[open] [data-mark-group]').first().waitFor();
   assert.equal(await page.locator('[data-mark-group]').count(),4);
-  for(const serial of [1,11,21,31])await page.locator('[data-serial="'+serial+'"]').click();
+  for(const serial of [1,26,51,76])await page.locator('[data-serial="'+serial+'"]').click();
   assert.match(await page.locator('#sheet-checked').innerText(),/오답 4개 선택 · 저장 전/);
   page.once('dialog',d=>d.dismiss());
   await page.locator('#modal form button').first().click();
@@ -171,16 +173,16 @@ try{
   await page.locator('[data-picked="2"]').click();
   await page.locator('.quick-marks summary').click();
   page.once('dialog',d=>d.accept());await page.locator('#sheet-confirm').click();
-  await page.locator('#sheet-score').filter({hasText:'90점'}).waitFor();
+  await page.locator('#sheet-score').filter({hasText:'96점'}).waitFor();
   await page.locator('[data-serial="7"]').click();
   page.once('dialog',d=>d.dismiss());
   await page.locator('#sheet-attempt').selectOption('new');
   assert.equal(await page.locator('[data-serial][aria-pressed=true]').count(),5);
   await page.locator('[data-serial="7"]').click();
   await page.reload();
-  await page.locator('#home-query').fill(printedCode.toLowerCase().replace('-',''));
-  await page.locator('#home-search button').click();
-  await page.locator('#sheet-score').filter({hasText:'90점'}).waitFor();
+  await page.locator('[data-menu="1"]').click();await page.locator('#query').fill(printedCode.toLowerCase().replace('-',''));
+  await page.locator('#query').press('Enter');
+  await page.locator('#sheet-score').filter({hasText:'96점'}).waitFor();
   await page.locator('[data-sheet-review]').click();
   await page.locator('.review-solution .review-pick').filter({hasText:'내 답 2번'}).waitFor();
   await page.locator('[data-review-filter="wrong"]').click();
@@ -193,18 +195,17 @@ try{
   await page.locator('.review-problem h3').filter({hasText:'영어 1번'}).waitFor();
   await page.locator('#modal form button').first().click();
   await page.locator('#modal').waitFor({state:'hidden'});
-  await page.locator('#home-mock').click();
-  await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-miss="21"]').click();
-  assert.equal(await shelf.locator('[data-number]').inputValue(),'20');
-  assert.equal(await shelf.locator('[data-miss="21"]').innerText(),'행정법 1번');
+  await page.locator('[data-menu="0"]').click();await page.locator('#home-mock').click();
+  await shelf.locator('[data-round="0"]').click();await shelf.locator('[data-miss="51"]').click();
+  assert.equal(await shelf.locator('[data-number]').inputValue(),'50');
+  assert.equal(await shelf.locator('[data-miss="51"]').innerText(),'행정법 1번');
   assert.equal(await shelf.locator('[data-number] option:checked').innerText(),'행정법 1번');
-  assert.equal(await shelf.locator('.exam-report').getByText('9 / 10 정답',{exact:true}).count(),4);
+  assert.equal(await shelf.locator('.exam-report').getByText('24 / 25 정답',{exact:true}).count(),4);
   const final=await current();
-  assert.deepEqual(final.events.map(e=>e.q).sort(),[0,10,20,30].map(i=>refs[i].doc+'#'+refs[i].number).sort());
+  assert.deepEqual(final.events.map(e=>e.q).sort(),[0,25,50,75].map(i=>refs[i].doc+'#'+refs[i].number).sort());
   assert.deepEqual(final.printSettings,hints);
   // Build the complete 2027 practice sheet from 100 distinct source positions.
   await page.locator('[data-workspace="session"]').click();
-  await session.locator('select[name=per]').selectOption('25');
   await session.locator('form summary').click();
   await session.locator('[name=unseen]').uncheck();
   await session.locator('[name=unprinted]').uncheck();

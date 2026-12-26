@@ -126,7 +126,7 @@ extension BoardController {
         if !s.topic {
             if s.locked {rows.append(menuAction("새 회차로 풀기","doc.badge.plus"){ $0.askNew() })}
             else if exam != nil {
-                rows.append(menuAction("일반 풀이로 전환","timer"){ $0.examSettings() })
+                rows.append(UIMenu(title:"실전 타이머",image:UIImage(systemName:"timer"),children:examMenu().children))
             }else{
                 var timing:[UIMenuElement]=[menuAction(s.minutes>0 ? "풀이 시간  \(s.minutes)분":"풀이 시간 입력","pencil"){ $0.timeInput() }]
                 if !s.single && s.count>1 {timing.insert(menuAction("실전 타이머","timer"){ $0.examSettings() },at:0)}
@@ -136,7 +136,7 @@ extension BoardController {
         rows.append(menuAction("너비에 맞추기","arrow.left.and.right"){ $0.fit() })
         rows.append(menuAction(s.topic ? "이 문항 필기 PDF 저장":"필기 PDF 저장","square.and.arrow.down"){ $0.exportPDF() })
         rows.append(menuAction("필기 사용법","questionmark.circle"){ $0.help() })
-        let erase=menuAction(s.topic ? "이 문항의 필기 지우기":"이 페이지 필기 지우기","eraser",disabled:!showInk || timeUp,destructive:true){ $0.clearPage() }
+        let erase=menuAction(s.topic ? "이 문항의 필기 지우기":"이 페이지 필기 지우기","eraser",disabled:!showInk || examFrozen,destructive:true){ $0.clearPage() }
         rows.append(UIMenu(title:"",options:.displayInline,children:[erase]))
         return UIMenu(title:s.title,children:rows)
     }
@@ -196,7 +196,7 @@ extension BoardController {
         if pens.tool != .yellow && pens.tool != .eraser {lastWriter=pens.tool}
         wheel?.update()
         var kinds:[UITouch.TouchType]=[.direct,.indirectPointer]
-        if pens.mode == .pan || !showInk || timeUp {kinds.append(.pencil)}
+        if pens.mode == .pan || !showInk || examFrozen {kinds.append(.pencil)}
         let pan=paperArea.panGestureRecognizer
         let allowed=kinds.map { NSNumber(value:$0.rawValue) }
         if pan.allowedTouchTypes != allowed {pan.allowedTouchTypes=allowed}
@@ -254,7 +254,7 @@ extension BoardController {
         currentBrush?.update()
     }
     func travel(redo:Bool){
-        guard !timeUp,!busy,!penActive,!disconnected else {return}
+        guard !examFrozen,!busy,!penActive,!disconnected else {return}
         guard let handle = redo ? futureEdits.popLast():recentEdits.popLast() else {return}
         if redo {recentEdits.append(handle)} else {futureEdits.append(handle)}
         switch handle {
@@ -297,7 +297,7 @@ extension BoardController {
         replaceInk(page,value)
     }
     func clearPage(){
-        guard !timeUp,let s=paper,!penActive,!busy else {return}
+        guard !examFrozen,let s=paper,!penActive,!busy else {return}
         let keys=s.topic ? Set(tiles.map(\.page)) : Set([activePage])
         var edited=false
         for p in keys {

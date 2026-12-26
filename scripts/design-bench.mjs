@@ -27,7 +27,7 @@ try {
       }
     });
   });
-  await page.goto(base+'/yu-study/');await page.locator('#home-search').waitFor();
+  await page.goto(base+'/yu-study/');await page.locator('#home-weak').waitFor();
   const data=await page.evaluate(async()=>{
     const frame=()=>new Promise(requestAnimationFrame);
     const app=document.querySelector('#app');
