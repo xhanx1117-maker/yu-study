@@ -33,11 +33,13 @@ extension StudyController {
                 let crop=pass==2 ? rect.insetBy(dx:4,dy:6):full
                 let scale:CGFloat=pass==0 ? 1:4
                 let image:UIImage?=await withCheckedContinuation { continuation in
-                    _=renderer.render(page:n,size:size,rect:rect,crop:crop,scale:scale){ image in continuation.resume(returning:image) }
+                    _=renderer.render(page:n,size:size,rect:rect,crop:crop,scale:scale,foreground:true){ image in continuation.resume(returning:image) }
                 }
                 guard let cg=image?.cgImage else { throw StudyError("projection image") }
                 let w=cg.width,h=cg.height
                 guard let c=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:0),let data=c.data else {throw StudyError("projection buffer")}
+                c.setFillColor(gray:1,alpha:1)
+                c.fill(CGRect(x:0,y:0,width:w,height:h))
                 c.draw(cg,in:CGRect(x:0,y:0,width:w,height:h))
                 let pix=data.assumingMemoryBound(to:UInt8.self)
                 for p in points where rect.contains(p) {

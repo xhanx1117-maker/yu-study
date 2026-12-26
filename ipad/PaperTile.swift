@@ -9,7 +9,7 @@ final class PaperRenderer {
     let source: Data
     private var document: CGPDFDocument?
     init(_ source:Data) { self.source=source }
-    func render(page:Int, size:CGSize, rect:CGRect, crop:CGRect, scale:CGFloat, deliver:@escaping (UIImage?)->Void) -> DispatchWorkItem {
+    func render(page:Int, size:CGSize, rect:CGRect, crop:CGRect, scale:CGFloat, foreground:Bool=false, deliver:@escaping (UIImage?)->Void) -> DispatchWorkItem {
         let job=DispatchWorkItem { [weak self] in
             guard let self else {return}
             autoreleasepool {
@@ -24,6 +24,11 @@ final class PaperRenderer {
                 format.preferredRange = .standard
                 let areaLimit=sqrt(9_000_000/max(1,rect.width*rect.height))
                 format.scale=min(scale,areaLimit,7680/max(rect.width,rect.height))
+                if foreground {
+                    let image=PaperForeground.render(pdf,size:size,rect:rect,crop:crop,scale:format.scale)
+                    DispatchQueue.main.async {deliver(image)}
+                    return
+                }
                 let renderer=UIGraphicsImageRenderer(size:rect.size,format:format)
                 let image=renderer.image { context in
                     let c=context.cgContext
@@ -242,7 +247,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         if base.image==nil && lowJob==nil {
             let now=serial
             let initial=min(3.5,max(2.25,scale*2.15))
-            lowJob=renderer.render(page:page,size:size,rect:region,crop:crop,scale:initial) { [weak self] image in
+            lowJob=renderer.render(page:page,size:size,rect:region,crop:crop,scale:initial,foreground:true) { [weak self] image in
                 guard let self,self.serial==now else { return }
                 self.base.image=image
                 self.lowJob=nil
@@ -289,7 +294,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             pad.drawingGestureRecognizer.require(toFail:route)
         }
         canvas=pad
-        insertSubview(pad,belowSubview:marks)
+        // Keep live ink, the straightedge and restored ink on the same
+        // side of the type. Answer disks stay above both layers.
+        insertSubview(pad,belowSubview:base)
         tune()
         updateResolution(scale)
         paint()
@@ -336,7 +343,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         let visible=visible.offsetBy(dx:region.minX,dy:region.minY).intersection(region)
         if scale<=2.25 {
             highJob?.cancel(); highJob=nil;detailSerial+=1
-            detail.image=nil;highRegion = .null;highScale=0;return
+            detail.image=nil;base.layer.mask=nil;highRegion = .null;highScale=0;return
         }
         if highRegion.contains(visible) && abs(highScale-scale)<0.17 {return}
         let rect=visible.insetBy(dx:-86/zoom,dy:-86/zoom).intersection(region)
@@ -344,11 +351,26 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         highJob?.cancel()
         detailSerial+=1
         let now=detailSerial
-        highJob=renderer.render(page:page,size:size,rect:rect,crop:crop,scale:scale) { [weak self] image in
+        highJob=renderer.render(page:page,size:size,rect:rect,crop:crop,scale:scale,foreground:true) { [weak self] image in
             guard let self,self.detailSerial==now,let image else {return}
             self.highRegion=rect;self.highScale=scale
-            self.detail.frame=rect.offsetBy(dx:-self.region.minX,dy:-self.region.minY)
+            // Two translucent copies of a glyph would darken its outline.
+            // Swap the detail and its cutout together, without a crossfade.
+            let local=rect.offsetBy(dx:-self.region.minX,dy:-self.region.minY)
+            let cutout=CAShapeLayer()
+            cutout.frame=self.base.bounds
+            cutout.fillRule = .evenOdd
+            cutout.fillColor=UIColor.black.cgColor
+            let path=CGMutablePath()
+            path.addRect(self.base.bounds)
+            path.addRect(local.intersection(self.base.bounds))
+            cutout.path=path
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.base.layer.mask=cutout
+            self.detail.frame=local
             self.detail.image=image
+            CATransaction.commit()
             self.highJob=nil
         }
     }
@@ -356,7 +378,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         guard !active else {return}
         serial+=1;detailSerial+=1
         lowJob?.cancel();highJob?.cancel();lowJob=nil;highJob=nil
-        base.image=nil;detail.image=nil;highRegion = .null;highScale=0
+        base.image=nil;detail.image=nil;base.layer.mask=nil;highRegion = .null;highScale=0
         abortLine()
         canvas?.delegate=nil;canvas?.removeFromSuperview();canvas=nil
         lastScale=1
