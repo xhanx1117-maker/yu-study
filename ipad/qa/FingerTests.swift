@@ -50,7 +50,7 @@ import XCTest
         XCTAssertTrue(blue.isSelected)
         page(156,158).press(forDuration:0.12,thenDragTo:page(319,157))
         settle(0.5)
-        print("Surrogate draw",sheet.value ?? "nil")
+        print("Surrogate draw",sheet.value ?? "nil",sheet.label)
         shot("ink-write")
         XCTAssertEqual(sheet.value as? String,"ink-1")
         app.buttons["빨강"].tap()
@@ -83,6 +83,7 @@ import XCTest
         XCTAssertTrue(blue.isSelected)
         XCTAssertEqual(sheet.value as? String,"ink-3")
         shot("green-note")
+        print("Marker width",sheet.label)
         let pen=app.buttons["펜"]
         pen.tap()
         XCTAssertTrue(navy.waitForExistence(timeout:3) && navy.isSelected)
@@ -122,6 +123,35 @@ import XCTest
         app.buttons["undo"].tap()
         settle()
         XCTAssertEqual(sheet.value as? String,"ink-3")
+
+        // Submit one wrong answer and nineteen omissions, then touch the
+        // printed question number. The source is 43,90 on the 1000-unit
+        // page. The board reveals that row 62 points below the top.
+        app.buttons["board-grade"].tap()
+        settle(1.8)
+        let stage=sheet.frame
+        let fit=(stage.width-4)/1000
+        let point=sheet.coordinate(withNormalizedOffset:CGVector(
+            dx:(2+43*fit)/stage.width,dy:min(62,2+90*fit)/stage.height))
+        shot("ink-graded")
+        point.tap()
+        let number=app.buttons["review-number"]
+        guard number.waitForExistence(timeout:8) else {
+            shot("missed-heading")
+            XCTFail("The printed question number must open the same review")
+            return
+        }
+        settle(1)
+        XCTAssertTrue((number.value as? String)?.hasPrefix("1번,")==true)
+        shot("ink-reading")
+        app.buttons["review-next"].tap()
+        settle(0.85)
+        XCTAssertTrue((number.value as? String)?.hasPrefix("2번,")==true)
+        shot("ink-next")
+        app.buttons["review-close"].tap()
+        settle(0.45)
+        XCTAssertFalse(number.exists)
+        XCTAssertTrue(sheet.exists)
     }
     func testWindowAndPinch()throws{
         continueAfterFailure=false

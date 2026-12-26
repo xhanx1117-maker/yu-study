@@ -27,9 +27,9 @@ struct HeldLine {
         tip=p
     }
     func stroke(_ width:CGFloat,ink:PKInk)->PKStroke {
-        // Keep collinear intermediate control points for PencilKit's canvas
-        // renderer. A two-point path may be present in the archive while
-        // dropping out of the on-screen rendering on lift.
+        // Keep collinear control points for predictable selection and partial
+        // erasing. Corrected lines have constant width even when pressure
+        // varies during a hold. Freehand ink keeps its original pressure.
         let dx=tip.x-start.x,dy=tip.y-start.y
         let count=max(4,min(512,Int(ceil(hypot(dx,dy)/5))))
         var dots=[start]
@@ -39,7 +39,8 @@ struct HeldLine {
             dots.append(CGPoint(x:start.x+k*dx,y:start.y+k*dy))
         }
         dots.append(tip)
-        return InkCodec.stroke(dots,pen:Pen(ink),width:width,ink:ink)
+        let brush=ink.inkType == .marker ? ink:PKInk(.monoline,color:ink.color)
+        return InkCodec.stroke(dots,pen:Pen(brush),width:width,ink:brush)
     }
 }
 
@@ -164,7 +165,7 @@ final class RulerPreview {
     init(line:HeldLine,tile:PaperTile,pad:PKCanvasView,prior:PKDrawing,pens:PenSettings,scale:CGFloat) {
         self.line=line
         width=pens.width
-        ink=PKInk(pens.pressure && !pens.isMarker ? .pen:pens.tool.kind,color:pens.color)
+        ink=PKInk(pens.tool.kind,color:pens.color)
         region=tile.region
         canvas=pad
         let visible=tile.window.map{tile.convert($0.bounds,from:$0).insetBy(dx:-12,dy:-12).intersection(tile.bounds)} ?? tile.bounds

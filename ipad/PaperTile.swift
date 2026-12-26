@@ -431,6 +431,12 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         var snapped=false
         if pendingLine && !active && result.strokes.count>displayed.strokes.count,
            let stroke=result.strokes.last {
+            #if SIM_CHECK
+            if inkTouchKind == .direct,!stroke.path.isEmpty {
+                let size=stroke.path[stroke.path.count/2].size
+                owner.paperArea.accessibilityLabel="Input \(owner.pens.width) stamp \(size) transform \(stroke.transform.a)"
+            }
+            #endif
             // One pen contact adds one stroke. Neither a discarded undo branch
             // nor the long adjustment arc may become part of the saved drawing.
             let straight=takeLine() ?? StraightInk.finish(stroke,width:owner.pens.width,zoom:owner.effectiveScale,

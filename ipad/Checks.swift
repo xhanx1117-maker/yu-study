@@ -203,7 +203,19 @@ extension StudyController {
         try check(b.dock.shown && b.dock.current==1 && !b.panelVisible && b.dock.group==1 && b.stage.bounds.width>300,"inline answer with wrong filter")
         let stageSize=b.stage.bounds.size
         try check(simWeb.isDescendant(of:b.dock) && b.dock.container.frame.height>130,"active web reader inside the same board")
+        let lesson=try await script("return document.querySelector('.pad-reading .review-solution')?.innerText || ''")
+        try check(lesson.contains("조동사 뒤의 동사 형태") && lesson.contains("동사원형") &&
+                  lesson.contains("등록한 정답") && lesson.contains("내 답 3번"),"first answer references the displayed question")
         await snap("09-explain")
+        let choice=try await script("""
+           const d=document.querySelector('.pad-reading[open]');
+           d.querySelector('[data-lesson=choices]')?.click();
+           const row=d.querySelector('.reading-options li[data-option="3"]');
+           return row?.textContent||'';
+           """)
+        try check(choice.contains("will be opening"),"third choice points to the matching reason")
+        await snap("09-choices")
+        _=try await script("document.querySelector('.pad-reading [data-lesson=core]')?.click();return 'ok'")
         b.dock.setGuide(true)
         try check((b.dock.bounds.width>stageSize.width || b.dock.bounds.height>stageSize.height) && b.dock.guide,"full-size note")
         b.dock.setGuide(false)
@@ -211,6 +223,8 @@ extension StudyController {
         try await wait("second answer"){b.dock.ready && b.dock.current==2}
         let printed=try await script("return document.querySelector('.pad-reading[open]')?.dataset.serial")
         try check(printed=="2" && b.dock.group==0 && b.activeN==2,"sync reading and sheet")
+        let second=try await script("return document.querySelector('.pad-reading .review-solution')?.innerText || ''")
+        try check(second.contains("방문 순서 파악") && !second.contains("조동사 뒤의 동사 형태"),"switching the question replaces its explanation")
         b.hideReading()
         await delay(350)
         try check(!b.dock.shown && b.drawings[1]?.strokes.count==2,"paper remains after reading")
@@ -474,6 +488,7 @@ extension StudyController {
         try check(restoredInk.count==2 && entry.1[0].tool=="yellow" && restoredInk[0].ink.color.inkComponents?.rgb==InkPalette.green && restoredInk[1].ink.color.inkComponents?.rgb==0x394ac9,"portable colours survive without native data")
         try check(abs((entry.1[0].alpha ?? 0)-p.opacity)<0.02 && entry.1[1].alpha==nil,"marker opacity stays independent")
         try await colorPDF(b)
+        try strokeWidths()
         b.selectTint(0,marker:true)
         try check(p.tool == .yellow && !p.tool.canAnswer && p.pencil is PKInkingTool,"black marker cannot act as black pen")
         b.select(.black)
@@ -504,6 +519,37 @@ extension StudyController {
         let url=reportFolder.appendingPathComponent("colors.pdf")
         try await Task.detached {try WrittenPage.write(sheets,from:bytes,to:url)}.value
         try check(encoded.1.count==48 && CGPDFDocument(url as CFURL)?.numberOfPages==2,"native and portable pigment proof sheets")
+    }
+    // One row per physical width. Use a transparent background to sample
+    // actual coverage, including antialiasing, independent of the paper.
+    private func strokeWidths() throws {
+        let pen:[CGFloat]=[0.6,0.8,0.95,1.25,1.43,1.67,1.9,2.1,2.4,2.8,3.33,4,5,6]
+        let marker:[CGFloat]=[5,6,8,9.05,11,12.86,15,15.71,17,20,23,25.71,29.52,32]
+        for (kind,values) in [(Pen.black,pen),(Pen.yellow,marker)] {
+            let ink=PKInk(kind.kind,color:UIColor.black)
+            let strideY=72
+            let box=CGRect(x:0,y:0,width:160,height:strideY*values.count)
+            var strokes=[PKStroke]()
+            for (i,w) in values.enumerated() {
+                let y=i*strideY+strideY/2
+                let start=CGPoint(x:22,y:y),end=CGPoint(x:138,y:y)
+                let stroke=HeldLine(start,end,zoom:1).stroke(w,ink:ink)
+                strokes.append(stroke)
+                let middle=stroke.path[stroke.path.count/2]
+                note("nib","\(kind.rawValue) \(i) \(w) \(middle.size.width) \(stroke.renderBounds.height)")
+            }
+            let drawing=PKDrawing(strokes:strokes)
+            let encoded=InkCodec.encode(drawing,size:box.size)
+            let portable=InkPage(page:1,strokes:encoded.1,pencilKit:nil,projection:2)
+            let v=InkCodec.decode(portable,size:box.size)
+            try check(v.strokes.count==values.count && encoded.1.count==values.count &&
+                      zip(encoded.1,values).allSatisfy{abs($0.0.width-$0.1)<0.015},"full width range "+kind.rawValue)
+            for (name,item) in [("native",drawing),("portable",v)] {
+                let image=item.image(from:box,scale:4)
+                let url=reportFolder.appendingPathComponent("nib-"+kind.rawValue+"-"+name+".png")
+                try image.pngData()?.write(to:url)
+            }
+        }
     }
     // Canvas revisions can differ after replacing a set of strokes on a
     // live branch. Compare every point of these unmasked test strokes, their

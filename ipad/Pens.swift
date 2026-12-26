@@ -138,13 +138,31 @@ final class PenSettings {
 }
 
 enum InkCodec {
+    // PencilKit control point sizes are nib-specific. They are not the
+    // width shown on paper. Use paper units at the editor/backup boundary.
+    static func pointSize(_ width:CGFloat,kind:PKInkingTool.InkType)->CGFloat {
+        switch kind {
+        case .monoline:return 2+width*0.5
+        case .marker:return 2*width
+        default:return width
+        }
+    }
+    static func paperWidth(_ size:CGFloat,kind:PKInkingTool.InkType)->CGFloat {
+        switch kind {
+        case .monoline:return max(0,(size-2)*2)
+        case .marker:return size*0.5
+        default:return size
+        }
+    }
     static func stroke(_ points:[CGPoint], pen:Pen,width:CGFloat,ink:PKInk?=nil) -> PKStroke {
         let source=points.count == 1 ? [points[0],CGPoint(x:points[0].x+0.02,y:points[0].y)] : points
+        let brush=ink ?? PKInk(pen.kind,color:pen.pigment)
+        let diameter=pointSize(width,kind:brush.inkType)
         let dots=source.enumerated().map { i,p in
-            PKStrokePoint(location:p,timeOffset:TimeInterval(i)/120,size:CGSize(width:width,height:width),
+            PKStrokePoint(location:p,timeOffset:TimeInterval(i)/120,size:CGSize(width:diameter,height:diameter),
                           opacity:1,force:1,azimuth:0,altitude:.pi/2)
         }
-        return PKStroke(ink:ink ?? PKInk(pen.kind,color:pen.pigment),path:PKStrokePath(controlPoints:dots,creationDate:Date()))
+        return PKStroke(ink:brush,path:PKStrokePath(controlPoints:dots,creationDate:Date()))
     }
     static func decode(_ page:InkPage?,size:CGSize,legacy:CGAffineTransform = .identity) -> PKDrawing {
         guard let page else { return PKDrawing() }
@@ -180,7 +198,7 @@ enum InkCodec {
             let pigment=s.ink.color.inkComponents
             let alpha=pen == .yellow ? pigment?.alpha:nil
             let ratio=hypot(s.transform.a,s.transform.b)
-            let w=path[path.count/2].size.width*ratio
+            let w=paperWidth(path[path.count/2].size.width,kind:s.ink.inkType)*ratio
             let width=min(pen.limits.upperBound,max(pen.limits.lowerBound,(w*100).rounded()/100))
             let ranges:[ClosedRange<CGFloat>] = s.mask == nil ? [0...CGFloat(path.count-1)] : s.maskedPathRanges
             for range in ranges {

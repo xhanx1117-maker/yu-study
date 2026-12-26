@@ -14,6 +14,20 @@ export async function seed(){
    const {text,regions,answer}=items[i],number=i+1;
    doc.detected[number]={regions,text};db.questions.push({id:id+'#'+number,doc:id,number,theme:null,secondary:[],regions,text,solution:{answer}});
  }
+ // Original, synthetic text. Exercise the normal saved-note path instead
+ // of substituting a screenshot or a different review view for the test.
+ db.studyNotes=[
+   {id:'demo-verb',kind:'explanation',origin:'사용자',title:'조동사 뒤의 동사 형태',
+    questionIds:[id+'#1'],created,sources:[],answer:'1',localPaperHash:digest,
+    body:'빈칸 바로 앞의 will을 먼저 본다. 조동사 뒤에는 동사원형이 오므로 ① open이 맞다.\n\n빈칸 뒤의 the new reading room은 open의 목적어다.\n전체 해석\n도서관은 금요일에 주민들에게 새 열람실을 개방할 예정이다.',
+    options:[{number:1,ox:'O',reason:'will 뒤에 동사원형 open이 와서 ‘개방할 예정이다’가 된다.'},
+             {number:2,ox:'X',reason:'주어가 단수여도 will 뒤에는 -s를 붙이지 않는다.'},
+             {number:3,ox:'X',reason:'진행형은 will be opening으로 쓴다. 빈칸 앞에 be가 없다.'},
+             {number:4,ox:'X',reason:'과거형 opened는 will 바로 뒤에 올 수 없다.'}]},
+   {id:'demo-order',kind:'explanation',origin:'사용자',title:'방문 순서 파악',
+    questionIds:[id+'#2'],created,sources:[],answer:'2',localPaperHash:digest,
+    body:'first를 확인한 뒤 문장에서 순서를 나타내는 before를 찾는다. 투어에 참가하기 전에 안내대에서 지도를 받으라고 했으므로 ②가 맞다.\n전체 해석\n정원 투어에 참가하기 전에 안내대에서 지도를 받으세요. 돌아오는 길에도 필요하니 가지고 계세요.'}
+ ];
  validate(db);
  await change(()=>db,[[digest,blob]],true);
  window.probeState=async()=>{
