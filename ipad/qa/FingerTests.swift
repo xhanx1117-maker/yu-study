@@ -1,0 +1,81 @@
+import XCTest
+
+@MainActor final class FingerTests:XCTestCase {
+    private let app=XCUIApplication()
+    private func shot(_ label:String){
+        let image=XCTAttachment(screenshot:app.screenshot())
+        image.name=label
+        image.lifetime = .keepAlways
+        add(image)
+    }
+    private func settle(_ seconds:TimeInterval = 0.5){
+        RunLoop.current.run(until:Date().addingTimeInterval(seconds))
+    }
+    private func percent()->Int {
+        let value=app.buttons["zoom"].value as? String ?? ""
+        return Int(value.split(separator:" ").last?.filter{$0.isNumber} ?? "") ?? 0
+    }
+    func testWindowAndPinch()throws{
+        continueAfterFailure=false
+        app.launchArguments=["-FingerTests","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]
+        XCUIDevice.shared.orientation = .landscapeRight
+        app.launch()
+        let omr=app.buttons["omr"]
+        guard omr.waitForExistence(timeout:45) else {
+            shot("missing")
+            XCTFail(String(app.debugDescription.suffix(2300)))
+            return
+        }
+        settle(1)
+        XCUIDevice.shared.orientation = .landscapeRight
+        settle(1)
+        let choice=app.buttons["choice.1.3"]
+        if !choice.exists {omr.tap();settle()}
+        XCTAssertTrue(choice.waitForExistence(timeout:6))
+        choice.tap()
+        settle(0.3)
+        XCTAssertTrue(choice.isSelected)
+        app.buttons["choice.2.1"].tap()
+        settle(0.3)
+        shot("landscape-omr")
+        print("OMR",app.frame,omr.label)
+        app.buttons["undo"].tap()
+        XCTAssertFalse(app.buttons["choice.2.1"].isSelected)
+        omr.tap()
+        settle(0.6)
+        XCTAssertFalse(choice.exists)
+        let sheet=app.scrollViews["paper"]
+        XCTAssertTrue(sheet.waitForExistence(timeout:6))
+        print("Paper",sheet.frame)
+        let initial=percent()
+        sheet.pinch(withScale:2.05,velocity:1.9)
+        settle(0.65)
+        let big=percent()
+        shot("pinch-out")
+        print("Pinch open",initial,big)
+        XCTAssertGreaterThan(big,initial+20)
+        sheet.pinch(withScale:0.45,velocity:-1.7)
+        settle(0.75)
+        let small=percent()
+        print("Pinch close",big,small)
+        XCTAssertLessThan(small,big-15)
+        let point=sheet.coordinate(withNormalizedOffset:CGVector(dx:0.26,dy:0.31))
+        point.doubleTap()
+        settle(0.55)
+        let changed=percent()
+        print("Double tap",small,changed)
+        XCTAssertNotEqual(small,changed)
+        shot("column")
+        XCUIDevice.shared.orientation = .portrait
+        settle(1.3)
+        shot("portrait")
+        omr.tap();settle()
+        XCTAssertTrue(choice.waitForExistence(timeout:6))
+        XCTAssertTrue(choice.isSelected)
+        omr.tap()
+        settle()
+        app.buttons["library"].tap()
+        settle(1)
+        shot("library")
+    }
+}

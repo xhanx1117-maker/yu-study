@@ -25,6 +25,7 @@ private final class AnswerDot:UIButton {
         disc.layer.borderColor=UIColor(rgb:0xcfd0d4).cgColor
         isEnabled = !locked
         accessibilityTraits=selected ? [.button,.selected]:[.button]
+        accessibilityIdentifier="choice.\(n).\(tag)"
         accessibilityLabel="\(n)번 \(tag)번 선지"+(key ? " 정답":"")
     }
 }

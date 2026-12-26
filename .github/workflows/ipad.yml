@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ipad:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 26
     steps:
       - uses: actions/checkout@v4
@@ -18,6 +18,7 @@ jobs:
           persist-credentials: false
       - name: Apple toolchain
         run: |
+          if [ -d /Applications/Xcode_27.2.app ]; then echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"; export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer; fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun simctl list devices available | grep iPad || true
@@ -43,4 +44,14 @@ jobs:
         with:
           name: simulator-evidence
           path: build/checks
+          retention-days: 2
+      - name: Check two-finger gestures and OMR in the simulator
+        run: bash ipad/qa/ui.sh
+        timeout-minutes: 11
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: finger-tests
+          path: build/interactions
+          if-no-files-found: ignore
           retention-days: 2

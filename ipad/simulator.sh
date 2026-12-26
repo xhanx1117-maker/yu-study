@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 mkdir -p build/checks
-id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;ds=json.load(sys.stdin)['devices'];p=[d for os,li in ds.items() if 'iOS-' in os for d in li if 'iPad' in d['name']];v=next((d for d in reversed(p) if 'Pro 11' in d['name']),p[-1]);print(v['name'],file=sys.stderr);print(v['udid'])")
+id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;ds=json.load(sys.stdin)['devices'];p=[(tuple(map(int,os.split('iOS-')[1].split('-'))),d) for os,li in ds.items() if 'iOS-' in os for d in li if 'iPad' in d['name']];vers,v=max(p,key=lambda t:('Pro 11' in t[1]['name'] and 'M5' in t[1]['name'], 'Pro 11' in t[1]['name'], t[0]));print(v['name'],vers,file=sys.stderr);print(v['udid'])")
+echo "$id" > build/udid
 xcrun simctl boot "$id"
 bash ipad/build.sh simulator
 xcrun simctl bootstatus "$id" -b

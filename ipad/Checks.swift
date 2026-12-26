@@ -9,6 +9,16 @@ extension StudyController {
     func runChecks() {
         Task {
             do {
+                if ProcessInfo.processInfo.arguments.contains("-FingerTests") {
+                    _=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
+                    let board=try await begin()
+                    board.bar.answers.accessibilityIdentifier="omr"
+                    board.bar.back.accessibilityIdentifier="library"
+                    board.bar.strip.undo.accessibilityIdentifier="undo"
+                    board.pageBadge.accessibilityIdentifier="zoom"
+                    board.paperArea.accessibilityIdentifier="paper"
+                    return
+                }
                 let result=try await script("""
                     const ok=window.isSecureContext&&crypto.subtle&&crypto.randomUUID&&document.querySelector('nav button')&&window.indexedDB;
                     if(!ok)throw Error("Startup check");
@@ -20,7 +30,7 @@ extension StudyController {
                     window.addEventListener('unhandledrejection',e=>window.probeError=String(e.reason));
                     return [msg,document.title,document.body.innerText.slice(0,52)].join(' ');
                     """)
-                note("trace",result)
+                note("trace",UIDevice.current.systemVersion+" "+result)
                 await snap("00-home")
                 let status=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
                 note("trace","seed "+status)
@@ -197,6 +207,16 @@ extension StudyController {
         let a=items[1],c=a.center(tile.size)
         let clone=OptionAnchor(n:a.n,choice:a.choice+1,page:a.page,x:a.x+0.001,y:a.y,w:a.w,h:a.h)
         try check(AnswerGesture.target([a,clone],c,size:tile.size,scale:1)==nil,"avoid ambiguous marks")
+        let sm=CGSize(width:1000,height:1414)
+        let narrow=[OptionAnchor(n:5,choice:1,page:1,x:0.1,y:0.10,w:0.013,h:0.009),
+                    OptionAnchor(n:5,choice:3,page:1,x:0.1,y:0.11,w:0.013,h:0.009)]
+        func mark(_ dx:CGFloat,_ dy:CGFloat)->OptionAnchor? {
+            let center=narrow[1].center(sm)
+            let tick=[CGPoint(x:center.x-4/0.728,y:center.y-3/0.728),center,
+                      CGPoint(x:center.x+dx/0.728,y:center.y+dy/0.728)]
+            return AnswerGesture.match(narrow,points:tick,duration:0.2,size:sm,scale:0.728)
+        }
+        try check(mark(7,-9)==narrow[1] && mark(3,-10)==nil,"tight rows and crossing check")
         try check(cases>=1000,"\(cases) hit, check, hold and line cases")
     }
 }

@@ -225,7 +225,17 @@ enum AnswerGesture {
               dist(a,v)<edge*1.15+4, dist(a,v)+dist(v,b)<edge*2.8+10 else { return nil }
         let length=zip(points,points.dropFirst()).reduce(CGFloat(0)) { $0+dist($1.0,$1.1) }
         guard length<1.42*(dist(a,v)+dist(v,b)), (b.y-v.y)<(-0.25*abs(b.x-v.x)) else { return nil }
-        for p in points where target(anchors,p,size:size,scale:scale).map({$0 != m}) ?? false { return nil }
+        // A small tick on a tightly set paper often ends in the enlarged
+        // hit area of the previous line. Accept the tail only when both the
+        // start and vertex identify this number and the stroke never enters
+        // the ink of another number. Ties are left as writing.
+        let decisive=direct==m && target(anchors,v,size:size,scale:scale)==m
+        for (j,p) in points.enumerated() {
+            guard let other=target(anchors,p,size:size,scale:scale),other != m else {continue}
+            guard decisive,j>i,other.choice>0 else {return nil}
+            let avoid=max(2.4,min(other.w*size.width,other.h*size.height)*scale*0.35)
+            if dist(p,other.center(size))<avoid {return nil}
+        }
         return m
     }
 }
