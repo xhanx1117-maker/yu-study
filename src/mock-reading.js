@@ -33,7 +33,7 @@ export function readSinglePaper(archive,doc,opener,owner,start){
 
 // Preserve a live grading draft or print canvas by mounting a sibling in the
 // same dialog. The reader's controls never participate in that form's values.
-export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=false,resume=false,attempt}={}){
+export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=false,resume=false,attempt,onRead}={}){
   if(!sheet.refs.length||!opener?.isConnected)return;
   const standalone=!owner;
   if(standalone){
@@ -110,6 +110,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
         const ink=sheet.inkSources?.[item.serial-1]||practiceInkSource(sheet,current,item.serial);
         const pick=current?.details?.[item.serial]?.choice||ink?.mark?.choice;
         showRow(problem,solution,row,latest,item,sibling,prefs,archive,pick,ink);
+        onRead?.(item.serial);
       }
       catch{problem.textContent=item.label;solution.textContent='이 문항의 해설을 표시하지 못했어요.'}
     }else{

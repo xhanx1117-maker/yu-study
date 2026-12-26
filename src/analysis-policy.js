@@ -55,12 +55,14 @@ export function studyRounds(s){
 }
 
 // Views only. Keep raw grades, notebook entries and exposure history in the archive.
+export const originalArchive=Symbol('original');
 export function analysisArchive(s){
+  if(s[originalArchive])return s;
   if(!s.studyModes?.some(m=>m.mode==='off'))return s;
   const off=new Set(s.studyModes.filter(m=>m.mode==='off').map(m=>m.id));
   const hidden=new Set(s.sessions.filter(a=>off.has(a.kind==='worksheet'?
     policyKey(baseAttempt(a.id),true):policyKey(a.id))).map(a=>a.id));
-  return {...s,sessions:s.sessions.filter(a=>!hidden.has(a.id)),events:s.events.filter(e=>!hidden.has(e.session)),
+  return {...s,[originalArchive]:s,sessions:s.sessions.filter(a=>!hidden.has(a.id)),events:s.events.filter(e=>!hidden.has(e.session)),
     reviews:(s.reviews||[]).filter(r=>!off.has(policyKey(r.worksheetAttempt,true))&&!hidden.has(r.session)),
     worksheets:(s.worksheets||[]).map(w=>({...w,attempts:w.attempts.filter(a=>!off.has(policyKey(a.id,true)))}))};
 }

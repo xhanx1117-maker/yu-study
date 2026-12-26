@@ -326,15 +326,20 @@ extension StudyController {
         b.pageChooser()
         await snap("04-pages")
         try check(b.presentedViewController is UITableViewController,"page gallery")
+        try await wait("gallery presentation"){b.presentedViewController?.transitionCoordinator==nil}
         b.presentedViewController?.dismiss(animated:false)
-        await delay(160)
+        try await wait("gallery dismissal"){b.presentedViewController==nil && b.transitionCoordinator==nil}
         for p:Pen in [.yellow,.eraser] {
             b.select(p)
-            strip.thickness.sendActions(for:.touchUpInside)
+            let button=strip.thickness
+            try check(button.window != nil && button.isEnabled && !b.busy && !b.penActive,"ready "+p.rawValue+" control")
+            button.sendActions(for:.touchUpInside)
+            try await wait("present "+p.rawValue+" brush settings"){b.currentBrush?.viewIfLoaded?.window != nil}
             await snap("05-"+p.rawValue)
             try check(b.currentBrush != nil && (b.currentBrush?.view.bounds.height ?? 0)>200,"anchored brush options")
+            try await wait("brush presentation"){b.currentBrush?.transitionCoordinator==nil}
             b.currentBrush?.dismiss(animated:false)
-            await delay(130)
+            try await wait("brush dismissal"){b.presentedViewController==nil && b.transitionCoordinator==nil}
         }
         b.select(.black)
         let initial=b.pens.width

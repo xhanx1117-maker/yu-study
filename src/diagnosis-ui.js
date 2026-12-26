@@ -1,3 +1,9 @@
+import {analysisArchive} from './analysis-policy.js';
+import {analysisControls} from './analysis-controls.js';
+import {transaction} from './db.js';
+import {notebookIndex} from './notebook-model.js';
+import {exercisePool} from './study-pool.js';
+import {budgets,drawActions} from './study-actions-ui.js';
 import {dueCoachTasks} from './study-coach.js';
 import {coverageSummary,levels,subjectChanges,studyBrief} from './study-insights.js';
 import {reviewPanel} from './practice-panel.js';
@@ -69,15 +75,23 @@ export async function mountDiagnosis(app,s,index,hooks){
     app.querySelector('[data-library]').onclick=guard(()=>hooks.enterLibrary(''));
     return;
   }
+  const raw=s;
+  s=analysisArchive(raw);
+  if(raw!==s)index=notebookIndex(s,{resources});
+  const files=await transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),k=>done(new Set(k))));
+  if(!hooks.active())return;
+  const pool=exercisePool(raw,resources,files);
   const data=diagnosisIndex(s,index,resources),today=studyDay(new Date());
   const tasks=dueCoachTasks(s,today).filter(t=>t.coach.type==='weakness'||t.coach.type==='review');
   const attempts=new Map(s.sessions.map(a=>[a.id,a]));
   const notes=(s.studyNotes||[]).filter(n=>n.kind==='diagnosis'&&!n.hiddenAt).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
   const restored=hooks.restore||{};
   let subject=restored.subject||'',period=restored.period||'30일',range=rangeFor(period,today,restored.range);
+  let budget=budgets.includes(restored.budget)?restored.budget:0;
   let mode=restored.mode||'priority',result,ranks=[],limit=6,view=0,detailKey='',summary;
-  app.innerHTML='<div class="diagnosis" id="diagnosis"><header class="diagnosis-title"><div><h1>AI 약점 진단</h1><p>종이 채점과 복습 기록</p></div><span class="section-symbol">'+icon('weak',24)+'</span></header>'+
+  app.innerHTML='<div class="diagnosis" id="diagnosis"><header class="diagnosis-title"><h1>AI 약점 진단</h1><button id="diag-rounds">회차 설정</button></header>'+
     rangeControls('diag',period)+'<div class="diag-subjects" aria-label="분석 과목">'+['',...subjects].map(v=>'<button data-subject="'+v+'" aria-pressed="'+(v===subject)+'">'+(v||'전체')+'</button>').join('')+'</div>'+
+    '<section id="study-actions"></section><details class="more-diagnosis" id="diag-more" '+(restored.more?'open':'')+'><summary>상세 분석 · 문항 근거와 학습 범위</summary>'+
     '<div id="diag-stats"></div><section class="practice-panel" id="diag-plan" aria-label="맞춤 복습"></section><section class="rank-card"><div class="panel-heading"><div><small id="diag-caption"></small><h2 id="rank-title"></h2></div><label><span class="sr-only">진단 지표</span><select id="diag-metric">'+views.map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label></div><p id="diag-definition" class="quiet"></p><div id="diag-ranking"></div></section>'+
     '<details class="deep-panel" id="deep"><summary>'+icon('weak',18)+'<span><b>취약 개념 심층 진단</b><small>문항 근거 · 오답 원인 · 맞춤 재출력</small></span></summary><div id="diag-detail"></div></details>'+
     '<details class="analysis-section" id="diag-saved"><summary><h2>ChatGPT 분석 보관함</h2></summary><div id="diag-saved-list"></div></details><details class="analysis-section" id="diag-comparison"><summary><h2>과목별 정답률</h2></summary><div id="diag-trend"></div></details>'+
@@ -85,12 +99,13 @@ export async function mountDiagnosis(app,s,index,hooks){
     '<section class="analysis-section theme-coverage"><div class="panel-heading"><h2>개념별 학습 범위</h2><label><span class="sr-only">표시할 범위</span><select id="coverage-filter">'+
     '<option value="priority">복습 우선</option><option value="all">교재 순서</option>'+levels.map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+
     '<option value="exam">기출 연결</option><option value="detail">세부 개념</option><option value="unknown">미분류</option></select></label></div>'+
-    '<div id="coverage-summary"></div><div id="coverage-list"></div><button id="coverage-more">더 보기</button></section></div>';
+    '<div id="coverage-summary"></div><div id="coverage-list"></div><button id="coverage-more">더 보기</button></section></details></div>';
   const root=app.querySelector('#diagnosis'),el=id=>root.querySelector('#'+id),active=()=>root.isConnected&&hooks.active();
+  el('diag-rounds').onclick=guard(()=>analysisControls({subject,refresh:hooks.refresh,active}));
   el('coverage-filter').value=restored.coverage||'priority';
   bindRange(root,'diag',period,(p,r)=>{period=p;range=r;draw()},range);
   el('diag-metric').value=mode;
-  hooks.remember?.(()=>({subject,period,range,mode,coverage:el('coverage-filter').value,detailKey,deep:el('deep').open}));
+  hooks.remember?.(()=>({subject,period,range,mode,budget,more:el('diag-more').open,coverage:el('coverage-filter').value,detailKey,deep:el('deep').open}));
   root.querySelectorAll('[data-subject]').forEach(b=>b.onclick=()=>{subject=b.dataset.subject;root.querySelectorAll('[data-subject]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));draw()});
   el('diag-metric').onchange=()=>{mode=el('diag-metric').value;draw()};
   const scope=()=>({subject:subject||'전체',from:range[0]||'전체',to:range[1],confirmedAnswers:result.total.tested,correct:result.total.correct,wrongOccurrences:result.total.wrong});
@@ -167,7 +182,7 @@ export async function mountDiagnosis(app,s,index,hooks){
       }finally{if(current())b.disabled=false}
     }));
   }
-  function focusGroup(g){el('deep').open=true;showDetail(g);el('deep').scrollIntoView({block:'nearest'})}
+  function focusGroup(g){el('diag-more').open=true;el('deep').open=true;showDetail(g);el('deep').scrollIntoView({block:'nearest'})}
   function coverage(){
     const f=el('coverage-filter').value,{rows,priority,totals,studied}=summary;
     const names=Object.fromEntries(levels),n=rows.length,stats=el('coverage-summary');
@@ -226,6 +241,13 @@ export async function mountDiagnosis(app,s,index,hooks){
       '<p>정답률은 전체 채점한 답만 계산합니다. 부분 채점과 개별 오답은 복습에만 반영합니다. 같은 문항을 여러 번 틀리면 기록은 매번, 반복 문항은 한 번 셉니다.</p>'+
       (r.tested?'<p>재채점은 기간 안에 두 번 이상 전체 채점한 같은 문항의 첫 결과와 최근 결과를 비교합니다.</p>':'')+'</details>'+performance;
   }
+  function paintActions(){
+    const all=data.select(subject,'',range[1]).timeline;
+    drawActions(el('study-actions'),{archive:raw,notebook:index,result,all,pool,hooks,range,budget,today,focusGroup,
+      setBudget:value=>{budget=value;paintActions();el('study-actions').querySelector('[data-budget]')?.focus({preventScroll:true})},
+      chooseSubject:name=>{const pick=[...root.querySelectorAll('[data-subject]')].find(b=>b.dataset.subject===name);
+        pick?.click();root.scrollIntoView({block:'start'})}});
+  }
   function draw(){
     view++;limit=6;result=data.select(subject,...range);const m=result.total;summary=coverageSummary(result);
     el('diag-caption').textContent=(subject||'전체 과목')+' · '+(period==='직접 지정'?range.join(' – '):period);
@@ -233,7 +255,7 @@ export async function mountDiagnosis(app,s,index,hooks){
     el('diag-definition').textContent=explanations[mode];
     const changes=subjectChanges(result),brief=studyBrief(result,changes);
     el('diag-stats').innerHTML=totalsPanel(m)+(brief?'<p class="study-brief">'+esc(brief)+'</p>':'');
-    drawPlan();
+    paintActions();drawPlan();
     ranks=rankedGroups(result,mode).slice(0,mode==='priority'||mode==='top'?4:8);
     el('diag-ranking').innerHTML=ranks.map((g,i)=>{
       const [value,unit]=rowValue(g,mode),t=mode==='priority'&&result.plan.ranked.find(t=>t.group===g);
@@ -254,6 +276,6 @@ export async function mountDiagnosis(app,s,index,hooks){
   draw();
   if(restored.deep){
     const g=result.groups.find(g=>g.unit.key===restored.detailKey);
-    if(g){showDetail(g);el('deep').open=true}
+    if(g){showDetail(g);el('deep').open=true;el('diag-more').open=true}
   }
 }

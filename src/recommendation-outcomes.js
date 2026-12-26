@@ -1,3 +1,5 @@
+import {studyDay} from './study-events.js';
+
 // Only an explicit open/export is evidence of acting on a recommendation.
 // Store its predictions *before* grading. No scores, titles or answers are
 // copied to this cache, and no entry can change a session or an exclusion.
@@ -34,9 +36,26 @@ export function trackOutcomes(list,now){
     if(!histories.has(r.hash))histories.set(r.hash,[]);
     histories.get(r.hash).push({...r,items:new Map(r.items)});
   }
-  function firstGrade(d,n,e,worksheet){
-    if(!histories.has(d.hash))return;
+  // Follow one unresolved prediction per exact concept. Its first
+  // independent application on a later day can validate it only once.
+  const pending=new Map(),follow=new Map();
+  const transfer={tested:0,secure:0};
+  function firstGrade(d,n,e,worksheet,topic,slow=false){
     const time=Date.parse(e.time);
+    if(!Number.isFinite(time)||time>+now||e.sample?.assisted||e.fresh===false)return;
+    const day=e.day||studyDay(e.time);
+    const reliable=e.correct&&!e.uncertain&&!slow;
+    const prior=topic&&pending.get(topic);
+    if(prior&&day>prior.day&&time>prior.time&&prior.key!==(e.key||d.id+'#'+n)){
+      pending.delete(topic);
+      if(time-prior.time<=30*dayMs){
+        const row=follow.get(prior.label)||{tested:0,secure:0};
+        transfer.tested++;row.tested++;
+        if(reliable){transfer.secure++;row.secure++}
+        follow.set(prior.label,row);
+      }
+    }
+    if(!histories.has(d.hash))return;
     // Opening a file never counts as solving it. A targeted worksheet can
     // validate only its own saved subset, not another sheet with that source.
     const record=histories.get(d.hash).find(r=>r.source===recommendationSource(d)&&
@@ -47,7 +66,10 @@ export function trackOutcomes(list,now){
     const label=record.items.get(n);
     if(!signalsUsed.has(label))signalsUsed.set(label,counter());
     update(all,e);update(signalsUsed.get(label),e);
-    if(label!=='ordinary')update(selected,e);
+    if(label!=='ordinary'){
+      update(selected,e);
+      if(topic&&!reliable&&!pending.has(topic))pending.set(topic,{label,day,time,key:e.key||d.id+'#'+n});
+    }
   }
   function finish(){
     // Compare subsequent first tries against other questions from recommended
@@ -58,10 +80,14 @@ export function trackOutcomes(list,now){
       for(const [label,row] of signalsUsed){
         if(label==='ordinary'||row.tested<8)continue;
         const adjusted=(row.missed+.5*row.doubt+12*rate)/(row.tested+12);
-        weights.set(label,Math.max(-.2,Math.min(.2,adjusted-rate)));
+        const recheck=follow.get(label);
+        // If later peers still cause difficulty, allocate a little more
+        // practice. Shrink the correction and cap its entire ranking effect.
+        const delta=recheck?.tested>=6?(.8*recheck.tested-recheck.secure)/(recheck.tested+12)*.22:0;
+        weights.set(label,Math.max(-.2,Math.min(.2,adjusted-rate+delta)));
       }
     }
-    return {trials:trials.size,all,selected,weights};
+    return {trials:trials.size,all,selected,weights,transfer};
   }
   return {firstGrade,finish};
 }

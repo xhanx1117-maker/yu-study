@@ -158,6 +158,10 @@ try{
   await page.locator('#brand-home').click();await page.locator('#home-weak').click();
   await page.locator('[data-subject="행정법"]').click();
   await page.locator('[data-period="7일"]').click();
+  await page.locator('#study-actions .action-first').getByText(/43 대집행/).waitFor();
+  assert.equal(await page.locator('#diag-more').evaluate(el=>el.open),false);
+  await capture('diagnosis-first');
+  await page.locator('#diag-more > summary').click();
   const plan=page.locator('#diag-plan');
   await plan.getByText(/43 대집행/).waitFor();
   assert.equal(await plan.locator('[data-book-theme]').evaluate(el=>getComputedStyle(el).color),'rgb(255, 159, 67)');

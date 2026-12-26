@@ -27,18 +27,14 @@ export function homeMetrics(log,today=studyDay(new Date())){
   }
   return metric(wrong,'오답')+metric(solved,'풀이 완료');
 }
-export function homeOverview(log,subjects){
+export function homeOverview(log){
   const day=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'}).format(new Date());
   return '<section class="home-overview"><div class="overview-caption"><span>'+icon('calendar',16)+'<span data-home-date>'+esc(day)+'</span></span><button id="home-target" class="exam-banner" aria-label="목표시험 날짜 설정"></button></div><div class="overview-content">'+
     '<button id="home-history">오늘의 학습'+icon('chevron',15)+'</button><dl class="metrics today-metrics">'+
-    homeMetrics(log)+'</dl></div><div id="home-daily"></div></section>'+
-    '<div class="home-lookup"><form id="home-search" class="home-search" role="search">'+icon('search')+
-    '<input type="search" id="home-query" aria-label="기출문제 검색" enterkeyhint="search" placeholder="시험명, 과목, 시험지 번호"><button type="submit">검색</button></form>'+
-    '<section class="home-shelf"><h2 class="sr-only">과목별 서재</h2><div class="subject-shelf">'+
-    subjects.map((sub,i)=>'<button data-sub="'+i+'">'+esc(sub)+'</button>').join('')+'</div></section></div>';
+    homeMetrics(log)+'</dl></div><div id="home-daily"></div></section>';
 }
 export function homeActions(){
-  return '<div class="home-actions">'+[['topics','notebook','테마별 기출'],['next','layers','다음 시험지 추천'],['weak','weak','AI 약점 진단'],['mock','mock','실전 동형 모의고사']].map(([id,symbol,label])=>'<button id="home-'+id+'">'+icon(symbol)+'<span>'+label+'</span></button>').join('')+'</div>';
+  return '<div class="home-actions" role="group" aria-label="학습 바로가기"><span class="shortcut-heading" aria-hidden="true">바로가기</span>'+[['topics','topicPages','테마별 기출'],['next','nextSet','다음 시험지 추천'],['weak','diagnosisChart','AI 약점 진단'],['mock','mockSheet','실전 동형 모의고사']].map(([id,symbol,label])=>'<button id="home-'+id+'"><i aria-hidden="true">'+icon(symbol,24)+'</i><span>'+label+'</span></button>').join('')+'</div>';
 }
 
 export const historyView={subject:'',period:'7일',custom:[],limit:30,trend:false,

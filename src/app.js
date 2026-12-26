@@ -1,5 +1,4 @@
 import {watchOfflineFiles} from './offline-files.js';
-import {parsePaperCode} from './paper-code.js';
 import {practiceEditions} from './practice-paper.js';
 import {nextPractice} from './practice-learning.js';
 import {policySubject,saveSourceReview} from './source-review.js';
@@ -94,7 +93,7 @@ function rememberList(){
 const router=navigation(()=>{
   if(pendingTab)return pendingTab.snapshot;
   rememberList();
-  return {section,homeQuery:$('#home-query')?.value,workspace:app.querySelector('.round-modes [aria-pressed=true]')?.dataset.workspace,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
+  return {section,workspace:app.querySelector('.round-modes [aria-pressed=true]')?.dataset.workspace,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
     notebook:notebookSnapshot(),history:historySnapshot(),y:window.scrollY};
 },async (view,direction)=>{
   pendingTab=null;restoreLibrary(view.library);restoreNotebook(view.notebook);restoreHistory(view.history);restoreDetail=view.overlay?.detail;
@@ -181,7 +180,6 @@ async function show(name=section,id,number,position={},direction='forward',landi
      await mountView(name,id,number,position,turn,s,prepared,landing);
      if(!active())return;
      if(landing){
-       if(name==='홈'&&landing.homeQuery)$('#home-query').value=landing.homeQuery;
        if(name==='설정')for(const panel of app.querySelectorAll('details[data-settings-panel]')){
          panel.open=(landing.settings||[]).includes(panel.dataset.settingsPanel);
          if(panel.open)panel.dispatchEvent(new Event('yu-unfold'));
@@ -278,7 +276,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  const papers='<div class="home-lower home-papers"><section id="home-queue" hidden></section>'+recentOutput+'</div>';
  const history=lastRead||latest?'<div class="home-lower">'+[lastRead,latest].filter(Boolean).map(group=>'<div>'+group+'</div>').join('')+'</div>':'';
  app.innerHTML=header('학습 서재',docs.length?pdfPicker():'')+
-   homeOverview(log,subjects)+homeActions()+'<section class="home-resume" hidden></section>'+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
+   homeOverview(log)+homeActions()+'<section class="home-resume" hidden></section>'+papers+(docs.length?history:firstSteps())+action('home-daily-log','오늘 오답 복사·내보내기');
  if(onPad&&!s.documents.length){
    const intro=document.createElement('section');
    intro.className='pad-import';
@@ -348,17 +346,8 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  window.addEventListener('yu-output-saved',updateOutputs);
  cleanup=()=>{unmountRecall();unmountResume();unmountStopwatch();stopClock();daily.stop();window.removeEventListener('storage',printChange);window.removeEventListener('yu-print-mark',updateOutputs);window.removeEventListener('yu-output-saved',updateOutputs)};
  app.querySelectorAll('[data-home-wrong]').forEach(b=>b.onclick=guard(()=>{const row=recentWrong[+b.dataset.homeWrong];return openReader(row.doc.id,null,row.question.number)}));
- $('#home-search').onsubmit=guard(async e=>{
-   e.preventDefault();
-   const query=$('#home-query').value.trim(),code=parsePaperCode(query);
-   if(!code)return enterLibrary('',query);
-   const current=()=>turn===revision&&$('#home-query')?.value.trim()===query;
-   const {openPaperCode}=await import('./worksheet-ui.js');
-   if(current())return openPaperCode(code,refreshHome,current);
- });
  on('clear-output-recent',async()=>{if(entries.length){await putMeta('home:outputs-cleared-through',entries[0].at);await show('홈')}});
  on('clear-recent',async()=>{await clearRecent();await show('홈')});
- app.querySelectorAll('[data-sub]').forEach(b=>b.onclick=guard(()=>enterLibrary(subjects[b.dataset.sub])));
  }else if(name==='다음 시험지 추천'){
    const {mountNextPage}=await import('./next-paper-ui.js');
    if(turn!==revision)return;
@@ -392,7 +381,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
  }else if(name==='실전 모의고사'){
    const {mountMock}=await import('./mock-ui.js');if(turn===revision){cleanup=mountMock(app,s,collectionSeed,openReader,landing?.workspace);collectionSeed=null}
  }else if(['취약 영역','오늘의 복습','맞춤 문제지'].includes(name)){
-   await prepared[0].mountReview(app,s,notebookIndex(s,{resources:prepared[1]}),{enterLibrary,refresh:()=>show(name),active:()=>turn===revision,openReader,
+   await prepared[0].mountReview(app,s,notebookIndex(s,{resources:prepared[1]}),{enterLibrary,refresh:()=>show(name,undefined,undefined,{practice:practiceSnapshot?.()},null,{y:window.scrollY}),active:()=>turn===revision,openReader,
      restore:position.practice,remember:snapshot=>{practiceSnapshot=snapshot},
      recommend:(nextSubject,focus)=>{
        router.step();

@@ -5,7 +5,7 @@ import {effectiveQuestion,topicLabel} from './b5-types.js';
 import {identity,exactLocalPaperKey} from './exam-identity.js';
 import {studyDay} from './study-events.js';
 import {isPsatVerbal} from './psat-scope.js';
-import {topicFor} from './diagnosis-model.js';
+import {topicFor,priorExposure} from './diagnosis-model.js';
 import {sheetPosition} from './session-format.js';
 
 export const defaultTargets=Object.freeze({국어:37,영어:30,행정법:18,행정학:17});
@@ -107,12 +107,13 @@ export function performanceIndex(s,resources){
   }
   attempts.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
   const seen=new Map();
+  const prior=priorExposure(s,local,docs,(doc,n)=>describe(docs.get(doc),n),resources);
   for(const a of attempts){
     const fresh=new Set();
     for(const r of a.entries){
       const previous=seen.get(r.key);
       r.duplicate=fresh.has(r.key);
-      r.first=!previous&&!r.duplicate;
+      r.first=!previous&&!r.duplicate&&!prior(r,a.date);
       r.repeatedWrong=Boolean(r.wrong&&previous?.misses);
       r.afterWrong=Boolean(previous?.wrong);
       r.afterFlag=Boolean(previous?.flag);

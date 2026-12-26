@@ -203,7 +203,7 @@ function mountLegacy(app,s){
   const exams=[...new Set(catalog.map(p=>p.exam).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
   app.innerHTML='<h2 class="mock-caption">실전 유형 · 과목당 25문항</h2><p class="sub">'+esc(mockSourceCaption)+'</p>'+
     '<div class="mock-styles" aria-label="모의고사 유형">'+styles.map((v,i)=>'<button data-mock-style="'+i+'" aria-pressed="'+(!i)+'">'+v+'</button>').join('')+'</div><form id="mock-form"><div class="bank-filters"><label>과목<select id="mock-sub">'+subjects.map(v=>'<option>'+v+'</option>').join('')+'<option value="all">네 과목</option></select></label>'+
-    '<label>구성<select id="mock-kind"><option value="official">공식 기출 재구성</option><option value="local">등록한 PDF 재구성</option><option value="generated">검토한 신규·변형</option><option value="mixed">기출·신규 혼합</option></select></label><label id="mock-mix-label" hidden>과목당 신규·변형 수<input id="mock-mix" type="number" min="1" max="24" value="5"></label><label>기출 시험<select id="mock-exam"><option value="">출제 범위 전체</option>'+exams.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label></div>'+
+    '<label>구성<select id="mock-kind"><option value="official">공식 기출 재구성</option><option value="local">등록한 PDF 재구성</option><option value="generated">검토한 신규·변형</option><option value="mixed">기출 20 + 신규·변형 5</option></select></label><label>기출 시험<select id="mock-exam"><option value="">출제 범위 전체</option>'+exams.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label></div>'+
     '<details class="box"><summary>선별 조건</summary><div class="bank-filters"><label>시작 연도<select id="mock-from">'+opts(years.find(y=>Number(y)<=Number(max)-4)||years.at(-1))+'</select></label><label>끝 연도<select id="mock-to">'+opts(max)+'</select></label>'+
     '<label>문항·선지·세부 개념<input type="search" id="mock-query" placeholder="예: 공정력"></label><label>교재 테마<select id="mock-theme"><option value="">전체</option>'+
     themes({schemaVersion:1,books:s.books,guide:true}).filter(t=>t.enabled).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.subject+' · '+t.number+' '+t.title)+'</option>').join('')+
@@ -225,7 +225,6 @@ function mountLegacy(app,s){
     $('#mock-level').value=style===4?'고난도':'';$('#mock-unseen').checked=style===6;$('#mock-weight').checked=style===5;
     form.dispatchEvent(new Event('input'));
   });
-  $('#mock-kind').onchange=()=>{$('#mock-mix-label').hidden=$('#mock-kind').value!=='mixed'};
   function scopeHint(){
     const hint=$('#custom-scope'),which=$('#mock-sub').value;
     const language=which==='all'?subjects.some(isLanguage):isLanguage(which);
@@ -250,8 +249,7 @@ function mountLegacy(app,s){
       filters.weakTopics=new Set(requested.flatMap(sub=>plan(sub,new Date()).ranked
         .filter(t=>t.theme||t.concept).slice(0,4).flatMap(t=>[t.theme,t.concept]).filter(Boolean)));
     }
-    const kind=$('#mock-kind').value,mix=kind==='mixed'?Number($('#mock-mix').value):kind==='generated'?per:0;
-    if(!Number.isInteger(mix)||mix<0||kind==='mixed'&&(mix<1||mix>=per))throw Error('혼합 구성의 신규 문항 수는 전체보다 작아야 합니다.');
+    const kind=$('#mock-kind').value,mix=kind==='mixed'?5:kind==='generated'?per:0;
     const localProgress=(i,n)=>{if(!active()||token!==epoch)throw new DOMException('선별을 취소했습니다.','AbortError');status.textContent=i+' / '+n+'개 자료 확인 중'};
     const official=kind==='local'?await localPractice(s,filters,storedRegions,localProgress):per>mix?await selectMock(s,{...filters,per:per-mix},async p=>{
       if(!active()||token!==epoch)throw new DOMException('선별을 취소했습니다.','AbortError');return bankQuestions(p);

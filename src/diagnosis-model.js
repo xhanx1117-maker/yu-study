@@ -1,5 +1,6 @@
+import {experienced} from './exam-sittings.js';
 import {paceContext} from './pace-model.js';
-import {analysisArchive,evidenceFor} from './analysis-policy.js';
+import {analysisArchive,evidenceFor,originalArchive} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {learningPlan} from './learning-plan.js';
 import {isPsatVerbal} from './psat-scope.js';
@@ -83,7 +84,9 @@ function visitStudyEvents(s,questions,visit,{byPosition=false}={}){
     }else for(const [n,value] of Object.entries(g.details||{}))if(value.state==='정답')
       visit(a.doc,Number(n),g.updated,'partial',true,'',null,a.id,undefined,value.uncertain===true);
   }
+  const submitted=new Set();
   for(const w of s.worksheets||[])for(const a of w.attempts||[])if(a.confirmed){
+    submitted.add(a.id);
     // History counts each △ once. Recovery requires confidence in the original
     // question, including any other occurrence on the same sheet.
     const wrong=new Set(a.wrong),first=new Map(),doubts=byPosition?new Set(a.uncertain):worksheetDoubts(w,a);
@@ -96,8 +99,30 @@ function visitStudyEvents(s,questions,visit,{byPosition=false}={}){
     });
   }
   for(const v of s.reviews||[]){
-    const q=questions.get(v.q);if(q&&['정답','오답'].includes(v.outcome))visit(q.doc,q.number,v.date,'review',v.outcome==='정답');
+    const q=questions.get(v.q);
+    if(!q||!['정답','오답'].includes(v.outcome))continue;
+    // A submitted worksheet also writes a review for the notebook. Its grade
+    // above already carries the actual uncertainty, assistance and timing.
+    if(v.worksheetAttempt&&submitted.has(v.worksheetAttempt))continue;
+    visit(q.doc,q.number,v.date,'review',v.outcome==='정답');
   }
+}
+
+// An ignored round still establishes exposure. Its score, reason, time spent
+// and recurrence must never be included in the next diagnosis or forecast.
+export function priorExposure(s,questions,docs,ref,resources){
+  const raw=s[originalArchive],past=experienced(s,resources),first=new Map();
+  if(raw){
+    const omitted=new Set(raw.studyModes.filter(m=>m.mode==='off').map(m=>m.id));
+    visitStudyEvents(raw,questions,(doc,n,time,kind,ok,reason,ev,session)=>{
+      if(!time||!session)return;
+      const keyId='sheet:'+session.replace(/\/source-\d+$/u,'');
+      if(!omitted.has('paper:'+session)&&!omitted.has(keyId))return;
+      const key=ref(doc,n)?.key,at=Date.parse(time);
+      if(key&&Number.isFinite(at)&&(!first.has(key)||at<first.get(key)))first.set(key,at);
+    });
+  }
+  return (r,time)=>past(docs.get(r.doc))||first.has(r.key)&&first.get(r.key)<=Date.parse(time);
 }
 
 // The history screen can collect theme observations during the same scan.
@@ -193,10 +218,14 @@ export function diagnosisIndex(s,notebook,resources){
   }
   visitStudyEvents(s,questions,(doc,n,...fields)=>add(ref(doc,n),...fields));
   events.sort((a,b)=>a.day.localeCompare(b.day)||a.time.localeCompare(b.time));
-  const seen=new Set(),first=new Set();
+  const seen=new Set(),first=new Set(),encountered=new Map();
+  const previous=priorExposure(s,questions,notebook.docs,ref,resources);
+
   for(const e of events){
+    if(!encountered.has(e.key)&&e.kind!=='review')encountered.set(e.key,e.session);
     if(e.kind==='grade'){
-      e.fresh=!first.has(e.key);first.add(e.key);
+      e.fresh=!first.has(e.key)&&encountered.get(e.key)===e.session&&!previous(e,e.time);
+      first.add(e.key);
     }
     if(e.kind==='wrong'){e.repeat=seen.has(e.key);seen.add(e.key)}
     for(const g of e.groups){g.history.push(e);if(e.kind==='wrong')g.wrongs.push(e)}

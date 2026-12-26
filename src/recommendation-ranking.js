@@ -3,11 +3,64 @@ import {studyDay,validDay} from './study-events.js';
 const coreExam=exam=>['국가직','지방직'].includes(exam);
 const unique=rows=>[...new Map(rows.map(r=>[r.topic.key,r])).values()];
 
+export const goals={auto:'자동 추천',weak:'약점 보완',exam:'실전 대비',gap:'학습 공백',challenge:'고난도 도전'};
+
+const strong=r=>r.links.some(t=>t.direct&&t.core!==false);
+const intact=r=>r.core&&!r.previouslySeen&&!r.printed&&!r.held&&r.status!=='부분 풀이'&&r.d.count>=10;
+const examFit=r=>Math.round((r.fit?.percent||0)/10)+(r.newStyle?16:0)+(r.core?16:0)+
+  (r.goalRank===0?24:r.goalRank===1?8:0)+r.heldYear*2-(r.printed?4:0);
+const gaps=r=>new Set(r.gaps.filter(q=>!q.clue).map(q=>q.topic.key)).size;
+export function chooseGoal(rows,now){
+  const today=studyDay(now);
+  const near=rows.some(r=>intact(r)&&r.goalRank===0&&validDay(r.goalDay)&&
+    r.goalDay>=today&&Date.parse(r.goalDay)-Date.parse(today)<=14*86400000);
+  if(near)return {goal:'exam',why:'목표 시험이 2주 안에 있어요. 한 회를 시간에 맞춰 풀어 보세요.'};
+  if(rows.some(r=>!r.selective&&(strong(r)||r.verified)))return {goal:'weak',why:'틀렸거나 확신이 부족했던 주제를 새 문제에 적용해 보세요.'};
+  if(rows.some(r=>gaps(r)))return {goal:'gap',why:'자주 나왔지만 아직 풀지 않은 주제가 있어요.'};
+  if(rows.some(r=>r.links.length||r.checks.length))return {goal:'weak',why:'이전 풀이와 연결된 문항을 먼저 확인해 보세요.'};
+  if(rows.some(r=>r.level==='stretch'&&r.challengeTier>=2&&r.core&&!r.selective))return {goal:'challenge',why:'최근 첫 풀이가 안정적이라 도전 문항을 골랐어요.'};
+  return {goal:'exam',why:'새 문제를 한 회 풀어 과목별 기준을 잡아 보세요.'};
+}
+
+export function goalRanking(rows,mode,now){
+  const choice=mode==='auto'?chooseGoal(rows,now):{goal:mode};
+  const {goal,why}=choice;
+  const result=[];
+  for(const r of rows){
+    let quick=r.quick,opportunities=r.opportunities;
+    if(goal==='exam'){
+      // A timed original needs its whole question set, with no unresolved
+      // review holds or partly completed attempts.
+      if(!r.core||r.previouslySeen||r.held||r.status==='부분 풀이'||r.d.count<10)continue;
+      quick=[];
+    }
+    if(goal==='gap'){
+      if(!gaps(r))continue;
+      quick=r.gaps.filter(q=>!q.clue).map(q=>q.number);
+    }
+    if(goal==='challenge'&&mode==='auto'){
+      if(r.challengeTier<2||r.selective||!r.core)continue;
+      quick=r.challenges.map(t=>t.number);
+      opportunities=r.opportunities.map(q=>({...q,signal:quick.includes(q.number)?'challenge':'ordinary'}));
+    }
+    result.push({...r,quick,opportunities,strategy:goal,automatic:mode==='auto',why});
+  }
+  if(!result.length&&mode==='auto')return rows.map(r=>({...r,strategy:'weak',automatic:true,why:'온전한 실전 원본이 부족해 남아 있는 새 문제를 골랐어요.'}));
+  if(goal==='weak')return result;
+  return result.sort((a,b)=>{
+    if(goal==='exam')return Number(intact(b))-Number(intact(a))||examFit(b)-examFit(a)||
+      b.fresh-a.fresh||b.notes-a.notes||b.heldYear-a.heldYear||a.d.id.localeCompare(b.d.id);
+    if(goal==='gap')return gaps(b)-gaps(a)||Number(b.core)-Number(a.core)||
+      b.quick.length-a.quick.length||b.heldYear-a.heldYear||a.d.id.localeCompare(b.d.id);
+    return compareRecommendations(a,b,true,'');
+  });
+}
+
 export function enrichPaper(item,profile,{opportunities,printed,held,priority,challenge,focusKey}){
   const fresh=item.d.count-item.previouslySeen,ratio=fresh/item.d.count;
   const checks=focusKey?[]:opportunities.filter(q=>q.signal==='check');
   const gaps=focusKey?[]:opportunities.filter(q=>q.signal==='gap');
-  const verified=checks.some(q=>!q.clue);
+  const verified=checks.some(q=>!q.clue&&q.core!==false);
   const difficult=opportunities.filter(q=>q.stretch).length;
   const common=unique(opportunities.filter(q=>q.topic&&q.frequency>=2&&['review','check','gap'].includes(q.signal)));
   const quick=challenge?item.challenges.map(q=>q.number):
@@ -19,7 +72,7 @@ export function enrichPaper(item,profile,{opportunities,printed,held,priority,ch
   const newStyle=core&&['영어','국어'].includes(item.d.subject)&&item.heldYear>=2025;
   let adjustment=0;
   if(!focusKey&&!challenge){
-    const weight=(qs,value)=>Math.min(3,unique(qs).reduce((sum,q)=>sum+(q.clue ? .4 : 1),0))*value;
+    const weight=(qs,value)=>Math.min(3,unique(qs).reduce((sum,q)=>sum+(q.clue || q.core===false ? .4 : 1),0))*value;
     adjustment=weight(checks,8)+weight(gaps,2.5)+weight(common,1.5);
     if(profile.level==='stretch')adjustment+=Math.min(7,1.8*difficult);
     if(profile.level==='steady')adjustment+=(priority.basic?2:0)-Math.min(3,difficult*.5);
@@ -39,8 +92,8 @@ export function compareRecommendations(a,b,challenge,focusKey){
   let priority=0;
   if(!focusKey)priority=Number(a.selective)-Number(b.selective);
   if(!priority)priority=challenge?b.challengeTier-a.challengeTier:
-    b.priorityHits.length-a.priorityHits.length||Number(b.directCount>0)-Number(a.directCount>0)||
-    Number(b.verified)-Number(a.verified)||
+    b.priorityHits.length-a.priorityHits.length||Number(strong(b))-Number(strong(a))||
+    Number(b.verified)-Number(a.verified)||Number(b.directCount>0)-Number(a.directCount>0)||
     Number(b.checks.length>0||b.matches>0)-Number(a.checks.length>0||a.matches>0);
   return priority||b.score-a.score||b.notes-a.notes||b.heldYear-a.heldYear||a.d.id.localeCompare(b.d.id);
 }
@@ -61,7 +114,7 @@ export function practiceAlternatives(rows){
 // several comparable alternatives and never reserve the only direct match.
 export function reservePapers(rows,now){
   const today=studyDay(now);
-  const clean=rows.filter(r=>r.core&&!r.previouslySeen&&!r.printed&&!r.held&&r.status!=='부분 풀이'&&r.d.count>=10);
+  const clean=rows.filter(intact);
   const year=Number(today.slice(0,4));
   const candidates=clean.filter(r=>r.goalRank===0&&validDay(r.goalDay)&&r.goalDay>today&&!r.coachTitle&&
     r.heldYear<=year&&r.heldYear>=year-3)

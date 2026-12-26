@@ -1,7 +1,8 @@
+import {analysisArchive} from './analysis-policy.js';
 import {originalKey,printMarks,recentPrint} from './printed-state.js';
 import {automaticBooklets} from './automatic-booklet-store.js';
 import {bookletGroups} from './booklet-views.js';
-import {practiceAlternatives,reservePapers} from './recommendation-ranking.js';
+import {goals,practiceAlternatives,reservePapers} from './recommendation-ranking.js';
 import {feedbackRecords,logRecommendation,clearFeedback} from './recommendation-store.js';
 import {comparison,recommendationCard,reservePanel,feedbackPanel} from './recommendation-card.js';
 import {recommendationData} from './recommendation-focus.js';
@@ -68,7 +69,7 @@ export async function mountNextPage(app,s,restoredSubject,open,back,restore={},r
   let analysis=recommendationData(s,index);
   const docs=new Map(s.documents.filter(d=>!d.deleted&&!d.libraryHidden&&!isPsatVerbal(d)&&materialKind(d)==='문제지').map(d=>[d.id,d]));
   const latest=new Map();
-  for(const a of s.sessions){
+  for(const a of analysisArchive(s).sessions){
     const d=docs.get(a.doc);
     if(!d||a.kind==='worksheet'||!(a.grading?a.grading.confirmed:a.solvedAt))continue;
     const at=a.solvedAt||a.grading?.updated||a.date||'';
@@ -76,9 +77,9 @@ export async function mountNextPage(app,s,restoredSubject,open,back,restore={},r
   }
   const recent=[...latest.values()].sort((a,b)=>b.at.localeCompare(a.at))[0]?.d.subject;
   const available=new Set([...docs.values(),...index.virtual].filter(d=>!d.libraryHidden&&!isPsatVerbal(d)&&d.hash).map(d=>d.subject));
-  const priority=restoredSubject||recent?null:analysis('',new Date(),restore.focus?.range).focus?.subject;
+  const priority=restoredSubject?null:analysis('',new Date(),restore.focus?.range).focus?.subject;
   const first=subjects.includes(restoredSubject)?restoredSubject:
-    [recent,priority,...subjects].find(sub=>subjects.includes(sub)&&available.has(sub))||subjects[0];
+    [priority,recent,...subjects].find(sub=>subjects.includes(sub)&&available.has(sub))||subjects[0];
   app.innerHTML='<div class="toolbar"><h1>다음 시험지 추천</h1><button id="next-back">‹ 뒤로</button></div>'+
     '<div class="subject-tabs" aria-label="추천 과목">'+subjects.map(sub=>'<button data-next-subject="'+sub+'">'+sub+'</button>').join('')+'</div><div id="next-results"></div>';
   const tabs=app.querySelector('.subject-tabs'),results=app.querySelector('#next-results');
@@ -114,7 +115,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
   const plan=(analysis||recommendationData(s,index))(source.subject,now,range);
   const preference='yu-next-paper-expanded',rotated=new Set(restore.rotated||(deferred?.day===studyDay(now)?deferred.ids:[])),rankings=new Map();
   let prefs=current.nextPaperPreferences||[],expanded=localStorage.getItem(preference)==='1',managing=false,busy=false;
-  let mode=restore.mode||'weak',more=Boolean(restore.more),topic=restore.focus?.topic;
+  let mode=Object.hasOwn(goals,restore.mode)?restore.mode:restore.focus?.topic?'weak':'auto',more=Boolean(restore.more),topic=restore.focus?.topic;
   let includeReserved=Boolean(restore.includeReserved),reservedId=restore.reservedId,feedback;
   const snapshot=()=>({focus:{topic,range},mode,more,rotated:[...rotated],includeReserved,reservedId});
   remember?.(snapshot);
@@ -166,14 +167,15 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         {expanded,profiles,mode:kind,booklets,now,plan,focusKey,records,onFeedback:data=>{feedback=data}}));
       return rankings.get(key);
     }
-    const sought=getRows(mode,focusKey),fallback=mode==='challenge'&&!sought.length;
+    const sought=getRows(mode,focusKey),fallback=['challenge','gap','exam'].includes(mode)&&!sought.length;
     const pool=fallback?getRows('weak',''):sought;
-    const reserve=mode==='weak'&&!focusKey?reservePapers(pool,now):{reserved:[],available:pool};
+    const strategy=pool[0]?.strategy||'weak';
+    const reserve=strategy==='weak'&&!focusKey?reservePapers(pool,now):{reserved:[],available:pool};
     const rows=includeReserved?pool:reserve.available;
-    const challenge=mode==='challenge'&&!fallback;
+    const challenge=strategy==='challenge'&&!fallback;
     const byId=new Map(rows.map(r=>[r.id,r]));
     const pending=rows.filter(r=>!rotated.has(r.id));
-    const ranked=[...(challenge||focusKey?pending:practiceAlternatives(pending)),...[...rotated].map(id=>byId.get(id)).filter(Boolean)];
+    const ranked=[...(strategy!=='weak'||focusKey?pending:practiceAlternatives(pending)),...[...rotated].map(id=>byId.get(id)).filter(Boolean)];
     const pin=includeReserved&&reserve.reserved.find(r=>r.id===reservedId);
     if(pin)ranked.unshift(...ranked.splice(ranked.indexOf(pin),1));
     const excluded=prefs.filter(r=>r.mode!=='available'&&r.subject===source.subject);
@@ -189,25 +191,32 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     const manager=!excluded.length?'':'<details data-manager '+(managing?'open':'')+'><summary>제외한 시험 관리 · '+excluded.length+'개</summary>'+
       excluded.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' · '+(r.mode==='solved'?'이미 푼 시험':'추천 제외')+'</span><button data-restore="'+i+'">제외 해제</button></div>').join('')+'</details>';
     const emptyHint=excluded.length?'아래에서 제외한 시험을 확인할 수 있어요.':expanded?'자료실에 미풀이 문제지 원본을 추가해 주세요.':'‘그 외 시험도 포함’을 선택해 추천 범위를 넓혀 보세요.';
-    const modeControl='<label><span class="sr-only">추천 기준</span><select data-next-mode><option value="weak">약점 보완</option><option value="challenge" '+(mode==='challenge'?'selected':'')+'>고난도 도전</option></select></label>';
+    const modeControl='<label><span class="sr-only">추천 기준</span><select data-next-mode>'+
+      Object.entries(goals).map(([id,name])=>'<option value="'+id+'" '+(mode===id?'selected':'')+'>'+name+'</option>').join('')+'</select></label>';
     const period=range?(range[0]||'처음')+' ~ '+range[1]:'최근 30일 오답 · 90일 반복 오답과 △';
-    const unavailableUrgent=mode==='weak'&&ranked.length&&ranked[0].priorityTotal&&!rows.some(item=>item.priorityHits.length);
+    const unavailableUrgent=strategy==='weak'&&ranked.length&&ranked[0].priorityTotal&&!rows.some(item=>item.priorityHits.length);
     const hint=unavailableUrgent?'<p class="unmet-priority">현재 범위에 집중 보완 주제를 직접 다루는 미풀이 문항이 없어요. '+
       (expanded?'아래에서 다른 연습 기회를 확인하세요.':'‘그 외 시험도 포함’을 선택하면 범위를 넓혀 찾을 수 있어요.')+'</p>':'';
-    const guidance=mode==='weak'?'<div class="practice-scope"><div><span>'+esc(period)+'</span>'+
-      (topic?'<b>진단에서 선택한 약점 · '+esc(topic.label)+'</b>':plan.active.size?'<b>오답 복습 대상 '+plan.active.size+'문항</b>':ranked[0]?.checks.length?'<b>새 문제로 확인</b>':ranked[0]?.gaps.length?'<b>풀이 기록 없는 주제 확인</b>':'<b>시험 유형 우선</b>')+
-      '</div>'+(topic?'<button data-unfocus>조건 해제</button>':'')+'</div>':
-      '<div class="practice-scope"><div><b>'+(fallback?'난도 근거 부족':ranked[0].challengeTier===1?'개인별 도전':'고난도 도전')+'</b><span>'+
-      (fallback?'확인된 도전 문항이 없어요.'+(rows.length?' 풀 수 있는 일반 기출을 보여드려요.':''):ranked[0].challengeTier===1?'남은 오답과 같은 주제 · 난도 미확인':'평가 기록 · 구조 추정 · 개인 도전 순으로 선정')+
-      '</span></div><button data-weak>약점 보완</button></div>';
+    const top=ranked[0];
+    const headline=fallback?({exam:'온전히 남은 9급 원본이 없어요',gap:'반복 출제된 미학습 주제가 없어요',challenge:'난도 근거 부족'})[mode]:
+      focusKey?'진단에서 선택한 약점 · '+topic.label:challenge&&top?.challengeTier===1?'개인별 도전':
+      (mode==='auto'?'자동 · ':'')+goals[strategy]+(strategy==='weak'&&plan.active.size?' · 복습 대상 '+plan.active.size+'문항':'');
+    const hintText=fallback?(mode==='challenge'?'확인된 도전 문항이 없어요. ':'')+(top?'다른 기출을 대신 골랐어요.':''):
+      top?.why||(strategy==='weak'?period:strategy==='exam'?'미풀이 국가직·지방직 9급 원본 우선':
+      strategy==='gap'?'최근 다른 기출 2회 이상에서 나온 미학습 주제':
+      top?.challengeTier===1?'남은 오답과 같은 주제 · 난도 미확인':'직접 평가와 문항 구조를 참고했어요.');
+    const guidance='<div class="practice-scope"><div><b>'+esc(headline)+'</b><span>'+esc(hintText)+'</span></div>'+
+      (focusKey?'<button data-unfocus>조건 해제</button>':mode!=='auto'&&mode!=='weak'?'<button data-weak>약점 보완</button>':'')+'</div>';
     box.innerHTML='<div class="practice-options"><div><h3>'+esc(source.subject)+' · 다음 시험지 <small>2015~2026</small></h3><small class="sub">'+(expanded?'확장 범위 · 타 급수와 국회직·군무원·소방 포함':'기본 범위 · 국가직·지방직·서울시 9급')+'</small></div>'+modeControl+'<label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 그 외 시험도 포함</label></div>'+
-      guidance+hint+(more&&ranked.length>1?comparison(ranked.slice(0,3),index,challenge):'')+(cards||'<p class="sub" role="status">'+(
+      '<div data-drill-drafts></div>'+guidance+hint+(more&&ranked.length>1?comparison(ranked.slice(0,3),index,challenge):'')+(cards||'<p class="sub" role="status">'+(
         topic&&mode==='weak'?'이 약점과 연결된 새 문항을 찾지 못했어요. 조건을 해제하면 같은 과목의 다른 시험지를 볼 수 있어요.':
         '현재 범위에서 추천할 '+esc(source.subject)+' 미풀이 원본이 없습니다. '+emptyHint)+'</p>')+
       (unavailable?'<p class="sub">문항 원문을 분석할 수 없는 시험지 '+unavailable+'개</p>':'')+
       (ranked.length>1?'<div class="row"><button data-swap>다른 시험 추천</button><button data-more aria-expanded="'+more+'">'+(more?'비교 접기':'추천 '+Math.min(3,ranked.length)+'개 비교')+'</button></div>':'')+
       '<div class="next-tools">'+reservePanel(reserve.reserved,index,includeReserved,reserve.days)+
       feedbackPanel(feedback,records.length)+manager+'</div>';
+    const slot=box.querySelector('[data-drill-drafts]');
+    if(remember)void import('./study-drill.js').then(({resumeDrills})=>resumeDrills(slot,{subject:source.subject,origin:'next',archive:s,openReader:open,refresh})).catch(()=>{});
     const managerPanel=box.querySelector('[data-manager]');
     if(managerPanel)managerPanel.ontoggle=e=>{if(e.target.isConnected)managing=e.target.open};
     else managing=false;
@@ -231,6 +240,20 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       if(b.hasAttribute('data-clear-feedback')){
         if(!confirm('이 기기의 '+source.subject+' 추천 이력을 초기화할까요? 성적과 풀이 기록은 유지됩니다.'))return;
         await clearFeedback(source.subject);records.length=0;rankings.clear();await draw();return;
+      }
+      if(b.hasAttribute('data-quick-run')){
+        const item=ranked[Number(b.dataset.quickRun)];
+        if(!item?.quick.length)return;
+        const progress=b.closest('article').querySelector('.next-progress');
+        busy=true;b.disabled=true;progress.textContent='문항과 정답표 확인 중…';
+        try{
+          const {startDrill}=await import('./study-drill.js');
+          if(!b.isConnected)return;
+          const refs=item.quick.map(number=>({doc:item.d.id,number}));
+          await startDrill({refs,archive:s,opener:b,title:'추천 문항 · '+paperDisplayTitle(item.d,index.paperFor(item.d)),
+            refresh,openReader:open,origin:'next',onStart:(id,items)=>record({...item,quick:items.map(r=>r.number)},'subset',id)});
+        }finally{busy=false;b.disabled=false;progress.textContent=''}
+        return;
       }
       if(b.hasAttribute('data-pick-print'))return printSelection(ranked[Number(b.dataset.pickPrint)],b);
       if(b.hasAttribute('data-unfocus')){topic=null;more=false;rotated.clear();await draw();return}

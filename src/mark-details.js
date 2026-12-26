@@ -5,7 +5,7 @@ const common=['시간 부족','단순 실수','확신한 오답'];
 const language=['어휘 부족','문법·구문 부족','논리 추론 실패','지문 이해 실패','선지 판단 실패'];
 const major=['개념 미숙지','판례 미숙지','유사 개념 혼동','예외 규정 누락','숫자·기간 혼동','지엽적 지식 부족'];
 export const reasonsFor=(subject,doubt=false)=>[...(guideSubject(subject)?language:major),...common,...(doubt?['추측 정답']:[])];
-export const allReasons=[...new Set(['개념 부족','판례 혼동','유사 개념 혼동','단순 실수','시간 부족','문제 해석 오류',...language,...major,'추측 정답'])];
+export const allReasons=[...new Set(['개념 부족','판례 혼동','유사 개념 혼동','단순 실수','시간 부족','문제 해석 오류',...language,...major,...common,'추측 정답'])];
 export const validDuration=n=>n===undefined||Number.isInteger(n)&&n>=1&&n<=999;
 export function validAnnotations(obj,total){
   return obj===undefined||Boolean(obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.entries(obj).every(([key,detail])=>

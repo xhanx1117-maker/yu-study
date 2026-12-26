@@ -4,6 +4,8 @@ import {usableStroke} from './ink-model.js';
 export const inkPrefix='pencil:1:';
 export const resetPrefix='topics:reset:1:';
 export const practicePrefix='topics:practice:1:';
+export const drillPrefix=practicePrefix+'drill:';
+export const draftStorageKey=d=>d.origin?drillPrefix+d.token:practicePrefix+d.subject;
 export const scopeOf=(attempt,hash,number=0)=>({attempt,hash,number});
 export const prefixOf=s=>inkPrefix+encodeURIComponent(s.attempt)+':'+s.hash+':'+s.number+':';
 export const keyOf=s=>prefixOf(s)+s.page;
@@ -64,10 +66,13 @@ export function checkPencilBackup(pencil){
   for(const r of pencil.resets){
     if(!validSubject(r?.subject)||!boundary(r)||!stamp(r.updated)||!token(r.revision)||r.previous!==undefined&&!boundary(r.previous))fail();
   }
+  const drafts=new Set();
   for(const d of pencil.drafts){
-    if(!validSubject(d?.subject)||!token(d.token)||!token(d.revision)||!Array.isArray(d.refs)||!d.refs.length||
+    const valid=d?.origin===undefined?validSubject(d?.subject):['next','diagnosis'].includes(d.origin)&&['국어','영어','행정학','행정법'].includes(d.subject);
+    if(!valid||drafts.has(draftStorageKey(d))||!token(d.token)||!token(d.revision)||!Array.isArray(d.refs)||!d.refs.length||
       d.refs.length>20000||!validPace(d.pace,d.refs.length)||!between(d.position,0,d.refs.length-1)||!validPicks(d.marks,d.refs.length,0)||
       !d.refs.every(r=>token(r?.key)&&token(r.stable)&&typeof r.content==='string'&&typeof r.answers==='string'&&[4,5].includes(r.size)))fail();
+    drafts.add(draftStorageKey(d));
   }
 }
 function existingScopes(archive,drafts){
@@ -120,7 +125,7 @@ export function restorePencil(meta,read,next,pencil,merge){
   }
   for(const row of pencil.drafts){
     if(next.worksheets?.some(w=>w.practiceRunId===row.token))continue;
-    const key=practicePrefix+row.subject;
+    const key=draftStorageKey(row);
     if(!merge)meta.put(row,key);
     else read(meta.get(key),old=>{if(!old)meta.put(row,key)});
   }

@@ -2,10 +2,12 @@ import {esc} from './ui.js';
 import {paperDisplayTitle} from './library-labels.js';
 
 const challengeNames=['난도 미확인','개인 도전','구조 추정','고난도 평가'];
-const rowLabel=q=>q.check==='doubt'?'△ 정답':q.check==='retry'?'복습 후 재확인':'풀이 기록 없는 주제';
+const rowLabel=q=>q.check==='slow'?'시간이 오래 걸린 정답':q.check==='assisted'?'해설 후 정답':q.check==='doubt'?'△ 정답':q.check==='retry'?'복습 후 재확인':'풀이 기록 없는 주제';
 const numbered=(n,unit='문항')=>n.toLocaleString('ko-KR')+unit;
 
 function reason(item,challenge,plan){
+  if(item.strategy==='exam')return (item.newStyle?'최근 출제 유형의 ':'')+'미풀이 원본이에요. '+(item.estimate?'약 '+item.estimate.minutes+'분을 잡고 ':'')+'중간 채점 없이 한 번에 풀어 보세요.';
+  if(item.strategy==='gap')return '다른 기출에도 반복된 '+(item.gaps.find(t=>!t.clue)?.topic.label||'미학습 주제')+'부터 확인해 보세요.';
   if(challenge){
     if(item.challengeTier===1)return '전에 틀린 주제를 새 문제로 연습할 수 있어요. 문항 난도는 확인되지 않았어요.';
     return item.challengeReason+' · '+(item.challengeTier===3?'직접 평가를 우선했어요.':'문항 구조로 추정했어요.');
@@ -17,6 +19,8 @@ function reason(item,challenge,plan){
   if(item.directCount)return '복습이 필요한 '+item.directCount+'개 주제를 다른 문제에 적용해 보세요.';
   if(item.checks.length){
     const q=item.checks.find(t=>!t.clue)||item.checks[0];
+    if(q.check==='slow')return '지난번에 평소보다 시간이 오래 걸렸던 '+q.topic.label+' 문제예요. 이번엔 풀이 순서를 점검해 보세요.';
+    if(q.check==='assisted')return '해설을 열어 봤던 '+q.topic.label+' 주제를 도움 없이 다시 확인해 보세요.';
     const status=q.check==='doubt'?'△로 맞힌':'복습에서 다시 맞힌';
     return status+' '+(q.clue?'문제와 발문이 비슷해요.':'주제예요.')+' 새 문제에서도 확신이 드는지 확인해 보세요.';
   }
@@ -69,11 +73,12 @@ function basis(item,challenge){
   if(!challenge&&item.common.length)detail+=note('보유한 최근 5개 연도의 국가직·지방직 9급 중 다른 시험 2회 이상에서 같은 주제나 표현이 나왔어요. 같은 시험의 여러 책형은 한 번만 세요.');
   if(!challenge&&(item.links.some(t=>t.kind==='발문 단서')||[...item.checks,...item.gaps].some(t=>t.clue)))
     detail+=note('발문 단서는 질문에 나온 표현을 비교한 결과로 교재 테마와 다를 수 있어요.');
-  if(item.level!=='unknown'&&!challenge)detail+=note('최근 30일 첫 풀이 '+numbered(item.tests)+' 중 '+numbered(item.confident)+'을 △ 없이 맞혔어요. 같은 문제의 재풀이는 제외했어요.');
+  if(item.level!=='unknown'&&!challenge)detail+=note('최근 30일 첫 풀이 '+numbered(item.tests)+' 중 '+numbered(item.confident)+'을 △나 해설 열람, 뚜렷한 시간 지연 없이 맞혔어요. 같은 문제의 재풀이는 제외했어요.');
   if(challenge||item.difficult)detail+=note('도전 문항은 직접 지정한 난도와 발문·지문의 구조를 봐요. 개인 도전은 미해결 오답과 직접 관련된 문제예요.');
   if(fit)detail+=note(esc(fit.name)+' 기출 '+fit.years.length+'회('+fit.years.join(' · ')+')와 분류된 '+numbered(fit.tagged)+'의 주 테마 비중이 '+fit.percent+'% 겹쳐요. 분류율 70% 이상, 5문항 이상일 때만 비교해요.');
   detail+=note('미풀이 수는 앱에서 확인한 풀이와 중복 문항을 제외한 수예요.'+
     (item.printed?' 이 중 '+numbered(item.printed)+'은 최근 30일 내 PDF 저장·출력 기록이 있어요.':'')+' 원본은 시험지 전체를 담고 있어요.');
+  if(item.estimate)detail+=note('예상 시간은 '+item.estimate.basedOn+'이에요. 충분한 기록이 있으면 최근 과목별 첫 풀이 시간의 중앙값을 사용해요.');
   const label=challenge?'도전 문항과 판단 근거':lines.size?'관련 문항 번호와 추천 근거':'추천 기준';
   const teaser=[...names].slice(0,2).map(v=>esc(v)).join(' · ');
   return '<details class="practice-details"><summary>'+label+(teaser?'<span class="next-teaser">'+teaser+'</span>':'')+'</summary>'+detail+'</details>';
@@ -94,10 +99,11 @@ export function recommendationCard(item,i,challenge,fallback,plan,title,meta,can
     '<p>'+esc(reason(item,challenge,plan))+'</p>'+
     (caution?'<p class="law-reminder">'+esc(caution)+'</p>':'')+
     (item.coachTitle?'<p class="practice-meta">저장한 학습 계획 · '+esc(item.coachTitle)+'</p>':'')+
-    '<div class="row practice-actions"><button data-open="'+i+'">시험지 열기</button>'+
-    '<button class="'+(item.selective&&quick?'':'primary')+'" data-print-paper="'+i+'" title="시험지 전체 인쇄">인쇄</button>'+
+    '<div class="row practice-actions"><button class="'+(quick&&item.selective?'':'primary')+'" data-open="'+i+'">시험지 열기'+(item.estimate?' · 약 '+item.estimate.minutes+'분':'')+'</button>'+
+    (quick?'<button class="'+(item.selective?'primary':'quick-action')+'" data-quick-run="'+i+'">추천 '+numbered(item.quick.length)+' 풀기'+(item.estimate?.quick?' · 약 '+item.estimate.quick+'분':'')+'</button>':'')+
+    '<button data-print-paper="'+i+'" title="시험지 전체 인쇄">인쇄</button>'+
     '<button data-pdf="'+i+'">원본 PDF 저장</button>'+
-    (quick?'<button class="'+(item.selective?'primary':'')+'" data-pick-print="'+i+'">추천 '+numbered(item.quick.length)+'만 출력</button>':'')+
+    (quick?'<button data-pick-print="'+i+'">추천 '+numbered(item.quick.length)+'만 출력</button>':'')+
     '</div><div class="next-progress" role="status"></div>'+basis(item,challenge)+
     '<details><summary>추천 조정</summary><div class="row"><button data-solved="'+i+'">이 시험은 이미 풀었어요</button><button data-skip="'+i+'">이번 추천에서 제외</button></div></details></article>';
 }
@@ -127,10 +133,11 @@ export function feedbackPanel(stats,hasRecords){
   if(!hasRecords)return '';
   const button='<button data-clear-feedback>이 과목의 추천 이력 초기화</button></details>';
   if(!stats?.trials)return '<details class="next-feedback"><summary>추천 이력</summary><p>최근 90일 동안 이 기기에서 열거나 저장한 추천만 참고해요. 처음 푼 문항을 30일 안에 채점하면 추천 결과를 비교할 수 있어요.</p>'+button;
-  const {trials,selected,all,weights}=stats;
+  const {trials,selected,all,weights,transfer}=stats;
   return '<details class="next-feedback"><summary>추천 후 풀이 · '+trials+'개 시험지</summary>'+
     '<p>처음 푼 '+numbered(all.tested)+' 중 '+numbered(selected.tested)+'을 복습·재확인·미학습 또는 도전 대상으로 골랐어요.'+
     (selected.tested?' 이 중 오답 '+selected.missed+'개, △ 정답 '+selected.doubt+'개예요.':'')+'</p><p>'+
+    (transfer?.tested?'처음 막힌 주제를 다른 날 새 문제로 확인해 '+transfer.tested+'문항 중 '+transfer.secure+'문항을 확실히 맞혔어요. ':'')+
     (weights.size?'다른 문항과 비교해 자주 막히는 유형을 조금 더 추천하고 수월한 유형은 덜 추천해요.':'시험지 3개 이상에서 같은 유형 8문항과 일반 12문항이 모이면 추천 순위에 반영해요.')+
     ' 이 기기에서 최근 90일간 열거나 저장한 추천을 30일 안에 처음 채점한 경우만 비교해요.</p>'+button;
 }

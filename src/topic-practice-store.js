@@ -1,7 +1,7 @@
 import {remapPace} from './pace-model.js';
 import {state,get,transaction,change,hash} from './db.js';
 import {prunePencil} from './ink-store.js';
-import {resetPrefix,practicePrefix} from './ink-records.js';
+import {resetPrefix,practicePrefix,draftStorageKey} from './ink-records.js';
 import {revisionKey} from './study-store.js';
 import {resourcesFor,proofKeys} from './resource-store.js';
 import {sheetReadings} from './sheet-readings.js';
@@ -15,7 +15,7 @@ export const readPractice=subject=>get('meta',draftKey(subject));
 // The draft is scoped to this IndexedDB project, outside the synced archive.
 // Check the revision under the same write transaction in case two tabs study.
 export function savePractice(draft,prior,remove=false){
-  const key=draftKey(draft.subject);
+  const key=draftStorageKey(draft);
   const copy={...draft,marks:{...draft.marks},revision:crypto.randomUUID()};
   return transaction(['meta'],'readwrite',({meta},read)=>{
     read(meta.get(key),old=>{

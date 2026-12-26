@@ -1,3 +1,4 @@
+import {parsePaperCode} from './paper-code.js';
 import {icon} from './interface.js';
 import {bindCardPress} from './card-press.js';
 import {bindYearRail} from './year-rail.js';
@@ -134,7 +135,7 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
   const archiveSelect=archiveValues.length?'<label class="library-archive-year">보관 연도<select id="lib-archive-year"><option value="">기본 목록</option>'+archiveValues.map(y=>'<option value="'+esc(y)+'"'+(y===f.year?' selected':'')+'>'+esc(yearLabel(y))+'</option>').join('')+'</select></label>':'';
   const advanced=!f.trash&&!f.files?'<details class="box library-filters" '+(f.filterOpen?'open':'')+'><summary>검색 조건</summary><form id="library-question-form" class="row filters"><label>문항 본문·선지<input id="lib-question" type="search" value="'+esc(f.questionDraft??f.question)+'"></label><button type="submit">문항 검색</button></form>'+archiveSelect+'</details>':archiveSelect;
   app.innerHTML='<div class="toolbar catalog-heading"><h1>'+(f.trash?'자료실 휴지통':f.files?'원본 파일 관리':f.hiddenOnly?'숨긴 시험지':'자료실')+'</h1>'+action(f.trash?'trash-back':'scope-back',f.trash||f.files?'‹ 자료실':'‹ 뒤로')+'<div class="row">'+action('bring','자료 가져오기','primary')+action('library-edit','편집')+action('trash',f.trash?'자료실 보기':'휴지통')+'<details class="library-management"><summary>자료 관리 도구</summary><div class="row">'+action('manage-originals','원본 파일 관리')+action('library-cleanup','시험지 일괄 정리')+action('library-hidden',f.hiddenOnly?'숨긴 시험지 보기 종료':'숨긴 시험지 보기')+''+action('resource-audit','연결 현황')+action('class-preview','분류 미리보기')+action('import-explanations','해설 가져오기')+action('convert-solutions','해설 PDF 변환')+action('inventory','보유 현황')+'</div></details>'+'</div></div>'+
-    '<div class="library-discover"><label class="library-query"><span class="sr-only">제목·태그 검색</span><input id="query" type="search" value="'+esc(f.query)+'" enterkeyhint="search" placeholder="연도, 과목, 시험명, 태그 검색"></label>'+
+    '<div class="library-discover"><label class="library-query"><span class="sr-only">제목·태그 검색</span><input id="query" type="search" value="'+esc(f.query)+'" enterkeyhint="search" placeholder="시험명, 과목, 태그, 시험지 번호"></label>'+
     '<div id="lib-subjects" class="subject-tabs" aria-label="자료 과목"></div><div class="library-primary-filters">'+
     (f.files||f.trash?'<label>파일 유형<select id="file-kind">'+options(['전체 자료',...kinds,'기타 자료'],f.kind)+'</select></label>':'')+
     '<label><span class="sr-only">시험 범주</span><select id="lib-category">'+options(['전체 범주',...categories],f.category)+'</select></label>'+
@@ -361,6 +362,15 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
     }
     if(reset)page=0;selected.clear();paint();
   }
+  at('query').addEventListener('keydown',guard(async e=>{
+    if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
+    const input=e.currentTarget,code=parsePaperCode(input.value.trim());
+    if(!code)return;
+    e.preventDefault();
+    const current=()=>results.isConnected&&parsePaperCode(input.value.trim())===code;
+    const {openPaperCode}=await import('./worksheet-ui.js');
+    if(current())return openPaperCode(code,refresh,current);
+  }));
   const search=bindSearch(at('query'),value=>{if(!f.query&&value)checkpoint();f.query=value;draw()});
   const rail=app.querySelector('.library-years');
   const railScroll=rail.querySelector('.library-year-scroll');

@@ -75,16 +75,19 @@ export function practiceProfile({plan,subject,now,records,byDoc,mapping,question
     const {d,n,row,t,q}=ref;
     // Wrong-note and worksheet events may describe a single graded attempt.
     // A later review or an alternate form never supplies a second first try.
-    const fresh=e.kind==='grade'&&!q.graded&&q.first===e.session;
+    const fresh=e.kind==='grade'&&e.fresh!==false&&!q.graded&&q.first===e.session;
     if(e.kind==='grade')q.graded=true;
     if(e.day<plan.from)continue;
-    if(fresh&&!row?.hold){
-      outcomes.firstGrade(d,n,e,sheetBySession.get(e.session));
+    const assisted=!!e.sample?.assisted,slow=plan.pace?.compare(e)?.slow;
+    const reliable=(e.weight??1)>=.75&&!assisted;
+    if(fresh&&!row?.hold&&reliable){
+      const topicKey=t&&t.kind!=='발문 단서'&&(t.specific||t.key);
+      outcomes.firstGrade(d,n,e,sheetBySession.get(e.session),topicKey,slow);
       if(e.day>=recent){
         // A single worksheet can reference several original exams.
         // Its per-source ids still represent just one graded attempt.
         tests++;gradedSessions.add(e.session.replace(/\/source-\d+$/u,''));
-        if(e.correct&&!e.uncertain)confident++;
+        if(e.correct&&!e.uncertain&&!slow)confident++;
       }
     }
     if(!t)continue;
@@ -92,19 +95,20 @@ export function practiceProfile({plan,subject,now,records,byDoc,mapping,question
     if(e.kind==='partial')continue;
     if(!e.correct){q.failed=true;continue}
     const checkKey=t.specific||t.key;
-    if(e.uncertain){
-      checks.set(checkKey,{type:'doubt',day:e.day,kind:t.kind});
+    if(e.uncertain||assisted||slow){
+      const type=e.uncertain?'doubt':assisted?'assisted':'slow';
+      if(!checks.has(checkKey)||reliable||!checks.get(checkKey).core)checks.set(checkKey,{type,day:e.day,kind:t.kind,core:(e.weight??1)>=.75});
       continue;
     }
     // Only a confident first attempt on a different question can close a
     // transfer check. A prompt-only clue cannot confirm a textbook concept.
-    if(fresh)for(const key of new Set([checkKey,t.key])){
+    if(fresh&&reliable)for(const key of new Set([checkKey,t.key])){
       const pending=checks.get(key);
       if(pending&&e.day>pending.day&&pending.kind===t.kind)checks.delete(key);
     }
     if(q.failed){
       q.failed=false;
-      if(!checks.has(checkKey))checks.set(checkKey,{type:'retry',day:e.day,kind:t.kind});
+      if(!checks.has(checkKey))checks.set(checkKey,{type:'retry',day:e.day,kind:t.kind,core:(e.weight??1)>=.75});
     }
   }
   const level=tests>=20&&gradedSessions.size>=2?
@@ -114,11 +118,11 @@ export function practiceProfile({plan,subject,now,records,byDoc,mapping,question
     const t=topic(row),prior=t&&(checks.get(t.specific)||checks.get(t.key)),frequencyCount=t?frequency(d,t.key):0;
     // After a successful review, wait three calendar days before looking
     // for another application. Doubtful correct answers need no such delay.
-    const check=prior&&(prior.type==='doubt'||days(plan.to,prior.day)>=3)?prior.type:'';
+    const check=prior&&(prior.type!=='retry'||days(plan.to,prior.day)>=3)?prior.type:'';
     const gap=Boolean(t&&classified&&frequencyCount>=2&&!attempted.has(t.key));
     const clue=t?.kind==='발문 단서'||prior?.kind==='발문 단서';
     const signal=link?'review':check?'check':gap?'gap':challenge?.tier>=2?'challenge':'ordinary';
-    return {number,signal,check,gap,clue,topic:t,frequency:frequencyCount,stretch:challenge?.tier>=2};
+    return {number,signal,check,gap,clue,core:prior?.core,topic:t,frequency:frequencyCount,stretch:challenge?.tier>=2};
   }
   return {opportunity,feedback,level,tests,confident};
 }
