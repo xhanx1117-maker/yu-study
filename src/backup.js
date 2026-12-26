@@ -281,16 +281,33 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     });
     try{
       const needed=keys.filter(k=>!local.has(k));
-      for(const [index,k] of needed.entries()){
-        onProgress(index+1,needed.length);
+      // Batch brief local transfers on iPad: a small working set and a
+      // single disk commit per group instead of a commit per document.
+      // Keep the CRC, digest and question checks for every file. Nothing
+      // becomes visible until the final archive transaction succeeds.
+      const verifyFile=async k=>{
         const blob=supplied.has(k)?await read('files/'+k):await fetchMissing(k),bytes=await blob.arrayBuffer();
         if(await digestBytes(bytes)!==k)throw Error('손상된 백업 원본');
-        if(questionAssets.has(k)){
-          checkQuestions(questionAssets.get(k),JSON.parse(new TextDecoder().decode(bytes)));
+        if(questionAssets.has(k))checkQuestions(questionAssets.get(k),JSON.parse(new TextDecoder().decode(bytes)));
+        const type=questionAssets.has(k)?'application/json':evidenceAssets.has(k)?'application/octet-stream':'application/pdf';
+        return [k,new Blob([bytes],{type})];
+      };
+      let index=0;
+      while(index<needed.length){
+        let bytes=0;
+        const group=[];
+        while(index<needed.length&&group.length<(onPad&&!delta?8:1)){
+          const k=needed[index],n=map.get('files/'+k)?.size||0;
+          if(group.length&&bytes+n>6*1024*1024)break;
+          bytes+=n;group.push(k);index++;
         }
-        await transaction(['files','meta'],'readwrite',({files,meta},read)=>read(files.getKey(k),exists=>{
-          if(!exists){files.add(new Blob([bytes],{type:questionAssets.has(k)?'application/json':evidenceAssets.has(k)?'application/octet-stream':'application/pdf'}),k);meta.put(true,stage+k)}
-        }));
+        const validated=await Promise.all(group.map(verifyFile));
+        await transaction(['files','meta'],'readwrite',({files,meta},read)=>{
+          for(const [k,blob] of validated)read(files.getKey(k),exists=>{
+            if(!exists){files.add(blob,k);meta.put(true,stage+k)}
+          });
+        });
+        onProgress(index,needed.length);
       }
       const proofs=merge?await (await import('./resource-store.js')).proofKeys():undefined;
       await transaction(['meta','files','studyLog'],'readwrite',({meta,files,studyLog},read)=>read(meta.get('archive'),raw=>{
