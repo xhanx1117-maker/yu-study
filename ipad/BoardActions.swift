@@ -142,7 +142,7 @@ extension BoardController {
     }
     func help(){
         questionClock.pause()
-        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 도구를 한 번 더 누르면 굵기를 바꿀 수 있어요. 올가미로 필기를 골라 옮기거나 삭제할 수 있어요. 손가락 두 개로 확대하고 한 손가락으로 이동해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
+        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 선택한 도구를 다시 누르면 굵기를, 선택한 색을 다시 누르면 색상과 스타일을 바꿀 수 있어요. 올가미로 필기를 골라 옮기거나 삭제할 수 있어요. 손가락 두 개로 확대하고 한 손가락으로 이동해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
         let a=UIAlertController(title:"필기 풀이",message:text,preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"확인",style:.default){ [weak self] _ in self?.resumeClock() })
         present(a,animated:true)
@@ -177,8 +177,28 @@ extension BoardController {
         pens.pick(rgb,marker:marker)
         applyPen()
     }
+    // UIKit can still own the old popover after its contents have faded.
+    // Carry a quick second tap over the transition, never over a tool change.
+    func finishToolDismissal(then action:@escaping (BoardController)->Void)->Bool {
+        guard let old=presentedViewController,old.isBeingDismissed,
+              old.modalPresentationStyle == .popover,let transition=old.transitionCoordinator else {return false}
+        let active=pens.tool,mode=pens.mode,selected=pens.bank.selected
+        return transition.animate(alongsideTransition:nil){[weak self] ctx in
+            guard !ctx.isCancelled else {return}
+            DispatchQueue.main.async { [weak self] in
+                guard let self,self.viewIfLoaded?.window != nil,!self.disconnected,
+                      self.presentedViewController==nil,self.pens.tool==active,self.pens.mode==mode,
+                      self.pens.bank.selected==selected else {return}
+                action(self)
+            }
+        }
+    }
     func openColors(at sender:UIView) {
-        guard !busy,!penActive,!disconnected,presentedViewController==nil,pens.tool != .eraser else {return}
+        guard !busy,!penActive,!disconnected,pens.tool != .eraser else {return}
+        if finishToolDismissal(then:{[weak sender] board in
+            if let sender,sender.window != nil {board.openColors(at:sender)}
+        }) {return}
+        guard presentedViewController==nil else {return}
         let sheet=InkColorPopover()
         sheet.owner=self
         sheet.modalPresentationStyle = .popover
@@ -208,7 +228,10 @@ extension BoardController {
         }
     }
     func palette(at sender:UIView?=nil,expanded:Bool=false,point:CGPoint?=nil) {
-        guard !busy,!penActive else {return}
+        guard !busy,!penActive,!disconnected else {return}
+        if finishToolDismissal(then:{[weak sender] board in
+            board.palette(at:sender,expanded:expanded,point:point)
+        }) {return}
         if let shown=currentBrush {
             if !expanded || sender?.isDescendant(of:shown.view)==false {shown.dismiss(animated:true)}
             return

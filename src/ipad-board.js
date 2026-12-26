@@ -178,6 +178,9 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       locked=true;graded=true;
       record=this.store.get(0);
       complete={...result,revision:record.grade,confirmed:true,total:doc.count,details:result.edits};
+      // A retry of "open" on this same ticket must not revive the pre-grade
+      // attempt. Keep the closure in sync without mutating the library object.
+      attempt={...attempt,grading:complete};
       marks=resultMarks(record,complete);
       return {marks:replyMarks(marks),manual:record.manual||[],wrong:result.wrong};
     },

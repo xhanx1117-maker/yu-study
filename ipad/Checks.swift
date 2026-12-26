@@ -195,10 +195,10 @@ extension StudyController {
         b.eraserShortcut();try check(b.pens.tool == .black,"black")
         b.pens.part=true;b.pens.width=2.4;b.applyPen()
         b.bar.strip.thickness.sendActions(for:.touchUpInside)
+        try await popoverReady(b,"pen")
         await snap("05-pen")
         try check(b.currentBrush != nil,"width")
-        b.currentBrush?.dismiss(animated:false)
-        await delay(120)
+        try await closePopover(b)
         let before=b.fitScale
         b.paperArea.setZoomScale(before*2.2,animated:false)
         b.scrollViewDidEndZooming(b.paperArea,with:b.column,atScale:b.effectiveScale)
@@ -261,6 +261,10 @@ extension StudyController {
                   b.paper?[2].blue==true && b.paper?[4].doubt==true && b.paper?.recordedWrong==1,"one red correction")
         b.answer(1,2,blue:false)
         try check(b.paper?[1].choice==3,"grading immutable")
+        let reopened=try await b.connection.invoke("open")
+        let retried=try JSONDecoder().decode(Paper.self,from:Data(reopened.utf8)).validated()
+        try check(retried.graded && retried.locked && retried[1].wrong && retried.recordedWrong==1 &&
+                  retried[2].blue == true && retried[4].doubt,"duplicate open keeps committed result")
         b.finish()
         try await wait("embedded answer"){b.dock.ready}
         try check(b.dock.shown && b.dock.current==1 && !b.panelVisible && b.dock.group==1 && b.stage.bounds.width>300,"inline answer with wrong filter")
@@ -358,6 +362,21 @@ extension StudyController {
         let answer=try await script("return window.probeTopicFinished")
         try check(answer=="close-2-3-5","topic OMR handoff")
     }
+    private func popoverReady(_ b:BoardController,_ expected:String) async throws {
+        try await wait("show "+expected) {
+            guard let panel=b.presentedViewController else {return false}
+            return panel.viewIfLoaded?.window != nil && !panel.isBeingPresented && !panel.isBeingDismissed &&
+                   panel.transitionCoordinator==nil && panel.view.bounds.height>150
+        }
+    }
+    private func closePopover(_ b:BoardController) async throws {
+        guard let sheet=b.presentedViewController else {throw StudyError("expected an open popover")}
+        var closed=false
+        sheet.dismiss(animated:false){closed=true}
+        try await wait("popover dismissal") {
+            closed && b.presentedViewController==nil && sheet.viewIfLoaded?.window==nil && !b.busy
+        }
+    }
     private func exerciseToolbar(_ b:BoardController) async throws {
         let strip=b.bar.strip
         let wide=b.stage.bounds.width
@@ -367,22 +386,19 @@ extension StudyController {
         b.toggleTools()
         await delay(280)
         b.pageChooser()
+        try await popoverReady(b,"pages")
         await snap("04-pages")
         try check(b.presentedViewController is UITableViewController,"page gallery")
-        try await wait("gallery presentation"){b.presentedViewController?.transitionCoordinator==nil}
-        b.presentedViewController?.dismiss(animated:false)
-        try await wait("gallery dismissal"){b.presentedViewController==nil && b.transitionCoordinator==nil}
+        try await closePopover(b)
         for p:Pen in [.yellow,.eraser] {
             b.select(p)
             let button=strip.thickness
             try check(button.window != nil && button.isEnabled && !b.busy && !b.penActive,"ready "+p.rawValue+" control")
             button.sendActions(for:.touchUpInside)
-            try await wait("present "+p.rawValue+" brush settings"){b.currentBrush?.viewIfLoaded?.window != nil}
+            try await popoverReady(b,p.rawValue)
             await snap("05-"+p.rawValue)
             try check(b.currentBrush != nil && (b.currentBrush?.view.bounds.height ?? 0)>200,"anchored brush options")
-            try await wait("brush presentation"){b.currentBrush?.transitionCoordinator==nil}
-            b.currentBrush?.dismiss(animated:false)
-            try await wait("brush dismissal"){b.presentedViewController==nil && b.transitionCoordinator==nil}
+            try await closePopover(b)
         }
         b.select(.black)
         let initial=b.pens.width
@@ -407,6 +423,7 @@ extension StudyController {
         b.select(.black)
         try check(strip.colors.filter{!$0.isHidden}.map(\.rgb)==InkPalette.base(false),"four independent writing swatches")
         strip.colors[0].sendActions(for:.touchUpInside)
+        try await popoverReady(b,"colours")
         await snap("05-colors")
         guard let panel=b.presentedViewController as? InkColorPopover else {throw StudyError("color editor missing")}
         try check(ColorField.pixels.count==120 && ColorField.pixels[11]==0 && InkPalette.parse(" #0b29e3 ")==0xb29e3 && InkPalette.parse("-0ffff")==nil,"grid and hex input")
@@ -420,8 +437,7 @@ extension StudyController {
         p.updateBank{$0.store(style)}
         panel.tabs.selectedSegmentIndex=3;panel.tabs.sendActions(for:.valueChanged)
         await snap("05-style")
-        panel.dismiss(animated:false)
-        await delay(160)
+        try await closePopover(b)
         let last=PenSettings()
         try check(last.writers.selected==0x394ac9 && last.writers.saved.contains(0x394ac9) && last.writers.styles.contains(style) && last.markers==oldMarkers,"writer palette and style survive relaunch")
         strip.highlighter.sendActions(for:.touchUpInside)

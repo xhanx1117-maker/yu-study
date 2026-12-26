@@ -88,7 +88,9 @@ private final class PageGallery:UITableViewController {
 }
 extension BoardController {
     func pageChooser(){
-        guard !penActive,!busy,presentedViewController==nil,let paper else {return}
+        guard !penActive,!busy,!disconnected,let paper else {return}
+        if finishToolDismissal(then:{$0.pageChooser()}) {return}
+        guard presentedViewController==nil else {return}
         if paper.topic {togglePanel();return}
         let sheet=PageGallery(style:.plain)
         sheet.board=self
