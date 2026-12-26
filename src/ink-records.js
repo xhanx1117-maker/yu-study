@@ -47,12 +47,25 @@ export function validTopicPicks(sheet){
       (m?.omitted===true?m.choice===0:choice(m?.choice))&&validPencil(m)&&typeof m.doubt==='boolean'&&Array.isArray(m.keys)&&m.keys.length>0&&
       m.keys.length<=5&&m.keys.every(choice));
 }
+// Each sparse entry addresses a native PencilKit stroke. Flattened vector
+// segments may split a single masked stroke into several pieces.
+export function validInkStack(entries,archive){
+  if(entries===undefined)return true;
+  if(!archive||!Array.isArray(entries)||entries.length>30000)return false;
+  let last=-1;
+  for(const entry of entries){
+    if(!Array.isArray(entry)||entry.length!==3||!between(entry[0],last+1,29999)||
+       !between(entry[1],0,2147483647)||!between(entry[2],-1,1))return false;
+    last=entry[0];
+  }
+  return true;
+}
 export function validRecord(row){
   if(!row||!token(row.attempt)||typeof row.hash!=='string'||!/^[a-f0-9]{64}$/.test(row.hash)||
     !between(row.number,0,300)||!between(row.page,0,100000)||!token(row.revision)||!stamp(row.updated)||
     !Array.isArray(row.parents)||row.parents.length>128||!row.parents.every(token))return false;
-  if(row.page)return (row.pencilKit===undefined||typeof row.pencilKit==='string'&&row.pencilKit.length<=48*1024*1024&&/^[A-Za-z0-9+/]*={0,2}$/.test(row.pencilKit))&&Array.isArray(row.strokes)&&row.strokes.length<=30000&&row.strokes.every(usableStroke);
-  if(row.number||!validPicks(row.marks)||!between(row.count,1,300)||!validPace(row.pace,row.count))return false;
+  if(row.page)return validInkStack(row.inkStack,row.pencilKit)&&(row.pencilKit===undefined||typeof row.pencilKit==='string'&&row.pencilKit.length<=48*1024*1024&&/^[A-Za-z0-9+/]*={0,2}$/.test(row.pencilKit))&&Array.isArray(row.strokes)&&row.strokes.length<=30000&&row.strokes.every(usableStroke);
+  if(row.inkStack!==undefined||row.number||!validPicks(row.marks)||!between(row.count,1,300)||!validPace(row.pace,row.count))return false;
   if(row.manual!==undefined&&(!row.grade||!Array.isArray(row.manual)||!row.manual.length||
     row.manual.length>row.count||new Set(row.manual).size!==row.manual.length||
     !row.manual.every(n=>between(n,1,row.count)&&row.keys?.[n]?.length)))return false;

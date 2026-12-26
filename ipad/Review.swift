@@ -122,7 +122,7 @@ extension BoardController {
         guard var s=paper,let geometry else {return}
         let rows=drawings.map{ (page,drawing)->InkPage in
             let encoded=InkCodec.encode(drawing,size:geometry.pages[page])
-            return InkPage(page:page,strokes:encoded.1,pencilKit:encoded.0,projection:2)
+            return InkPage(page:page,strokes:encoded.1,pencilKit:encoded.0,projection:2,inkStack:sheetInk(page).rows)
         }
         s.pages=rows
         let name="Yu-study-pen-"+UUID().uuidString.prefix(8)+".json"
@@ -150,6 +150,7 @@ extension BoardController {
     }
     @objc func closeFromKeys(){
         if let wheel {wheel.hide()}
+        else if lasso.hasSelection {lasso.clear()}
         else if dock.guide {Task { _ = try? await connection.invoke("review-back") }}
         else if dock.shown {hideReading()}
         else if floating && panelVisible {togglePanel()}

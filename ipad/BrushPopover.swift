@@ -31,7 +31,7 @@ private final class SizeStop:UIButton {
         caption.frame=CGRect(x:2,y:bounds.height-21,width:bounds.width-4,height:18)
     }
 }
-private final class BrushSwitch:UIView {
+final class BrushSwitch:UIView {
     let control=UISwitch()
     let name=uiLabel(14.5,.medium,InkChrome.label)
     var change:((Bool)->Void)?

@@ -26,6 +26,13 @@ extension StudyController {
                         board.select(.black)
                         board.setLink(true)
                     }
+                    if ProcessInfo.processInfo.arguments.contains("-LassoProbe"),let tile=board.tiles.first {
+                        board.lasso.options=LassoOptions()
+                        tile.addInk(InkCodec.stroke([CGPoint(x:100,y:253),CGPoint(x:280,y:253)],pen:.yellow,width:18))
+                        tile.addInk(InkCodec.stroke([CGPoint(x:151,y:237),CGPoint(x:160,y:258),CGPoint(x:181,y:232)],pen:.red,width:3))
+                        tile.addInk(InkCodec.stroke([CGPoint(x:390,y:224),CGPoint(x:424,y:257)],pen:.black,width:3))
+                        board.answer(1,3,blue:true,fromPanel:true)
+                    }
                     board.bar.answers.accessibilityIdentifier="omr"
                     board.bar.back.accessibilityIdentifier="library"
                     board.bar.strip.undo.accessibilityIdentifier="undo"
@@ -124,7 +131,7 @@ extension StudyController {
         try check(PencilZone.number([a],page:1,point:p,size:size)==1 &&
                   PencilZone.number([a,b],page:1,point:p,size:size)==nil,"never allocate overlapping regions")
     }
-    private func check(_ ok:Bool,_ what:String)throws {
+    func check(_ ok:Bool,_ what:String)throws {
         if !ok {throw StudyError("Failed check: "+what)}
         note("trace",what)
     }
@@ -133,7 +140,7 @@ extension StudyController {
         for _ in 0..<260 { if test(){return};await delay(65) }
         throw StudyError(title)
     }
-    private func script(_ code:String) async throws ->String {
+    func script(_ code:String) async throws ->String {
         try await simWeb.callAsyncJavaScript(code,arguments:[:],in:nil,contentWorld:.page) as? String ?? "?"
     }
     func note(_ name:String,_ message:String) {
@@ -141,7 +148,7 @@ extension StudyController {
         let before=(try? String(contentsOf:url,encoding:.utf8)) ?? ""
         try? (before+message+"\n").write(to:url,atomically:true,encoding:.utf8)
     }
-    private func snap(_ name:String) async {
+    func snap(_ name:String) async {
         await delay(490)
         guard let window=view.window else {return}
         let image=UIGraphicsImageRenderer(bounds:window.bounds).image { _ in
@@ -808,7 +815,8 @@ extension StudyController {
     private func exerciseEdit(_ b:BoardController,_ tile:PaperTile) async throws {
         guard let pad=tile.canvas,let original=b.drawings[tile.page] else {throw StudyError("no ink")}
         b.useMode(.lasso)
-        try check(pad.tool is PKLassoTool,"native selection")
+        try check(pad.tool is PKLassoTool && !pad.isUserInteractionEnabled,"one lasso gesture owner")
+        try await exerciseLasso(b,tile)
         b.useMode(.pan)
         try check(!pad.isUserInteractionEnabled && b.paperArea.panGestureRecognizer.allowedTouchTypes.contains(NSNumber(value:UITouch.TouchType.pencil.rawValue)),"pencil pan")
         b.select(.black)

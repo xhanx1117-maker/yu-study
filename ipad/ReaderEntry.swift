@@ -26,13 +26,14 @@ final class PaperStage:UIView {
 }
 
 enum BoardEdit {
-    case pen(Int,PKDrawing,PKDrawing)
+    case pen([InkChange])
     case pick(Int,Pick,Pick)
 }
 
 final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilInteractionDelegate,UIPopoverPresentationControllerDelegate {
     let connection:BoardConnection
     let pens=PenSettings()
+    let lasso=InkLasso()
     let bar=BoardBar()
     let panel=AnswerPanel()
     let dock=ReadingDock()
@@ -64,6 +65,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var renderer:PaperRenderer?
     var tiles=[PaperTile]()
     var drawings=[Int:PKDrawing]()
+    var inkTags=[Int:[Int:InkTag]]()
     var renderReported=false
     var busy=false
     var hasAppeared=false
@@ -124,6 +126,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         paperArea.addSubview(column)
         stage.addSubview(pageBadge)
         stage.badge=pageBadge
+        lasso.attach(self)
         paperArea.contentInsetAdjustmentBehavior = .never
         paperArea.delegate=self
         paperArea.bounces=true
@@ -211,7 +214,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         load("open")
     }
     func setBusy(_ value:Bool, _ message:String=""){
-        if value {questionClock.pause();wheel?.hide(animated:false)}
+        if value {lasso.clear();questionClock.pause();wheel?.hide(animated:false)}
         busy=value
         if !value {resumeClock()}
         block.isHidden = !value
@@ -273,7 +276,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         sharpWork?.cancel()
         layoutBusy=true
         for tile in tiles {tile.detach();tile.removeFromSuperview()}
-        tiles.removeAll();drawings.removeAll();versions.removeAll()
+        lasso.clear()
+        tiles.removeAll();drawings.removeAll();inkTags.removeAll();versions.removeAll()
         renderer=PaperRenderer(page.source)
         geometry=page.geometry
         paper=info;renderReported=false
@@ -297,7 +301,13 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
             tile.frame.origin=CGPoint(x:(width-tile.bounds.width)/2,y:y)
             column.addSubview(tile);tiles.append(tile)
             y+=tile.bounds.height+(info.topic ? 8:13)
-            if drawings[cut.page]==nil,let row=stored[cut.page]?.first {drawings[cut.page]=InkCodec.decode(row,size:size,legacy:page.geometry.legacyPlacement[cut.page])}
+            if drawings[cut.page]==nil,let row=stored[cut.page]?.first {
+                let drawing=InkCodec.decode(row,size:size,legacy:page.geometry.legacyPlacement[cut.page])
+                drawings[cut.page]=drawing
+                if let rows=row.inkStack,row.pencilKit?.isEmpty==false {
+                    inkTags[cut.page]=InkStack(drawing,rows:rows).tags
+                }
+            }
         }
         paperArea.maximumZoomScale=20;paperArea.minimumZoomScale=0.02
         paperArea.zoomScale=1
@@ -319,6 +329,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         guard !layoutBusy else {return}
         if let wheel,wheel.bounds.size != view.bounds.size {wheel.hide(animated:false);lastTip=nil}
         let safe=view.safeAreaLayoutGuide.layoutFrame
+        defer {lasso.reposition()}
         let w=safe.width,h=bar.height(w)
         bar.frame=CGRect(x:safe.minX,y:safe.minY,width:w,height:h)
         let y=bar.frame.maxY, space=max(1,safe.maxY-y)
@@ -450,9 +461,11 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         if layoutBusy {return}
         updatePadding()
         updateBadge()
+        lasso.reposition()
     }
     func scrollViewDidScroll(_ scrollView:UIScrollView) {
         if !layoutBusy && !pinching && !scrollView.isZooming {showVisible()}
+        else if !layoutBusy {lasso.reposition()}
     }
     func scrollViewDidEndZooming(_ scrollView:UIScrollView,with view:UIView?,atScale scale:CGFloat){
         guard !layoutBusy,!pinching else {return}
@@ -465,6 +478,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     func scrollViewDidEndDragging(_ scrollView:UIScrollView,willDecelerate decelerate:Bool) { if !decelerate { sharpenSoon();remember()} }
     func scrollViewDidEndScrollingAnimation(_ scrollView:UIScrollView){showVisible();sharpenSoon();remember()}
     @objc private func tapQuestion(_ gesture:UITapGestureRecognizer){
+        if pens.mode == .lasso {lasso.tapped(gesture.location(in:column));return}
         guard paper?.graded==true,!penActive,!busy,!pinching,gesture.state == .ended else {return}
         for tile in tiles where tile.live {
             let p=gesture.location(in:tile)
@@ -509,6 +523,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         }
         if number != activePage && !info.topic { activePage=number }
         updateBadge()
+        lasso.reposition()
     }
     func sharpenSoon(){
         sharpWork?.cancel()

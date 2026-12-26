@@ -193,7 +193,12 @@ final class ToolStrip:UIScrollView {
                 }
             },for:.touchUpInside)
         }
-        lasso.addAction(UIAction{[weak self] _ in self?.owner?.useMode(.lasso)},for:.touchUpInside)
+        lasso.accessibilityHint="한 번 더 누르면 선택 모양과 대상을 바꿀 수 있어요."
+        lasso.addAction(UIAction{[weak self] _ in
+            guard let self,let owner=self.owner else {return}
+            if owner.showInk && owner.pens.mode == .lasso {owner.lasso.settings(at:self.lasso)}
+            else {owner.useMode(.lasso)}
+        },for:.touchUpInside)
         hand.addAction(UIAction{[weak self] _ in self?.owner?.useMode(.pan)},for:.touchUpInside)
         undo.addAction(UIAction{[weak self] _ in self?.owner?.travel(redo:false)},for:.touchUpInside)
         redo.addAction(UIAction{[weak self] _ in self?.owner?.travel(redo:true)},for:.touchUpInside)

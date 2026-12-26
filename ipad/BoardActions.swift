@@ -10,6 +10,7 @@ extension BoardController {
     }
     func togglePanel(){
         guard !busy,!penActive else {return}
+        lasso.clear()
         if dock.shown {hideReading(animated:false)}
         panelVisible.toggle()
         if !floating {UserDefaults.standard.set(panelVisible,forKey:"yu.pen.panel110")}
@@ -66,6 +67,9 @@ extension BoardController {
     func useMode(_ mode:BoardMode) {
         guard !busy,!penActive,!pinching else {return}
         if mode != .pan && !showInk {showInk=true;bar.refresh()}
+        if mode == .lasso && pens.mode != .lasso {
+            for t in tiles where t.live {t.capture()}
+        }
         pens.mode=mode
         applyPen()
     }
@@ -142,7 +146,7 @@ extension BoardController {
     }
     func help(){
         questionClock.pause()
-        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 선택한 도구를 다시 누르면 굵기를, 선택한 색을 다시 누르면 색상과 스타일을 바꿀 수 있어요. 그은 선의 끝에서 잠깐 멈추면 직선이 돼요. 펜을 떼기 전에 끝을 움직여 길이와 각도를 맞춰요. 올가미로는 필기를 옮기거나 지울 수 있어요. 손가락 두 개로 확대하고 한 손가락으로 이동해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
+        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 선택한 도구를 다시 누르면 굵기를, 선택한 색을 다시 누르면 색상과 스타일을 바꿀 수 있어요. 그은 선의 끝에서 잠깐 멈추면 직선이 돼요. 펜을 떼기 전에 끝을 움직여 길이와 각도를 맞춰요. 올가미를 다시 누르면 선택 모양과 대상을 바꿔요. 필기를 감싸면 편집 메뉴가 열려요. 선택을 끌어 옮기고, 복사한 필기는 빈 곳을 눌러 붙여넣어요. 손가락 두 개로 확대하고 한 손가락으로 이동해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
         let a=UIAlertController(title:"필기 풀이",message:text,preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"확인",style:.default){ [weak self] _ in self?.resumeClock() })
         present(a,animated:true)
@@ -213,6 +217,7 @@ extension BoardController {
         present(sheet,animated:PaperStyle.speed>0)
     }
     func applyPen(){
+        lasso.activate(pens.mode == .lasso && showInk)
         if pens.tool != .yellow && pens.tool != .eraser {lastWriter=pens.tool}
         wheel?.update()
         var kinds:[UITouch.TouchType]=[.direct,.indirectPointer]
@@ -278,13 +283,15 @@ extension BoardController {
     }
     func travel(redo:Bool){
         guard !busy,!penActive,!disconnected else {return}
+        lasso.clear()
         guard let handle = redo ? futureEdits.popLast():recentEdits.popLast() else {return}
         if redo {recentEdits.append(handle)} else {futureEdits.append(handle)}
         switch handle {
-        case let .pen(p,before,after):
+        case let .pen(changes):
             if !showInk {toggleInk()}
-            replaceInk(p,redo ? after:before)
-            if !tiles.contains(where:{ $0.page==p && $0.live }) {scrollToPage(p)}
+            for c in changes {replaceInk(c.page,redo ? c.after:c.before)}
+            let pages=Set(changes.map(\.page))
+            if let p=changes.first?.page,!tiles.contains(where:{pages.contains($0.page) && $0.live}) {scrollToPage(p)}
         case let .pick(n,before,after):
             if canMark {mark(n,redo ? after:before)}
         }
@@ -312,28 +319,45 @@ extension BoardController {
         panel.refresh(focus:follow ? n:nil)
         for tile in tiles where tile.live && tile.anchors.contains(where:{$0.n==n}) {tile.paint(animated:n)}
     }
+    func sheetInk(_ page:Int)->InkStack {
+        var result=InkStack(drawings[page] ?? PKDrawing())
+        result.tags=inkTags[page] ?? [:]
+        return result
+    }
     func didDraw(page:Int,value:PKDrawing,origin:PaperTile){
         guard !disconnected,tiles.contains(where:{$0===origin}) else {return}
-        let old=drawings[page] ?? PKDrawing()
-        guard old != value else {return}
-        push(.pen(page,old,value))
-        replaceInk(page,value)
+        let old=sheetInk(page)
+        guard old.drawing != value else {return}
+        if lasso.hasSelection {lasso.clear()}
+        commitInk([page:old.replacing(value)])
+    }
+    // A lasso crossing a page boundary is one undoable user action.
+    @discardableResult func commitInk(_ states:[Int:InkStack])->Bool {
+        guard !disconnected,let geometry,!states.isEmpty,
+              states.keys.allSatisfy({$0>0 && $0<geometry.pages.count}) else {return false}
+        let edits=states.keys.sorted().compactMap { p -> InkChange? in
+            let before=sheetInk(p)
+            guard let after=states[p],after != before else {return nil}
+            return InkChange(page:p,before:before,after:after)
+        }
+        guard !edits.isEmpty else {return false}
+        push(.pen(edits))
+        for e in edits {replaceInk(e.page,e.after)}
+        return true
     }
     func clearPage(){
         guard let s=paper,!penActive,!busy else {return}
+        lasso.clear()
         let keys=s.topic ? Set(tiles.map(\.page)) : Set([activePage])
-        var edited=false
-        for p in keys {
-            guard let prior=drawings[p],!prior.strokes.isEmpty else {continue}
-            edited=true
-            push(.pen(p,prior,PKDrawing()))
-            replaceInk(p,PKDrawing())
-        }
+        let used=keys.filter{drawings[$0]?.strokes.isEmpty==false}
+        let edited=commitInk(Dictionary(uniqueKeysWithValues:used.map{($0,InkStack())}))
         notify(edited ? "필기만 지웠어요. 실행 취소로 되돌릴 수 있어요.":"지울 필기가 없어요.")
     }
-    private func replaceInk(_ page:Int,_ value:PKDrawing) {
+    private func replaceInk(_ page:Int,_ state:InkStack) {
         guard let s=paper,let geometry,page>=1,page<geometry.pages.count else {return}
+        let value=state.drawing
         drawings[page]=value
+        inkTags[page]=state.tags.isEmpty ? nil:state.tags
         #if SIM_CHECK
         if ProcessInfo.processInfo.arguments.contains("-RouteProbe") {
             paperArea.accessibilityValue="ink-\(value.strokes.count)"
@@ -351,7 +375,8 @@ extension BoardController {
             guard !Task.isCancelled else {return}
             let (pk,lines)=await Task.detached(priority:.userInitiated){ InkCodec.encode(value,size:size) }.value
             guard !Task.isCancelled,let self,self.versions[page]==stamp,self.paper?.scope==s.scope else {return}
-            let args:[String:Any]=["scope":s.scope,"page":page,"strokes":lines.map(\.dictionary),"pencilKit":pk]
+            var args:[String:Any]=["scope":s.scope,"page":page,"strokes":lines.map(\.dictionary),"pencilKit":pk]
+            if !pk.isEmpty,let rows=state.rows {args["inkStack"]=rows}
             self.connection.send("ink",args,replace:"i\(page)")
             self.encoding[page]=nil
         }
@@ -367,6 +392,7 @@ extension BoardController {
     }
 
     @objc func suspended(){
+        lasso.clear()
         stopExamTicks()
         questionClock.pause()
         wheel?.hide(animated:false)

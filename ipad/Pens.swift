@@ -232,7 +232,7 @@ enum InkCodec {
             let ratio=hypot(s.transform.a,s.transform.b)
             let w=paperWidth(path[path.count/2].size.width,kind:s.ink.inkType)*ratio
             let width=min(pen.limits.upperBound,max(pen.limits.lowerBound,(w*100).rounded()/100))
-            let ranges:[ClosedRange<CGFloat>] = s.mask == nil ? [0...CGFloat(path.count-1)] : s.maskedPathRanges
+            let ranges=visibleRanges(s)
             for range in ranges {
                 var points=[Int]()
                 func add(_ dot:PKStrokePoint) {

@@ -46,7 +46,7 @@ final class PaperRenderer {
 
 // XCTest cannot generate hardware Apple Pencil events. The simulator's
 // isolated routing test substitutes direct input into this same recognizer.
-private let inkTouchKind:UITouch.TouchType = {
+let inkTouchKind:UITouch.TouchType = {
     #if SIM_CHECK
     if ProcessInfo.processInfo.arguments.contains("-RouteProbe") {return .direct}
     #endif
@@ -304,7 +304,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     func tune() {
         guard let owner, let pad=canvas else {return}
         pad.isHidden = !owner.showInk
-        pad.isUserInteractionEnabled=owner.showInk && owner.pens.mode != .pan
+        // The board's lasso spans tiles and filters handwriting and marker
+        // strokes. Keep PencilKit rendering, with one gesture owner.
+        pad.isUserInteractionEnabled=owner.showInk && owner.pens.mode == .write
         pad.tool=owner.pens.pencil
         if isolated != owner.pens.isolateMarker {
             capture()

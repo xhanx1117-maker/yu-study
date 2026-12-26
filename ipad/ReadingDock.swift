@@ -218,6 +218,7 @@ final class ReadingDock:UIView {
 extension BoardController {
     func openReading(_ requested:Int?=nil) {
         guard let s=paper,!busy,!penActive,!disconnected,!dock.guide else {return}
+        lasso.clear()
         let initial=requested ?? (s.graded && s.recordedWrong>0 ?
             (s[activeN].wrong ? activeN:(1...s.count).first(where:{s[$0].wrong}) ?? activeN):activeN)
         guard (1...s.count).contains(initial) else {return}

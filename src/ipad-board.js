@@ -1,7 +1,7 @@
 import {paceWindow,mergeClock} from './pace-model.js';
 import {encoded,sendPad} from './ipad-host.js';
 import {openInk} from './ink-store.js';
-import {validPicks} from './ink-records.js';
+import {validPicks,validInkStack} from './ink-records.js';
 import {usableStroke} from './ink-model.js';
 import {insideFrame,safeFrame,writingFrame,targetIndex,knownTargets,locateTargets} from './ink-targets.js';
 import {paperDrafts} from './grade-drafts.js';
@@ -16,7 +16,8 @@ let session;
 const stale=()=>Error('풀이 회차가 달라졌어요. 서재에서 다시 열어 주세요.');
 const issue=()=>Error('답안과 문항 번호가 맞지 않아 저장을 멈췄어요.');
 const pageData=store=>store.rows().filter(r=>r.page&&r.strokes?.length).map(r=>
-  ({page:r.page,strokes:r.strokes,projection:r.projection===2?2:1,...(typeof r.pencilKit==='string'?{pencilKit:r.pencilKit}:{})}));
+  ({page:r.page,strokes:r.strokes,projection:r.projection===2?2:1,...(typeof r.pencilKit==='string'?{pencilKit:r.pencilKit}:{}),
+    ...(r.inkStack&&validInkStack(r.inkStack,r.pencilKit)?{inkStack:r.inkStack}:{})}));
 function plainMark(value,size){
   if(!validPicks({1:value},1)||value.choice>size)throw issue();
   return {choice:value.choice||0,doubt:!!value.doubt,...(value.blue&&value.choice?{blue:true}:{})};
@@ -76,11 +77,11 @@ export async function dispatch(ticket,op,data={}){
     if(s.store.error)await s.store.retry();
     if(s.retryDraft)await s.retryDraft();
     if(op==='ink'){
-      const {page,strokes,pencilKit}=data;
+      const {page,strokes,pencilKit,inkStack}=data;
       if(!s.writablePage(page)||!Number.isInteger(page)||page<=0||!Array.isArray(strokes)||!strokes.every(usableStroke)||
-         typeof pencilKit!=='string'||pencilKit.length>48*1024*1024||!/^[A-Za-z0-9+/]*={0,2}$/.test(pencilKit))
+         !validInkStack(inkStack,pencilKit)||typeof pencilKit!=='string'||pencilKit.length>48*1024*1024||!/^[A-Za-z0-9+/]*={0,2}$/.test(pencilKit))
         throw Error('필기 범위를 확인하지 못했어요. 이 화면에서 저장을 다시 시도해 주세요.');
-      s.store.set(page,{strokes,projection:2,...(pencilKit?{pencilKit}:{})});
+      s.store.set(page,{strokes,projection:2,...(pencilKit?{pencilKit}:{}),...(inkStack?{inkStack}:{})});
       s.inkChanged();
     }else if(op==='pace'){
       await s.clock(data.pace);

@@ -153,6 +153,84 @@ import XCTest
         XCTAssertFalse(number.exists)
         XCTAssertTrue(sheet.exists)
     }
+    func testLassoEditing()throws{
+        continueAfterFailure=false
+        app.launchArguments=["-FingerTests","-RouteProbe","-LassoProbe","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]
+        XCUIDevice.shared.orientation = .landscapeRight
+        app.launch()
+        defer {app.terminate()}
+        let omr=app.buttons["omr"]
+        XCTAssertTrue(omr.waitForExistence(timeout:45))
+        settle(1)
+        let answer=app.buttons["choice.1.3"]
+        if !answer.exists {omr.tap();settle()}
+        XCTAssertTrue(answer.waitForExistence(timeout:6))
+        XCTAssertTrue(answer.isSelected)
+        let sheet=app.scrollViews["paper"],lasso=app.buttons["올가미"]
+        let w=sheet.frame.width,h=sheet.frame.height,z=(w-4)/1000
+        func page(_ x:CGFloat,_ y:CGFloat)->XCUICoordinate {
+            sheet.coordinate(withNormalizedOffset:CGVector(dx:(2+x*z)/w,dy:(2+y*z)/h))
+        }
+        XCTAssertEqual(sheet.value as? String,"ink-3")
+        lasso.tap();settle()
+        XCTAssertTrue(lasso.isSelected)
+        lasso.tap()
+        let rect=app.buttons["lasso.rectangle"]
+        XCTAssertTrue(rect.waitForExistence(timeout:5))
+        shot("lasso-settings")
+        rect.tap()
+        let writer=app.switches["손글씨"].firstMatch
+        XCTAssertTrue(writer.waitForExistence(timeout:4))
+        writer.tap()
+        settle()
+        shot("lasso-marker-only")
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.65,dy:0.63)).tap()
+        settle()
+        XCTAssertFalse(rect.exists)
+        func sweep(){
+            page(61,180).press(forDuration:0.11,thenDragTo:page(342,304))
+            settle()
+        }
+        sweep()
+        let remove=app.buttons["lasso.delete"]
+        shot("lasso-edit")
+        XCTAssertTrue(remove.waitForExistence(timeout:5))
+        XCTAssertTrue(remove.isHittable)
+        remove.tap();settle()
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertEqual(sheet.value as? String,"ink-2")
+        XCTAssertTrue(answer.isSelected)
+        shot("lasso-delete")
+        app.buttons["undo"].tap();settle()
+        XCTAssertEqual(sheet.value as? String,"ink-3")
+        XCTAssertTrue(answer.isSelected)
+        lasso.tap();settle()
+        app.buttons["lasso.reset"].tap();settle()
+        XCTAssertTrue(app.buttons["lasso.freeform"].isSelected)
+        rect.tap()
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.65,dy:0.63)).tap()
+        settle()
+        sweep()
+        XCTAssertTrue(remove.waitForExistence(timeout:4))
+        app.buttons["lasso.duplicate"].tap();settle()
+        XCTAssertEqual(sheet.value as? String,"ink-5")
+        shot("lasso-copy")
+        app.buttons["undo"].tap();settle()
+        XCTAssertEqual(sheet.value as? String,"ink-3")
+        sweep()
+        let more=app.buttons["lasso.more"]
+        XCTAssertTrue(more.waitForExistence(timeout:4))
+        more.tap();settle()
+        shot("lasso-more")
+        let group=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@", "그룹화")).firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout:5))
+        group.tap();settle()
+        XCTAssertTrue(answer.isSelected)
+        XCTAssertTrue(more.exists)
+        app.buttons["펜"].tap();settle()
+        XCTAssertFalse(more.exists)
+        XCTAssertTrue(answer.isSelected)
+    }
     func testSwipeToDeleteRound()throws{
         continueAfterFailure=false
         app.launchArguments=["-FingerTests","-RoundTests","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]

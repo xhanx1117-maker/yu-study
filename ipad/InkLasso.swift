@@ -1,0 +1,395 @@
+import UIKit
+import PencilKit
+
+// A single recognizer in the zoomed column can follow a loop across the
+// gutter. It receives only pencil input on device. A finger is still free
+// to pan the paper and two fingers can pinch.
+private final class LassoTrace:UIGestureRecognizer {
+    weak var editor:InkLasso?
+    private var tracing=false
+    override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent){
+        guard let tip=touches.first,let view,let editor,
+              editor.start(tip.preciseLocation(in:view)) else {state = .failed;return}
+        tracing=true;state = .began
+    }
+    override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent){
+        guard tracing,let t=touches.first,let view else {return}
+        let samples=event.coalescedTouches(for:t) ?? [t]
+        for (i,touch) in samples.enumerated() {
+            editor?.track(touch.preciseLocation(in:view),refresh:i==samples.count-1)
+        }
+        state = .changed
+    }
+    override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent){
+        guard tracing,let t=touches.first,let view else {state = .failed;return}
+        tracing=false;editor?.end(t.preciseLocation(in:view));state = .ended
+    }
+    override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent){state = .cancelled}
+    override func reset(){
+        if tracing {editor?.clear()}
+        tracing=false
+        super.reset()
+    }
+}
+
+@MainActor final class InkLasso:NSObject,UIGestureRecognizerDelegate {
+    weak var owner:BoardController?
+    var options=LassoOptions.read() {didSet {if oldValue != options {options.save();clear()}}}
+    private let trace=LassoTrace(target:nil,action:nil)
+    private let finger=UIPanGestureRecognizer(target:nil,action:nil)
+    private let canvas=UIView()
+    private let edge=CAShapeLayer(),corners=CAShapeLayer()
+    private let ghost=UIImageView()
+    private let menu=LassoStrip(frame:.zero)
+    private var outline=CGMutablePath()
+    private var startPoint:CGPoint?
+    private var lastPoint=CGPoint.zero
+    private var drawing=false
+    private var dragging=false
+    private var resizing=false
+    private var pivot:CGPoint?
+    private var preview=CGAffineTransform.identity
+    private var pastePoint:CGPoint?
+    private var scope:String?
+    private(set) var pages=[Int:LassoPage]()
+    private(set) var fragment:InkFragment?
+    private(set) var revision=0
+    var hasSelection:Bool {fragment != nil || pastePoint != nil}
+    var zoom:CGFloat {owner?.effectiveScale ?? 1}
+    var live:Bool {
+        guard let owner else {return false}
+        return owner.showInk && owner.pens.mode == .lasso && owner.paper != nil &&
+            !owner.busy && !owner.disconnected && !owner.pinching
+    }
+    private var valid:Bool {
+        guard let owner,live,!owner.penActive,scope==owner.paper?.scope else {return false}
+        return pages.allSatisfy{owner.sheetInk($0.key)==$0.value.base}
+    }
+    func attach(_ board:BoardController) {
+        owner=board
+        trace.editor=self
+        trace.requiresExclusiveTouchType=true
+        trace.allowedTouchTypes=[NSNumber(value:inkTouchKind.rawValue)]
+        trace.delaysTouchesBegan=false;trace.delaysTouchesEnded=false
+        trace.isEnabled=false
+        board.column.addGestureRecognizer(trace)
+        finger.maximumNumberOfTouches=1
+        finger.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue),NSNumber(value:UITouch.TouchType.indirectPointer.rawValue)]
+        finger.addTarget(self,action:#selector(pan(_:)))
+        finger.delegate=self
+        finger.isEnabled=false
+        board.column.addGestureRecognizer(finger)
+        board.paperArea.panGestureRecognizer.require(toFail:finger)
+        canvas.isUserInteractionEnabled=false
+        canvas.clipsToBounds=true
+        canvas.isHidden=true
+        ghost.contentMode = .scaleToFill
+        canvas.addSubview(ghost)
+        let blue=UIColor(rgb:0x347ff4)
+        edge.lineWidth=1.55
+        edge.lineDashPattern=[6,5]
+        edge.lineJoin = .round
+        edge.lineCap = .round
+        edge.strokeColor=blue.cgColor
+        edge.fillColor=nil
+        corners.lineWidth=1.65
+        corners.strokeColor=blue.cgColor
+        corners.fillColor=UIColor.white.cgColor
+        canvas.layer.addSublayer(edge)
+        canvas.layer.addSublayer(corners)
+        board.stage.addSubview(canvas)
+        menu.isHidden=true
+        board.stage.addSubview(menu)
+    }
+    func activate(_ on:Bool) {
+        if !on && (trace.isEnabled || startPoint != nil || hasSelection) {clear()}
+        if trace.isEnabled != on {trace.isEnabled=on}
+    }
+    func clear(){
+        revision &+= 1
+        restorePreview()
+        if startPoint != nil {owner?.penDidEnd()}
+        startPoint=nil
+        scope=nil;fragment=nil;pastePoint=nil
+        drawing=false;resizing=false;pivot=nil
+        pages.removeAll()
+        outline=CGMutablePath()
+        finger.isEnabled=false
+        canvas.isHidden=true
+        menu.isHidden=true
+    }
+    private var box:CGRect {
+        (fragment?.bounds ?? .null).insetBy(dx:-6/zoom,dy:-6/zoom)
+    }
+    private func handle(_ point:CGPoint)->CGPoint? {
+        guard resizing,fragment != nil else {return nil}
+        let b=box
+        let x=point.x<b.midX ? b.minX:b.maxX,y=point.y<b.midY ? b.minY:b.maxY
+        guard hypot(point.x-x,point.y-y)*zoom<=19 else {return nil}
+        return CGPoint(x:x==b.minX ? b.maxX:b.minX,y:y==b.minY ? b.maxY:b.minY)
+    }
+    private func onSelection(_ pt:CGPoint)->Bool {
+        guard fragment != nil else {return false}
+        if resizing {return box.contains(pt) || handle(pt) != nil}
+        return outline.contains(pt,using:.evenOdd)
+    }
+    func gestureRecognizerShouldBegin(_ recognizer:UIGestureRecognizer)->Bool {
+        guard recognizer===finger,let owner,live,!owner.penActive else {return false}
+        let p=finger.location(in:owner.column),delta=finger.translation(in:owner.column)
+        return onSelection(CGPoint(x:p.x-delta.x,y:p.y-delta.y))
+    }
+    @objc private func pan(_ move:UIPanGestureRecognizer){
+        guard let owner else {return}
+        let pt=move.location(in:owner.column)
+        switch move.state {
+        case .began:
+            let d=move.translation(in:owner.column)
+            let origin=CGPoint(x:pt.x-d.x,y:pt.y-d.y)
+            if onSelection(origin),start(origin){track(pt)}
+        case .changed:track(pt)
+        case .ended:end(pt)
+        case .failed,.cancelled:if startPoint != nil {clear()}
+        default:break
+        }
+    }
+    func tapped(_ point:CGPoint) {
+        guard inkTouchKind != .direct,live,startPoint==nil else {return}
+        if onSelection(point) {menu.isHidden=false;return}
+        if hasSelection {clear();return}
+        pick(at:point)
+    }
+    @discardableResult func start(_ p:CGPoint)->Bool {
+        guard let owner,live,!owner.penActive,owner.presentedViewController==nil,
+              p.x.isFinite,p.y.isFinite else {return false}
+        let held=onSelection(p)
+        if !held {clear()}
+        drawing = !held
+        pivot=held ? handle(p):nil
+        scope=owner.paper?.scope
+        let tile=owner.tiles.first{$0.frame.contains(p)}
+        owner.penDidBegin(tile?.page ?? owner.activePage)
+        startPoint=p;lastPoint=p
+        menu.isHidden=true
+        if drawing {outline.move(to:p);reposition()}
+        return true
+    }
+    func track(_ p:CGPoint,refresh:Bool=true) {
+        guard let start=startPoint,live,p.x.isFinite,p.y.isFinite else {return}
+        if drawing {
+            if options.rectangle {
+                outline=CGMutablePath()
+                outline.addRect(CGRect(x:start.x,y:start.y,width:p.x-start.x,height:p.y-start.y).standardized)
+            }else if hypot(p.x-lastPoint.x,p.y-lastPoint.y)*zoom>=1.1 {
+                outline.addLine(to:p)
+                lastPoint=p
+            }
+        }else {
+            guard refresh,hypot(p.x-start.x,p.y-start.y)*zoom>2 || dragging else {return}
+            if !dragging {beginPreview()}
+            preview=transform(from:start,to:p)
+        }
+        if refresh {reposition()}
+    }
+    func end(_ p:CGPoint) {
+        guard let owner,startPoint != nil else {return}
+        guard live,scope==owner.paper?.scope else {clear();return}
+        track(p)
+        owner.penDidEnd()
+        startPoint=nil
+        if drawing {
+            drawing=false
+            outline.closeSubpath()
+            let region=outline.boundingBoxOfPath
+            if min(region.width,region.height)*zoom<4 {pick(at:p)}
+            else {pick(outline,tap:false)}
+        }else if dragging {
+            let t=preview
+            restorePreview()
+            if !t.isIdentity {edit(.move(t))}
+            else {reposition()}
+        }else {reposition()}
+    }
+    private func pick(at pt:CGPoint){
+        let radius=7/zoom
+        let path=CGMutablePath()
+        path.addEllipse(in:CGRect(x:pt.x-radius,y:pt.y-radius,width:2*radius,height:2*radius))
+        pick(path,tap:true)
+        if fragment==nil,Self.clip != nil,let owner,owner.tiles.contains(where:{$0.frame.contains(pt)}) {
+            scope=owner.paper?.scope
+            pastePoint=pt
+            menu.configure(self,pasting:true)
+            reposition()
+        }
+    }
+    func pick(_ path:CGMutablePath,tap:Bool=false) {
+        guard let owner,live else {clear();return}
+        clear()
+        scope=owner.paper?.scope
+        outline=path
+        let area=path.boundingBoxOfPath
+        for tile in owner.tiles where tile.frame.intersects(area) {
+            let key=tile.page
+            guard let original=owner.drawings[key],!original.strokes.isEmpty else {continue}
+            var slice=pages[key] ?? LassoPage(owner.sheetInk(key))
+            slice.select(path,window:InkWindow(tile),options:options,tap:tap)
+            if slice.hasSelection {pages[key]=slice}
+        }
+        updateSelection(handles:tap)
+    }
+    private func updateSelection(handles:Bool){
+        guard let part=InkFragment(pages) else {clear();return}
+        fragment=part
+        revision &+= 1
+        resizing=handles
+        finger.isEnabled=inkTouchKind != .direct
+        menu.configure(self,pasting:false)
+        reposition()
+    }
+    func showHandles(){
+        guard fragment != nil else {return}
+        resizing=true
+        reposition()
+    }
+    func reposition(){
+        guard let owner,drawing || hasSelection else {return}
+        let stage=owner.stage
+        func screen(_ rect:CGRect)->CGRect {owner.column.convert(rect,to:stage)}
+        let frame=stage.bounds
+        guard frame.width>1,frame.height>1 else {return}
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        defer {CATransaction.commit()}
+        canvas.frame=frame
+        canvas.isHidden=false
+        edge.frame=frame;corners.frame=frame
+        var area:CGRect
+        if let pastePoint {
+            edge.path=nil;corners.path=nil
+            area=screen(CGRect(origin:pastePoint,size:CGSize(width:1,height:1)))
+        }else if resizing || dragging {
+            area=screen(box.applying(preview))
+            let path=CGMutablePath()
+            path.addRect(area)
+            edge.path=path
+            let dots=CGMutablePath()
+            for x in [area.minX,area.maxX] {for y in [area.minY,area.maxY] {
+                dots.addEllipse(in:CGRect(x:x-5,y:y-5,width:10,height:10))
+            }}
+            corners.path=dots
+            if dragging,let fragment {ghost.frame=screen(fragment.bounds.insetBy(dx:-1,dy:-1).applying(preview))}
+        }else{
+            let o=owner.column.convert(CGPoint.zero,to:stage)
+            var transform=CGAffineTransform(a:zoom,b:0,c:0,d:zoom,tx:o.x,ty:o.y)
+            edge.path=outline.copy(using:&transform)
+            corners.path=nil
+            area=screen(outline.boundingBoxOfPath)
+        }
+        let visible=area.intersection(frame)
+        if visible.isNull || startPoint != nil || owner.pinching || owner.paperArea.isDragging {
+            menu.isHidden=true;return
+        }
+        menu.place(over:visible,in:frame)
+        menu.isHidden=false
+    }
+    private func beginPreview(){
+        guard let owner,let fragment else {return}
+        dragging=true
+        ghost.image=fragment.image(scale:min(3,max(1,zoom*2)))
+        for (page,slice) in pages {
+            let kept=PKDrawing(strokes:slice.rows.filter{!$0.picked}.map(\.stroke))
+            for tile in owner.tiles where tile.page==page && tile.live {tile.apply(kept)}
+        }
+    }
+    private func restorePreview(){
+        guard dragging else {return}
+        dragging=false
+        ghost.image=nil
+        preview = .identity
+        guard let owner else {return}
+        for t in owner.tiles where t.live && pages[t.page] != nil {
+            t.apply(owner.drawings[t.page] ?? PKDrawing())
+        }
+    }
+    // Compute one allowed motion for the entire selection. This keeps every
+    // page in bounds and prevents clipped question ink entering another crop.
+    private func transform(from start:CGPoint,to end:CGPoint)->CGAffineTransform {
+        var dx=end.x-start.x,dy=end.y-start.y
+        var scale:CGFloat=1
+        if let pivot {
+            let x=start.x-pivot.x,y=start.y-pivot.y
+            scale=max(0.1,min(8,((end.x-pivot.x)*x+(end.y-pivot.y)*y)/max(0.01,x*x+y*y)))
+        }
+        for page in pages.values {for entry in page.rows {
+            guard let w=entry.placement else {continue}
+            let r=entry.stroke.lassoBounds.intersection(w.region).applying(w.shift)
+            let limit=w.frame
+            guard !r.isNull else {continue}
+            dx=max(limit.minX-r.minX,min(dx,limit.maxX-r.maxX))
+            dy=max(limit.minY-r.minY,min(dy,limit.maxY-r.maxY))
+            if let pivot {
+                for (pos,center,lo,hi) in [(r.minX,pivot.x,limit.minX,limit.maxX),
+                                           (r.maxX,pivot.x,limit.minX,limit.maxX),
+                                           (r.minY,pivot.y,limit.minY,limit.maxY),
+                                           (r.maxY,pivot.y,limit.minY,limit.maxY)] {
+                    let delta=pos-center
+                    if abs(delta)<0.001 {continue}
+                    let a=(lo-center)/delta,b=(hi-center)/delta
+                    scale=max(min(a,b),min(scale,max(a,b)))
+                }
+            }
+        }}
+        if let p=pivot {return CGAffineTransform(a:scale,b:0,c:0,d:scale,tx:p.x*(1-scale),ty:p.y*(1-scale))}
+        return CGAffineTransform(translationX:dx,y:dy)
+    }
+    func edit(_ command:LassoPage.Edit) {
+        guard valid,fragment != nil,let owner else {clear();return}
+        var next=pages
+        for page in pages.keys {next[page]?.apply(command)}
+        guard next.values.allSatisfy({$0.rows.count<=30000}) else {owner.notify("한 페이지에 담을 수 있는 필기 수를 넘었어요.");return}
+        owner.commitInk(next.mapValues(\.base))
+        pages=next
+        updateSelection(handles:true)
+    }
+    func duplicate(){
+        pivot=nil
+        let d=18/zoom
+        var t=transform(from:.zero,to:CGPoint(x:d,y:d))
+        if hypot(t.tx,t.ty)<d/2 {t=transform(from:.zero,to:CGPoint(x:-d,y:-d))}
+        edit(.duplicate(t))
+    }
+    private static var stored:(Int,InkFragment)?
+    private static var clip:InkFragment? {
+        guard let stored,stored.0==UIPasteboard.general.changeCount else {stored=nil;return nil}
+        return stored.1
+    }
+    func copy(cutting:Bool) {
+        guard valid,let fragment,let owner else {clear();return}
+        guard let png=fragment.image(scale:3).pngData() else {owner.notify("필기를 복사하지 못했어요.");return}
+        let pasteboard=UIPasteboard.general
+        pasteboard.setItems([["public.png":png]],options:[.localOnly:true])
+        Self.stored=(pasteboard.changeCount,fragment)
+        if cutting {edit(.remove)}else {clear()}
+    }
+    func paste() {
+        guard valid,let owner,let point=pastePoint,let clip=Self.clip,
+              let tile=owner.tiles.first(where:{$0.frame.contains(point)}) else {clear();return}
+        var slice=LassoPage(owner.sheetInk(tile.page))
+        let added=clip.placed(at:point,within:InkWindow(tile))
+        guard !added.isEmpty,slice.rows.count+added.count<=30000 else {clear();return}
+        slice.rows.append(contentsOf:added)
+        slice.base=InkStack.assembled(slice.rows)
+        guard owner.commitInk([tile.page:slice.base]) else {clear();return}
+        pastePoint=nil
+        pages=[tile.page:slice]
+        updateSelection(handles:true)
+    }
+    func save(){
+        guard valid,let owner,let fragment,owner.presentedViewController==nil else {return}
+        do {
+            guard let png=fragment.image(scale:4).pngData() else {throw StudyError("필기 이미지")}
+            let url=try OutgoingFile.destination("필기-"+UUID().uuidString.prefix(6)+".png")
+            try png.write(to:url,options:[.atomic,.completeFileProtection])
+            let picker=UIDocumentPickerViewController(forExporting:[url],asCopy:true)
+            owner.present(picker,animated:true)
+        } catch {owner.notify("선택한 필기를 저장하지 못했어요.")}
+    }
+}
