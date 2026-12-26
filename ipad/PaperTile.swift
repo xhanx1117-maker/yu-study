@@ -433,8 +433,18 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
            let stroke=result.strokes.last {
             #if SIM_CHECK
             if inkTouchKind == .direct,!stroke.path.isEmpty {
-                let size=stroke.path[stroke.path.count/2].size
-                owner.paperArea.accessibilityLabel="Input \(owner.pens.width) stamp \(size) transform \(stroke.transform.a)"
+                let sample=stroke.path[stroke.path.count/2]
+                owner.paperArea.accessibilityLabel="Input \(owner.pens.width) stamp \(sample.size) transform \(stroke.transform.a) az \(sample.azimuth) altitude \(sample.altitude) force \(sample.force) size \(stroke.renderBounds.size)"
+                if stroke.ink.inkType == .marker {
+                    // The routing test draws a horizontal line through y=199.
+                    // Save the native, pre-straightening width for a visual
+                    // comparison to the corrected line on this very page.
+                    let crop=CGRect(x:100,y:135,width:158,height:128)
+                    let docs=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+                    let raw=PKDrawing(strokes:[stroke])
+                    let url=docs.appendingPathComponent("pad-marker-raw.png")
+                    try? raw.image(from:crop,scale:4).pngData()?.write(to:url)
+                }
             }
             #endif
             // One pen contact adds one stroke. Neither a discarded undo branch

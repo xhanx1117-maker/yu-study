@@ -615,7 +615,30 @@ extension StudyController {
         let pen:[CGFloat]=[0.6,0.8,0.95,1.25,1.43,1.67,1.9,2.1,2.4,2.8,3.33,4,5,6]
         let marker:[CGFloat]=[5,6,8,9.05,11,12.86,15,15.71,17,20,23,25.71,29.52,32]
         for (kind,values) in [(Pen.black,pen),(Pen.yellow,marker)] {
+            var previous:CGFloat=0
+            for w in stride(from:kind.limits.lowerBound,through:kind.limits.upperBound,by:0.01) {
+                let diameter=InkCodec.pointSize(w,kind:kind.kind)
+                let recovered=InkCodec.paperWidth(diameter,kind:kind.kind)
+                guard diameter>previous && abs(w-recovered)<0.00001 else {
+                    try check(false,"width round trip "+kind.rawValue)
+                    return
+                }
+                previous=diameter
+            }
+            try check(previous>0,"continuous nib sizes "+kind.rawValue)
             let ink=PKInk(kind.kind,color:UIColor.black)
+            // Sample the same stroke after rotations. Check visible coverage
+            // against the horizontal reference, including the marker texture.
+            var turns=[PKStroke]()
+            for n in 0..<12 {
+                let theta=CGFloat(n) * .pi / 12
+                let x=CGFloat(n%4)*200+100,y=CGFloat(n/4)*200+100
+                let dx=68*cos(theta),dy=68*sin(theta)
+                let line=HeldLine(CGPoint(x:x-dx,y:y-dy),CGPoint(x:x+dx,y:y+dy),zoom:1)
+                turns.append(line.stroke(kind.normal,ink:ink))
+            }
+            let angles=PKDrawing(strokes:turns).image(from:CGRect(x:0,y:0,width:800,height:600),scale:3)
+            try angles.pngData()?.write(to:reportFolder.appendingPathComponent("angles-"+kind.rawValue+".png"))
             let strideY=72
             let box=CGRect(x:0,y:0,width:160,height:strideY*values.count)
             var strokes=[PKStroke]()
