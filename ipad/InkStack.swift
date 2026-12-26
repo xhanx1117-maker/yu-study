@@ -22,6 +22,13 @@ struct InkStack:Equatable {
             }
         }
     }
+    // A page that has never been written to has no stored drawing. A new
+    // empty PKDrawing may carry a different revision every time we read it.
+    // Blank-to-blank updates must not consume an undo or a save.
+    static func == (lhs:Self,rhs:Self)->Bool {
+        guard lhs.tags==rhs.tags else {return false}
+        return lhs.drawing==rhs.drawing || (lhs.drawing.strokes.isEmpty && rhs.drawing.strokes.isEmpty)
+    }
     var rows:[[Int]]? {
         tags.isEmpty ? nil:tags.keys.sorted().compactMap { i in
             guard let tag=tags[i] else {return nil}

@@ -138,6 +138,27 @@ extension StudyController {
         for _ in 0..<max(0,b.recentEdits.count-count) {b.travel(redo:false)}
         try check(b.sheetInk(id)==original && b.inkTags[id]==nil,"undo lasso stack leaves no metadata")
         editor.clear()
+        // Copy/cut use the same clipboard as the menu. It must contain only
+        // the selected type of ink, stay editable and leave the OMR alone.
+        editor.options=LassoOptions(rectangle:true,writing:true,marker:false)
+        editor.pick(box(whole))
+        editor.copy(cutting:false)
+        try check(b.sheetInk(id)==original && !editor.hasSelection,"copy keeps the original drawing")
+        let target=CGPoint(x:340,y:335)
+        try check(editor.start(target),"tap blank space after copy")
+        editor.end(target)
+        editor.paste()
+        try check(b.sheetInk(id).drawing.strokes.count==3 && editor.fragment?.drawing.strokes.count==1,
+                  "paste inserts only the selected handwriting")
+        editor.edit(.back)
+        try check(b.drawings[id]?.strokes.first?.ink.inkType != .marker,"send selected handwriting behind marker")
+        editor.edit(.front)
+        try check(b.drawings[id]?.strokes.first?.ink.inkType == .marker,"bring selected handwriting to front")
+        editor.copy(cutting:true)
+        try check(b.sheetInk(id).drawing.strokes.count==2 && !editor.hasSelection,"cut removes just the pasted ink")
+        for _ in 0..<max(0,b.recentEdits.count-count) {b.travel(redo:false)}
+        try check(b.sheetInk(id)==original,"undo paste ordering and cut restores source")
+        editor.options=LassoOptions()
         // A two-point marker crosses the box. Its two outer portions must
         // survive this edit and both native and portable archival paths.
         let line=InkCodec.stroke([CGPoint(x:50,y:155),CGPoint(x:330,y:155)],pen:.yellow,width:13)
@@ -170,6 +191,9 @@ extension StudyController {
         // The same action spanning the gutter takes exactly one undo.
         if let second=b.tiles.dropFirst().first,second.page != id {
             let oldSecond=b.sheetInk(second.page)
+            try check(oldSecond.drawing.strokes.isEmpty && oldSecond.tags.isEmpty,"page two starts empty")
+            try check(!b.commitInk([second.page:InkStack()]) && b.recentEdits.count==count,
+                      "an empty page with another PencilKit revision consumes no undo")
             let bottom=InkCodec.stroke([CGPoint(x:120,y:tile.size.height-25),CGPoint(x:250,y:tile.size.height-25)],pen:.black,width:2)
             let top=InkCodec.stroke([CGPoint(x:120,y:25),CGPoint(x:250,y:25)],pen:.red,width:2)
             b.commitInk([id:InkStack(PKDrawing(strokes:[bottom])),second.page:InkStack(PKDrawing(strokes:[top]))])
@@ -182,7 +206,11 @@ extension StudyController {
             b.travel(redo:false)
             try check(b.drawings[id]?.strokes.count==1 && b.drawings[second.page]?.strokes.count==1,"one undo restores both pages")
             b.travel(redo:false)
-            try check(b.sheetInk(id)==original && b.sheetInk(second.page)==oldSecond,"other page and original restored")
+            let first=b.sheetInk(id),other=b.sheetInk(second.page)
+            note("trace","restored counts "+String(first.drawing.strokes.count)+"/"+String(other.drawing.strokes.count))
+            try check(first==original && first.drawing.strokes.count==2,"both original strokes and tags restored")
+            try check(other==oldSecond && other.drawing.strokes.isEmpty && other.tags.isEmpty,
+                      "second page empty with no stale ink or groups")
         }
         try check(b.recentEdits.count==count,"lasso leaves the original undo history intact")
     }
