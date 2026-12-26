@@ -26,7 +26,7 @@ async function png(canvas){
   return blob.arrayBuffer();
 }
 
-export async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false,labelCanvas,serif=false,rightSource=false){
+export async function labelImage(output,page,text,x,top,size,maxWidth,height,bold=false,labelCanvas,serif=false,rightSource=false,serial){
   const factor=4,canvas=labelCanvas||document.createElement('canvas'),ctx=canvas.getContext('2d');
   const font=(bold?'600 ':'')+size+'px '+(serif?'Batang, "AppleMyungjo", "Noto Serif CJK KR", ':'')+printFont;
   ctx.font=font;ctx.textAlign='left';ctx.textBaseline='alphabetic';
@@ -42,11 +42,22 @@ export async function labelImage(output,page,text,x,top,size,maxWidth,height,bol
     ctx.scale(factor,factor);ctx.translate(.5+left*fit,baseline);ctx.scale(fit,fit);
     ctx.font=font;ctx.textBaseline='alphabetic';ctx.fillStyle=rightSource?'#767676':serif?'#000':bold?'#171717':'#343434';
     ctx.fillText(text,0,0);
+    let printedHead;
+    if(serial){
+      const i=text.startsWith('문항 ')?3:text.lastIndexOf(String(serial));
+      if(i>=0&&text.slice(i,i+String(serial).length)===String(serial)){
+        const prefix=ctx.measureText(text.slice(0,i)),num=ctx.measureText(String(serial));
+        const w=num.width*fit,h=(num.actualBoundingBoxAscent+num.actualBoundingBoxDescent)*fit;
+        if(w>0&&h>0)printedHead={x:x+.5+(left+prefix.width)*fit+w/2,
+          y:top+baseline-num.actualBoundingBoxAscent*fit+h/2,w,h};
+      }
+    }
     // Reuse the small, bounded canvas for successive labels without waiting for an extra frame per number.
     const pixels=labelCanvas?canvas.toDataURL('image/png'):await png(canvas);
     if(labelCanvas&&!pixels.startsWith('data:image/png;base64,'))throw Error('글자를 PDF 이미지로 만들 수 없습니다.');
     const image=await output.embedPng(pixels);await image.embed();
     page.drawImage(image,{x:rightSource?x+maxWidth-canvas.width/factor:x,y:height-top-canvas.height/factor,width:canvas.width/factor,height:canvas.height/factor});
+    return printedHead;
   }finally{canvas.width=canvas.height=1}
 }
 
@@ -250,15 +261,18 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
           const size=Math.min(area&&prepared.topicPaper?10.1/item.scale:marker.size,
             (marker.limit-l)/width,(t-marker.base)/.73,10.1/item.scale);
           const x=Math.min(marker.l,marker.limit-size*width);
-          paper.drawText(text,{x:prompt?prompt.x+14-width*10:item.x+(x-l)*item.scale,
-            y:prompt?plan.height-prompt.y-10.2:y+(marker.base-b)*item.scale,
-            size:prompt?10:size*item.scale,font:digits});
+          const dx=prompt?prompt.x+14-width*10:item.x+(x-l)*item.scale;
+          const dy=prompt?plan.height-prompt.y-10.2:y+(marker.base-b)*item.scale;
+          const em=prompt?10:size*item.scale;
+          paper.drawText(text,{x:dx,y:dy,size:em,font:digits});
+          item.printedHead={x:dx+width*em/2,y:plan.height-dy-.335*em,w:width*em,h:em*.84};
           replaced.add(item.item);
         }else if(p.examNumber&&firstTile){
           // No safe boundary around the original number. A separate label
           // sits in the inter-question space, never over the original text.
           const start=prompt||item;
           await labelImage(output,paper,'채점 '+p.examNumber+'번',start.x,start.y-12,7,80,plan.height,false,labelCanvas);
+          item.printedHead={x:start.x+16,y:start.y-7.6,w:29,h:8};
           captions.push({fallback:p.examNumber});
         }
         original.cleanup();
@@ -273,7 +287,8 @@ export async function writeWorkbook(prepared, title, signal, progress,readFile=k
       const text=drill?(inline?item.text:item.text.replace(' · 문항 ',' · 채점 번호 ')):
         inline?item.text.replace(/^문항 \d+(?: · |$)/u,''):item.text;
       if(!inline&&options.mode!=='original')separateNumbers.push(number);
-      if(text)await labelImage(output,paper,text,item.x,item.y,item.size,item.width,plan.height,drill||!inline,labelCanvas);
+      if(text)item.printedHead=await labelImage(output,paper,text,item.x,item.y,item.size,item.width,plan.height,
+        drill||!inline,labelCanvas,false,false,drill||!inline?number:undefined);
     }
     signal.throwIfAborted();progress('파일 마무리',1,1);
     await compactResources(output,lib,signal);

@@ -86,3 +86,13 @@ export async function topicProbe(){
   }});
  return 'ok';
 }
+export async function workbookProbe(){
+ const {createPaper}=await import('./proof-src/workbook-pdf.js');
+ const {openWorkbook}=await import('./proof-src/workbook-board.js');
+ const signal=new AbortController().signal;
+ const refs=[2,1,3,4,5,6,7,8].map(number=>({doc:'sample-paper',number}));
+ const sheet=await createPaper({title:'영어 · 기억 점검',origin:'next',refs,signal,status:{}});
+ window.probeWorkbook=sheet.id;
+ await openWorkbook({id:sheet.id,signal});
+ return JSON.stringify([sheet.refs.length,sheet.inkPaper.layout.pages]);
+}

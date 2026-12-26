@@ -1,3 +1,4 @@
+import {renderRecent,statusLine,recentPapers} from './workbook-ui.js';
 import {entries,hash,state,transaction} from './db.js';
 import {esc,guard,notice} from './ui.js';
 import {drillPrefix} from './ink-records.js';
@@ -32,10 +33,13 @@ async function unfinished(s,subject,origin){
 export async function resumeDrills(container,{subject,origin,archive,openReader,refresh}){
   if(!container)return;
   const drafts=await unfinished(archive,subject,origin);
-  if(!container.isConnected||!drafts.length)return;
+  if(!container.isConnected)return;
+  const recent=document.createElement('div');
+  renderRecent(recent,archive,{subject,origin,refresh});
   container.innerHTML=drafts.map((d,i)=>'<div class="drill-resume"><div><b>'+esc(d.title||d.subject)+'</b>'+
     '<small>응답 '+Object.values(d.marks).filter(m=>m.choice).length+' / '+d.refs.length+'</small></div>'+
     '<button data-resume-drill="'+i+'">이어 풀기</button><button data-forget-drill="'+i+'">지우기</button></div>').join('');
+  if(!recent.hidden)container.prepend(recent);
   container.onclick=guard(async e=>{
     const b=e.target.closest('button');
     if(!b)return;
@@ -101,7 +105,12 @@ export async function startDrill({refs,draft,archive,opener,title,refresh,openRe
   if(draft){
     const restored=restorePractice(draft,originals(items),subject);
     if(!restored||restored.length!==items.length)throw Error('열었던 문항이나 정답표가 바뀌었어요. 이전 답안은 보관했어요.');
-  }else draft=seed;
+  }else{
+    draft=seed;
+    const same=recentPapers(archive,subject,origin).find(({sheet,attempt})=>!attempt.confirmed&&sheet.practiceRunId&&
+      sheet.refs.length===items.length&&sheet.refs.every((r,i)=>r.number===items[i].number&&r.doc===items[i].doc.id));
+    if(same)draft.token=same.sheet.practiceRunId;
+  }
   const appTitle=draft.title||title||subject;
   const sheetId=await hash(new Blob(['topic practice 1',draft.token]));
   if(!opener.isConnected||app.querySelector('.study-drill'))return;
@@ -128,17 +137,17 @@ export async function startDrill({refs,draft,archive,opener,title,refresh,openRe
     window.scrollTo(0,savedY);
   });
   function commit({sheet,archive:updated}){
-    const attempt=sheet.attempts.at(-1),n=sheet.refs.length,miss=attempt.wrong[0],check=attempt.uncertain?.[0];
+    const attempt=sheet.attempts.at(-1),n=sheet.refs.length;
     host.removeAttribute('aria-busy');
     host.innerHTML='<div class="tp-run-bar"><button data-return>‹ 돌아가기</button><h2>'+esc(appTitle)+'</h2></div>'+
       '<div class="tp-finish"><h2>'+ (n-attempt.wrong.length)+' / '+n+' 정답</h2>'+
-      '<p>오답 '+attempt.wrong.length+' · △ '+(attempt.uncertain?.length||0)+'</p>'+
-      paceBreakdown(attempt.pace)+'<div class="tp-actions"><button data-drill-read>'+(miss?'첫 오답 해설':check?'△ 해설':'문항 해설')+
+      '<p>'+statusLine(sheet,attempt)+'</p>'+
+      paceBreakdown(attempt.pace)+'<div class="tp-actions"><button data-drill-read>문항 해설'+
       '</button><button '+(offerNext?'':'class="primary" ')+'data-drill-next>'+(origin==='next'?'다음 추천 보기':'진단 다시 보기')+'</button>'+
       (offerNext?'<button class="primary" data-continue-plan>다음 순서 풀기</button>':'')+'</div></div>';
     if(offerNext)host.querySelector('[data-continue-plan]').onclick=()=>leave(true);
     host.querySelector('[data-drill-read]').onclick=e=>openMockReading(updated,sheet,
-      {opener:e.currentTarget,attempt,start:miss||check||1});
+      {opener:e.currentTarget,attempt,start:1});
     host.querySelector('[data-return]').onclick=host.querySelector('[data-drill-next]').onclick=leave;
     window.scrollTo(0,0);
   }

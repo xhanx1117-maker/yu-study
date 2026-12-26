@@ -107,9 +107,9 @@ extension BoardController {
     func pageMenu()->UIMenu{
         var options:[UIMenuElement]=[menuAction("너비에 맞추기","arrow.left.and.right"){ $0.fit() }]
         if let s=paper,!s.topic,tiles.count>1 {
-            let buttons=tiles.prefix(160).map { tile in
+            let buttons=tiles.prefix(160).enumerated().map { i,tile in
                 let n=tile.page
-                return menuAction("\(n)쪽","doc",active:n==activePage){$0.scrollToPage(n)}
+                return menuAction("\(i+1)쪽","doc",active:n==activePage){$0.scrollToPage(n)}
             }
             options.append(UIMenu(title:"",options:.displayInline,children:buttons))
         }
@@ -128,7 +128,15 @@ extension BoardController {
             rows.append(menuAction("문항 해설","text.book.closed"){ $0.openReading($0.activeN) })
         }
         if s.locked {
-            if !s.topic {rows.append(menuAction("새 회차로 풀기","doc.badge.plus"){ $0.askNew() })}
+            if !s.topic {
+                if s.canUngrade==true {
+                    rows.append(menuAction("채점 취소하고 이어 풀기","arrow.uturn.backward"){ $0.load("ungrade") })
+                }
+                if s.marks.values.contains(where:{$0.omitted==true}) {
+                    rows.append(menuAction("미응답만 풀기","rectangle.stack"){ $0.close("omissions") })
+                }
+                rows.append(menuAction("새 회차로 풀기","doc.badge.plus"){ $0.askNew() })
+            }
         }else{
             let timer=menuAction("타이머","clock"){ $0.showTimerControls() }
             if s.topic {rows.append(timer)}
@@ -146,7 +154,7 @@ extension BoardController {
     }
     func help(){
         questionClock.pause()
-        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 선택한 도구를 다시 누르면 굵기를, 선택한 색을 다시 누르면 색상과 스타일을 바꿀 수 있어요. 그은 선의 끝에서 잠깐 멈추면 직선이 돼요. 펜을 떼기 전에 끝을 움직여 길이와 각도를 맞춰요. 올가미를 다시 누르면 선택 모양과 대상을 바꿔요. 필기를 감싸면 편집 메뉴가 열려요. 선택을 끌어 옮기고, 복사한 필기는 빈 곳을 눌러 붙여넣어요. 손가락 두 개로 확대하고 한 손가락으로 이동해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
+        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 선택한 도구를 다시 누르면 굵기를, 선택한 색을 다시 누르면 색상과 스타일을 바꿀 수 있어요. 그은 선의 끝에서 잠깐 멈추면 직선이 돼요. 펜을 떼기 전에 끝을 움직여 길이와 각도를 맞춰요. 올가미를 다시 누르면 선택 모양과 대상을 바꿔요. 필기를 감싸면 편집 메뉴가 열려요. 선택을 끌어 옮기고, 복사한 필기는 빈 곳을 눌러 붙여넣어요. 한 손가락으로 시험지를 옮겨요. 두 손가락으로 왼쪽이나 오른쪽으로 밀면 쪽이 넘어가고, 벌리거나 오므리면 확대·축소해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
         let a=UIAlertController(title:"필기 풀이",message:text,preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"확인",style:.default){ [weak self] _ in self?.resumeClock() })
         present(a,animated:true)

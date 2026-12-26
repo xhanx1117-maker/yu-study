@@ -1,5 +1,5 @@
 import {paceWindow,mergeClock} from './pace-model.js';
-import {encoded,sendPad} from './ipad-host.js';
+import {encoded,sendPad,paperBoard} from './ipad-host.js';
 import {openInk} from './ink-store.js';
 import {validPicks,validInkStack} from './ink-records.js';
 import {usableStroke} from './ink-model.js';
@@ -18,16 +18,16 @@ const issue=()=>Error('답안과 문항 번호가 맞지 않아 저장을 멈췄
 const pageData=store=>store.rows().filter(r=>r.page&&r.strokes?.length).map(r=>
   ({page:r.page,strokes:r.strokes,projection:r.projection===2?2:1,...(typeof r.pencilKit==='string'?{pencilKit:r.pencilKit}:{}),
     ...(r.inkStack&&validInkStack(r.inkStack,r.pencilKit)?{inkStack:r.inkStack}:{})}));
-function plainMark(value,size){
+export function plainMark(value,size){
   if(!validPicks({1:value},1)||value.choice>size)throw issue();
   return {choice:value.choice||0,doubt:!!value.doubt,...(value.blue&&value.choice?{blue:true}:{})};
 }
-function update(marks,n,mark){
+export function update(marks,n,mark){
   const next={...marks};
   if(mark.choice||mark.doubt)next[n]=mark;else delete next[n];
   return next;
 }
-const replyMarks=marks=>Object.fromEntries(Object.entries(marks).map(([n,m])=>[n,{
+export const replyMarks=marks=>Object.fromEntries(Object.entries(marks).map(([n,m])=>[n,{
   choice:m.choice||0,doubt:!!m.doubt,blue:!!m.blue,wrong:!!m.wrong,keys:m.keys||[],omitted:!!m.omitted
 }]));
 const check=target=>target&&target.valid()&&!target.closed;
@@ -51,7 +51,8 @@ export async function dispatch(ticket,op,data={}){
       await s.leave(data.action);
       return 'ok';
     }
-    if(op==='open'||op==='fresh'||op==='page'){
+    if(op==='ungrade'&&(!s.canUndoGrade?.()||!data.scope||s.scope!==data.scope))throw stale();
+    if(op==='open'||op==='fresh'||op==='page'||op==='ungrade'){
       s.reader?.hide();
       await s.move(op,data);
       if(!check(s))throw stale();
@@ -88,6 +89,7 @@ export async function dispatch(ticket,op,data={}){
     }else if(op==='mark'){
       await s.mark(data);
     }else if(op==='grade'){
+      if(paperBoard&&(!Array.isArray(data.answers)||!data.answers.some(Boolean)))throw Error('아직 표시한 답이 없어요.');
       return JSON.stringify(await s.grade(data));
     }
     await s.flush();
@@ -99,13 +101,21 @@ if(typeof window!=='undefined')window.yuStudyPadDispatch=dispatch;
 export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,baseDoc,newRound,isLocked,
   leave,valid,signal,title,page,roundName,manual,initial}) {
   let marks={},locked=false,graded=false,sizes={},pending,targets,zones,original,complete,record,minutes;
+  let released;
   const ctx={file,valid,
+    canUndoGrade:()=>graded&&!!record?.grade&&record.grade===complete?.revision,
     async move(op){
+      if(op==='ungrade'){
+        const {undoGrade}=await import('./undo-grade.js');
+        attempt=await undoGrade({store:this.store,doc,attempt,signal});
+        released=attempt.id;initial=0;
+        paperDrafts.forget(doc,attempt);
+      }
       if(op==='page')throw stale();
       if(op==='fresh'||!attempt){
         if(op==='fresh'&&!locked)throw stale();
         await this.flush();
-        attempt=await newRound();
+        attempt=await newRound();initial=0;released=undefined;
       }
       if(!attempt||!valid())throw stale();
       this.scope=attempt.id;
@@ -118,9 +128,9 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       for(let n=1;n<=doc.count;n++)sizes[n]=targets.size(n)||(doc.practicePaper||doc.generatedItem?.drill?4:5);
       record=this.store.get(0);
       original=attempt.grading;complete=original;
-      locked=isLocked(attempt);
+      locked=released===attempt.id?!!(original?.confirmed||manual(attempt)):isLocked(attempt);
       graded=!!original?.confirmed;
-      marks=resultMarks(record,original);minutes=getMinutes()||0;pending=[];
+      marks=resultMarks(record,original);minutes=original?.minutes||getMinutes()||0;pending=[];
       if(!locked){
         for(const [n,m] of Object.entries(marks)){
           if(!sizes[n]||m.choice>sizes[n])throw issue();
@@ -132,7 +142,7 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       const geometry=[...targets.pages.values()].flat().filter(t=>t.page>=1&&t.page<=pdf.numPages);
       return {hash:doc.hash,title,subtitle:roundName(),topic:false,position:Math.max(0,(initial||1)-1),
         focus:initial||0,startPage:page(),sizes:Object.values(sizes),targets:geometry,zones,pace:record.pace,marks:replyMarks(marks),
-        locked,graded,minutes,manual:record.manual||[],frames:[],sourceCount:pdf.numPages,
+        locked,graded,canUngrade:this.canUndoGrade(),minutes,manual:record.manual||[],frames:[],sourceCount:pdf.numPages,
         single:!!doc.generatedItem?.drill,recordedWrong:complete?.wrong?.length||0};
     },
     writablePage:n=>n<=pdf.numPages,
@@ -176,7 +186,7 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
         return {missing:result.missing,pending};
       }
       paperDrafts.forget(doc,attempt);
-      locked=true;graded=true;
+      locked=true;graded=true;released=undefined;
       record=this.store.get(0);
       complete={...result,revision:record.grade,confirmed:true,total:doc.count,details:result.edits};
       // A retry of "open" on this same ticket must not revive the pre-grade
@@ -186,7 +196,7 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       return {marks:replyMarks(marks),manual:record.manual||[],wrong:result.wrong};
     },
     async leave(action){
-      try{await this.flush()}finally{if(valid())await leave(action)}
+      try{await this.flush()}finally{if(valid())await leave(action,Object.keys(marks).filter(n=>marks[n].omitted).map(n=>({doc:doc.id,number:+n}))) }
     }
   };
   return openNative(ctx);

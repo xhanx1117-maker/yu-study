@@ -29,6 +29,8 @@ export function validPicks(marks,limit=300,offset=1){
     tuple(m)&&validPencil(m)&&between(m.choice??0,0,5)&&(m.doubt===undefined||typeof m.doubt==='boolean'));
 }
 export function practiceInkSource(sheet,attempt,n){
+  const captured=attempt?.boardPicks?.[n];
+  if(captured)return {mark:{...captured,choice:attempt.details?.[n]?.choice||captured.choice,wrong:!!attempt.wrong?.includes(n)}};
   if(!sheet?.practiceRunId||!attempt?.id||sheet.topicPicks?.attempt!==attempt.id)return;
   const m=sheet.topicPicks.rows[n-1];
   if(!m)return;
@@ -101,6 +103,9 @@ function existingScopes(archive,drafts){
   const docs=new Map(archive.documents.map(d=>[d.id,d.hash]));
   const sheets=new Set([...(archive.worksheets||[]).map(w=>w.practiceRunId),...drafts.map(d=>d.token)].filter(Boolean));
   const attempts=new Map(archive.sessions.map(s=>[s.id,docs.get(s.doc)]));
+  for(const sheet of archive.worksheets||[])for(const a of sheet.attempts||[]){
+    if((a.board||sheet.inkPaper)&&!attempts.has(a.id))attempts.set(a.id,sheet.inkPaper?.hash||sheet.hash);
+  }
   return row=>row.number?sheets.has(row.attempt):attempts.get(row.attempt)===row.hash;
 }
 

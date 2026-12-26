@@ -1,3 +1,5 @@
+import {examList,examLimit,packExams} from './exam-list.js';
+import {icon} from './interface.js';
 import {studyDay,validDay} from './study-events.js';
 import {esc,guard,modal,notice,markModalSaved} from './ui.js';
 
@@ -13,7 +15,7 @@ export function targetBanner(target,now=new Date()){
 }
 export function observeTarget(button,target,onEdit,onDay){
   const clock=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Seoul'});
-  const exams=[target,target?.secondary].filter(exam=>targetCountdown(exam));
+  const exams=examList(target).filter(exam=>targetCountdown(exam));
   const slide=document.createElement('span'),date=button.parentElement.querySelector('[data-home-date]');
   const dialog=document.getElementById('modal'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const events=new AbortController(),options={signal:events.signal};
@@ -34,7 +36,7 @@ export function observeTarget(button,target,onEdit,onDay){
     if(!active()||exams.length<2)return;
     index=(index+step+exams.length)%exams.length;
     animation?.cancel();render();
-    if(!reduced.matches)animation=slide.animate([{opacity:.35,transform:'translateX('+step*7+'px)'},{opacity:1,transform:'none'}],{duration:210,easing:'ease-out'});
+    if(!reduced.matches)animation=slide.animate([{opacity:.22,transform:'translateX('+(-step*16)+'px)'},{opacity:1,transform:'none'}],{duration:265,easing:'cubic-bezier(.2,.7,.25,1)'});
     scheduleRotation();
   }
   function pause(){
@@ -71,26 +73,162 @@ export function observeTarget(button,target,onEdit,onDay){
   refresh();
   return ()=>{pause();events.abort();observer.disconnect();button.onclick=null};
 }
+function targetRow(target,i,open=false){
+  const id=i===0?'target':i===1?'target-second':'target-'+i;
+  const count=targetCountdown(target);
+  return '<div class="goal-row"><button type="button" class="goal-grip" aria-label="시험 순서 변경" aria-keyshortcuts="ArrowUp ArrowDown Home End">'+
+    '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 6.5h12M3 11.5h12"/></svg></button>'+
+    '<details'+(open?' open':'')+'><summary><span data-goal-badge'+(i?' hidden':'')+'>대표</span>'+
+    '<b>'+esc(target?.name||'새 시험')+'</b><small>'+esc(count?.label||'')+'</small></summary>'+
+    '<div class="goal-inputs"><label>시험 이름<input data-goal-name id="'+id+'-name" maxlength="80" value="'+esc(target?.name||'')+'" placeholder="2027 국가직 9급"></label>'+
+    '<label>시험일<input data-goal-day id="'+id+'-day" type="date" value="'+esc(target?.day||'')+'"></label></div>'+
+    '<div class="goal-options"><button type="button" data-goal-first>대표로 표시</button>'+
+    '<button type="button" data-goal-remove>삭제</button></div></details></div>';
+}
 export function targetFields(value){
-  const inputs=(secondary,target)=>{const id=secondary?'target-second':'target';
-    return '<div class="bank-filters"><label>시험 이름<input id="'+id+'-name" maxlength="80" value="'+esc(target?.name||'')+'" placeholder="예: 2027 국가직 9급"></label><label>시험일<input id="'+id+'-day" type="date" value="'+esc(target?.day||'')+'"></label></div>'};
-  return '<h3>대표 시험</h3>'+inputs(false,value)+'<details '+(value?.secondary?'open':'')+'><summary>두 번째 시험</summary>'+inputs(true,value?.secondary)+
-    '<label class="tick"><input type="checkbox" id="target-swap">두 번째 시험을 대표로 표시</label></details><button id="target-save" class="primary">목표 시험 저장</button>';
+  const exams=examList(value);
+  return '<div class="goal-editor"><div class="goal-rows">'+(exams.length?exams:[null]).map((v,i)=>targetRow(v,i,!i)).join('')+
+    '</div><div class="goal-footer"><button type="button" id="target-add" aria-label="목표 시험 추가">'+icon('plus',16)+
+    '시험 추가</button><small data-goal-count></small><button type="button" id="target-save" class="primary">저장</button></div></div>';
+}
+// Capture on the stationary list, not the moving handle. A finger outside
+// the handle can still scroll a long list normally. Cancel restores order.
+function sortable(list,sync){
+  const rows=()=>[...list.children],handle=e=>e.target.closest('.goal-grip');
+  let drag,frame;
+  function move(){
+    const {row,y,start}=drag;
+    const others=rows().filter(r=>r!==row);
+    const before=others.find(r=>{
+      const box=r.getBoundingClientRect();
+      return y<box.top+box.height/2;
+    });
+    if((row.nextElementSibling||undefined)!==before)list.insertBefore(row,before||null);
+    row.style.transform='';
+    const box=row.getBoundingClientRect(),rect=list.getBoundingClientRect();
+    const top=Math.max(rect.top,Math.min(y-start,rect.bottom-box.height));
+    row.style.transform='translateY('+(top-box.top)+'px)';
+  }
+  function scroll(){
+    if(!drag?.active||!list.isConnected)return;
+    const scroller=list.closest('.modal-panel')||document.scrollingElement;
+    const {top,bottom}=scroller===document.scrollingElement?{top:0,bottom:innerHeight}:scroller.getBoundingClientRect();
+    const delta=drag.y<top+42?-7:drag.y>bottom-42?7:0;
+    if(delta){scroller.scrollTop+=delta;move()}
+    frame=requestAnimationFrame(scroll);
+  }
+  function end(e){
+    if(!drag||drag.id!==e.pointerId)return;
+    cancelAnimationFrame(frame);
+    const {active,row,after}=drag;drag=null;
+    if(!active)return;
+    if(e.type!=='pointerup')list.insertBefore(row,after);
+    row.style.transform='';row.classList.remove('moving');sync();
+  }
+  list.addEventListener('pointerdown',e=>{
+    const b=handle(e);
+    if(!b||e.button!==0||!e.isPrimary||drag)return;
+    const row=b.closest('.goal-row');
+    drag={row,id:e.pointerId,y:e.clientY,at:e.clientY,after:row.nextElementSibling,start:e.clientY-row.getBoundingClientRect().top};
+    list.setPointerCapture(e.pointerId);
+  });
+  list.addEventListener('pointermove',e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    drag.y=e.clientY;
+    if(!drag.active){
+      if(Math.abs(drag.at-drag.y)<5)return;
+      drag.active=true;drag.row.classList.add('moving');scroll();
+    }
+    move();
+  });
+  for(const t of ['pointerup','pointercancel','lostpointercapture'])list.addEventListener(t,end);
+  list.addEventListener('keydown',e=>{
+    const b=handle(e);
+    if(!b||drag||!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+    e.preventDefault();
+    const row=b.closest('.goal-row');
+    if(e.key==='Home')list.prepend(row);
+    if(e.key==='End')list.append(row);
+    if(e.key==='ArrowUp')row.previousElementSibling?.before(row);
+    if(e.key==='ArrowDown')row.nextElementSibling?.after(row);
+    sync();b.focus();
+  });
 }
 export function bindTargetFields(area,save){
-  area.querySelector('#target-save').onclick=guard(async()=>{
-    function read(id){const name=area.querySelector('#'+id+'-name').value.trim(),day=area.querySelector('#'+id+'-day').value;
-      if(!day&&!name)return null;
-      if(!name||!validDay(day))throw Error('등록할 시험의 이름과 날짜를 모두 입력하세요.');
-      return {name,day};
+  const editor=area.querySelector('.goal-editor'),list=editor.querySelector('.goal-rows');
+  const add=editor.querySelector('#target-add'),submit=editor.querySelector('#target-save');
+  const rows=()=>[...list.children],details=r=>r.querySelector('details');
+  const name=r=>r.querySelector('[data-goal-name]'),day=r=>r.querySelector('[data-goal-day]');
+  const read=r=>({name:name(r).value.trim(),day:day(r).value});
+  let next=rows().length;
+  function sync(){
+    const all=rows();
+    add.disabled=all.length>=examLimit;
+    editor.querySelector('[data-goal-count]').textContent=all.length+' / '+examLimit;
+    for(const [i,r] of all.entries()){
+      const v=read(r),label=v.name||'새 시험';
+      r.querySelector('summary b').textContent=label;
+      r.querySelector('summary small').textContent=targetCountdown(v)?.label||'';
+      r.querySelector('[data-goal-badge]').hidden=i!==0;
+      r.querySelector('[data-goal-first]').hidden=i===0;
+      r.querySelector('[data-goal-remove]').setAttribute('aria-label',label+' 삭제');
+      r.querySelector('.goal-grip').setAttribute('aria-label',label+' 순서 변경 · '+(i+1)+'번째');
     }
-    let main=read('target'),other=read('target-second');
-    if(other&&(!main||area.querySelector('#target-swap').checked))[main,other]=[other,main];
-    if(main&&other)main.secondary=other;
-    await save(main);notice('목표 시험을 저장했습니다.');
+  }
+  function focus(r,input){
+    for(const row of rows())details(row).open=row===r;
+    input.focus();
+    r.scrollIntoView({block:'nearest'});
+  }
+  add.onclick=()=>{
+    if(rows().length>=examLimit)return;
+    const empty=rows().find(r=>!read(r).name&&!read(r).day);
+    if(empty){focus(empty,name(empty));return}
+    list.insertAdjacentHTML('beforeend',targetRow(null,next++,true));
+    sync();focus(list.lastElementChild,name(list.lastElementChild));
+  };
+  list.addEventListener('input',sync);
+  list.addEventListener('change',sync);
+  list.addEventListener('toggle',e=>{
+    if(e.target.open&&e.target.parentElement?.parentElement===list)
+      for(const r of rows())if(details(r)!==e.target&&details(r).open)details(r).open=false;
+  },true);
+  list.addEventListener('click',e=>{
+    const button=e.target.closest('[data-goal-remove],[data-goal-first]');
+    if(!button)return;
+    const row=button.closest('.goal-row'),near=row.nextElementSibling||row.previousElementSibling;
+    if(button.hasAttribute('data-goal-first')){
+      list.prepend(row);sync();row.querySelector('summary').focus();return;
+    }
+    row.remove();sync();
+    (near?.querySelector('summary')||add).focus();
   });
+  sortable(list,sync);
+  submit.onclick=guard(async()=>{
+    if(submit.disabled)return;
+    const all=rows();
+    for(const r of all){
+      const v=read(r);
+      if(!v.name&&!v.day&&!day(r).validity.badInput)continue;
+      if(!v.name||!validDay(v.day)){
+        focus(r,!v.name?name(r):day(r));throw Error('시험 이름과 날짜를 모두 입력해 주세요.');
+      }
+    }
+    const target=packExams(all.map(read));
+    submit.disabled=true;
+    try{await save(target);notice('목표 시험을 저장했어요.')}
+    finally{submit.disabled=false}
+  });
+  sync();
 }
 export function editTarget(target,save){
   const area=modal('<h2>목표시험 날짜 설정</h2>'+targetFields(target),{protectEdits:true});
-  bindTargetFields(area,async value=>{await save(value);markModalSaved();document.querySelector('#modal').close()});
+  const dialog=area.closest('dialog');
+  // The dialog remains mounted during its closing animation. Release the old
+  // fields afterwards so Settings owns the only set of editable exam inputs.
+  dialog.addEventListener('close',async()=>{
+    await Promise.allSettled(area.parentElement?.getAnimations().map(a=>a.finished)||[]);
+    if(!dialog.open)area.querySelector('.goal-editor')?.remove();
+  },{once:true});
+  bindTargetFields(area,async value=>{await save(value);markModalSaved();dialog.close()});
 }

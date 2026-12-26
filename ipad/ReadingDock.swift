@@ -219,8 +219,7 @@ extension BoardController {
     func openReading(_ requested:Int?=nil) {
         guard let s=paper,!busy,!penActive,!disconnected,!dock.guide else {return}
         lasso.clear()
-        let initial=requested ?? (s.graded && s.recordedWrong>0 ?
-            (s[activeN].wrong ? activeN:(1...s.count).first(where:{s[$0].wrong}) ?? activeN):activeN)
+        let initial=requested ?? (s.topic ? s.position+1:activeN)
         guard (1...s.count).contains(initial) else {return}
         if dock.shown {reviewNumber(initial);return}
         questionClock.pause()
@@ -234,7 +233,7 @@ extension BoardController {
         panelVisible=false
         dock.isHidden=false
         let n=initial
-        dock.configure(n,filter:requested==nil && s.graded && s[n].wrong ? 1:0)
+        dock.configure(n,filter:0)
         view.setNeedsLayout();view.layoutIfNeeded()
         mountReader?(dock.container)
         dock.alpha=0

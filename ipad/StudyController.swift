@@ -54,7 +54,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         controller.addScriptMessageHandler(messenger, contentWorld: .page, name: "yuPad")
         let stamp = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        let js = "try{if(!localStorage.getItem('yu-study:appearance'))localStorage.setItem('yu-study:appearance','light')}catch{};Object.defineProperty(window,'yuDevice',{value:Object.freeze({platform:'iPad',version:'\(stamp)',build:'\(build)'})});document.documentElement?.setAttribute('data-yu-device','ipad');"
+        let js = "try{if(!localStorage.getItem('yu-study:appearance'))localStorage.setItem('yu-study:appearance','light')}catch{};Object.defineProperty(window,'yuDevice',{value:Object.freeze({platform:'iPad',releaseEvent:true,version:'\(stamp)',build:'\(build)'})});document.documentElement?.setAttribute('data-yu-device','ipad');"
         let progress = """
         ;(()=>{const signal=stage=>window.webkit.messageHandlers.yuPad.postMessage({action:'startup',stage}).catch(()=>{});
         signal('S21');
@@ -252,6 +252,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
             defer {
                 self.activeTicket = nil
                 if self.failed { self.connect() }
+                else if action=="omissions" {self.web.evaluateJavaScript("window.dispatchEvent(new Event('yu-board-closed'))",completionHandler:nil)}
             }
             do { _ = try await self.call(token, "leave", ["action":action]) }
             catch { if !self.failed { self.prompt(error.localizedDescription, title:"서재",cancel:false) { _,_ in } } }

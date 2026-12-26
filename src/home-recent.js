@@ -34,7 +34,7 @@ export function worksheetHistory(sheet,docs){
     const subjects=a.gradedSubject?[a.gradedSubject]:[...totals.keys()];
     const number=(counts.get(a.gradedSubject)||0)+1;
     counts.set(a.gradedSubject,number);
-    const score=(n,misses)=>a.confirmed?(n-misses)+' / '+n:'부분 채점 · 오답 '+misses+'개';
+    const score=(n,misses)=>a.confirmed?(n-misses)+' / '+n:a.board?'이어 풀기 · '+n+'문항':'부분 채점 · 오답 '+misses+'개';
     const scores=new Map(),subjectFlags=new Map();
     if(subjects.length>1){
       const wrong=new Map();

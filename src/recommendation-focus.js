@@ -1,3 +1,4 @@
+import {examList} from './exam-list.js';
 import {analysisArchive} from './analysis-policy.js';
 import {performanceIndex} from './performance.js';
 import {trainingSignals} from './training-signal.js';
@@ -104,7 +105,7 @@ export function matchTopics(plan,subject,focusKey,targets=reviewTargets(plan,sub
 
 export function examPriority(target,now){
   const today=studyDay(now);
-  const goals=[target,target?.secondary].filter(g=>g?.name&&(!g.day||g.day>=today))
+  const goals=examList(target).filter(g=>g?.name&&(!g.day||g.day>=today))
     .sort((a,b)=>(a.day||'9999').localeCompare(b.day||'9999'));
   const ordered=goals.map((g,rank)=>({name:g.name,rank}));
   return (d,paper,scope,expanded)=>{

@@ -1,3 +1,4 @@
+import {examList} from './exam-list.js';
 import {baseAttempt} from './analysis-policy.js';
 import {validDay} from './study-events.js';
 import {usableTime} from './pace-model.js';
@@ -148,7 +149,7 @@ export function memorySchedule(events,{today,lib,pace,goalDay='',keyOf=identity}
   return result.sort((a,b)=>b.score-a.score||b.overdue-a.overdue||a.last.localeCompare(b.last)||String(a.key).localeCompare(String(b.key)));
 }
 
-export const nextGoalDay=(s,today)=>[s.targetExam,s.targetExam?.secondary].map(t=>t?.day)
+export const nextGoalDay=(s,today)=>examList(s.targetExam).map(t=>t?.day)
   .filter(day=>validDay(day)&&day>=today).sort()[0]||'';
 export function gradeStamp(s){
   let n=0,last='';

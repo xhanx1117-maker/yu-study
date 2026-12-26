@@ -1,3 +1,4 @@
+import {checkExamList} from './exam-list.js';
 import {validPace} from './pace-model.js';
 import {validateStudyModes} from './analysis-policy.js';
 import {validDuration} from './mark-details.js';
@@ -61,6 +62,7 @@ export function classify(s,data){if(data?.version!==1||!Array.isArray(data.resul
  seen.add(q.id);const subject=s.documents.find(d=>d.id===q.doc)?.subject;const ids=[...(r.primaryThemeId===null?[]:[r.primaryThemeId]),...r.secondaryThemeIds];if(new Set(ids).size!==ids.length||ids.some(id=>!all.find(t=>t.id===id&&t.enabled&&t.subject===subject)))throw Error('문항 과목과 테마 ID를 확인하세요.');
  }return data.results}
 export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 백업 버전');
+  checkExamList(s.targetExam);
   if(s.studyModes!==undefined)validateStudyModes(s.studyModes);
   if(s.nextPaperPreferences!==undefined)validateNextPreferences(s.nextPaperPreferences);
   if(s.paceTargets!==undefined&&(!s.paceTargets||typeof s.paceTargets!=='object'||Array.isArray(s.paceTargets)||

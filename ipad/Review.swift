@@ -23,6 +23,23 @@ extension BoardController {
         if dock.shown {hideReading();if s.graded {return}}
         if s.graded {openReading();return}
         if s.locked {askNew();return}
+        guard s.picked>0 else {
+            notify("아직 표시한 답이 없어요.")
+            if let n=s.firstMissing {jump(n,fold:true)}
+            return
+        }
+        if let n=s.firstMissing {
+            questionClock.pause()
+            let alert=UIAlertController(title:"미응답 \(s.count-s.picked)문항",message:"지금 채점하면 빈 답은 오답으로 기록돼요.",preferredStyle:.alert)
+            let resume=UIAlertAction(title:"\(n)번부터 이어 풀기",style:.default){[weak self] _ in
+                self?.resumeClock();self?.jump(n,fold:true)
+            }
+            alert.addAction(resume);alert.preferredAction=resume
+            alert.addAction(UIAlertAction(title:"그대로 채점",style:.default){[weak self] _ in self?.resumeClock();self?.grade()})
+            alert.addAction(UIAlertAction(title:"취소",style:.cancel){[weak self] _ in self?.resumeClock()})
+            present(alert,animated:true)
+            return
+        }
         grade()
     }
     func grade(_ confirmed:[String:[Int]]=[:]){
@@ -48,6 +65,7 @@ extension BoardController {
                 questionClock=QuestionClock()
                 paper?.marks=marks;paper?.graded=true;paper?.locked=true
                 endExam()
+                paper?.canUngrade = !s.topic
                 paper?.manual=outcome.manual ?? []
                 paper?.recordedWrong=wrong.count
                 recentEdits.removeAll();futureEdits.removeAll()

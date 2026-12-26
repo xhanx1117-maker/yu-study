@@ -19,6 +19,8 @@ import {wrongPeriods as periodChoices,wrongDateRange,datedNotebookRows,workbookR
 import {studyDay} from './study-events.js';
 import {lifetime} from './practice-dialog.js';
 import {isDrillPack} from './korean-drill-ui.js';
+import {paperBoard} from './ipad-host.js';
+import {launchSheet} from './workbook-ui.js';
 import {examSource} from './admin-form.js';
 
 const toggles={divider:'중앙 구분선',balance:'마지막 쪽 두 단 높이 맞추기',source:'원본 시험 출처',number:'출처에 원문 번호 표시',serial:'출력 순서로 번호 매기기',theme:'교재 테마',bookPage:'교재 페이지',
@@ -212,11 +214,17 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
       if(fixed&&(book.questionOrder.length!==rows.length||book.questionOrder.some((r,i)=>r.doc!==rows[i].doc.id||r.number!==rows[i].question.number)))throw Error('확정한 문항 순서와 조판 결과가 일치하지 않습니다.');
       let {file,separateNumbers}=book.file?book:await writeWorkbook(book,title,signal,progress,readFile);signal.throwIfAborted();
       if(fixed&&!batchSize)file=new File([file],title.replace(/[\\/:*?"<>|]/g,'_')+'.pdf',{type:'application/pdf'});
-      let sheetIds;
+      let sheetIds,layout;
+      const writable=paperBoard&&(batchSize?book.rounds?.every(r=>r.refs.length<=300):book.questionOrder.length<=300);
+      if(writable&&book.plan){
+        const {layoutForPrint}=await import('./workbook-pdf.js');
+        layout=await layoutForPrint(book,targets,signal,readFile).catch(()=>undefined);
+        signal.throwIfAborted();
+      }
       if(origin){
         const {storeWorksheet}=await import('./worksheet-ui.js'),{get,state}=await import('./db.js');
         signal.throwIfAborted();
-        const kept=await storeWorksheet(title,file,book.questionOrder,origin);
+        const kept=await storeWorksheet(title,file,book.questionOrder,origin,false,undefined,false,layout);
         sheetIds=[kept];
         const saved=(await state()).worksheets.find(w=>w.id===kept);
         file=new File([await get('files',saved.hash)],file.name,{type:'application/pdf'});
@@ -245,9 +253,9 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
       let keeping;
       async function keepForGrading(){
         keeping??=(daily?import('./review-print.js').then(({storeReviews})=>
-          storeReviews(book.rounds||[{title,file,refs:book.questionOrder}],daily.includeHeld,daily.training)):
+          storeReviews(book.rounds||[{title,file,refs:book.questionOrder,layout}],daily.includeHeld,daily.training,signal)):
           import('./worksheet-ui.js').then(async({storeWorksheet})=>
-            [await storeWorksheet(title,archiveFile,book.questionOrder,undefined,false,numbering,Boolean(searchArchive))]))
+            [await storeWorksheet(title,archiveFile,book.questionOrder,undefined,false,numbering,Boolean(searchArchive),layout)]))
           .then(ids=>{if(daily&&!daily.signal.aborted)daily.onStored?.(ids[0]);if(numbering||keepOnOutput)onStored?.(ids[0]);return ids})
           .catch(error=>{keeping=null;throw error});
         const stored=await keeping;
@@ -261,7 +269,11 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
             if(batchSize&&!section.querySelector('#proof-round')){
               const select=document.createElement('select');select.id='proof-round';select.setAttribute('aria-label','채점할 회차');
               for(const [i,id] of stored.entries())select.add(new Option('제'+(i+1)+'회 · '+book.rounds[i].refs.length+'문항',id));
-              select.onchange=()=>{button.dataset.gradeSheet=select.value;markModalSaved()};
+              select.onchange=()=>{
+                button.dataset.gradeSheet=select.value;
+                const pen=$('#proof-pencil',section);if(pen)pen.textContent='필기 풀이';
+                markModalSaved();
+              };
               button.before(select);markModalSaved();
             }
           }else{
@@ -298,9 +310,28 @@ export function openPrint(archive,rows,filters,{readFile:loadFile,saveSettings=t
       if(saveSettings){
         $('.proof-store',section).innerHTML='<button id="proof-keep">재출력·채점용으로 보관</button>';
         const companions=$('.proof-companions',section);
-        companions.innerHTML='<button id="proof-answers">정답표</button><button id="proof-reading">문항 해설</button>'+
+        companions.innerHTML=(writable?'<button id="proof-pencil" class="primary">필기 풀이</button>':'')+'<button id="proof-answers">정답표</button><button id="proof-reading">문항 해설</button>'+
           (numbering?'<button id="proof-grade">채점하기</button>':'');
         const current=()=>dialog.open&&section.isConnected&&!section.hidden&&readyFile===file&&section.dataset.step==='preview';
+        if(writable)on('proof-pencil',async()=>{
+          const button=$('#proof-pencil',section);
+          if(!current()||button.disabled)return;
+          button.disabled=true;
+          try{if(!sheetIds)await keepForGrading()}finally{button.disabled=false}
+          if(!current()||!sheetIds?.[0])return;
+          const id=sheetIds[$('#proof-round',section)?.selectedIndex||0];
+          if(numbering==='subjects-3-v1'){
+            const {openSheet}=await import('./worksheet-ui.js');
+            if(current())await openSheet(id,daily?.refresh||onGraded,undefined,current);
+            return;
+          }
+          await launchSheet(button,{id,leave:async result=>{
+            if(!current())return;
+            button.textContent=result.attempt?.confirmed?'필기 보기':'이어 풀기';
+            if(daily?.onStored)daily.onStored(id);
+            else await (daily?.refresh||onGraded)?.();
+          }});
+        });
         for(const id of ['proof-answers','proof-reading'])on(id,async()=>{
           const {openMockReading}=await import('./mock-reading.js');
           if(!current())return;

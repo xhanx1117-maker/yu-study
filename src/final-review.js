@@ -1,3 +1,4 @@
+import {examList} from './exam-list.js';
 import {studyDay,validDay} from './study-events.js';
 import {notebookIndex} from './notebook-model.js';
 import {reviewEvidence,reviewQueue} from './review-plan.js';
@@ -10,7 +11,7 @@ export const finalWindows={30:60,14:36,7:20,1:10};
 export const finalLevels=['최우선','중요','주의','유지'];
 const dayGap=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
 export function upcoming(target,today){
-  const next=[target,target?.secondary].filter(x=>validDay(x?.day)&&x.day>=today).sort((a,b)=>a.day.localeCompare(b.day))[0];
+  const next=examList(target).filter(x=>validDay(x?.day)&&x.day>=today).sort((a,b)=>a.day.localeCompare(b.day))[0];
   const days=next?dayGap(next.day,today):null;
   return {next,days,window:days===null?7:days<=1?1:days<=7?7:days<=14?14:30};
 }

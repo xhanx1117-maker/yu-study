@@ -1,3 +1,4 @@
+import {beforeGrade} from './undo-grade.js';
 import {state,change} from './db.js';
 import {sheetReadings} from './sheet-readings.js';
 import {saveGrade} from './paper-grading.js';
@@ -6,7 +7,7 @@ import {answerKeys,markAnswers,confirmedKeys} from './ink-grade.js';
 
 // Re-read the current booklet, answer evidence and link warnings at the point
 // of grading. A sheet review or a different form of the same exam is not a key.
-function sourceStamp(s,doc){
+export function sourceStamp(s,doc){
   const fields=({id,hash,count,year,subject,form,exam,type,title,deleted,practiceHash,officialPaperId,links,linkEvidence,generatedItem})=>
     [id,hash,count,year,subject,form,exam,type,title,deleted,practiceHash,officialPaperId,links,linkEvidence,generatedItem?.answer];
   return JSON.stringify([s.documents.filter(d=>d.id===doc.id||d.subject===doc.subject).map(fields),
@@ -46,7 +47,9 @@ export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,
     const current=check(archive);
     if(sourceStamp(archive,doc)!==stamp)throw Error('채점 도중 정답 정보가 바뀌어 저장하지 않았어요. 다시 채점해 주세요.');
     const pace=store.get?.(0)?.pace;
+    const remember=beforeGrade(archive);
     const saved=saveGrade(archive,current,attempt.id,wrong,{finish:true,edits,expected:attempt.grading?.revision||'',uncertain,minutes,pace});
+    remember(saved);
     // A countdown is a local display aid. Grading never changes analysis preferences.
     for(const q of archive.questions.filter(q=>q.doc===doc.id)){
       const crop=regionRecord(baseDoc(current),q);if(crop!==q)Object.assign(q,crop);

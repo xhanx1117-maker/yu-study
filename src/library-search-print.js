@@ -95,11 +95,13 @@ export async function printSearchQuestions(hits,query,signal,progress,open,optio
   function printReady(){
     if(signal.aborted)return;
     const docs=archive.documents.map(d=>sources.get(d.id)||d);
+    if(options.forPencil)return options.forPencil({...archive,documents:docs},ready.map(v=>v.row));
     openPrint({...archive,documents:docs},ready.map(v=>v.row),{themeIds:[],preserveSources:true},
       {title,keepOnOutput:true,daily:options.daily,onGraded:options.onGraded,onStored:options.onStored,
         blindMock:Boolean(options.daily),searchArchive:options.daily?null:archive});
   }
-  if(!issues.length){if(ready.length)printReady();return}
+  if(!issues.length){if(ready.length)return printReady();return}
+  if(options.forPencil)throw Error(paperDisplayTitle(issues[0].hit.titleDoc)+' · '+issues[0].hit.number+'번 · '+issues[0].reason);
   const panel=modal('<h2>선택 문항 인쇄 확인</h2><p>선택 '+hits.length+'문항 · 인쇄 가능 '+ready.length+'문항 · 확인 필요 '+issues.length+'문항</p>'+
     '<ul class="search-print-issues">'+issues.map(({hit,reason,id},i)=>'<li><strong>'+esc(paperDisplayTitle(hit.titleDoc))+' · 원문 '+hit.number+'번</strong><small>'+esc(reason)+'</small>'+
     (open&&id&&reason.includes('영역')?'<button data-check-source="'+i+'">원본에서 확인</button>':'')+'</li>').join('')+'</ul>'+

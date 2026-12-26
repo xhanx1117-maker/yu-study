@@ -1,3 +1,4 @@
+import {examList} from './exam-list.js';
 import {practicePolicies} from './exam-sittings.js';
 import {pendingSubject,pairStatus} from './subject-grading.js';
 import {queueReceipts} from './printed-state.js';
@@ -276,7 +277,7 @@ export function mountSession(box,formats,printable,showRounds,initial,imported){
       const {reserved}=practicePolicies(archive,resources);
       const tags=new Map([...(archive.bankTags||[]),...archive.questions].map(q=>[q.id,q]));
       const blocked=new Set((archive.libraryCards||[]).filter(c=>c.excluded||c.deleted||c.libraryHidden).map(c=>c.id));
-      const goal=[archive.targetExam,archive.targetExam?.secondary].filter(x=>x?.name&&(!x.day||x.day>=date)).sort((a,b)=>(a.day||'9999').localeCompare(b.day||'9999'))[0];
+      const goal=examList(archive.targetExam).filter(x=>x?.name&&(!x.day||x.day>=date)).sort((a,b)=>(a.day||'9999').localeCompare(b.day||'9999'))[0];
       const target=goal?.name.match(/국가직|지방직|서울시/u)?.[0];
       for(const subject of opts.format.subjects){
         if(!current(signal))return;

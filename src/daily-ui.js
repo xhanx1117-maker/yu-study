@@ -1,3 +1,4 @@
+import {paperBoard} from './ipad-host.js';
 import {$,esc,guard} from './ui.js';
 import {icon} from './interface.js';
 import {dailyPlan,shortSet} from './daily-plan.js';
@@ -22,9 +23,10 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
     const due=plan.due.filter(r=>!plan.held.has(r.id));
     const count=Math.min(10,due.length);
     const size=pending?.refs.length;
+    const writing=paperBoard&&pending?.attempts.at(-1)?.board;
     // Use the printable set here when "다음 시험지 추천" is already in Home actions.
     const printFirst=!pending&&!resume&&!recent&&!count&&!plan.due.length&&docs.length&&plan.all.length;
-    const title=pending?'복습지 채점하기':resume?'채점 이어서 하기':count?'오늘의 복습 '+count+'문항':
+    const title=writing?'복습 이어 풀기':pending?'복습지 채점하기':resume?'채점 이어서 하기':count?'오늘의 복습 '+count+'문항':
       printFirst?(plan.flags.length?'△ 헷갈린 정답 다시 풀기':'복습지 만들기'):recent?'이어서 보기':docs.length?'다음 시험지 고르기':'시험지 가져오기';
     const review=count&&!pending&&!resume?shortSet(due):[];
     const hint=pending?size+'문항 · '+pending.title:resume?(draft?'저장 전 · ':'')+paperDisplayTitle(paper):
@@ -32,7 +34,7 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
       recent?paperDisplayTitle(recent.doc):
       docs.length?'학습 기록 기반 추천':'PDF 또는 ZIP';
     const extra=!printFirst&&(pending||resume||!count)&&plan.all.length;
-    const symbol=pending||resume?'review':count||printFirst?'print':recent?'book':docs.length?'layers':'plus';
+    const symbol=writing?'marker':pending||resume?'review':count||printFirst?paperBoard?'marker':'print':recent?'book':docs.length?'layers':'plus';
     const content=dailyIcon(symbol,review)+'<span class="daily-label"><strong>'+esc(title)+'</strong><small>'+
       (review.length?reviewLegend(review):esc(hint))+'</small></span>'+icon('arrow',20);
     if(!docs.length&&!pending){
@@ -53,6 +55,15 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
     else host.classList.remove('daily-pair');
     const button=$('#daily-primary',host);
     if(button)button.onclick=guard(async()=>{
+      if(writing){
+        const {launchSheet}=await import('./workbook-ui.js');
+        if(signal.aborted||!button.isConnected)return;
+        return launchSheet(button,{id:pending.id,attemptId:pending.attempts.at(-1).id,leave:async result=>{
+          const {openSheet}=await import('./worksheet-ui.js');
+          if(result.action==='paper')await openSheet(result.sheet.id,refresh,result.attempt?.id);
+          else await refresh();
+        }});
+      }
       if(pending){
         const {openSheet}=await import('./worksheet-ui.js');
         if(!signal.aborted)return openSheet(pending.id,refresh,undefined,()=>!signal.aborted);

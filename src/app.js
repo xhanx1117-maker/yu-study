@@ -305,7 +305,7 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    renderOutputs(next,visible.docs,visible.outputs);
    if(!$('#home-queue [data-queue-pick]',app))queue(next);
  });
- const editions=practiceEditions(s,queueReceipts(s)),upcoming=nextPractice(editions);
+ const upcoming=onPad?[]:nextPractice(practiceEditions(s,queueReceipts(s)));
  if(upcoming.length){
    const practiceButton=document.createElement('button');
    practiceButton.id='home-practice';

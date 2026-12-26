@@ -234,12 +234,16 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
       await nativePaper({...pad,doc,pdf,attempt:current,positions,baseDoc,signal,getMinutes,valid:()=>!signal.aborted,
         manual:a=>manualDraft(doc,a),
         isLocked:a=>!!(a?.grading?.confirmed||a?.grading?.wrong?.length||Object.keys(a?.grading?.details||{}).length||events()||manualDraft(doc,a)),
-        leave:async action=>{
+        leave:async (action,omitted)=>{
           if(signal.aborted)return;
           await reload();
           if(signal.aborted)return;
           // The top right × only dismisses the native sheet. The reader already
           // owns the route, scroll position and active attempt, even on a retake.
+          if(action==='omissions'){
+            const {retryOmissions}=await import('./workbook-board.js');
+            return retryOmissions(pad.title||doc.title,omitted);
+          }
           if(action==='paper')return;
           if(action==='library'||action==='close'&&pad.recommended){q('#view-back')?.click();return}
           if(action==='review'){

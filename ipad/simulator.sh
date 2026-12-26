@@ -10,7 +10,7 @@ xcrun simctl install "$id" build/sim/YuStudy.app
 app=com.yustudy.pencil
 docs="$(xcrun simctl get_app_container "$id" "$app" data)/Documents"
 xcrun simctl launch --stdout="$docs/stdout.log" --stderr="$docs/stderr.log" "$id" "$app" -AppleLanguages '(ko)' -AppleLocale ko_KR
-for n in $(seq 1 150); do
+for n in $(seq 1 205); do
   if [ -f "$docs/passed.txt" ] || [ -f "$docs/failed.txt" ]; then break; fi
   sleep 1
 done

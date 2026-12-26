@@ -28,3 +28,30 @@ export async function openDailyPrint(items,{title='오늘의 복습',signal=new 
     return await printSearchQuestions(hits,'',signal,progress,open,{title,daily:{signal,refresh,onStored,batchSize,includeHeld}});
   }catch(error){if(!signal.aborted)throw error}
 }
+
+export async function writeDaily(items,{signal,status,valid,title,hooks,includeHeld}){
+  const hits=dailyPrintHits(items);
+  const [{printSearchQuestions},{makeDailyPaper},{storeReviews},{openWorkbook}]=await Promise.all([
+    import('./library-search-print.js'),import('./workbook-pdf.js'),import('./review-print.js'),import('./workbook-board.js')
+  ]);
+  const alive=()=>valid()&&!hooks.signal.aborted;
+  if(!alive())return;
+  await printSearchQuestions(hits,'',signal,t=>{status.textContent=t},hooks.open,{title,daily:{},forPencil:async(archive,rows)=>{
+    const paper=await makeDailyPaper(archive,rows,title,signal,status);
+    if(!alive())return;
+    const [id]=await storeReviews([paper],includeHeld,undefined,signal);
+    hooks.onStored?.(id);
+    if(!alive())return;
+    await openWorkbook({id,signal,status,valid:alive,leave:async result=>{
+      hooks.onStored?.(id);
+      if(result.action==='omissions')return;
+      if(result.action==='paper'){
+        const {openSheet}=await import('./worksheet-ui.js');
+        if(alive())await openSheet(id,hooks.refresh,result.attempt?.id,alive);
+      }else{
+        document.querySelector('#modal')?.close();
+        await hooks.refresh?.();
+      }
+    }});
+  }});
+}

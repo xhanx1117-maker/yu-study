@@ -109,7 +109,7 @@ final class StrokeClock:UIGestureRecognizer {
             if remaining>0.005 {self.arm(min(StraightInk.delay,remaining));return}
             self.armed=false
             guard tile.writing,let line=StraightInk.fit(self.points,width:owner.pens.width,zoom:self.scale,held:true) else {return}
-            self.stopped=tile.lockLine(line)
+            self.stopped=tile.lockLine(line,points:self.points)
         }
     }
     private func update(_ t:UITouch,final:Bool=false) {
@@ -131,7 +131,6 @@ final class StrokeClock:UIGestureRecognizer {
     }
     override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
         guard let t=touches.first else {return}
-        if tile?.lineLocked==true {update(t);return}
         for dot in event.coalescedTouches(for:t) ?? [t] {update(dot)}
     }
     override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent) {
@@ -150,59 +149,85 @@ final class StrokeClock:UIGestureRecognizer {
     override func reset() {stop();super.reset()}
 }
 
-// Only the visible, already committed ink is rasterised once per hold.
-// The live shape is one inexpensive vector path above that frozen ink. The
-// PDF, marks, tool and active PencilKit gesture stay attached and interactive.
+// Keep the live PencilKit canvas visible. Cover only the trail of the
+// unfinished stroke, with the paper and committed ink at those locations.
+// Older ink outside this narrow corridor never changes renderers.
 @MainActor
 final class RulerPreview {
     private(set) var line:HeldLine
     private let width:CGFloat
     private let ink:PKInk
     private let region:CGRect
-    private let image=UIImageView()
-    private let path=CAShapeLayer()
-    private let cover=CALayer()
-    private weak var canvas:PKCanvasView?
-    init(line:HeldLine,tile:PaperTile,pad:PKCanvasView,prior:PKDrawing,pens:PenSettings,scale:CGFloat) {
+    private let overlay=UIView()
+    private let guide=CAShapeLayer()
+    private let corridor=CAShapeLayer()
+    private let trace=CGMutablePath()
+    private let origin:CGPoint
+    private let sample:CGFloat
+    private var last:CGPoint
+    init(line:HeldLine,tile:PaperTile,pad:PKCanvasView,prior:PKDrawing,pens:PenSettings,scale:CGFloat,
+         points:[CGPoint]=[],hideTrail:Bool=true) {
         self.line=line
         width=pens.width
         ink=PKInk(pens.tool.kind,color:pens.color)
         region=tile.region
-        canvas=pad
+        sample=0.8/max(scale,0.01)
         let visible=tile.window.map{tile.convert($0.bounds,from:$0).insetBy(dx:-12,dy:-12).intersection(tile.bounds)} ?? tile.bounds
         let box=visible.isEmpty ? tile.bounds:visible
         let area=box.offsetBy(dx:region.minX,dy:region.minY)
-        image.frame=box
-        image.isUserInteractionEnabled=false
-        if !prior.strokes.isEmpty,prior.bounds.intersects(area) {
+        origin=area.origin
+        last=line.start
+        overlay.frame=box
+        overlay.isUserInteractionEnabled=false
+        if hideTrail {
+            let patch=UIImageView(frame:overlay.bounds)
+            patch.backgroundColor = .white
             let pixelScale=min(6,scale*tile.traitCollection.displayScale,sqrt(3600000/max(1,area.width*area.height)))
-            image.image=prior.image(from:area,scale:pixelScale)
+            patch.image=tile.restingInk(prior,area:area,scale:pixelScale)
+            corridor.frame=overlay.bounds
+            corridor.lineWidth=width*2+10/max(scale,0.01)
+            corridor.lineCap = .round
+            corridor.lineJoin = .round
+            corridor.fillColor=nil
+            corridor.strokeColor=UIColor.black.cgColor
+            corridor.actions=["path":NSNull()]
+            trace.move(to:local(line.start))
+            for p in points {extend(p)}
+            if points.count<2 {extend(line.tip)}
+            corridor.path=trace
+            patch.layer.mask=corridor
+            overlay.addSubview(patch)
         }
-        path.fillColor=nil
-        path.lineWidth=width
-        path.lineCap = .round
-        path.strokeColor=pens.color.cgColor
-        path.actions=["path":NSNull(),"position":NSNull(),"bounds":NSNull()]
-        path.frame=tile.bounds.offsetBy(dx:-box.minX,dy:-box.minY)
-        image.layer.addSublayer(path)
+        guide.fillColor=nil
+        guide.lineWidth=width
+        guide.lineCap = .round
+        guide.strokeColor=pens.color.cgColor
+        guide.actions=["path":NSNull(),"position":NSNull(),"bounds":NSNull()]
+        guide.frame=overlay.bounds
+        overlay.layer.addSublayer(guide)
         redraw()
-        UIView.performWithoutAnimation {
-            tile.insertSubview(image,aboveSubview:pad)
-            pad.layer.mask=cover
-        }
+        UIView.performWithoutAnimation {tile.insertSubview(overlay,aboveSubview:pad)}
+    }
+    private func local(_ p:CGPoint)->CGPoint { CGPoint(x:p.x-origin.x,y:p.y-origin.y) }
+    private func extend(_ p:CGPoint) {
+        if hypot(p.x-last.x,p.y-last.y)<sample {return}
+        trace.addLine(to:local(p))
+        last=p
     }
     private func redraw(){
         let p=CGMutablePath()
-        p.move(to:CGPoint(x:line.start.x-region.minX,y:line.start.y-region.minY))
-        p.addLine(to:CGPoint(x:line.tip.x-region.minX,y:line.tip.y-region.minY))
-        path.path=p
+        p.move(to:local(line.start))
+        p.addLine(to:local(line.tip))
+        guide.path=p
     }
-    func drag(_ p:CGPoint) {line.drag(p);redraw()}
-    var committed:PKStroke {line.stroke(width,ink:ink)}
-    func hide() {
-        UIView.performWithoutAnimation {
-            if let canvas,canvas.layer.mask === cover {canvas.layer.mask=nil}
-            image.removeFromSuperview()
+    func drag(_ p:CGPoint) {
+        if corridor.path != nil {
+            extend(p)
+            corridor.path=trace
         }
+        line.drag(p)
+        redraw()
     }
+    var committed:PKStroke {line.stroke(width,ink:ink)}
+    func hide(){overlay.removeFromSuperview()}
 }

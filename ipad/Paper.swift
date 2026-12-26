@@ -70,6 +70,9 @@ struct Paper: Codable {
     var minutes: Int
     var manual: [Int]
     var recordedWrong: Int
+    var workbook:Bool?=nil
+    var canUngrade:Bool?=nil
+    var visiblePages:[Int]?=nil
     var timerScope: String?=nil
     var pace: SavedPace?=nil
     var zones: [PencilZone]?=nil
@@ -117,7 +120,9 @@ struct PaperGeometry {
             corrections.append(sheet.legacyInkTransform(pg))
         }
         pages=sizes;legacyPlacement=corrections
-        cuts = paper.topic ? paper.frames : (1...doc.numberOfPages).map { Cut(page:$0,frame:.whole,crop:.whole) }
+        let visible=paper.visiblePages ?? Array(1...doc.numberOfPages)
+        guard !visible.isEmpty,visible == Array(Set(visible)).sorted(),visible.count<=doc.numberOfPages else {throw fail}
+        cuts = paper.topic ? paper.frames : visible.map { Cut(page:$0,frame:.whole,crop:.whole) }
         guard cuts.allSatisfy({ $0.page>0 && $0.page < sizes.count }),
               paper.targets.allSatisfy({ $0.page < sizes.count }) else { throw fail }
     }
@@ -157,8 +162,8 @@ final class BoardConnection {
         guard let bridge else { throw StudyError("서재를 다시 열어 주세요.") }
         return try await bridge.call(ticket,method,args)
     }
-    func load(_ method:String, index:Int=0) async throws -> BoardPage {
-        let result=try await invoke(method,["index":index])
+    func load(_ method:String, index:Int=0, scope:String?=nil) async throws -> BoardPage {
+        let result=try await invoke(method,["index":index,"scope":scope ?? ""])
         let info=try JSONDecoder().decode(Paper.self,from:Data(result.utf8)).validated()
         var source=Data()
         if let memo, memo.0==info.hash && memo.1.count==info.bytes { source=memo.1 }

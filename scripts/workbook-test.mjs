@@ -82,7 +82,9 @@ try{
     await page.setViewportSize({width,height:900});
     assert.ok(await page.locator('#print').evaluate(b=>{
       const summary=b.closest('.notebook-summary'),filters=document.querySelector('.notebook-tools'),list=document.querySelector('.notebook-list');
-      return summary.contains(document.querySelector('#edit-notebook')) && filters.getBoundingClientRect().bottom<=summary.getBoundingClientRect().top+1 &&
+      const f=filters.getBoundingClientRect(),s=summary.getBoundingClientRect();
+      // On wide displays the two groups share a row. Neither can overlap the other.
+      return summary.contains(document.querySelector('#edit-notebook')) && (f.bottom<=s.top+1||f.right<=s.left+1) &&
         summary.getBoundingClientRect().bottom<=list.getBoundingClientRect().top+1 && b.getBoundingClientRect().right<=innerWidth+1;
     }));
   }

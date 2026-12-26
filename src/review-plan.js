@@ -1,3 +1,4 @@
+import {examList} from './exam-list.js';
 import {performanceIndex} from './performance.js';
 import {analysisArchive,evidenceFor} from './analysis-policy.js';
 import {studyDay} from './study-events.js';
@@ -102,7 +103,7 @@ export function reviewAdjustment(archive,today){
       peers.get(k).push({key:q.key,day:a.day,clean:!q.wrong&&!q.flag});
     }
   }
-  const exam=[s.targetExam,s.targetExam?.secondary].map(t=>t?.day).filter(d=>d&&d>=today).sort()[0];
+  const exam=examList(s.targetExam).map(t=>t?.day).filter(d=>d&&d>=today).sort()[0];
   return (row,wrong,anchor)=>{
     const r=index.describe(row.doc,row.question.number);
     const list=r&&peers.get(key(r));

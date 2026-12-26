@@ -1,3 +1,4 @@
+import {examList} from './exam-list.js';
 import {recommendationData} from './recommendation-focus.js';
 import {nextPapers} from './next-paper.js';
 import {bookletGroups} from './booklet-views.js';
@@ -7,7 +8,7 @@ import {subjects} from './model.js';
 export function personalStudy(s,index,inventory,files,subject,range,now=new Date()){
   const analyze=recommendationData(s,index),papers=[...s.documents,...index.virtual];
   const booklets=bookletGroups(papers.map(d=>({d})),s,index);
-  const targets=[s.targetExam,s.targetExam?.secondary].filter(t=>t?.name).map(t=>({name:t.name,day:t.day}));
+  const targets=examList(s.targetExam).filter(t=>t?.name).map(t=>({name:t.name,day:t.day}));
   const priorities=[],nextCandidates=[];
   for(const sub of subject?[subject]:subjects){
     const plan=analyze(sub,now,range);

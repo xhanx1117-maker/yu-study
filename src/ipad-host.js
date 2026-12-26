@@ -1,5 +1,6 @@
 const handler=globalThis.webkit?.messageHandlers?.yuPad;
 export const onPad=!!(globalThis.yuDevice?.platform==='iPad'&&handler?.postMessage);
+export const paperBoard=onPad&&Number(globalThis.yuDevice?.build)>=9;
 export const sendPad=(action,values={})=>handler.postMessage({action,...values});
 export function attachPad(){
   if(!onPad)return;

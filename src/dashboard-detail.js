@@ -1,3 +1,4 @@
+import {renderRecent} from './workbook-ui.js';
 import {analysisArchive} from './analysis-policy.js';
 import {notebookIndex} from './notebook-model.js';
 import {exposureRates,percentage} from './performance.js';
@@ -55,7 +56,7 @@ export async function mountHistory(app,s,hooks,prepared){
   let {subject,period,limit}=historyView;
   let range=rangeFor(period,today,historyView.custom);
   app.innerHTML='<div class="toolbar"><h1>학습 기록</h1><div class="row"><button id="history-analysis">회차별 분석 설정</button><button id="history-coach">AI 학습 코치</button><button id="history-export">기간별 기록 추출</button></div></div>'+
-    rangeControls('history',period)+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+esc(v)+'" aria-pressed="'+(v===subject)+'">'+esc(v||'전체')+'</button>').join('')+'</div><div id="history-stats"></div>'+
+    rangeControls('history',period)+'<div class="diag-subjects" aria-label="기록 과목">'+['',...subjects].map(v=>'<button data-h-sub="'+esc(v)+'" aria-pressed="'+(v===subject)+'">'+esc(v||'전체')+'</button>').join('')+'</div><div id="history-papers" hidden></div><div id="history-stats"></div>'+
     '<details id="history-trend" class="analysis-section"><summary>'+icon('weak',17)+'첫 풀이와 재풀이 정답률</summary><div id="history-chart"></div></details>'+
     '<section id="history-loop"></section><section id="history-themes" aria-label="교재 테마 분석"></section><div id="history-focus"></div><div id="history-retests"></div>'+
     '<div class="home-paths"><button id="history-weak">'+icon('weak')+'AI 약점 진단</button><button id="history-mock">'+icon('mock')+'실전 동형 모의고사</button><button id="history-review">'+icon('review')+'오답 복습</button><button id="history-workbook">'+icon('layers')+'보관한 맞춤 문제지</button></div>'+
@@ -90,6 +91,7 @@ export async function mountHistory(app,s,hooks,prepared){
     mountRetests($('#history-retests'),retests(subject,range),timeHistory(list.filter(counted),subject),docs,hooks.openReader);
     trend.hidden=!m.tested;
     compare();
+    renderRecent($('#history-papers'),all,{subject,refresh:hooks.refresh,history:true});
     const attemptsHost=$('#history-attempts');
     const displayed=list.slice(0,limit);
     attemptsHost.innerHTML=displayed.map((a,i)=>{

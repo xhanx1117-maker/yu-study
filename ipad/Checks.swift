@@ -76,6 +76,7 @@ extension StudyController {
                 try await reopen()
                 try await removeTestRound()
                 try await topicProbe()
+                try await workbookProbe()
                 let prefs=PenSettings()
                 prefs.pick(0x394ac9,marker:false)
                 prefs.millimetres=0.35
@@ -272,6 +273,16 @@ extension StudyController {
                   clock.accessibilityValue==nil && clock.frame.width==44,"stopping restores the clock and clears the remaining time")
         b.answer(1,2,blue:false,fromPanel:true)
         b.scrollToPage(1,animated:false)
+        let pair=PageMotion(CGPoint(x:200,y:170),CGPoint(x:280,y:300))
+        try check(pair.direction(CGPoint(x:115,y:165),CGPoint(x:197,y:304))==1 &&
+                  pair.direction(CGPoint(x:285,y:170),CGPoint(x:363,y:296)) == -1 &&
+                  pair.direction(CGPoint(x:176,y:105),CGPoint(x:256,y:235))==0 &&
+                  !pair.stillParallel(CGPoint(x:80,y:145),CGPoint(x:390,y:330)) &&
+                  b.pageTurn.view===b.stage && b.paperArea.panGestureRecognizer.maximumNumberOfTouches==1,"two parallel fingers turn, pinch and pan stay independent")
+        b.turnPage(1,animated:false)
+        try check(b.activePage==2,"two finger next page")
+        b.turnPage(-1,animated:false)
+        try check(b.activePage==1,"two finger previous page")
         b.remember()
         b.scrollToPage(2,animated:false)
         try check(b.activePage==2,"page navigation")
@@ -371,7 +382,10 @@ extension StudyController {
                   retried[2].blue == true && retried[4].doubt,"duplicate open keeps committed result")
         b.finish()
         try await wait("embedded answer"){b.dock.ready}
-        try check(b.dock.shown && b.dock.current==1 && !b.panelVisible && b.dock.group==1 && b.stage.bounds.width>300,"inline answer with wrong filter")
+        try check(b.dock.shown && b.dock.current==1 && !b.panelVisible && b.dock.group==0 && b.stage.bounds.width>300,"inline answer includes all questions")
+        b.dock.configure(1,filter:1)
+        try check(b.dock.group==1,"optional incorrect answers filter")
+        b.dock.configure(1,filter:0)
         let stageSize=b.stage.bounds.size
         try check(simWeb.isDescendant(of:b.dock) && b.dock.container.frame.height>130,"active web reader inside the same board")
         let lesson=try await script("return document.querySelector('.pad-reading .review-solution')?.innerText || ''")
@@ -425,8 +439,11 @@ extension StudyController {
         await snap("10-saved")
         let old=b.paper?.scope
         b.load("fresh")
+        // Loading owns the whole native queue until the new paper is ready.
         try await wait("new round"){!b.busy}
         try check(b.paper?.scope != old && b.paper?.locked==false && b.paper?.picked==0 && b.drawings.isEmpty,"fresh round")
+        b.finish()
+        try check(!b.busy && b.paper?.graded==false && b.presentedViewController==nil,"empty paper cannot be submitted")
         let state=try await script("return JSON.stringify(await probeState())")
         note("trace",state)
         try check(state.contains("\"wrong\":[1]") && state.contains("\"strokes\":2"),"old score and ink intact")
@@ -443,6 +460,14 @@ extension StudyController {
         await delay(260)
         b.endExam()
         b.finish()
+        try await wait("partial submission prompt"){
+            guard let alert=b.presentedViewController as? UIAlertController else {return false}
+            return !alert.isBeingPresented && alert.viewIfLoaded?.window != nil
+        }
+        try check(!b.busy && b.paper?.graded==false,"partial submission requires confirmation")
+        try await closePopover(b)
+        b.resumeClock()
+        b.grade()
         try await wait("blanks graded"){!b.busy}
         try check(b.paper?.graded==true && b.paper?.recordedWrong==19 && b.paper?[1].wrong==true &&
                   b.paper?[1].choice==0 && b.paper?[1].keys.isEmpty==false && b.paper?[4].doubt==true &&
@@ -534,6 +559,52 @@ extension StudyController {
         let answer=try await script("return window.probeTopicFinished")
         try check(answer=="close-2-3-5","topic OMR handoff")
     }
+    private func workbookProbe() async throws {
+        await delay(400)
+        let info=try await script("return await (await import(new URL('check.js',document.baseURI).href)).workbookProbe()")
+        note("trace","practice paper "+info)
+        try await wait("paper presented"){self.presentedViewController is BoardController}
+        let b=presentedViewController as! BoardController
+        try await wait("printed paper"){!b.busy && b.tiles.first?.imageReady==true}
+        guard let paper=b.paper else {throw StudyError("missing practice paper")}
+        try check(paper.workbook==true && !paper.topic && paper.count==8 && paper.targets.count==40 &&
+                  b.tiles.count==paper.sourceCount,"8 printed questions use the full page")
+        b.tiles[0].addInk(InkCodec.stroke([CGPoint(x:70,y:90),CGPoint(x:139,y:91)],pen:.yellow,width:6))
+        let answers=[3,1,3,4,2,1,4]
+        for (i,key) in answers.enumerated(){b.answer(i+1,key,blue:i==1,fromPanel:true)}
+        try await b.flush(paper.scope)
+        await snap("14-workbook")
+        b.grade()
+        try await wait("graded practice paper"){!b.busy}
+        try check(b.paper?.graded==true && b.paper?[1].keys==[2] && b.paper?[2].keys==[1] &&
+                  b.paper?[8].omitted==true && b.paper?.recordedWrong==2,"mapped source keys and omitted question")
+        try verifyCorrections(b,correct:Array(2...7),missed:[1,8],"practice paper")
+        await snap("14-results")
+        b.finish()
+        try await wait("all practice explanations"){b.dock.ready}
+        try check(b.dock.group==0,"all eight explanations are available")
+        b.reviewNumber(2)
+        try await wait("correct practice explanation"){b.dock.ready && b.dock.current==2}
+        let lesson=try await script("return document.querySelector('.pad-reading .review-solution')?.innerText || ''")
+        try check(lesson.contains("조동사 뒤의 동사 형태"),"serial 2 shows original 1")
+        await snap("14-correct")
+        b.hideReading(animated:false)
+        await delay(250)
+        b.load("ungrade")
+        try await wait("ungrade practice paper"){!b.busy && b.tiles.first?.imageReady==true}
+        try check(b.paper?.scope==paper.scope && b.paper?.picked==7 && b.paper?[2].blue==true &&
+                  b.paper?[1].keys.isEmpty==true && b.paper?.graded==false &&
+                  b.drawings[1]?.strokes.count==1,"undo restores draft and handwriting")
+        b.answer(8,3,blue:false,fromPanel:true)
+        b.finish()
+        try await wait("resubmit practice paper"){!b.busy}
+        try check(b.paper?.graded==true && b.paper?.recordedWrong==1,"resubmitting after filling a blank")
+        b.load("fresh")
+        try await wait("new practice round"){!b.busy && b.tiles.first?.imageReady==true}
+        try check(b.paper?.scope != paper.scope && b.paper?.picked==0 && b.drawings.isEmpty,"new paper has its own ink")
+        b.close()
+        try await wait("close practice paper"){self.presentedViewController==nil && self.activeTicket==nil}
+    }
     private func popoverReady(_ b:BoardController,_ expected:String) async throws {
         try await wait("show "+expected) {
             guard let panel=b.presentedViewController else {return false}
@@ -606,19 +677,22 @@ extension StudyController {
            StraightInk.fit([start,CGPoint(x:128,y:184),CGPoint(x:160,y:139)],width:2,zoom:2,held:true)==nil &&
            StraightInk.fit([start,end,CGPoint(x:122,y:159)],width:2,zoom:2,held:true)==nil,"ticks, writing and doubling back do not snap")
         guard let line=StraightInk.fit(points,width:b.pens.width,zoom:b.effectiveScale,held:true) else {throw StudyError("no hold")}
+        await snap("06-before-hold")
         tile.canvasViewDidBeginUsingTool(pad)
-        try check(tile.lockLine(line) && pad.layer.mask != nil,"straight preview over retained ink")
+        try check(tile.lockLine(line,points:points) && tile.showingGuide && pad.layer.mask==nil && !pad.isHidden && pad.alpha==1,
+                  "straight preview never hides the existing canvas")
         await snap("06-line")
         let finish=CGPoint(x:319,y:248)
         tile.rotateLine(CGPoint(x:61,y:182))
         tile.rotateLine(finish)
+        try check(pad.layer.mask==nil && !pad.isHidden && pad.drawing==old,"pivot preserves prior strokes without masking")
         try check(b.drawings[tile.page]==old && tile.lineLocked,"preview has no undo entries")
         await snap("06-pivot")
         var raw=pad.drawing
         raw.strokes.append(InkCodec.stroke(points+[CGPoint(x:61,y:182),finish],pen:.black,width:b.pens.width))
         pad.drawing=raw
         tile.canvasViewDidEndUsingTool(pad)
-        try await wait("line rendered") {pad.layer.mask==nil}
+        try await wait("line rendered") {!tile.showingGuide && pad.layer.mask==nil}
         await snap("06-held-saved")
         let set=pad.drawing
         let reopened=try PKDrawing(data:set.dataRepresentation())

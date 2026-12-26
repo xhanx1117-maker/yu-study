@@ -40,6 +40,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var mountReader:((UIView?)->Void)?
     let shade=UIControl()
     let paperArea=UIScrollView()
+    let pageTurn=PaperTurn(target:nil,action:nil)
     let fingerZoom=UIPinchGestureRecognizer(target:nil,action:nil)
     var pinchOrigin:CGPoint?
     var pinchBase:CGFloat=1
@@ -148,6 +149,12 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         fingerZoom.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
         fingerZoom.delegate=self
         stage.addGestureRecognizer(fingerZoom)
+        pageTurn.addTarget(self,action:#selector(turnPaper(_:)))
+        pageTurn.allowedTouchTypes=fingerZoom.allowedTouchTypes
+        pageTurn.delaysTouchesBegan=false;pageTurn.delaysTouchesEnded=false
+        pageTurn.cancelsTouchesInView=false
+        stage.addGestureRecognizer(pageTurn)
+        fingerZoom.require(toFail:pageTurn)
         let tap=UITapGestureRecognizer(target:self,action:#selector(doubleTap(_:)))
         tap.numberOfTapsRequired=2
         tap.allowedTouchTypes=[NSNumber(value:UITouch.TouchType.direct.rawValue)]
@@ -231,23 +238,27 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     }
     func load(_ method:String,index:Int=0,readAfter:Bool=false,filterAfter:Bool=false) {
         guard !busy,!penActive,!disconnected else {return}
-        if method=="fresh" {hideReading(animated:false)}
+        if method=="fresh" || method=="ungrade" {hideReading(animated:false)}
         setBusy(true,method=="fresh" ? "새 회차 준비 중":"시험지 여는 중")
         acting=Task { [weak self] in
             guard let self else {return}
             do {
                 if let old=paper {try await flush(old.scope); remember()}
-                let page=try await connection.load(method,index:index)
+                let page=try await connection.load(method,index:index,scope:paper?.scope)
                 try Task.checkCancellation()
                 install(page,first:method=="open")
                 setBusy(false)
                 tickExam()
                 refresh(full:true,focus:activeN)
+                if method=="ungrade" {
+                    if let n=page.info.firstMissing {jump(n,fold:true)}
+                    notify("채점을 취소했어요. 답과 필기는 그대로예요.")
+                }
                 if dock.shown {
                     dock.configure(activeN)
                     dock.render()
                 }else if readAfter {openReading(filterAfter ? nil:activeN)}
-                if method=="open" && page.info.locked {
+                if method=="open" && page.info.locked && page.info.workbook != true {
                     #if SIM_CHECK
                     if !skipChoice { offerRound() }
                     #else
@@ -259,7 +270,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
                 if connection.failure != nil {saveState();return}
                 // If a topic failed part-way through switching, never let
                 // stale on-screen ink be saved into the new scope.
-                if method=="page" || method=="fresh" || paper==nil {
+                if method=="page" || method=="fresh" || method=="ungrade" || paper==nil {
                     let dialog=UIAlertController(title:"시험지를 열 수 없어요",message:reason(error),preferredStyle:.alert)
                     dialog.addAction(UIAlertAction(title:"서재로",style:.default){ [weak self] _ in self?.exit("close") })
                     dialog.addAction(UIAlertAction(title:"다시 열기",style:.cancel){ [weak self] _ in self?.load(method=="page" ? "page":"open",index:index) })
@@ -423,6 +434,22 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         updatePadding();place(CGFloat(pos[0]),CGFloat(pos[1]))
         return true
     }
+    @objc func turnPaper(_ gesture:PaperTurn) {
+        guard gesture.state == .ended else {return}
+        turnPage(gesture.direction)
+    }
+    func turnPage(_ direction:Int,animated:Bool=true) {
+        guard abs(direction)==1,!busy,!penActive,!pinching,!disconnected,
+              !dock.guide,let s=paper,presentedViewController==nil else {return}
+        if s.topic {adjacent(direction);return}
+        guard let at=tiles.firstIndex(where:{$0.page==activePage}),tiles.indices.contains(at+direction) else {return}
+        let target=tiles[at+direction].page
+        lasso.clear()
+        questionClock.select(nil)
+        paperArea.setContentOffset(paperArea.contentOffset,animated:false)
+        scrollToPage(target,animated:animated)
+        if !animated {remember()}
+    }
     @objc func resizePaper(_ gesture:UIPinchGestureRecognizer) {
         switch gesture.state {
         case .began:
@@ -541,7 +568,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     func updateBadge(){
         guard let s=paper else {return}
         let size=Int((100*effectiveScale/max(0.01,fitScale)).rounded())
-        let badge=s.topic ? "\(size)%" : "\(activePage) / \(tiles.count)   ·   \(size)%"
+        let current=(tiles.firstIndex(where:{$0.page==activePage}) ?? 0)+1
+        let badge=s.topic ? "\(size)%" : "\(current) / \(tiles.count)   ·   \(size)%"
         guard badge != lastBadge else {return}
         pageBadge.setTitle(badge,for:.normal)
         pageBadge.accessibilityValue=badge
@@ -579,7 +607,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         guard let info=paper else {return}
         if dock.shown {if !dock.guide {dock.advance(delta)};return}
         if info.topic {jump(info.position+1+delta)}
-        else {scrollToPage(max(1,min(tiles.count,activePage+delta)))}
+        else {turnPage(delta)}
     }
     @objc func memoryPressure(){
         let rect=column.convert(paperArea.bounds,from:paperArea)

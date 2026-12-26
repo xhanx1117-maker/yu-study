@@ -40,7 +40,7 @@ export function trashPlan(s,ids,{scope='trash'}={}){
   for(const b of s.removedMistakes||[])for(const e of b.events)if(questions.has(e.q))questions.get(e.q).trash++;
   const held=new Set(s.documents.filter(d=>!removing.has(d.id)).map(d=>d.hash));
   for(const paper of s.officialPapers||[])for(const key of bankHashes(paper))held.add(key);
-  for(const w of s.worksheets||[])held.add(w.hash);
+  for(const w of s.worksheets||[]){held.add(w.hash);if(w.inkPaper)held.add(w.inkPaper.hash)}
   let bytes=0;for(const d of eligible)if(!held.has(d.hash)){bytes+=d.size||0;held.add(d.hash)}
   return {rows:[...stats.values()].sort((a,b)=>Number(paperIds.has(b.id))-Number(paperIds.has(a.id))),protectedCount:targets.length-eligible.length,bytes};
 }

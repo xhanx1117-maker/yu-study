@@ -260,7 +260,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
         }
         const trim=q.reviewed===false;
         for(const area of trim&&!isPassage(r)?withoutPassages(r,passagesByDoc.get(doc.id)||[]):[r]){
-          const part=register(doc,area,{trim,measured:trim&&q.regionVersion===regionVersion});
+          const part=register(doc,area,{trim,shared:isPassage(r),measured:trim&&q.regionVersion===regionVersion});
           if(styled&&isPassage(r)&&!doc.scanned&&['국어','영어'].includes(doc.subject)){
             let end=i;
             const key=regionId(doc.hash,r);

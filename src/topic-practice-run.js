@@ -1,5 +1,6 @@
 import {itemTimer} from './item-timer.js';
-import {onPad} from './ipad-host.js';
+import {onPad,paperBoard} from './ipad-host.js';
+import {paperRun} from './workbook-ui.js';
 import {guard,esc,notice} from './ui.js';
 import {icon} from './interface.js';
 import {sheetReadings} from './sheet-readings.js';
@@ -25,7 +26,10 @@ export function explainPractice(archive,rows,opener,start=1,picks,runId,onRead){
     {opener,start,onRead,attempt:{wrong,uncertain,details}});
 }
 
-export function practiceRun(host,archive,items,draft,{leave,commit,original}){
+export function practiceRun(host,archive,items,draft,{leave,commit,original},individual=false){
+  if(paperBoard&&!individual&&(!draft.revision||items.length<=300)&&!items.some(r=>r.textOnly)){
+    return paperRun(host,items,draft,{leave,commit},()=>practiceRun(host,archive,items,draft,{leave,commit,original},true));
+  }
   const life=new AbortController(),signal=life.signal;
   const title=draft.title||draft.subject+' · 테마별 기출';
   const q=s=>host.querySelector(s);

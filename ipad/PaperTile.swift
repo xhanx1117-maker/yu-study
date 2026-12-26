@@ -63,7 +63,7 @@ final class NumberGesture: UIGestureRecognizer {
     private var tint=UIColor.black
     private var width:CGFloat=1
     private var factor:CGFloat=1
-    private var tracking=false
+    fileprivate private(set) var tracking=false
     private var reading=false
     private let trail=CAShapeLayer()
     private let trace=UIBezierPath()
@@ -195,13 +195,29 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         return CGPoint(x:region.minX+min(max(0,p.x),region.width),y:region.minY+min(max(0,p.y),region.height))
     }
     var lineLocked:Bool {guide != nil}
+    var showingGuide:Bool { guide != nil || ending != nil }
+    func restingInk(_ drawing:PKDrawing,area:CGRect,scale:CGFloat)->UIImage? {
+        let ink=drawing.bounds.intersects(area) ? drawing.image(from:area,scale:scale):nil
+        guard corrections.layer.sublayers?.isEmpty == false else {return ink}
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=scale
+        return UIGraphicsImageRenderer(size:area.size,format:format).image { c in
+            let ctx=c.cgContext
+            ctx.saveGState()
+            ctx.translateBy(x:region.minX-area.minX,y:region.minY-area.minY)
+            corrections.layer.render(in:ctx)
+            ctx.restoreGState()
+            ink?.draw(at:.zero)
+        }
+    }
     @discardableResult
-    func lockLine(_ line:HeldLine)->Bool {
+    func lockLine(_ line:HeldLine,points:[CGPoint]=[])->Bool {
         guard guide==nil,active,let pad=canvas,let owner,!owner.busy,!owner.disconnected,
               owner.showInk,owner.pens.mode == .write,owner.pens.tool != .eraser,
               (owner.pens.isMarker ? owner.pens.markerLine:owner.pens.holdLine),window != nil else {return false}
         retireGuide()
-        guide=RulerPreview(line:line,tile:self,pad:pad,prior:displayed,pens:owner.pens,scale:owner.effectiveScale)
+        guide=RulerPreview(line:line,tile:self,pad:pad,prior:displayed,pens:owner.pens,scale:owner.effectiveScale,
+                           points:points,hideTrail:routed?.tracking != true)
         routed?.setGuiding(true)
         #if SIM_CHECK
         if inkTouchKind == .direct {owner.paperArea.accessibilityLabel="ruler-locked"}

@@ -1,3 +1,4 @@
+import {paperBoard} from './ipad-host.js';
 import {loadLibrary,writeWorkbook} from './export.js';
 import {prepareWorkbook} from './workbook-source.js';
 import {change,hash} from './db.js';
@@ -23,7 +24,13 @@ export async function reviewBook({archive,targets,filters,options,signal,progres
     for(const page of await bundle.copyPages(source,source.getPageIndices()))bundle.addPage(page);
     questionOrder.push(...book.questionOrder);
     references.push(...book.references.split('\n').map(s=>label+' '+s));
-    rounds.push({title:heading,file,refs:book.questionOrder});
+    let layout;
+    if(paperBoard&&book.questionOrder.length<=300){
+      const {layoutForPrint}=await import('./workbook-pdf.js');
+      layout=await layoutForPrint(book,targets.slice(i,i+size),signal,readFile).catch(()=>undefined);
+      signal.throwIfAborted();
+    }
+    rounds.push({title:heading,file,refs:book.questionOrder,...(layout?{layout}:{})});
   }
   bundle.setSubject(references.join('\n'));
   const file=new File([await bundle.save()],title+' · '+count+'회분.pdf',{type:'application/pdf'});
@@ -32,14 +39,15 @@ export async function reviewBook({archive,targets,filters,options,signal,progres
 
 // Reserve sources and store the PDFs in one write. A second tab must not
 // silently reserve the same questions while the print preview is open.
-export async function storeReviews(rounds,includeHeld,training){
+export async function storeReviews(rounds,includeHeld,training,signal){
   const now=new Date().toISOString(),writes=[],sheets=[];
-  for(const {title,file,refs} of rounds){
+  for(const {title,file,refs,layout} of rounds){
     const key=await hash(file),id=await hash(new Blob([JSON.stringify([key,refs,training?'training:'+training:'daily',studyDay(now)])]));
-    sheets.push({title,id,hash:key,refs,created:now,...(training?{training}:{daily:true}),attempts:[]});
+    sheets.push({title,id,hash:key,refs,created:now,...(layout?{inkPaper:{hash:key,layout}}:{}),...(training?{training}:{daily:true}),attempts:[]});
     writes.push([key,file]);
   }
   await change(s=>{
+    signal?.throwIfAborted();
     if(training){
       const docs=new Map(s.documents.map(d=>[d.id,d]));
       const fresh=new Set(sheets.flatMap(w=>w.refs.map(r=>r.doc+'#'+r.number)));
@@ -58,7 +66,11 @@ export async function storeReviews(rounds,includeHeld,training){
       if(sheets.some(w=>w.refs.some(r=>held.has(r.doc+'#'+r.number))))
         throw Error('다른 복습지에 보관된 문항이 있어요. 복습지 만들기를 다시 열고 채점 대기 문항을 확인하세요.');
     }
-    for(const sheet of sheets)setQueueHidden(keepWorksheet(s,sheet),false);
+    for(const sheet of sheets){
+      const saved=keepWorksheet(s,sheet);
+      if(sheet.inkPaper)saved.inkPaper??=sheet.inkPaper;
+      setQueueHidden(saved,false);
+    }
   },writes);
   return sheets.map(w=>w.id);
 }

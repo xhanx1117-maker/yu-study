@@ -26,7 +26,28 @@ export function worksheetDoubts(sheet,attempt){
 }
 const refsKey=refs=>JSON.stringify(refs.map(r=>[r.doc,r.number,r.occurrence||'',r.wrongSession||'',r.wrongDay||'']));
 
+import {validLayout} from './workbook-map.js';
 import {validTopicPicks} from './ink-records.js';
+
+function validBoard(sheet,a){
+  if(a.board!==undefined&&typeof a.board!=='boolean')return false;
+  if(a.boardMinutes!==undefined&&!inRange(a.boardMinutes,999))return false;
+  if(!a.boardPicks)return a.boardPicks===undefined;
+  if(!a.board||!a.confirmed||!sheet.inkPaper||typeof a.boardPicks!=='object'||Array.isArray(a.boardPicks))return false;
+  const {sizes}=sheet.inkPaper.layout;
+  let seen=0;
+  for(const [i,size] of sizes.entries()){
+    const n=i+1;
+    if(!covers(sheet,a,n))continue;
+    const m=a.boardPicks[n];
+    if(!m||typeof m.doubt!=='boolean'||m.blue!==undefined&&typeof m.blue!=='boolean'||
+       (m.omitted===true?m.choice!==0:!inRange(m.choice,size))||!Array.isArray(m.keys)||!m.keys.length||
+       m.keys.length>size||new Set(m.keys).size!==m.keys.length||!m.keys.every(k=>inRange(k,size))||
+       a.wrong.includes(n)===m.keys.includes(m.choice))return false;
+    seen++;
+  }
+  return seen===Object.keys(a.boardPicks).length;
+}
 
 export function checkWorksheets(sheets,docs) {
   if(!Array.isArray(sheets))invalid();
@@ -36,6 +57,8 @@ export function checkWorksheets(sheets,docs) {
       typeof sheet.title!=='string'||!sheet.title||!Array.isArray(sheet.refs)||!sheet.refs.length||
       !validNumbering(sheet.numbering,sheet.refs.length)||!Array.isArray(sheet.attempts)||!Number.isFinite(Date.parse(sheet.created)))invalid();
     if(sheet.training!==undefined&&(!['국어','영어','행정법','행정학'].includes(sheet.training)||sheet.daily||sheet.numbering||sheet.planId))invalid();
+    if(sheet.inkPaper!==undefined&&(!digest.test(sheet.inkPaper?.hash)||!validLayout(sheet.inkPaper.layout,sheet.refs.length)||
+       (sheet.inkPaper.hash!==sheet.hash&&!sheet.topicPractice)))invalid();
     if(!validQueue(sheet.queue)||!validTopicPicks(sheet))invalid();
     ids.add(sheet.id);
     const keys=new Map(),attempts=new Set();
@@ -53,7 +76,7 @@ export function checkWorksheets(sheets,docs) {
       if(!a||typeof a.id!=='string'||attempts.has(a.id)||!a.revision||typeof a.confirmed!=='boolean'||
         a.confirmedAt!==undefined&&(typeof a.confirmedAt!=='string'||!Number.isFinite(Date.parse(a.confirmedAt)))||
         !validAnnotations(a.details,sheet.refs.length)||!validMinutes(sheet.numbering,a.minutes,sheet.training)||!validMarks(a.wrong,a.uncertain===undefined?[]:a.uncertain,sheet.refs.length))invalid();
-      if(!validScope(sheet,a))invalid();
+      if(!validScope(sheet,a)||!validBoard(sheet,a))invalid();
       attempts.add(a.id);
     }
   }
@@ -65,6 +88,10 @@ export function mergeWorksheets(existing,incoming,docs,choices){
     const refs=source.refs.map(r=>({...r,doc:docs.get(r.doc)||r.doc})),sheet=byId.get(source.id);
     if(!sheet){byId.set(source.id,{...source,refs});continue}
     if(sheet.hash!==source.hash||sheet.numbering!==source.numbering||sheet.training!==source.training||refsKey(sheet.refs)!==refsKey(refs))invalid();
+    if(source.inkPaper){
+      if(sheet.inkPaper&&sheet.inkPaper.hash!==source.inkPaper.hash)invalid();
+      sheet.inkPaper??=source.inkPaper;
+    }
     if(source.queue)sheet.queue=versioned(sheet.queue,source.queue,'채점 대기 '+sheet.title,choices);
     const tries=new Map(sheet.attempts.map(a=>[a.id,a]));
     for(const attempt of source.attempts){
@@ -72,6 +99,7 @@ export function mergeWorksheets(existing,incoming,docs,choices){
       tries.set(attempt.id,versioned(prior,attempt,'맞춤 문제지 채점 '+sheet.title,choices));
     }
     sheet.attempts=[...tries.values()];
+    if(sheet.topicPicks&&tries.get(sheet.topicPicks.attempt)?.board)delete sheet.topicPicks;
   }
   return [...byId.values()];
 }
@@ -164,6 +192,11 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,min
     const reviewId=attemptId+'/q'+position;
     s.reviews.push(prior?.outcome===outcome&&prior.id===reviewId?prior:{id:reviewId,q,date:confirmedAt||time,outcome,worksheetAttempt:attemptId});
   }
-  if(old)Object.assign(old,value);else sheet.attempts.push(value);
+  if(old){
+    // Manual corrections made on a different client supersede the frozen
+    // auto-grading snapshot. Keep the ink in its original round.
+    delete old.boardPicks;
+    Object.assign(old,value);
+  }else sheet.attempts.push(value);
   return value;
 }

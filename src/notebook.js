@@ -7,6 +7,8 @@ import {analysisControls,bindAnalysis} from './analysis-ui.js';
 import {emptyFilters,notebookFilters,notebookIndex,filterCandidates,searchRows,sortRows,groupCounts,totals,orders,setStatus,assignTheme} from './notebook-model.js';
 import {openDetail,openTrash,confirmRemoval,selectOptions,themeName} from './notebook-detail.js';
 import {bindSearch,searchKey} from './search.js';
+import {paperBoard} from './ipad-host.js';
+import {openQuestionGroup} from './workbook-ui.js';
 import {openPrint} from './print-ui.js';
 import {compareRegions} from './region-ui.js';
 import {wrongPeriods,wrongDateRange,datedNotebookRows} from './workbook-selection.js';
@@ -68,7 +70,7 @@ export function mountNotebook(app,archive,hooks){
     '<details class="theme-options"><summary>교재 테마</summary><label>테마 검색<input type="search" id="f-theme-search" placeholder="테마 번호, 이름"></label><div class="filter-grid theme-scope"></div><div class="check-list"></div><p id="empty-themes" hidden></p></details>'+
     '<label>문제 텍스트 검색<input id="f-search" type="search" value="'+esc(filters.search)+'" placeholder="문제 본문, 시험지명, 메모"></label>'+button('f-clear','필터 초기화')+'</details>'+
     '<details id="group-panel"><summary>'+icon('layers',18)+'분류별 현황</summary><label>분류 기준<select id="group-type"></select></label><div class="facet-list"></div></details></div>'+
-    '<div class="notebook-summary"><div><p class="notebook-counts" aria-live="polite"></p><button id="clear-facet" hidden></button></div><div class="row">'+button('study-log','학습 기록 추출')+button('edit-notebook','편집')+button('print','')+'</div></div></div><div class="bulk-bar" hidden><span id="selection-count"></span>'+button('select-all','현재 목록 전체 선택')+button('select-none','선택 해제')+button('bulk-theme','테마 지정')+button('bulk-master','숙지 완료')+button('print-list','현재 목록 전체 출력')+button('bulk-exchange','ChatGPT 분석')+button('bulk-regions','영역 재분석')+button('bulk-remove','선택 제거','danger')+'</div>'+
+    '<div class="notebook-summary"><div><p class="notebook-counts" aria-live="polite"></p><button id="clear-facet" hidden></button></div><div class="row">'+button('study-log','학습 기록 추출')+button('edit-notebook','편집')+(paperBoard?button('pen-list','묶어 풀기','primary'):'')+button('print','')+'</div></div></div><div class="bulk-bar" hidden><span id="selection-count"></span>'+button('select-all','현재 목록 전체 선택')+button('select-none','선택 해제')+button('bulk-theme','테마 지정')+button('bulk-master','숙지 완료')+button('print-list','현재 목록 전체 출력')+button('bulk-exchange','ChatGPT 분석')+button('bulk-regions','영역 재분석')+button('bulk-remove','선택 제거','danger')+'</div>'+
     '<div class="notebook-list"></div><div class="row pager" hidden>'+button('nb-prev','이전')+'<span id="nb-page"></span>'+button('nb-next','다음')+'</div>'+
     '<div class="notebook-foot">'+button('mistake-trash','오답 휴지통'+(archive.removedMistakes?.length?' ('+new Set(archive.removedMistakes.flatMap(b=>b.events.map(e=>e.q))).size+')':''))+analysisControls()+'</div>';
 
@@ -108,6 +110,7 @@ export function mountNotebook(app,archive,hooks){
         '<section class="study-empty">'+icon('notebook',26)+'<h2>틀린 문항이 여기에 모여요</h2>'+
         '<p>채점할 때 틀린 번호를 눌러 저장하세요. 헷갈린 정답은 △로 표시해 홈에서 복습할 수 있어요.</p><button data-library>자료실 열기</button></section>');
     $('#print').hidden=!list.length;
+    if(paperBoard)$('#pen-list').hidden=!list.length;
     $('#edit-notebook').hidden=!archive.documents.length&&!editing;
     $('.pager').hidden=list.length<=pageSize;
     $('#nb-page').textContent=(page+1)+' / '+Math.max(1,Math.ceil(list.length/pageSize));
@@ -315,6 +318,17 @@ export function mountNotebook(app,archive,hooks){
     if(request!==printRequest||!cards.isConnected)return;
     openPrint(archive,rows,printFilters,{wrongPeriods:true,resources});
   }
+  if(paperBoard)on('pen-list',async()=>{
+    const rows=chosen.size?selected():list;
+    if(!rows.length)return;
+    const groups=new Map();
+    for(const row of rows){
+      if(!groups.has(row.doc.subject))groups.set(row.doc.subject,[]);
+      groups.get(row.doc.subject).push({doc:row.doc.id,number:row.question.number});
+    }
+    const refs=[...groups.values()].flat();
+    await openQuestionGroup($('#pen-list'),refs,(filters.subject?filters.subject+' · ':'')+'오답 복습',hooks.refresh);
+  });
   on('print',()=>printNotebook(chosen.size>0));on('print-list',()=>printNotebook(false));
   on('mistake-trash',()=>openTrash(archive,hooks.refresh));
   on('nb-prev',()=>{page--;drawList();app.scrollIntoView()});on('nb-next',()=>{page++;drawList();app.scrollIntoView()});

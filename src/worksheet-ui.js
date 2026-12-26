@@ -28,9 +28,10 @@ import {markFeedback} from './motion.js';
 import {gradeModeButtons,updateGradeMode} from './grade-ui.js';
 import {offerKoreanDrillCopy} from './korean-drill-ui.js';
 import {lifetime} from './practice-dialog.js';
+import {boardEnabled,launchSheet,openSubset} from './workbook-ui.js';
 import {sheetCode} from './paper-code.js';
 
-export async function storeWorksheet(title,file,refs,origin,daily=false,numbering,fromSearch=false){
+export async function storeWorksheet(title,file,refs,origin,daily=false,numbering,fromSearch=false,layout){
   const key=await hash(file),identity=origin?[key,refs,origin.planId,origin.volumeNumber]:daily?[key,refs,'daily',studyDay(new Date())]:[key,refs];
   if(numbering)identity.push(numbering);
   const id=await hash(new Blob([JSON.stringify(identity)]));
@@ -45,7 +46,8 @@ export async function storeWorksheet(title,file,refs,origin,daily=false,numberin
       const subjects=new Map(s.documents.map(d=>[d.id,d.subject]));
       checkSessionOrder(numbering,refs.map(r=>subjects.get(r.doc)));
     }
-    keepWorksheet(s,{id,title,hash:key,refs,...(numbering?{numbering}:{}),created:new Date().toISOString(),attempts:[],...origin,...(daily?{daily:true}:{}),...(fromSearch?{fromSearch:true}:{})});
+    const saved=keepWorksheet(s,{id,title,hash:key,refs,...(numbering?{numbering}:{}),created:new Date().toISOString(),attempts:[],...origin,...(daily?{daily:true}:{}),...(fromSearch?{fromSearch:true}:{})});
+    if(layout&&!saved.inkPaper)saved.inkPaper={hash:key,layout};
     writes.push([key,file]);
   },writes);
   return kept;
@@ -58,7 +60,7 @@ function savedSheets(list,docs){
     const last=w.attempts.at(-1);
     const state=last?.gradedSubject?pairStatus(w):!last?'채점 시작':last.confirmed?
       w.attempts.length+'회 · '+Math.round(1000*(1-last.wrong.length/w.refs.length))/10+'점':
-      w.attempts.length+'회 · 이어서 채점';
+      w.attempts.length+(last.board?'회 · 이어 풀기':'회 · 이어서 채점');
     return '<button class="bank-row saved-sheet" data-sheet="'+i+'"><strong>'+esc(w.title)+'</strong><small>'+
       savedAt(w)+' · '+w.refs.length+'문항 · '+sheetCode(w,docs)+'</small><span>'+state+'</span></button>';
   }).join('');
@@ -175,7 +177,7 @@ function sheetMarks(sheet,docs,wrong,activeSubject){
     '</b><small></small></div><div class="sheet-marks">'+s.buttons.map(button).join('')+'</div></div>').join('')+'</div>';
 }
 
-export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,requestedSubject){
+export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,requestedSubject,showManual=false){
   const s=await state();
   if(!isCurrent())return;
   const sheet=s.worksheets?.find(w=>w.id===id),docs=new Map(s.documents.map(d=>[d.id,d]));
@@ -202,11 +204,16 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
   const attempt=previous?.id||crypto.randomUUID();
   const complete=Boolean(previous?.confirmed);
   const correct=total-(previous?.wrong.length||0);
+  const canWrite=boardEnabled(sheet);
+  const paperLabel=complete?'필기 보기':previous?.board?'이어 풀기':'필기 풀이';
+  const pdfLabel=sheet.topicPractice?'답안지 PDF':canWrite?'PDF 저장':'문제지 PDF';
   const score=complete?(pair&&!subject?'기존 통합 채점 · ':'채점 완료 · ')+correct+' / '+total+' · '+Math.round(1000*correct/total)/10+'점':
-    previous?'표시 저장됨 · 이어서 채점하세요.':'출력 번호로 채점 · △는 정답에 포함';
+    previous?.board?'풀이 중 · '+total+'문항':previous?'표시 저장됨 · 이어서 채점하세요.':canWrite?total+'문항':'출력 번호로 채점 · △는 정답에 포함';
   let mode='wrong';
   const companions='<button id="sheet-answer-table">정답표</button><button id="sheet-reading">문항 해설</button>';
-  const panel=modal('<h2>'+esc(sheet.title)+'</h2>'+tabs+'<div class="row sheet-files"><button id="sheet-pdf">'+(sheet.topicPractice?'답안지 PDF':'문제지 PDF')+'</button>'+companions+'</div>'+
+  const panel=modal('<h2>'+esc(sheet.title)+'</h2>'+tabs+'<div class="row sheet-files">'+
+    (canWrite?'<button id="sheet-pencil" class="primary">'+paperLabel+'</button>'+companions+'<button id="sheet-pdf">'+pdfLabel+'</button>':
+    '<button id="sheet-pdf">'+pdfLabel+'</button>'+companions)+'</div>'+
     '<label>풀이 회차<select id="sheet-attempt">'+attempts.map((a,i)=>'<option '+(a.id===attempt?'selected':'')+' value="'+esc(a.id)+'">'+(i+1)+'회 · '+studyDay(a.created)+'</option>').join('')+
     (pair&&!subject?'':'<option value="new" '+(!previous?'selected':'')+'>새 회차</option>')+legacy+'</select></label><p id="sheet-score" class="sub">'+score+'</p>'+
     '<div class="sheet-mode-bar">'+gradeModeButtons()+(sheet.numbering||sheet.training?'<button id="sheet-key-toggle" aria-pressed="false">정답 보기</button>':'')+'</div>'+sheetMarks(sheet,docs,wrong,subject)+timing+
@@ -231,7 +238,51 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
     set:(n,v)=>{edits.details[n]=v;edits.remember();update()}
   });
   const active=()=>panel.isConnected&&$('#modal').open;
-  const blank=blankSubject(sheet,previous);
+  if(canWrite){
+    const start=$('#sheet-pencil',panel);
+    const paperActions=document.createElement('div');
+    paperActions.className='paper-again sheet-board-actions';
+    const omitted=complete?previous.wrong.filter(n=>previous.boardPicks?.[n]?.omitted||
+      sheet.topicPicks?.attempt===previous.id&&sheet.topicPicks.rows[n-1]?.omitted):[];
+    const canUndo=previous?.board&&previous.boardPicks||sheet.topicPicks?.attempt===previous?.id&&!!previous;
+    paperActions.innerHTML=(complete?'<button data-again>다시 풀기</button>':'')+
+      (omitted.length?'<button data-omit>미응답 '+omitted.length+'문항 풀기</button>':'')+
+      (complete&&canUndo?'<button data-ungrade>채점 취소</button>':'')+
+      '<button data-toggle-grid aria-expanded="false">종이 시험지 채점</button>';
+    $('#sheet-score',panel).after(paperActions);
+    const expand=$('[data-toggle-grid]',paperActions);
+    function manual(on){
+      panel.classList.toggle('paper-summary',!on);
+      expand.setAttribute('aria-expanded',String(on));
+      expand.textContent=on?'접기':'종이 시험지 채점';
+    }
+    manual(showManual||dirty()||!!previous&&!previous.board&&!sheet.topicPractice&&!complete);
+    // Do not turn blank spaces on a partially answered PencilKit attempt
+    // into correct answers via the paper-only wrong-answer grid.
+    if(previous?.board&&!dirty()){
+      expand.textContent='종이 시험지 새 회차 채점';
+      expand.onclick=guard(()=>openSheet(id,refresh,'new',active,subject,true));
+    }else expand.onclick=()=>manual(dirty()||panel.classList.contains('paper-summary'));
+    async function launch(b,mode){
+      if(!active()||panel.inert)return;
+      if(dirty())return notice('종이 시험지에 표시한 내용을 먼저 저장해 주세요.');
+      if(mode==='omissions'){
+        return openSubset(b,sheet,previous,omitted.map(n=>sheet.refs[n-1]),refresh);
+      }
+      const which=mode==='new'||!previous?'new':attempt;
+      await launchSheet(b,{id,attemptId:which,subject,undo:mode==='undo',leave:async result=>{
+        if(!active())return;
+        await refresh();
+        if(active())await openSheet(id,refresh,result.attempt?.id,active,subject);
+      }});
+    }
+    start.onclick=guard(()=>launch(start));
+    for(const [selector,mode] of [['[data-again]','new'],['[data-omit]','omissions'],['[data-ungrade]','undo']]){
+      const b=$(selector,paperActions);
+      if(b)b.onclick=guard(()=>launch(b,mode));
+    }
+  }
+  const blank=!previous?.board&&blankSubject(sheet,previous);
   const release=blank&&document.createElement('button');
   if(release){
     release.textContent=blank+' 미채점으로 변경';
@@ -383,14 +434,14 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
       download(file,sheet.title+'.pdf');
       await logOutput('문제지',sheet.refs.length,sheet.refs.map(r=>docs.get(r.doc)?.subject),undefined,{title:sheet.title,sheetIds:[sheet.id]});
     }catch(error){if(!signal.aborted)throw error}
-    finally{exportButton.disabled=false;exportButton.textContent='문제지 PDF';priorPrint(exportButton,printKey(sheet))}
+    finally{exportButton.disabled=false;exportButton.textContent=pdfLabel;priorPrint(exportButton,printKey(sheet))}
   });
   for(const id of ['sheet-answer-table','sheet-reading']){
     const opener=$('#'+id,panel);
     opener.onclick=guard(async()=>{
       const {openMockReading}=await import('./mock-reading.js');
-      if(active()&&!panel.hidden)openMockReading(s,sheet,{owner:panel,opener,answersOnly:id==='sheet-answer-table',
-        attempt:{id:attempt,gradedSubject:subject,revision:previous?.revision,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
+      if(active()&&!panel.hidden)openMockReading(s,sheet,{owner:panel,opener,start:canWrite?1:undefined,answersOnly:id==='sheet-answer-table',
+        attempt:{id:attempt,boardPicks:previous?.boardPicks,gradedSubject:subject,revision:previous?.revision,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
     });
   }
   if(previous&&(previous.wrong.length||previous.uncertain?.length)){

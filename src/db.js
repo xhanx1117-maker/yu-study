@@ -87,7 +87,7 @@ export function change(fn,files=[],replace=false,commit){
         clearRecommendationHistory(meta);
       }
       for(const [key,file] of files)blobs.put(file,key);
-      commit?.(meta,read);
+      commit?.(meta,read,studyLog);
       if(flushStudy(studyLog,s,read))meta.put(crypto.randomUUID(),revisionKey);
       meta.put(v,'archive');
     });

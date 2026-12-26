@@ -1,3 +1,4 @@
+import {examList} from './exam-list.js';
 import {median,usableTime} from './pace-model.js';
 import {reviewQueue,reviewEvidence} from './review-plan.js';
 import {analysisArchive,gradeWeight} from './analysis-policy.js';
@@ -103,12 +104,13 @@ export function planProgress(archive,at,pace,subject){
   let count=0,elapsed=0,missed=0;
   for(const w of archive.worksheets||[]){
     if(w.practiceOrigin!=='diagnosis')continue;
-    const a=w.attempts.find(v=>v.id===w.topicPicks?.attempt);
+    const a=w.attempts.findLast(v=>v.confirmed&&(v.board||v.id===w.topicPicks?.attempt));
     if(!a?.confirmed||studyDay(a.confirmedAt||a.updated)!==at)continue;
     const misses=new Set(a.wrong);
     for(const [i,r] of w.refs.entries()){
       const d=docs.get(r.doc);
       if(!d||d.deleted||subject&&d.subject!==subject)continue;
+      if(a.boardPicks?.[i+1]?.omitted||a.id===w.topicPicks?.attempt&&w.topicPicks?.rows?.[i]?.omitted)continue;
       const sample=a.pace?.items?.[i+1];
       const seconds=usableTime(sample)?sample.seconds:pace.base.get(d.subject)?.seconds||60;
       done.add(r.doc+'#'+r.number);count++;elapsed+=seconds+20;
@@ -123,7 +125,7 @@ export function studyActions({archive,notebook,result,all,pool,budget=0,today=st
   const at=to<today?to:today;
   const limit=budget||automaticBudget(all,at,pace);
   const scoped=analysisArchive(archive),progress=planProgress(scoped,at,pace,result.subject);
-  const next=[archive.targetExam,archive.targetExam?.secondary].map(t=>t?.day).filter(d=>d&&d>=at).sort()[0];
+  const next=examList(archive.targetExam).map(t=>t?.day).filter(d=>d&&d>=at).sort()[0];
   const examIn=next?days(next,at):null,near=examIn!==null&&examIn<=14;
   const byGroup=new Map(result.groups.map(g=>[g.unit.key,g]));
   const subjectStats=subjectSignals(result,all),bins=new Map(),pending=new Map(),latest=new Map(),active=new Set();

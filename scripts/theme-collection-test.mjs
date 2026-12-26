@@ -53,7 +53,7 @@ try{
   },s.documents[0].hash),true);
   await button('#home-target').waitFor();assert.match(await button('#home-target').innerText(),/날짜 설정/);
   await button('#home-target').click();await button('#target-name').fill('가상 국가직 9급');await button('#target-day').fill('2027-04-03');
-  await page.locator('#modal details summary').click();await button('#target-second-name').fill('가상 지방직');await button('#target-second-day').fill('2027-06-19');
+  await button('#target-add').click();await button('#target-second-name').fill('가상 지방직');await button('#target-second-day').fill('2027-06-19');
   await button('#target-save').click();await button('#home-target').getByText('가상 국가직 9급',{exact:true}).waitFor();
   assert.doesNotMatch(await button('#home-target').innerText(),/지방직/);
   // This isolated browser archive has one wrong answer before midnight and a

@@ -25,7 +25,7 @@ export function cleanDocuments(s,index,covered,newKeys,canonical,journal,answerP
   const documents=[...s.documents,...index.virtual],active=new Set(covered);
   const owners=new Map(),info=materialIndex(documents);
   const byOfficial=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
-  const protectedHashes=new Set([...(s.officialPapers||[]).flatMap(bankHashes),...(s.worksheets||[]).map(w=>w.hash)]);
+  const protectedHashes=new Set([...(s.officialPapers||[]).flatMap(bankHashes),...(s.worksheets||[]).flatMap(w=>[w.hash,w.inkPaper?.hash].filter(Boolean))]);
   const held=new Set(),remove=new Set();
   for(const g of info.groups.values())for(const d of g.solutions){
     const links=owners.get(d.id)||[];links.push(g.paper);owners.set(d.id,links);

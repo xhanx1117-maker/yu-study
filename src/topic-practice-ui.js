@@ -1,4 +1,5 @@
 import {esc,guard,notice,modal} from './ui.js';
+import {statusLine,renderRecent} from './workbook-ui.js';
 import {icon} from './interface.js';
 import {extraCategories} from './extra-topic-keys.js';
 import {themes} from './model.js';
@@ -112,6 +113,7 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
     drawTopics();drawList(reset);
   }
   function resumeBanner(){
+    renderRecent(h('[data-theme-recent]'),s,{subject:f.subject,origin:'theme',refresh:graded});
     const box=h('.tp-resume');
     box.hidden=!draft;
     if(!draft)return;
@@ -121,7 +123,7 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
       '<div><button data-forget>지우기</button>'+(ok?'<button data-resume>이어서 풀기 '+icon('chevron',14)+'</button>':'')+'</div>';
   }
   function filters(){
-    h('.tp-content').innerHTML='<div class="tp-resume" hidden></div><div class="tp-columns">'+
+    h('.tp-content').innerHTML='<div data-theme-recent hidden></div><div class="tp-resume" hidden></div><div class="tp-columns">'+
       '<section class="tp-nav"><div class="tp-nav-head"><h2>'+(f.subject==='행정법'?'테마':'포인트')+'</h2><button data-themes-reset>전체 테마</button></div>'+
       '<input type="search" data-topic-query aria-label="테마 검색" placeholder="번호 또는 주제 검색" value="'+esc(term)+'">'+
       '<div class="tp-themes"></div><label class="tp-related"><input type="checkbox" data-related '+(f.related?'checked':'')+'>관련 테마 포함</label></section>'+
@@ -167,22 +169,22 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
     s=next;await reload(f.subject);
   }
   function commit({archive,sheet}){
-    s=archive;run=null;draft=null;
+    s=archive;draft=null;
     const attempt=sheet.attempts.at(-1);
     const correct=sheet.refs.length-attempt.wrong.length;
     runner.innerHTML='<div class="tp-run-bar"><button data-return>'+icon('back',17)+'목록</button><h2>'+esc(sheet.title)+'</h2></div>'+
-      '<div class="tp-finish"><h2>'+correct+' / '+sheet.refs.length+' 정답</h2><p>오답 '+attempt.wrong.length+' · △ '+(attempt.uncertain?.length||0)+'</p>'+
+      '<div class="tp-finish"><h2>'+correct+' / '+sheet.refs.length+' 정답</h2><p>'+statusLine(sheet,attempt)+'</p>'+
       '<div class="tp-actions">'+
       (attempt.wrong.length||attempt.uncertain?.length?'<button data-summary-missed>오답·△ 모아보기</button>':'')+
       '<button class="primary" data-summary-read>문항 해설</button></div></div>';
     runner.removeAttribute('aria-busy');
-    runner.querySelector('[data-return]').onclick=guard(graded);
+    runner.querySelector('[data-return]').onclick=guard(async()=>{run?.teardown();run=null;await graded()});
     const missed=runner.querySelector('[data-summary-missed]');
     if(missed)missed.onclick=guard(async()=>{
       const {reviewSheet}=await import('./practice-review-ui.js');
       if(alive()&&missed.isConnected&&!document.querySelector('dialog[open]'))return reviewSheet(await state(),sheet,attempt);
     });
-    runner.querySelector('[data-summary-read]').onclick=e=>openMockReading(archive,sheet,{opener:e.currentTarget,attempt,start:attempt.wrong[0]||attempt.uncertain?.[0]||1});
+    runner.querySelector('[data-summary-read]').onclick=e=>openMockReading(archive,sheet,{opener:e.currentTarget,attempt,start:1});
   }
   function statuses(reset=index.reset){
     index=practiceIndex(index.items,practiceHistory(s,{includeBlankRuns,subject:f.subject}),reset);
@@ -235,7 +237,8 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
       value.title=f.subject+' · '+[t.number,t.title].filter(Boolean).join(' ');
     }
     runner.hidden=false;browser.hidden=true;runner.innerHTML='';
-    run=practiceRun(runner,s,rows,value,{commit,leave:copy=>{
+    run=practiceRun(runner,s,rows,value,{commit,leave:async(copy,reloadSheet)=>{
+      if(reloadSheet){s=await state();if(!alive())return;statuses();draw(false)}
       run=null;draft=copy||null;runner.hidden=true;runner.innerHTML='';browser.hidden=false;
       resumeBanner();
     },original:r=>openReader(r.doc.id,undefined,r.number)});

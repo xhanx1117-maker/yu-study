@@ -1,3 +1,5 @@
+import {paperBoard} from './ipad-host.js';
+import {withStatus} from './workbook-ui.js';
 import {$,esc,guard,modal} from './ui.js';
 import {icon} from './interface.js';
 import {reviewSelection} from './daily-plan.js';
@@ -22,10 +24,11 @@ export function choose(plan,hooks){
     '<div class="daily-breakdown"><b id="daily-total"></b><small id="daily-distribution"></small></div></div>'+
     '<label class="tick" hidden><input type="checkbox" id="daily-batch"><span></span></label>'+
     '<label class="tick" hidden><input type="checkbox" id="daily-held"><span></span></label>'+
-    '<button class="primary" id="daily-print">'+icon('print',17)+'<span></span></button>'+
+    (paperBoard?'<div class="daily-actions"><button class="primary" id="daily-pencil">'+icon('marker',17)+'<span>필기 풀이</span></button>'+
+      '<button id="daily-print">'+icon('print',16)+'<span></span></button></div>':'<button class="primary" id="daily-print">'+icon('print',17)+'<span></span></button>')+
     '<p role="status" id="daily-status"></p><div id="daily-items"></div></div>',{swipeClose:true,opener:'daily-open'});
   const limit=$('#daily-limit',panel),print=$('#daily-print',panel),list=$('#daily-items',panel),status=$('#daily-status',panel);
-  const batch=$('#daily-batch',panel),held=$('#daily-held',panel);
+  const batch=$('#daily-batch',panel),held=$('#daily-held',panel),write=$('#daily-pencil',panel);
   const subject=r=>r.doc.subject||'미분류';
   const names=[...new Set([...currentProfile().subjects,...plan.all.map(subject)])];
   let want=restore?.subjects||names,show=50,size=0;
@@ -58,7 +61,11 @@ export function choose(plan,hooks){
     updateTotal($('#daily-total',panel),'총 '+selected.length+'문항');
     $('#daily-distribution',panel).textContent=subjects.filter(s=>counts.has(s)).map(s=>s+' '+counts.get(s)).join(' · ');
     print.disabled=!selected.length;
-    print.querySelector('span').textContent=size?'A4 한 번에 만들기 · '+rounds.length+'회분':'A4 복습지 만들기 · '+selected.length+'문항';
+    if(write){
+      write.disabled=!selected.length;
+      write.querySelector('span').textContent=size?'1회 필기 풀이':selected.length>300?'100문항 필기 풀이':'필기 풀이';
+    }
+    print.querySelector('span').textContent=write?(size?'PDF · '+rounds.length+'회분':'A4 PDF 만들기'):size?'A4 한 번에 만들기 · '+rounds.length+'회분':'A4 복습지 만들기 · '+selected.length+'문항';
     const detail=size?(rounds.length<=6?rounds.map(r=>r.length).join(' + ')+'문항':per+'문항씩 · 마지막 '+rounds.at(-1).length+'문항')+' · 회차별 채점':describe(selected);
     status.textContent=!subjects.length?(want.length?'이 범위에는 선택한 과목의 문항이 없어요. 다른 과목을 골라 주세요.':'복습할 과목을 선택하세요.'):
       !selected.length?'선택한 문항은 모두 채점을 기다리고 있어요.':
@@ -81,6 +88,17 @@ export function choose(plan,hooks){
     lastChoice={scope,limit:limit.value,subjects:want,batch:batch.checked,held:held.checked};
     $('#modal').close();return hooks.open(item.doc.id,null,item.number);
   });
+  if(write)write.onclick=guard(()=>withStatus(write,async life=>{
+    const wrap=$('.daily-panel',panel),dialog=$('#modal');
+    const active=()=>life.valid()&&dialog.open&&panel.isConnected;
+    const round=selected.slice(0,size||(selected.length>300?100:selected.length));
+    const title=titles[scope]+(size?' · 제1회':'');
+    wrap.inert=true;
+    try{
+      const {writeDaily}=await import('./daily-print.js');
+      if(active())await writeDaily(round,{...life,valid:active,title,hooks,includeHeld:held.checked});
+    }finally{wrap.inert=false}
+  }));
   print.onclick=guard(async()=>{
     const task=new AbortController(),abort=()=>task.abort();
     const dialog=$('#modal');

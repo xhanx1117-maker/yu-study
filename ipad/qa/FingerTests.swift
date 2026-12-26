@@ -140,6 +140,9 @@ import XCTest
         // printed question number. The source is 43,90 on the 1000-unit
         // page. The board reveals that row 62 points below the top.
         app.buttons["board-grade"].tap()
+        let submit=app.alerts.buttons["그대로 채점"]
+        XCTAssertTrue(submit.waitForExistence(timeout:5))
+        submit.tap()
         settle(1.8)
         let stage=sheet.frame
         let fit=(stage.width-4)/1000
