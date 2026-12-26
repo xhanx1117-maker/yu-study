@@ -5,12 +5,18 @@ import {chooseRevisit} from './next-revisit.js';
 // Keep the existing comparison, deferral and print controls for original
 // papers. A memory check takes the same main slot, never another dashboard.
 export function recommendedOrder(schedule,rows,rotated){
-  const {item,alternate,lead}=schedule?chooseRevisit(schedule,rows):{};
+  // A short review may have borrowed an unseen item from an ungraded original.
+  // In automatic mode, prefer a different paper today. Keep that original
+  // available for an explicit swap, and do not consume an exam reserve.
+  const deferred=schedule?rows.filter(r=>r.overlapToday):[];
+  const ready=deferred.length?rows.filter(r=>!r.overlapToday):rows;
+  const {item,alternate,lead}=schedule?chooseRevisit(schedule,ready):{};
   const visits=[];
   if(item)visits.push(item);
   if(alternate)visits.push(alternate);
-  const options=[...rows];
-  if(visits.length)options.splice(lead?0:Math.min(1,rows.length),0,...visits);
+  const options=[...ready];
+  if(visits.length)options.splice(lead?0:Math.min(1,ready.length),0,...visits);
+  options.push(...deferred);
   const ids=new Map(options.map(item=>[item.id,item]));
   return [...options.filter(r=>!rotated.has(r.id)),...[...rotated].map(id=>ids.get(id)).filter(Boolean)];
 }

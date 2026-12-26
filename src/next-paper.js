@@ -63,7 +63,10 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
   const scopeKey=source.id?sitting(source).id:null;
   const sourceGrade=dimensions(source).grade||'9급';
   const excluded=new Set((s.nextPaperPreferences||[]).filter(r=>r.subject===source.subject&&r.mode!=='available'&&!(mode==='exam'&&r.mode==='reserved')).flatMap(r=>r.keys));
-  const classified=new Map(),weak=new Map(),seen=new Set(),completed=new Set();
+  const classified=new Map(),weak=new Map(),seen=new Set(),seenToday=new Set(),completed=new Set();
+  function expose(keys,today){
+    for(const k of keys){seen.add(k);if(today)seenToday.add(k)}
+  }
   function classify(doc,number,fields){
     if(!classified.has(doc))classified.set(doc,new Map());
     const table=classified.get(doc);
@@ -180,7 +183,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
       :new Set([...misses,...Object.keys(details).filter(n=>details[n]?.state==='정답').map(Number)]);
     for(const n of answered){
       const row=mapping(d).get(n),wrong=misses.has(n),keys=questionKeys(d,n,row);
-      for(const id of keys)seen.add(id);
+      expose(keys,age===0);
       if(!sessions.has(a.id)||!row?.concepts.length||row.unclassified||row.hold||focusKey)continue;
       // Full archives use the same dated, unresolved evidence as diagnosis.
       // Keep stem matches as a fallback for questions with no classification.
@@ -205,9 +208,10 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const grades=sheet.attempts?.filter(a=>a.confirmed&&!(dayNumber(a.confirmedAt||a.updated)>day));
     if(!grades?.length)continue;
     for(const [i,r] of sheet.refs.entries()){
-      if(!grades.some(a=>covers(sheet,a,i+1)))continue;
       const d=byDoc.get(r.doc);
-      if(d?.subject===source.subject)for(const id of questionKeys(d,r.number,mapping(d).get(r.number)))seen.add(id);
+      if(d?.subject!==source.subject||!grades.some(a=>covers(sheet,a,i+1)))continue;
+      const today=grades.some(a=>covers(sheet,a,i+1)&&dayNumber(a.confirmedAt||a.updated)===day);
+      expose(questionKeys(d,r.number,mapping(d).get(r.number)),today);
     }
   }
   for(const d of originals){
@@ -269,13 +273,16 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(k===scopeKey||completed.has(k)||keys.some(key=>excluded.has(key)))continue;
     const priority=priorityFor(d,index.paperFor(d),scope,expanded);
     if(!priority)continue;
-    let matches=0,strength=0,repeated=0,previouslySeen=0,printed=0,held=0;
+    let matches=0,strength=0,repeated=0,previouslySeen=0,printed=0,held=0,overlapToday=false;
     const opportunities=[],policy=policySubject(d.subject);
     const saved=downloaded.has(JSON.stringify([d.hash,recommendationSource(d)]));
     const labels=new Set(),candidateKeys=new Set(),links=[],challenges=[],direct=new Set();
     for(let n=1;n<=d.count;n++){
       const row=mapping(d).get(n),keys=questionKeys(d,n,row);
-      if(keys.some(id=>seen.has(id)||candidateKeys.has(id))){previouslySeen++;continue}
+      if(keys.some(id=>seen.has(id)||candidateKeys.has(id))){
+        if(!overlapToday&&keys.some(id=>seenToday.has(id)))overlapToday=true;
+        previouslySeen++;continue;
+      }
       for(const id of keys)candidateKeys.add(id);
       if(saved||keys.some(id=>exported.has(id)))printed++;
       if(policy&&reviewInfo(row,d).blocked){held++;continue}
@@ -324,7 +331,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const status=partial.has(k)?'부분 풀이':'완료 기록 없음';
     const item=enrichPaper({d,heldYear:years.get(d.id),id:k,keys,status,matches,repeated,concepts:[...labels].sort(),challengeCount,challengeReason,
       directCount:direct.size,priorityHits,priorityTotal:urgent.length,checkLaw:source.subject==='행정법'&&age>=5,
-      fit,challengeTier,challenges,targetMatch,goal:priority.goal,balance,coachTitle:task?.title||'',score,links,previouslySeen,notes:index.notesFor(d).size},
+      fit,challengeTier,challenges,targetMatch,goal:priority.goal,balance,coachTitle:task?.title||'',score,links,previouslySeen,overlapToday,notes:index.notesFor(d).size},
       profile,{opportunities,printed,held,priority,challenge,focusKey});
     const old=best.get(k);if(!old||compare(item,old)<0)best.set(k,item);
   }

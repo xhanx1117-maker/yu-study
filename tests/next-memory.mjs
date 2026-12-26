@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as lib from 'ts-fsrs';
 import {memorySchedule,recallRating,practiceTurns,subjectRotation,gradeStamp} from '../src/next-memory.js';
 import {chooseRevisit,revisitPool} from '../src/next-revisit.js';
+import {nextPapers} from '../src/next-paper.js';
 import {recommendedOrder} from '../src/next-revisit-ui.js';
 import {archiveSittings} from '../src/exam-sittings.js';
 import {studyDay} from '../src/study-events.js';
@@ -207,4 +208,33 @@ test('when papers run out alternate overdue full tests with weak points and neve
   assert.equal(chooseRevisit({...source,turns:[full,full,short]},[]).item.type,'review');
   const old=simulate([[1,2]],{when:50});
   assert.equal(chooseRevisit({...old,turns},[]).item.type,'review');
+});
+
+test('a short review defers the whole original and equivalent questions today without hiding manual choices',()=>{
+  const source={...d,id:'drill',hash:'5'.repeat(64),year:2024,heldYear:2024,title:'2024 지방직 9급 행정법',exam:'지방직'};
+  const other={...d,id:'other',hash:'7'.repeat(64),year:2023,heldYear:2023,title:'2023 국가직 9급 행정법'};
+  const docs=[source,{...d,heldYear:2025},other],files=new Set(docs.map(a=>a.hash));
+  const profiles=new Map([['drill',[{number:7,group:'same'}]],['p',[{number:5,group:'same'}]]]);
+  const sheet={refs:[{doc:'drill',number:7}],attempts:[{confirmed:true,confirmedAt:at(7),wrong:[]}]};
+  const rows=n=>nextPapers({worksheets:[sheet]}, {subject}, docs,files,{...index,notesFor:()=>new Map()},
+    {now:new Date(at(n)),profiles});
+  const current=rows(7),touching=current.filter(a=>a.overlapToday),clean=current.find(a=>!a.overlapToday);
+  assert.deepEqual(touching.map(a=>a.d.id).sort(),['drill','p']);assert.equal(clean.d.id,'other');
+  assert.ok(touching.every(a=>a.previouslySeen===1));
+  const choices=[...touching,clean],automatic=simulate([],{when:7});
+  const ordered=recommendedOrder(automatic,choices,new Set());
+  assert.deepEqual(ordered,[clean,...touching]);
+  assert.deepEqual(recommendedOrder(null,choices,new Set()),choices);
+  assert.equal(recommendedOrder(automatic,choices,new Set([clean.id]))[0],touching[0]);
+  assert.ok(rows(8).every(a=>!a.overlapToday));assert.ok(rows(6).every(a=>!a.previouslySeen));
+  sheet.attempts[0].confirmed=false;
+  assert.ok(rows(7).every(a=>!a.overlapToday));
+});
+
+test('a due set comes before an original with today’s answered items even after another review',()=>{
+  const recent=simulate([[1,5]],{when:8,more:[event(7,1,true,{session:'drill/source-0',fresh:false})]});
+  const row={d:{...d,id:'partial'},id:'partial',strategy:'weak',core:true,overlapToday:true,links:[]};
+  const order=recommendedOrder(recent,[row],new Set());
+  assert.equal(order[0].type,'review');assert.equal(order.at(-1),row);
+  assert.deepEqual(recommendedOrder(simulate([]),[row],new Set()),[row]);
 });
