@@ -276,7 +276,7 @@ final class BoardBar:UIView {
     let finish=uiButton("채점")
     let countdown=ExamTimeButton(frame:.zero)
     let extra=uiButton("","ellipsis",label:"더 보기")
-    let dismissButton=uiButton("","xmark",label:"저장하고 목록으로 닫기")
+    let dismissButton=uiButton("","xmark",label:"필기 풀이 닫기")
     let rule=UIView()
     let moveLeft=uiButton("","chevron.left",label:"이전 문항")
     let moveRight=uiButton("","chevron.right",label:"다음 문항")
@@ -300,7 +300,7 @@ final class BoardBar:UIView {
         finish.accessibilityIdentifier="board-grade"
         dismissButton.accessibilityIdentifier="board-close"
         back.addAction(UIAction { [weak self] _ in self?.owner?.close() },for:.touchUpInside)
-        dismissButton.addAction(UIAction { [weak self] _ in self?.owner?.close("library") },for:.touchUpInside)
+        dismissButton.addAction(UIAction { [weak self] _ in self?.owner?.close("paper") },for:.touchUpInside)
         collapse.addAction(UIAction{[weak self] _ in self?.owner?.toggleTools()},for:.touchUpInside)
         answers.addAction(UIAction { [weak self] _ in self?.owner?.togglePanel() },for:.touchUpInside)
         finish.addAction(UIAction { [weak self] _ in self?.owner?.finish() },for:.touchUpInside)

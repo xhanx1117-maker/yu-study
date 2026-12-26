@@ -394,8 +394,19 @@ extension StudyController {
         b.hideReading()
         await delay(350)
         try check(!b.dock.shown && b.drawings[1]?.strokes.count==2,"paper remains after reading")
-        b.close()
+        let snapshot=try await script("""
+            window.underlyingReader=document.querySelector('#pencil-toggle');
+            return JSON.stringify([document.querySelector('#sessions')?.value,document.querySelector('#pg')?.value]);
+            """)
+        b.bar.dismissButton.sendActions(for:.touchUpInside)
         try await wait("leave") {self.presentedViewController==nil && self.activeTicket==nil}
+        let after=try await script("""
+            const same=window.underlyingReader?.isConnected && window.underlyingReader===document.querySelector('#pencil-toggle');
+            delete window.underlyingReader;
+            return same ? JSON.stringify([document.querySelector('#sessions')?.value,document.querySelector('#pg')?.value]) : '';
+            """)
+        try check(after==snapshot && !after.contains("null"),"close leaves the same paper, attempt and page visible")
+        await snap("09-closed-paper")
     }
     private func reopen() async throws {
         await delay(1100)

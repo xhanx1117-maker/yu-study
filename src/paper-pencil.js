@@ -238,6 +238,9 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
           if(signal.aborted)return;
           await reload();
           if(signal.aborted)return;
+          // The top right × only dismisses the native sheet. The reader already
+          // owns the route, scroll position and active attempt, even on a retake.
+          if(action==='paper')return;
           if(action==='library'||action==='close'&&pad.recommended){q('#view-back')?.click();return}
           if(action==='review'){
             const button=q('[data-reader-review]');
