@@ -84,6 +84,18 @@ import XCTest
         XCTAssertEqual(sheet.value as? String,"ink-3")
         shot("green-note")
         print("Marker width",sheet.label)
+        // Cut the middle of the marker without touching the pen notes.
+        // The same choice must stay selected through partial erase and undo.
+        app.buttons["지우개"].tap()
+        page(221,181).press(forDuration:0.15,thenDragTo:page(221,217))
+        settle()
+        shot("green-gap")
+        XCTAssertTrue(blue.isSelected)
+        app.buttons["undo"].tap()
+        settle()
+        XCTAssertTrue(blue.isSelected)
+        XCTAssertEqual(sheet.value as? String,"ink-3")
+        shot("green-back")
         let pen=app.buttons["펜"]
         pen.tap()
         XCTAssertTrue(navy.waitForExistence(timeout:3) && navy.isSelected)

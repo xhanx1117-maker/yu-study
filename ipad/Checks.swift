@@ -505,7 +505,10 @@ extension StudyController {
         guard let s=b.paper,let bytes=b.renderer?.source,let canvas=tile.canvas,
               canvas.drawing.strokes.isEmpty else {throw StudyError("marker test page")}
         let prefix=zoom ? "06":"02"
-        if zoom {await snap(prefix+"-marker-before")}
+        if zoom {
+            await snap(prefix+"-marker-before")
+            try await markerCaps(b,tile,canvas)
+        }
         let samples:[(CGFloat,Int,CGFloat)]=[(132,InkPalette.yellow,0.25),(155,InkPalette.yellow,0.42),
             (199,InkPalette.yellow,0.42),(199,InkPalette.yellow,0.42),(226,InkPalette.green,0.42),
             (253,InkPalette.violet,0.42),(280,InkPalette.yellow,0.70)]
@@ -528,6 +531,41 @@ extension StudyController {
         let url=reportFolder.appendingPathComponent("contrast.pdf")
         try await Task.detached {try WrittenPage.write(sheets,from:bytes,to:url)}.value
         try check(CGPDFDocument(url as CFURL)?.numberOfPages==2,"unmarked and highlighted PDF pair")
+    }
+    private func markerCaps(_ b:BoardController,_ tile:PaperTile,_ pad:PKCanvasView) async throws {
+        let prefs=PenSettings(UserDefaults(suiteName:"ink.cap.proof")!)
+        prefs.pick(InkPalette.yellow,marker:true)
+        prefs.millimetres=3.3
+        prefs.opacity=0.42
+        let start=CGPoint(x:82,y:155),end=CGPoint(x:285,y:155)
+        let line=HeldLine(start,end,zoom:b.effectiveScale)
+        let guide=RulerPreview(line:line,tile:tile,pad:pad,prior:PKDrawing(),pens:prefs,scale:b.effectiveScale)
+        let ink=guide.committed
+        await snap("caps-held")
+        guide.hide()
+        let saved=PKDrawing(strokes:[ink])
+        let exported=InkCodec.encode(saved,size:tile.size)
+        let decoded=try PKDrawing(data:saved.dataRepresentation())
+        let portable=InkCodec.decode(InkPage(page:1,strokes:exported.1,pencilKit:nil,projection:2),size:tile.size)
+        defer {tile.apply(PKDrawing())}
+        for (key,example) in [("lift",saved),("restored",decoded),("vector",portable)] {
+            guard example.strokes.count==1,let value=example.strokes.first,
+                  value.ink.inkType == .marker,let mask=value.mask,
+                  value.maskedPathRanges.count==1 else {throw StudyError("missing marker edge "+key)}
+            let box=mask.cgPath.boundingBoxOfPath.applying(value.transform)
+            let mid=CGPoint(x:box.midX,y:box.midY)
+            let local=value.transform.inverted()
+            let corner=CGPoint(x:box.minX+0.5,y:box.minY+0.5)
+            try check(abs(box.height-prefs.width)<0.15 && abs(box.midY-start.y)<0.2 &&
+                      abs(box.midX-(start.x+end.x)/2)<0.2 && abs(box.width-(end.x-start.x+prefs.width))<0.25 &&
+                      mask.contains(mid.applying(local)) && !mask.contains(corner.applying(local)),
+                      "round marker footprint "+key)
+            tile.apply(example)
+            await snap("caps-"+key)
+        }
+        // A line which doubles back outside its endpoints is still freehand.
+        let crossing=InkCodec.stroke([start,end,CGPoint(x:104,y:155)],pen:.yellow,width:15)
+        try check(crossing.mask==nil,"unclipped marker reversal")
     }
     // Render through the release path and the portable fallback. Separate
     // sheets let the reviewer compare pigment and opacity after round trips.
