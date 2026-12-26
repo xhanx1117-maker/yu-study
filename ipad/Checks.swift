@@ -9,6 +9,11 @@ extension StudyController {
     func runChecks() {
         Task {
             do {
+                if ProcessInfo.processInfo.arguments.contains("-CheckReopen") {
+                    let state = try await script("return await (await import(new URL('check.js',document.baseURI).href)).reopen()")
+                    note("restart",state)
+                    return
+                }
                 if ProcessInfo.processInfo.arguments.contains("-FingerTests") {
                     _=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
                     let board=try await begin()
@@ -24,9 +29,17 @@ extension StudyController {
                     board.paperArea.accessibilityIdentifier="paper"
                     return
                 }
+                let assets = StudyAssets()
+                try check(assets.file(for:StudyAssets.home)?.lastPathComponent == "index.html" &&
+                     assets.file(for:URL(string:"yustudy://localhost/yu-study/%2e%2e%2fInfo.plist")!) == nil &&
+                     assets.file(for:URL(string:"yustudy://example.org/yu-study/index.html")!) == nil &&
+                     assets.file(for:URL(string:"yustudy://localhost/yu-study/sw.js")!) == nil,
+                     "bundled entry and path isolation")
+                note("trace",try await script("return JSON.stringify([location.href,isSecureContext,typeof crypto.subtle,typeof crypto.randomUUID,typeof navigator.locks,typeof indexedDB])"))
                 let result=try await script("""
-                    const ok=window.isSecureContext&&crypto.subtle&&crypto.randomUUID&&document.querySelector('nav button')&&window.indexedDB;
+                    const ok=location.protocol==='yustudy:'&&window.isSecureContext&&crypto.subtle&&crypto.randomUUID&&document.querySelector('nav button')&&window.indexedDB;
                     if(!ok)throw Error("Startup check");
+                    if(await navigator.locks.request('yu-probe',()=>43)!==43)throw Error('restore lock');
                     const w=URL.createObjectURL(new Blob(['postMessage(42)'],{type:'application/javascript'}));
                     const msg=await new Promise((r,e)=>{const worker=new Worker(w);worker.onmessage=x=>{r(x.data);worker.terminate()};worker.onerror=()=>e(Error('worker'))});
                     URL.revokeObjectURL(w);

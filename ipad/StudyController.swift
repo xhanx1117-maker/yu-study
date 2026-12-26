@@ -12,7 +12,12 @@ protocol StudyBridge: AnyObject {
 }
 
 final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegate, StudyBridge, UIDocumentPickerDelegate {
-    private let host = BundleHost()
+    private let assets = StudyAssets()
+    private var host: BundleHost?
+    private var usesLegacy: Bool?
+    private let originKey = "yu.pencil.library.origin"
+    private var navigation: WKNavigation?
+    private var startupStage = "S10"
     private let messenger = Messenger()
     private var web: WKWebView!
     private var attempt = 0
@@ -36,6 +41,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         OutgoingFile.cleanup()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        config.setURLSchemeHandler(assets, forURLScheme: StudyAssets.scheme)
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.allowsInlineMediaPlayback = true
         config.suppressesIncrementalRendering = false
@@ -45,7 +51,15 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         controller.addScriptMessageHandler(messenger, contentWorld: .page, name: "yuPad")
         let stamp = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let js = "try{if(!localStorage.getItem('yu-study:appearance'))localStorage.setItem('yu-study:appearance','light')}catch{};Object.defineProperty(window,'yuDevice',{value:Object.freeze({platform:'iPad',version:'\(stamp)'})});document.documentElement?.setAttribute('data-yu-device','ipad');"
-        controller.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let progress = """
+        ;(()=>{const signal=stage=>window.webkit.messageHandlers.yuPad.postMessage({action:'startup',stage}).catch(()=>{});
+        signal('S21');
+        addEventListener('error',e=>signal(e.target?.tagName==='SCRIPT'?'S24':'S25'),true);
+        addEventListener('unhandledrejection',()=>signal('S26'));
+        addEventListener('DOMContentLoaded',()=>signal('S22'),{once:true});
+        })();
+        """
+        controller.addUserScript(WKUserScript(source: js + progress, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -100,20 +114,53 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         retry.isHidden = true
         cover.alpha = 1
         cover.isHidden = false
-        host.start { [weak self] ready in
-            guard let self, self.attempt == current else { return }
-            if ready {
-                self.web.load(URLRequest(url: BundleHost.home, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
-            } else { self.fail("기기의 학습 자료를 열 수 없어요.\n잠시 후 다시 시도해 주세요.") }
+        startupStage = "S10"
+        guard assets.root != nil else { fail("앱 파일을 찾지 못했어요. · S01"); return }
+        // Keep an existing 1.0.0 library on its original IndexedDB origin.
+        // Detect it once before choosing the default for a fresh install.
+        if let usesLegacy {
+            loadLibrary(legacy:usesLegacy,current:current)
+        } else if let value = UserDefaults.standard.string(forKey:originKey), ["bundle","legacy"].contains(value) {
+            loadLibrary(legacy:value == "legacy",current:current)
+        } else {
+            web.configuration.websiteDataStore.fetchDataRecords(ofTypes:[WKWebsiteDataTypeIndexedDBDatabases]) { [weak self] records in
+                guard let self, self.attempt == current else { return }
+                let old = records.contains { $0.displayName == "127.0.0.1" || $0.displayName == BundleHost.authority }
+                self.loadLibrary(legacy:old,current:current)
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now()+14) { [weak self] in
-            guard let self, self.attempt == current, !self.finished else { return }
-            self.fail("서재를 여는 데 시간이 걸리고 있어요.\n기존 자료를 유지한 채 다시 열 수 있어요.")
+            guard let self, self.attempt == current, !self.finished, !self.failed else { return }
+            self.fail("서재를 여는 데 시간이 걸리고 있어요. · \(self.startupStage)\n기존 자료를 유지한 채 다시 열 수 있어요.")
         }
+    }
+    private func loadLibrary(legacy:Bool,current:Int) {
+        guard let root = assets.root else { return }
+        usesLegacy = legacy
+        if !legacy {
+            startupStage = "S20"
+            navigation = web.load(URLRequest(url:StudyAssets.home,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20))
+            return
+        }
+        startupStage = "S11"
+        if host == nil { host = BundleHost(root:root) }
+        host?.start { [weak self] ready in
+            guard let self, self.attempt == current else { return }
+            guard ready else { self.fail("기존 서재에 연결할 수 없어요. · S12"); return }
+            self.startupStage = "S13"
+            self.navigation = self.web.load(URLRequest(url:BundleHost.home,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20))
+        }
+    }
+    private func owns(_ url: URL?) -> Bool {
+        usesLegacy == true ? BundleHost.owns(url) : StudyAssets.owns(url)
     }
     private func fail(_ reason: String) {
         #if SIM_CHECK
         print("Boot failure", reason)
+        note("boot",reason)
+        web.evaluateJavaScript("[location.href,isSecureContext,typeof crypto.subtle,typeof crypto.randomUUID,typeof navigator.locks,typeof indexedDB,document.body?.innerText.slice(0,120)]") { [weak self] result,error in
+            self?.note("boot",String(describing:result)+" "+String(describing:error))
+        }
         #endif
         failed = true
         cover.isHidden = false
@@ -122,6 +169,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         retry.isHidden = false
     }
     private func ready() {
+        UserDefaults.standard.set(usesLegacy == true ? "legacy" : "bundle",forKey:originKey)
         finished = true
         failed = false
         let c = cover
@@ -134,10 +182,17 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let url = action.request.url
         let frame = action.targetFrame
         let inner = frame?.isMainFrame == false && (url?.scheme == "blob" || url?.absoluteString == "about:blank")
-        decisionHandler((BundleHost.owns(url) && frame != nil) || inner ? .allow : .cancel)
+        decisionHandler((owns(url) && frame != nil) || inner ? .allow : .cancel)
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { fail("서재를 불러오지 못했어요.\n기록은 기기에 남아 있어요.") }
+        if navigation === self.navigation, (error as NSError).code != NSURLErrorCancelled {
+            fail("서재 화면을 불러오지 못했어요. · S30 (\((error as NSError).code))")
+        }
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if navigation === self.navigation, (error as NSError).code != NSURLErrorCancelled {
+            fail("서재 화면을 열지 못했어요. · S31 (\((error as NSError).code))")
+        }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         openFile = nil
@@ -186,12 +241,17 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }
     }
     fileprivate func receive(_ message: WKScriptMessage, reply: @escaping (Any?,String?) -> Void) {
-        guard message.frameInfo.isMainFrame, message.webView === web, BundleHost.owns(message.frameInfo.request.url),
+        guard message.frameInfo.isMainFrame, message.webView === web, owns(message.frameInfo.request.url),
               let body = message.body as? [String:Any], let op = body["action"] as? String else {
             reply(nil,"허용되지 않은 요청이에요."); return
         }
         do {
             switch op {
+            case "startup":
+                if !finished, let stage = body["stage"] as? String,
+                   ["S21","S22","S24","S25","S26"].contains(stage), stage >= startupStage {
+                    startupStage = stage
+                }
             case "ready": ready()
             case "theme":
                 overrideUserInterfaceStyle = body["dark"] as? Bool == true ? .dark : .light

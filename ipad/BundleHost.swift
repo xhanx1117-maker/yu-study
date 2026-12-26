@@ -11,12 +11,13 @@ final class BundleHost {
     static func owns(_ url: URL?) -> Bool {
         guard let url else { return false }
         return url.scheme == "http" && url.host == "127.0.0.1" && url.port == Int(port) &&
-            url.path.hasPrefix("/yu-study") && url.user == nil && url.password == nil
+            (url.path == "/yu-study" || url.path.hasPrefix("/yu-study/")) && url.user == nil && url.password == nil
     }
 
     private let queue = DispatchQueue(label: "yu.study.static", qos: .userInitiated)
     private var listener: NWListener?
-    private let root = Bundle.main.bundleURL.appendingPathComponent("Web", isDirectory: true)
+    private let root: URL
+    init(root: URL) { self.root = root }
     private let mime = ["js":"application/javascript; charset=utf-8","mjs":"application/javascript; charset=utf-8",
         "html":"text/html; charset=utf-8","css":"text/css; charset=utf-8","json":"application/json",
         "wasm":"application/wasm","png":"image/png","woff2":"font/woff2","txt":"text/plain; charset=utf-8",
@@ -25,11 +26,15 @@ final class BundleHost {
 
     func start(_ state: @escaping (Bool) -> Void) {
         queue.async { [self] in
+            if let server = listener, case .ready = server.state {
+                DispatchQueue.main.async { state(true) }
+                return
+            }
             listener?.cancel()
+            listener = nil
             do {
                 let options = NWParameters.tcp
                 options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .init(rawValue: Self.port)!)
-                options.requiredInterfaceType = .loopback
                 options.allowLocalEndpointReuse = true
                 let server = try NWListener(using: options)
                 listener = server
@@ -38,7 +43,10 @@ final class BundleHost {
                     guard let self, let server, self.listener === server else { return }
                     switch event {
                     case .ready: DispatchQueue.main.async { state(true) }
-                    case .failed: DispatchQueue.main.async { state(false) }
+                    case .failed, .waiting:
+                        self.listener = nil
+                        server.cancel()
+                        DispatchQueue.main.async { state(false) }
                     default: break
                     }
                 }
@@ -79,7 +87,7 @@ final class BundleHost {
                 self.reject(c); return
             }
             let url = self.root.appendingPathComponent(path.isEmpty ? "index.html" : path).standardizedFileURL
-            guard url.path.hasPrefix(self.root.path), url.lastPathComponent != "sw.js",
+            guard url.path.hasPrefix(self.root.path+"/"), url.lastPathComponent != "sw.js",
                   let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) else { self.reject(c); return }
             let type = self.mime[url.pathExtension.lowercased()] ?? "application/octet-stream"
             let policy = "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'none'"

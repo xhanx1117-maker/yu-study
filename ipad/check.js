@@ -39,6 +39,17 @@ export async function seed(){
  await window.probeWait('#pencil-toggle');
  return 'prepared';
 }
+export async function reopen(){
+ const {state,entries,get,hash}=await import('./proof-src/db.js');
+ const db=await state(),doc=db.documents.find(d=>d.id==='sample-paper');
+ if(!doc||!doc.hash||await hash(await get('files',doc.hash))!==doc.hash)throw Error('missing original PDF');
+ const g=db.sessions.find(s=>s.doc===doc.id&&s.grading?.confirmed);
+ if(!g||JSON.stringify(g.grading.wrong)!=='[1]')throw Error('missing grading');
+ const rows=await entries('pencil:1:');
+ if(!rows.some(r=>r.attempt===g.id&&r.page===1&&r.strokes.length===2))throw Error('missing ink');
+ if(!rows.some(r=>r.attempt===g.id&&r.page===0&&r.marks?.[2]?.blue))throw Error('missing marked answer');
+ return location.protocol+' relaunch: PDF checksum, wrong question, sketch and blue answer preserved';
+}
 export async function topicProbe(){
  const load=s=>import('./proof-src/'+s+'.js');
  const {state}=await load('db'),{nativeTopics}=await load('ipad-board');

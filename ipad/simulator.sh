@@ -15,7 +15,14 @@ for n in $(seq 1 150); do
   sleep 1
 done
 sleep 1
-if [ ! -f "$docs/passed.txt" ]; then
+if [ -f "$docs/passed.txt" ]; then
+  xcrun simctl terminate "$id" "$app"
+  xcrun simctl launch "$id" "$app" -AppleLanguages '(ko)' -AppleLocale ko_KR -CheckReopen
+  for n in $(seq 1 40); do
+    if [ -f "$docs/restart.txt" ] || [ -f "$docs/failed.txt" ]; then break; fi
+    sleep 1
+  done
+else
   find ~/Library/Logs/DiagnosticReports -name 'YuStudy*' -type f -exec cp {} build/checks/ \; || true
 fi
 xcrun simctl io "$id" screenshot build/checks/screen.png || true
@@ -23,3 +30,4 @@ cp -R "$docs/." build/checks/
 tail -c 3500 "$docs"/stderr.log || true
 cat "$docs"/*.txt || true
 test -f "$docs/passed.txt"
+test -f "$docs/restart.txt"
