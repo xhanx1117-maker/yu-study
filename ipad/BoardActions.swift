@@ -128,7 +128,7 @@ extension BoardController {
         }else{
             let timer:UIMenuElement
             if exam != nil {
-                timer=UIMenu(title:"타이머",image:UIImage(systemName:"clock"),children:examMenu().children)
+                timer=menuAction("타이머","clock"){ $0.showTimerControls() }
             }else{
                 timer=menuAction("타이머","clock"){ $0.examSettings() }
             }

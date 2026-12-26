@@ -39,6 +39,55 @@ struct ExamWindow: Codable {
     }
 }
 
+// A context menu can bring back the keyboard from the minutes alert while
+// the menu is visible. Use a non-editable popover anchored to the clock.
+private struct TimerChoice {
+    let title:String
+    let symbol:String
+    let apply:(BoardController)->Void
+}
+private final class TimerChoicesController:UIViewController {
+    private var buttons=[UIButton]()
+    var choices=[TimerChoice]()
+    var choose:((TimerChoice)->Void)?
+    override func viewDidLoad(){
+        super.viewDidLoad()
+        overrideUserInterfaceStyle = .dark
+        view.backgroundColor=InkChrome.raised
+        view.accessibilityViewIsModal=true
+        preferredContentSize=CGSize(width:210,height:CGFloat(choices.count)*44+12)
+        for option in choices {
+            let button=UIButton(type:.system)
+            var style=UIButton.Configuration.plain()
+            style.baseForegroundColor=InkChrome.label
+            style.contentInsets=NSDirectionalEdgeInsets(top:0,leading:14,bottom:0,trailing:10)
+            style.image=UIImage(systemName:option.symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:14,weight:.regular))
+            style.imagePadding=14
+            var title=AttributedString(option.title)
+            title.font=UIFont.systemFont(ofSize:15,weight:.regular)
+            style.attributedTitle=title
+            button.configuration=style
+            button.contentHorizontalAlignment = .leading
+            button.accessibilityLabel=option.title
+            button.isPointerInteractionEnabled=true
+            button.addAction(UIAction { [weak self] _ in
+                guard let self,let perform=self.choose,!self.isBeingDismissed else {return}
+                self.choose=nil
+                self.dismiss(animated:PaperStyle.speed>0){perform(option)}
+            },for:.touchUpInside)
+            buttons.append(button)
+            view.addSubview(button)
+        }
+    }
+    override func viewDidLayoutSubviews(){
+        super.viewDidLayoutSubviews()
+        let box=view.safeAreaLayoutGuide.layoutFrame
+        for (i,b) in buttons.enumerated() {
+            b.frame=CGRect(x:box.minX+6,y:box.minY+6+CGFloat(i)*44,width:max(0,box.width-12),height:44)
+        }
+    }
+}
+
 extension BoardController {
     var timeUp:Bool { exam?.left()==0 }
     var canStartExam:Bool {
@@ -91,16 +140,37 @@ extension BoardController {
         bar.refresh()
         tickExam()
     }
-    func examMenu()->UIMenu {
-        guard let window=exam else {return UIMenu(children:[])}
-        var actions=[UIMenuElement]()
+    private var timerChoices:[TimerChoice] {
+        guard let window=exam else {return []}
+        var options=[TimerChoice]()
         if !timeUp {
             let title=window.waiting ? "시작":window.paused ? "이어하기":"일시정지"
-            actions.append(UIAction(title:title,image:UIImage(systemName:window.paused ? "play":"pause")){ [weak self] _ in self?.switchExam() })
+            options.append(TimerChoice(title:title,symbol:window.paused ? "play":"pause",apply:{ $0.switchExam() }))
         }
-        actions.append(UIAction(title:"초기화",image:UIImage(systemName:"arrow.counterclockwise")){ [weak self] _ in self?.confirmResetExam() })
-        actions.append(UIAction(title:"타이머 종료",image:UIImage(systemName:"stop")){ [weak self] _ in self?.examSettings() })
-        return UIMenu(children:actions)
+        options.append(TimerChoice(title:"초기화",symbol:"arrow.counterclockwise",apply:{ $0.confirmResetExam() }))
+        options.append(TimerChoice(title:"타이머 종료",symbol:"stop",apply:{ $0.examSettings() }))
+        return options
+    }
+    func showTimerControls(){
+        guard let s=paper,exam != nil,!s.locked,!busy,!disconnected,!penActive,
+              presentedViewController==nil,bar.countdown.window != nil else {return}
+        let popup=TimerChoicesController()
+        popup.choices=timerChoices
+        popup.choose={ [weak self] item in
+            guard let self,self.paper?.scope==s.scope,self.exam != nil,
+                  !self.disconnected,self.presentedViewController==nil else {return}
+            item.apply(self)
+        }
+        popup.modalPresentationStyle = .popover
+        if let p=popup.popoverPresentationController {
+            p.sourceView=bar.countdown
+            p.sourceRect=bar.countdown.bounds
+            p.backgroundColor=InkChrome.raised
+            p.permittedArrowDirections = .up
+            p.delegate=self
+        }
+        popup.loadViewIfNeeded()
+        present(popup,animated:PaperStyle.speed>0)
     }
     func switchExam(reset:Bool=false){
         guard var window=exam,!busy,!penActive,!disconnected else {return}
@@ -177,7 +247,6 @@ final class ExamTimeButton:UIButton {
         accessibilityLabel="타이머"
         accessibilityHint="남은 시간을 누르면 타이머를 조작할 수 있어요."
         isAccessibilityElement=true
-        showsMenuAsPrimaryAction=true
         isPointerInteractionEnabled=true
         glyph.contentMode = .scaleAspectFit
         glyph.tintColor=InkChrome.subtle

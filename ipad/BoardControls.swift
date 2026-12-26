@@ -299,6 +299,7 @@ final class BoardBar:UIView {
         collapse.addAction(UIAction{[weak self] _ in self?.owner?.toggleTools()},for:.touchUpInside)
         answers.addAction(UIAction { [weak self] _ in self?.owner?.togglePanel() },for:.touchUpInside)
         finish.addAction(UIAction { [weak self] _ in self?.owner?.finish() },for:.touchUpInside)
+        countdown.addAction(UIAction { [weak self] _ in self?.owner?.showTimerControls() },for:.touchUpInside)
         extra.showsMenuAsPrimaryAction=true
         moveLeft.addAction(UIAction { [weak self] _ in self?.owner?.adjacent(-1) },for:.touchUpInside)
         moveRight.addAction(UIAction { [weak self] _ in self?.owner?.adjacent(1) },for:.touchUpInside)
@@ -369,10 +370,7 @@ final class BoardBar:UIView {
         finish.setTitle(paper.graded ? "해설" : paper.locked ? "새 회차":"채점",for:.normal)
         finish.accessibilityLabel=paper.graded ? "문항 해설":paper.locked ? "새 회차":"전체 채점 완료"
         countdown.isHidden=owner.exam==nil
-        if let exam=owner.exam {
-            showExam(exam)
-            countdown.menu=owner.examMenu()
-        }else{countdown.menu=nil}
+        if let exam=owner.exam {showExam(exam)}
         extra.menu=owner.actions()
         setNeedsLayout()
         applyCount()

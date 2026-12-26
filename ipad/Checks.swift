@@ -167,10 +167,17 @@ extension StudyController {
         b.restoreExam();b.tickExam()
         try check(b.exam?.minutes==25, "return to timed paper")
         b.switchExam();b.restoreExam();b.tickExam()
-        try check(b.canMark && b.exam?.paused==true && b.bar.countdown.menu?.children.count==3, "pause and controls survive reopening")
+        try check(b.canMark && b.exam?.paused==true && b.bar.countdown.isEnabled && b.bar.countdown.allControlEvents.contains(.touchUpInside), "pause and controls survive reopening")
         b.bar.countdown.layoutIfNeeded()
         try check(b.bar.countdown.symbolName=="pause.circle" && b.bar.countdown.digits.frame==digitFrame, "fixed clock and digits on pause")
         await snap("02-paused")
+        b.bar.countdown.sendActions(for:.touchUpInside)
+        try await wait("timer popover opens"){ b.presentedViewController?.viewIfLoaded?.window != nil && b.presentedViewController?.isBeingPresented==false }
+        let options=b.presentedViewController?.view.subviews.compactMap{ ($0 as? UIButton)?.accessibilityLabel } ?? []
+        try check(options==["이어하기","초기화","타이머 종료"], "timer controls on paused paper")
+        await snap("02-timer-actions")
+        b.dismiss(animated:false)
+        try await wait("timer popover dismisses"){b.presentedViewController==nil}
         b.answer(1,1,blue:false,fromPanel:true)
         try check(b.paper?.picked==1 && b.canUndo && b.exam?.paused==true, "answer while paused")
         b.switchExam();try check(b.canMark && b.exam?.paused==false, "resume only countdown")
