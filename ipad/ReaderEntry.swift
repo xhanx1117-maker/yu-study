@@ -5,6 +5,7 @@ extension StudyController {
     func openBoard(_ ticket:String) {
         view.endEditing(true)
         let board=BoardController(connection:BoardConnection(ticket,self))
+        board.mountReader={ [weak self] space in self?.moveReader(to:space) }
         board.onExit={ [weak self] action in self?.leaveBoard(ticket, action:action) }
         board.modalPresentationStyle = .overFullScreen
         board.modalTransitionStyle = .crossDissolve
@@ -34,6 +35,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     let pens=PenSettings()
     let bar=BoardBar()
     let panel=AnswerPanel()
+    let dock=ReadingDock()
+    var mountReader:((UIView?)->Void)?
     let shade=UIControl()
     let paperArea=UIScrollView()
     let fingerZoom=UIPinchGestureRecognizer(target:nil,action:nil)
@@ -108,7 +111,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         overrideUserInterfaceStyle = .light
         view.backgroundColor = .white
         view.tintColor=PaperStyle.ink
-        bar.owner=self;panel.owner=self
+        bar.owner=self;panel.owner=self;dock.owner=self
         stage.backgroundColor=PaperStyle.area
         stage.clipsToBounds=true
         view.addSubview(stage)
@@ -157,7 +160,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         pageBadge.showsMenuAsPrimaryAction=true
         shade.backgroundColor=UIColor.black.withAlphaComponent(0.11)
         shade.addAction(UIAction { [weak self] _ in self?.togglePanel() },for:.touchUpInside)
-        for v in [shade,panel,bar,block,toast] as [UIView]{ view.addSubview(v) }
+        for v in [shade,panel,bar,dock,block,toast] as [UIView]{ view.addSubview(v) }
         panel.isHidden=true;shade.isHidden=true
         toast.isHidden=true
         toast.textAlignment = .center
@@ -214,6 +217,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     }
     func load(_ method:String,index:Int=0) {
         guard !busy,!penActive,!disconnected else {return}
+        if method=="fresh" {hideReading(animated:false)}
         setBusy(true,method=="fresh" ? "새 회차 준비 중":"시험지 여는 중")
         acting=Task { [weak self] in
             guard let self else {return}
@@ -224,6 +228,10 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
                 install(page,first:method=="open")
                 setBusy(false)
                 refresh(full:true,focus:activeN)
+                if dock.shown {
+                    dock.configure(activeN)
+                    dock.render()
+                }
                 if method=="open" && page.info.locked {
                     #if SIM_CHECK
                     if !skipChoice { offerRound() }
@@ -274,7 +282,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
             tile.frame.origin=CGPoint(x:(width-tile.bounds.width)/2,y:y)
             column.addSubview(tile);tiles.append(tile)
             y+=tile.bounds.height+(info.topic ? 8:13)
-            if drawings[cut.page]==nil,let row=stored[cut.page]?.first {drawings[cut.page]=InkCodec.decode(row,size:size)}
+            if drawings[cut.page]==nil,let row=stored[cut.page]?.first {drawings[cut.page]=InkCodec.decode(row,size:size,legacy:page.geometry.legacyPlacement[cut.page])}
         }
         paperArea.maximumZoomScale=20;paperArea.minimumZoomScale=0.02
         paperArea.zoomScale=1
@@ -302,8 +310,20 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         let panelWidth:CGFloat=min(292,max(238,w-30))
         let panelOpen=panelVisible && paper != nil
         let isOverlay=floating
-        let dock:CGFloat=panelOpen && !isOverlay ? panelWidth:0
-        let newStage=CGRect(x:safe.minX,y:y,width:w-dock,height:space)
+        let omrWidth:CGFloat=panelOpen && !isOverlay ? panelWidth:0
+        let room=CGRect(x:safe.minX,y:y,width:w-omrWidth,height:space)
+        var newStage=room
+        if dock.shown {
+            let frame=dock.frameFor(room)
+            if dock.guide {
+                dock.frame=room
+                if lastBounds.width>1 && view.bounds.contains(lastBounds) {newStage=lastBounds}
+            }else{
+                if frame.minX>room.minX+1 {newStage.size.width-=frame.width}
+                else {newStage.size.height-=frame.height}
+                dock.frame=frame
+            }
+        }
         panel.isHidden = !panelOpen;shade.isHidden = !panelOpen || !isOverlay
         shade.frame=CGRect(x:safe.minX,y:y,width:w,height:space)
         panel.frame=CGRect(x:safe.maxX-panelWidth,y:y,width:panelWidth,height:space)
@@ -510,6 +530,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     }
     func adjacent(_ delta:Int) {
         guard let info=paper else {return}
+        if dock.shown {if !dock.guide {dock.advance(delta)};return}
         if info.topic {jump(info.position+1+delta)}
         else {scrollToPage(max(1,min(tiles.count,activePage+delta)))}
     }

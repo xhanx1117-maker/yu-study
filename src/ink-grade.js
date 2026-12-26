@@ -23,11 +23,15 @@ export function answerKeys(rows,doc,sizes){
 
 // A number is never a wrong-answer flag. Build every single mark, including
 // correct selections; saveGrade must never infer a pass from an empty slot.
-export function markAnswers(count,sizes,marks,keys){
+export function markAnswers(count,sizes,marks,keys,{scoreBlanks=false}={}){
   const wrong=[],uncertain=[],missing=[],pending=[],edits={};
   for(let n=1;n<=count;n++){
-    const {choice,doubt}=marks[n]||{};
-    if(![4,5].includes(sizes[n])||!Number.isInteger(choice)||choice<1||choice>sizes[n]){missing.push(n);continue}
+    const {choice=0,doubt}=marks[n]||{};
+    // Only an explicit submission can turn a blank into a recorded error.
+    // Corrupt numbers or a missing answer key still require resolution.
+    if(![4,5].includes(sizes[n])||!Number.isInteger(choice)||choice<(scoreBlanks?0:1)||choice>sizes[n]){
+      missing.push(n);continue;
+    }
     const valid=keys[n];
     if(!Array.isArray(valid)||!valid.length||!valid.every(k=>Number.isInteger(k)&&k>0&&k<=sizes[n])){
       pending.push(n);continue;
@@ -35,7 +39,7 @@ export function markAnswers(count,sizes,marks,keys){
     const correct=valid.includes(choice);
     if(!correct)wrong.push(n);
     else if(doubt)uncertain.push(n);
-    edits[n]={choice,state:correct?'정답':'오답',reason:'',note:'',...(correct&&doubt?{uncertain:true}:{})};
+    edits[n]={choice,state:correct?'정답':'오답',reason:'',note:choice?'':'미응답',...(correct&&doubt?{uncertain:true}:{})};
   }
   const ready=count>0&&!missing.length&&!pending.length;
   return {missing,pending,ready,...(ready?{wrong,uncertain,edits}:{})};

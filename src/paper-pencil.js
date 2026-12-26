@@ -238,6 +238,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
           if(signal.aborted)return;
           await reload();
           if(signal.aborted)return;
+          if(action==='library'){q('#view-back')?.click();return}
           if(action==='review'){
             const button=q('[data-reader-review]');
             if(button){button.click();return}

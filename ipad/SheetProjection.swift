@@ -25,6 +25,15 @@ struct SheetProjection {
         default:return CGAffineTransform(a:sx,b:0,c:0,d:-sy,tx:-box.minX*sx,ty:box.maxY*sy)
         }
     }
+    // Version 1.0.x centered an undersized PDF inside the 1000-point canvas.
+    // Map only old native ink, never OMR positions or web-only vector rows.
+    func legacyInkTransform(_ page:CGPDFPage)->CGAffineTransform {
+        let target=CGRect(origin:.zero,size:pageSize)
+        let old=box.applying(page.getDrawingTransform(.cropBox,rect:target,rotate:0,preserveAspectRatio:true))
+        guard !old.isEmpty,old.width>0,old.height>0,abs(old.width-target.width)>0.01 else {return .identity}
+        let x=target.width/old.width,y=target.height/old.height
+        return CGAffineTransform(a:x,b:0,c:0,d:y,tx:-old.minX*x,ty:-(target.height-old.maxY)*y)
+    }
     static func paint(_ page: CGPDFPage, in c: CGContext, size: CGSize, rect: CGRect, crop: CGRect) {
         guard let source = SheetProjection(page) else { return }
         c.saveGState()

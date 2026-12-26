@@ -238,9 +238,21 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original}){
         b.disabled=true;
         try{
           const {nativeTopics}=await import('./ipad-board.js');
-          await nativeTopics({title,items,draft,read,save,flushed,retryDraft,valid:alive,signal,
+          let finished;
+          await nativeTopics({title,items,draft,read,save,flushed,retryDraft,valid:alive,signal,archive,
+            commit:async(keys,manual)=>{
+              finished=await finishPractice(title,draft,items,signal,{keys,manual});
+              await savePractice(draft,draft.revision,true).catch(report);
+              return finished;
+            },
             leave:async action=>{
               if(!alive())return;
+              if(finished){
+                teardown();commit(finished);
+                if(action==='library')host.querySelector('[data-return]')?.click();
+                return;
+              }
+              if(action==='library'){await end();return}
               if(action==='grade'){review();return}
               await show(draft.position);
               if(alive()&&action==='explain')explainPractice(archive,items,q('[data-explain]'),draft.position+1,draft.marks,draft.token);

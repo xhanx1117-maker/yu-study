@@ -43,7 +43,10 @@ export async function reopen(){
  const {state,entries,get,hash}=await import('./proof-src/db.js');
  const db=await state(),doc=db.documents.find(d=>d.id==='sample-paper');
  if(!doc||!doc.hash||await hash(await get('files',doc.hash))!==doc.hash)throw Error('missing original PDF');
- const g=db.sessions.find(s=>s.doc===doc.id&&s.grading?.confirmed);
+ const rounds=db.sessions.filter(s=>s.doc===doc.id&&s.grading?.confirmed);
+ const g=rounds.find(s=>s.grading.wrong.length===1);
+ const skipped=rounds.find(s=>s.grading.wrong.length===19)?.grading;
+ if(!skipped||skipped.details?.[1]?.choice!==0||skipped.details?.[1]?.note!=='미응답'||skipped.wrong.includes(2))throw Error('blank grading did not survive');
  if(!g||JSON.stringify(g.grading.wrong)!=='[1]')throw Error('missing grading');
  const rows=await entries('pencil:1:');
  if(!rows.some(r=>r.attempt===g.id&&r.page===1&&r.strokes.length===2))throw Error('missing ink');
@@ -55,9 +58,11 @@ export async function topicProbe(){
  const {state}=await load('db'),{nativeTopics}=await load('ipad-board');
  const s=await state(),doc=s.documents.find(d=>d.id==='sample-paper');
  const ns=[1,2,19],draft={token:crypto.randomUUID(),revision:'sample',position:0,marks:{}};
- const items=ns.map(n=>({title:'연습지 A형',size:n===19?5:4}));
+ const items=ns.map((n,i)=>({title:'연습지 A형',size:n===19?5:4,answers:[[1],[3],[4,5]][i]}));
  window.probeTopicFinished='';
- await nativeTopics({title:'테마별 기출',draft,items,read:async i=>({doc,number:ns[i],question:doc.detected[ns[i]]}),
+ await nativeTopics({title:'테마별 기출',draft,items,archive:s,
+  read:async i=>(await (await load('sheet-readings')).sheetReadings(s,{refs:[{doc:doc.id,number:ns[i]}]},{signal:new AbortController().signal}))[0],
+  commit:async keys=>({sheet:{topicPicks:{rows:items.map((_,i)=>({...draft.marks[i],keys:keys[i+1]}))}}}),
   save:()=>{},flushed:async()=>{},valid:()=>true,signal:new AbortController().signal,
   leave:async action=>{
    const m=draft.marks;

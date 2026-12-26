@@ -180,11 +180,14 @@ async function supplementary(doc){
 }
 export async function knownTargets(doc){
   if(!doc?.hash||!Number.isInteger(doc.count))return;
+  if(globalThis.yuDevice?.platform==='iPad'){
+    const calibrated=await supplementary(doc);
+    if(calibrated)return calibrated;
+  }
   const {printedPositions}=await import('./choice-positions.js');
   const line=printedPositions.get(doc.hash);
   const all=decodeTargets(line,doc.count);
   if(all)return targetIndex(all,doc.count);
-  if(globalThis.yuDevice?.platform==='iPad')return supplementary(doc);
 }
 export async function locateTargets(pdf,doc,detected,signal){
   const known=await knownTargets(doc);

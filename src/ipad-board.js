@@ -6,13 +6,16 @@ import {insideFrame,safeFrame,writingFrame,targetIndex,knownTargets,locateTarget
 import {paperDrafts} from './grade-drafts.js';
 import {gradePencil} from './ink-scoring.js';
 import {resultMarks} from './ink-grade.js';
-import {get} from './db.js';
+import {get,state} from './db.js';
+import {sheetReadings} from './sheet-readings.js';
+import {createPadReview} from './ipad-review.js';
+import {markAnswers,confirmedKeys} from './ink-grade.js';
 
 let session;
 const stale=()=>Error('풀이 회차가 달라졌어요. 서재에서 다시 열어 주세요.');
 const issue=()=>Error('답안과 문항 번호가 맞지 않아 저장을 멈췄어요.');
 const pageData=store=>store.rows().filter(r=>r.page&&r.strokes?.length).map(r=>
-  ({page:r.page,strokes:r.strokes,...(typeof r.pencilKit==='string'?{pencilKit:r.pencilKit}:{})}));
+  ({page:r.page,strokes:r.strokes,projection:r.projection===2?2:1,...(typeof r.pencilKit==='string'?{pencilKit:r.pencilKit}:{})}));
 function plainMark(value,size){
   if(!validPicks({1:value},1)||value.choice>size)throw issue();
   return {choice:value.choice||0,doubt:!!value.doubt,...(value.blue&&value.choice?{blue:true}:{})};
@@ -41,18 +44,28 @@ export async function dispatch(ticket,op,data={}){
     const s=session;
     if(ticket!==s?.ticket||!check(s))throw stale();
     if(op==='leave'){
+      s.reader?.hide();
       s.closed=true;session=undefined;
       await s.leave(data.action);
       return 'ok';
     }
     if(op==='open'||op==='fresh'||op==='page'){
+      s.reader?.hide();
       await s.move(op,data);
       if(!check(s))throw stale();
       const info=s.packet();
       if(!s.file||s.file.size<=0)throw Error('원본 PDF를 다시 가져와 주세요.');
       return JSON.stringify({...info,scope:s.scope,bytes:s.file.size,pages:pageData(s.store)});
     }
+    if(op==='review-close'){s.reader?.hide();return 'ok'}
+    if(op==='review-back')return s.reader?.back()?'guide':'review';
     if(!s.store||s.scope!==data.scope)throw stale();
+    if(op==='review'){
+      if(!Number.isSafeInteger(data.n)||!s.reviewSource)throw issue();
+      s.reader??=createPadReview(s.ticket);
+      const loaded=await s.reader.open(data.n,n=>s.reviewSource(n));
+      return loaded?'ok':'cancelled';
+    }
     if(op==='part'){
       const {start}=data;
       if(!Number.isSafeInteger(start)||start<0||start>=s.file.size)throw stale();
@@ -66,7 +79,7 @@ export async function dispatch(ticket,op,data={}){
       if(!s.writablePage(page)||!Number.isInteger(page)||page<=0||!Array.isArray(strokes)||!strokes.every(usableStroke)||
          typeof pencilKit!=='string'||pencilKit.length>48*1024*1024||!/^[A-Za-z0-9+/]*={0,2}$/.test(pencilKit))
         throw Error('필기 범위를 확인하지 못했어요. 이 화면에서 저장을 다시 시도해 주세요.');
-      s.store.set(page,{strokes,...(pencilKit?{pencilKit}:{})});
+      s.store.set(page,{strokes,projection:2,...(pencilKit?{pencilKit}:{})});
       s.inkChanged();
     }else if(op==='mark'){
       await s.mark(data);
@@ -116,6 +129,15 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
         single:!!doc.generatedItem?.drill,recordedWrong:complete?.wrong?.length||0};
     },
     writablePage:n=>n<=pdf.numPages,
+    async reviewSource(n){
+      if(n<1||n>doc.count)throw issue();
+      const archive=await state();
+      const active=archive.documents.find(d=>d.id===doc.id&&!d.deleted);
+      if(active?.hash!==doc.hash||active.subject!==doc.subject||active.count!==doc.count)throw stale();
+      const [row]=await sheetReadings(archive,{refs:[{doc:doc.id,number:n}]},{signal});
+      if(!valid()||row.number!==n||row.doc.hash!==doc.hash)throw stale();
+      return {row,archive,mark:marks[n]||{},manual:record.manual?.includes(n)};
+    },
     inkChanged(){
       if(!locked&&!this.store.get(0).count)this.store.set(0,{marks,count:doc.count});
     },
@@ -130,9 +152,9 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       if(locked||manual(attempt)||!valid()||!Array.isArray(answers)||answers.length!==doc.count)throw stale();
       for(let n=1;n<=doc.count;n++){
         const m=marks[n]||{};
-        if(answers[n-1]!==m.choice||!m.choice)throw issue();
+        if(answers[n-1] !== (m.choice??0))throw issue();
       }
-      const result=await gradePencil({doc,attempt,store:this.store,marks,sizes,signal,baseDoc,
+      const result=await gradePencil({doc,attempt,store:this.store,marks,sizes,signal,baseDoc,scoreBlanks:true,
         minutes:Number.isInteger(duration)?duration||undefined:getMinutes(),
         confirmations:pending.length&&Object.keys(confirmations||{}).length?confirmations:undefined});
       if(!result.ready){
@@ -153,8 +175,9 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
   return openNative(ctx);
 }
 
-export async function nativeTopics({title,items,read,draft,save,flushed,retryDraft,valid,leave,signal}){
-  let current,fileDoc,view,targets,index,token,source;
+export async function nativeTopics({title,items,read,draft,save,flushed,retryDraft,valid,leave,signal,commit,archive}){
+  let current,fileDoc,view,targets,index,token,source,outcome,waiting;
+  const picks=()=>Object.fromEntries(Object.entries(draft.marks).map(([k,v])=>[+k+1,v]));
   const ctx={valid,retryDraft,
     async move(op,{index:i}){
       if(op==='fresh')throw stale();
@@ -184,25 +207,55 @@ export async function nativeTopics({title,items,read,draft,save,flushed,retryDra
       index=i;current=row;source=number;fileDoc=doc;
       this.file=file;this.store=store;
       token=this.scope=[draft.token,doc.hash,number].join(':');
-      if(i!==draft.position){draft.position=i;save();await flushed()}
+      if(!outcome&&i!==draft.position){draft.position=i;save();await flushed()}
     },
     writablePage:n=>view.some(f=>f.page===n),
     packet(){
       return {hash:fileDoc.hash,title,subtitle:[items[index].title,source+'번'].filter(Boolean).join(' · '),
         topic:true,position:index,focus:0,startPage:view[0].page,
-        sizes:items.map(r=>r.size),targets,frames:view,locked:false,graded:false,manual:[],minutes:0,sourceCount:0,
-        single:false,recordedWrong:0,marks:replyMarks(Object.fromEntries(Object.entries(draft.marks).map(([k,v])=>[+k+1,v])))};
+        sizes:items.map(r=>r.size),targets,frames:view,locked:!!outcome,graded:!!outcome,manual:outcome?.manual||[],minutes:0,sourceCount:0,
+        single:false,recordedWrong:outcome?.wrong.length||0,marks:outcome?.marks||replyMarks(picks())};
     },
     mark({n,mark}){
       const item=items[n-1];
-      if(!Number.isInteger(n)||!item||token!==this.scope)throw issue();
+      if(outcome||!Number.isInteger(n)||!item||token!==this.scope)throw issue();
       const pick=plainMark(mark,item.size);
       draft.marks=update(draft.marks,n-1,{...pick,pencil:true});
       save();
     },
-    inkChanged(){if(!draft.revision)save()},
+    inkChanged(){if(!outcome&&!draft.revision)save()},
     async flush(){await Promise.all([this.store?.flush(),flushed()])},
-    async grade(){throw issue()},
+    async reviewSource(n){
+      if(n!==index+1||current.doc.hash!==fileDoc.hash||current.number!==source||!archive)throw issue();
+      return {archive,row:{...current},mark:outcome?.marks[n]||draft.marks[index]||{},manual:outcome?.manual.includes(n)};
+    },
+    async grade({answers,confirmations}){
+      if(outcome||!commit||!valid()||!Array.isArray(answers)||answers.length!==items.length)throw stale();
+      const marks=picks(),sizes={},savedKeys={};
+      items.forEach((r,i)=>{
+        const n=i+1;
+        if(answers[i] !== (marks[n]?.choice??0))throw issue();
+        if(r.textOnly)throw Error('원본이 없는 문항은 일반 풀이에서 확인해 주세요.');
+        sizes[n]=r.size;
+        if(!r.conflict&&r.answers.length)savedKeys[n]=r.answers;
+      });
+      const manual=markAnswers(items.length,sizes,marks,savedKeys,{scoreBlanks:true}).pending;
+      if(manual.length&&(!waiting||!Object.keys(confirmations||{}).length)){
+        waiting=manual;return {pending:manual};
+      }
+      const keys=manual.length?confirmedKeys(savedKeys,manual,confirmations,sizes):savedKeys;
+      if(!keys||manual.length&&manual.join(',')!==waiting.join(','))throw issue();
+      const result=markAnswers(items.length,sizes,marks,keys,{scoreBlanks:true});
+      if(!result.ready)throw issue();
+      await this.flush();
+      const saved=await commit(keys,manual);
+      const snap=saved.sheet.topicPicks?.rows;
+      if(snap?.length!==items.length||snap.some((m,i)=>m.choice!==answers[i]||m.keys.join(',')!==keys[i+1].join(',')))throw stale();
+      const final={};
+      for(const [i,m]of snap.entries())final[i+1]={...m,wrong:!m.keys.includes(m.choice)};
+      outcome={marks:replyMarks(final),wrong:result.wrong,manual};
+      return outcome;
+    },
     async leave(action){try{await this.flush()}finally{if(valid())await leave(action)}}
   };
   return openNative(ctx);

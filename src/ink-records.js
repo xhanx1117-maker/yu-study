@@ -32,7 +32,7 @@ export function validTopicPicks(sheet){
   const choice=k=>between(k,1,5);
   return !!sheet.topicPractice&&token(sheet.practiceRunId)&&token(snaps?.attempt)&&
     Array.isArray(snaps.rows)&&snaps.rows.length===sheet.refs.length&&snaps.rows.every(m=>
-      choice(m?.choice)&&validPencil(m)&&typeof m.doubt==='boolean'&&Array.isArray(m.keys)&&m.keys.length>0&&
+      (m?.omitted===true?m.choice===0:choice(m?.choice))&&validPencil(m)&&typeof m.doubt==='boolean'&&Array.isArray(m.keys)&&m.keys.length>0&&
       m.keys.length<=5&&m.keys.every(choice));
 }
 export function validRecord(row){

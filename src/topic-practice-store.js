@@ -91,8 +91,18 @@ async function answerSheet(title,rows,signal){
   }
   return new Blob([await pdf.save()],{type:'application/pdf'});
 }
-export async function finishPractice(title,draft,items,signal){
-  const result=practiceGrade(items,draft.marks);
+export async function finishPractice(title,draft,items,signal,submission){
+  const explicit=!!submission;
+  const manual=new Set(submission?.manual);
+  const grading=explicit?items.map((r,i)=>{
+    const answers=submission.keys[i+1];
+    if(!Array.isArray(answers)||!answers.length||answers.some(k=>!Number.isInteger(k)||k<1||k>r.size)||
+       (manual.has(i+1)?!r.conflict&&r.answers.length:r.conflict||answers.join(',')!==r.answers.join(',')))
+      throw Error('확인한 정답과 문항이 일치하지 않아요.');
+    return {...r,answers,conflict:false};
+  }):items;
+  const result=practiceGrade(grading,draft.marks,{scoreBlanks:explicit});
+  if(explicit&&result.rows.length!==items.length)throw Error('채점할 수 없는 문항이 있어요. 원본을 확인해 주세요.');
   const {rows,wrong,uncertain,details}=result;
   if(!rows.length)throw Error('채점할 답을 먼저 선택해 주세요.');
   const id=await hash(new Blob(['topic practice 1',draft.token]));
@@ -109,7 +119,7 @@ export async function finishPractice(title,draft,items,signal){
     return {...r,doc};
   });
   const checked=await sheetReadings(now,{refs:matched.map(practiceRef)},{signal,bulkCards:true});
-  if(checked.some((row,i)=>practiceAnswer(row).join(',')!==rows[i].answers.join(',')))throw Error('정답표가 바뀌었어요. 테마별 기출을 다시 열어 주세요.');
+  if(checked.some((row,i)=>practiceAnswer(row).join(',')!==(manual.has(i+1)?items[i]:rows[i]).answers.join(',')))throw Error('정답표가 바뀌었어요. 테마별 기출을 다시 열어 주세요.');
   const file=await answerSheet(title,rows,signal),digest=await hash(file),proofs=await proofKeys();
   const papers=[...new Set(matched.filter(r=>r.doc.bankOnly).map(r=>r.paper))];
   const attemptId=crypto.randomUUID(),created=new Date().toISOString(),writes=[];
@@ -127,8 +137,8 @@ export async function finishPractice(title,draft,items,signal){
     // Preserve every actual choice against the committed serial, even if
     // pending or unanswered questions were skipped in the original run.
     const topicPicks={attempt:attemptId,rows:result.positions.map((i,k)=>{
-      const {choice,doubt,pencil,blue}=draft.marks[i];
-      return {choice,doubt:!!doubt,keys:rows[k].answers,...(pencil?{pencil:true}:{}),...(blue?{blue:true}:{})};
+      const {choice=0,doubt,pencil,blue}=draft.marks[i]||{};
+      return {choice,doubt:!!doubt,keys:rows[k].answers,...(!choice?{omitted:true}:{}),...(manual.has(i+1)?{manual:true}:{}),...(pencil?{pencil:true}:{}),...(blue?{blue:true}:{})};
     })};
     keepWorksheet(s,{id,title,hash:digest,refs,created,topicPractice:true,practiceRunId:draft.token,topicPicks,attempts:[]});
     markWorksheet(s,id,attemptId,'',wrong,true,uncertain,undefined,details);

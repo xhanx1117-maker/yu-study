@@ -14,7 +14,7 @@ function sourceStamp(s,doc){
     (s.studyNotes||[]).map(n=>[n.id,n.answer,n.status,n.revision]),
     s.questions.filter(q=>q.solution?.answer).map(q=>[q.id,q.solution.answer])]);
 }
-export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,baseDoc,confirmations}){
+export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,baseDoc,confirmations,scoreBlanks=false}){
   await store.flush();
   signal.throwIfAborted();
   const s=await state();
@@ -30,12 +30,12 @@ export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,
   check(s);
   const refs=Array.from({length:doc.count},(_,i)=>({doc:doc.id,number:i+1}));
   const rows=await sheetReadings(s,{refs},{signal,bulkCards:true});
-  let keys=answerKeys(rows,doc,sizes),result=markAnswers(doc.count,sizes,marks,keys);
+  let keys=answerKeys(rows,doc,sizes),result=markAnswers(doc.count,sizes,marks,keys,{scoreBlanks});
   const manual=result.pending;
   if(confirmations){
     const combined=confirmedKeys(keys,manual,confirmations,sizes);
     if(!combined)throw Error('보류된 문항이나 정답 정보가 바뀌었어요. 시험지를 다시 열어 확인해 주세요.');
-    keys=combined;result=markAnswers(doc.count,sizes,marks,keys);
+    keys=combined;result=markAnswers(doc.count,sizes,marks,keys,{scoreBlanks});
   }
   if(!result.ready)return result;
   const stamp=sourceStamp(s,doc);

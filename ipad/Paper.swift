@@ -45,6 +45,7 @@ struct InkPage: Codable {
     let page: Int
     let strokes: [StrokeLine]
     let pencilKit: String?
+    var projection:Int?=nil
 }
 
 struct Paper: Codable {
@@ -90,18 +91,20 @@ struct Paper: Codable {
 struct PaperGeometry {
     let pages: [CGSize]
     let cuts: [Cut]
+    let legacyPlacement:[CGAffineTransform]
     init(_ data: Data, _ paper: Paper) throws {
         let fail = StudyError("원본 PDF와 페이지가 일치하지 않아요. 다시 열어 주세요.")
         guard let p = CGDataProvider(data:data as CFData), let doc = CGPDFDocument(p),
               doc.numberOfPages>0, doc.numberOfPages<=3000, paper.sourceCount==0 || doc.numberOfPages==paper.sourceCount else { throw fail }
-        var sizes = [CGSize.zero]
+        var sizes = [CGSize.zero], corrections=[CGAffineTransform.identity]
         for n in 1...doc.numberOfPages {
             guard let pg = doc.page(at:n) else { throw fail }
             guard let sheet=SheetProjection(pg),sheet.pageSize.height.isFinite,
                   (40...20000).contains(sheet.pageSize.height) else { throw fail }
             sizes.append(sheet.pageSize)
+            corrections.append(sheet.legacyInkTransform(pg))
         }
-        pages=sizes
+        pages=sizes;legacyPlacement=corrections
         cuts = paper.topic ? paper.frames : (1...doc.numberOfPages).map { Cut(page:$0,frame:.whole,crop:.whole) }
         guard cuts.allSatisfy({ $0.page>0 && $0.page < sizes.count }),
               paper.targets.allSatisfy({ $0.page < sizes.count }) else { throw fail }

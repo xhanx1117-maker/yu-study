@@ -280,3 +280,17 @@ test('reset hides marks for the selected source and its duplicate copies, preser
   const draft={...practiceDraft('행정학',list),pencil:true,marks:{0:{choice:3,doubt:true}},revision:'active'};
   assert.doesNotThrow(()=>checkPencilBackup({rows:[],resets:[],drafts:[draft]}));
 });
+
+test('explicit iPad submission scores omitted answers without inventing choices or keys',()=>{
+  const size={1:4,2:4,3:5},marks={2:{choice:2},3:{doubt:true}},keys={1:[3],2:[2],3:[2,5]};
+  const score=(m=marks,k=keys)=>markAnswers(3,size,m,k,{scoreBlanks:true});
+  assert.equal(markAnswers(3,size,marks,keys).ready,false);
+  const r=score();
+  assert.deepEqual(r.wrong,[1,3]);
+  assert.deepEqual(r.uncertain,[]);
+  assert.deepEqual(r.edits[1],{choice:0,state:'오답',reason:'',note:'미응답'});
+  assert.equal(r.edits[2].state,'정답');
+  assert.deepEqual(score({}).wrong,[1,2,3]);
+  assert.deepEqual(score({}, {...keys,1:undefined}).pending,[1]);
+  for(const choice of [-1,5,1.5,'1',null])assert.equal(score({1:{choice}}).ready,false);
+});

@@ -138,12 +138,17 @@ extension StudyController {
         let e=InkCodec.encode(b.drawings[1]!,size:tile.size)
         let data=InkPage(page:1,strokes:e.1,pencilKit:e.0)
         try check(InkCodec.decode(data,size:tile.size).strokes.count==2 && e.1.count==2 && e.1[0].tool=="yellow" && e.1[1].tool=="sky","portable and PencilKit representations")
+        let shift=CGAffineTransform(a:1.4,b:0,c:0,d:1.4,tx:-200,ty:-275)
+        let beforeLegacy=InkCodec.decode(data,size:tile.size,legacy:shift)
+        var corrected=data;corrected.projection=2
+        let afterLegacy=InkCodec.decode(corrected,size:tile.size,legacy:shift)
+        let expected=afterLegacy.bounds.applying(shift)
+        try check(abs(beforeLegacy.bounds.midX-expected.midX)<1 && abs(beforeLegacy.bounds.midY-expected.midY)<1,"only pre-1.1 native ink is remapped")
         b.answer(1,3,blue:false)
         b.answer(2,2,blue:true)
         b.answer(4,0,blue:false)
         b.answer(3,1,blue:false);b.answer(3,1,blue:false)
-        b.finish()
-        try check(!b.busy && b.paper?.firstMissing==3 && b.paper?.graded==false,"incomplete exam blocked")
+        try check(b.paper?.firstMissing==3 && b.paper?.graded==false,"deselection keeps question unanswered until submission")
         b.jump(1,animated:false)
         await snap("06-zoom")
         b.fit()
@@ -176,6 +181,17 @@ extension StudyController {
                   b.paper?[2].blue==true && b.paper?[4].doubt==true && b.paper?.recordedWrong==1,"one red correction")
         b.answer(1,2,blue:false)
         try check(b.paper?[1].choice==3,"grading immutable")
+        b.finish()
+        try await wait("embedded answer"){b.dock.ready}
+        try check(b.dock.shown && b.dock.current==1 && !b.panelVisible && b.dock.group==1 && b.stage.bounds.width>300,"inline answer with wrong filter")
+        await snap("09-explain")
+        b.reviewNumber(2)
+        try await wait("second answer"){b.dock.ready && b.dock.current==2}
+        let printed=try await script("return document.querySelector('.pad-reading[open]')?.dataset.serial")
+        try check(printed=="2" && b.dock.group==0 && b.activeN==2,"sync reading and sheet")
+        b.hideReading()
+        await delay(350)
+        try check(!b.dock.shown && b.drawings[1]?.strokes.count==2,"paper remains after reading")
         b.close()
         try await wait("leave") {self.presentedViewController==nil && self.activeTicket==nil}
     }
@@ -194,6 +210,14 @@ extension StudyController {
         if !b.panelVisible {b.togglePanel()}
         b.setLink(true)
         await delay(430)
+        b.answer(2,2,blue:true)
+        b.answer(4,0,blue:false)
+        b.finish()
+        try await wait("blanks graded"){!b.busy}
+        try check(b.paper?.graded==true && b.paper?.recordedWrong==19 && b.paper?[1].wrong==true &&
+                  b.paper?[1].choice==0 && b.paper?[1].keys.isEmpty==false && b.paper?[4].doubt==true &&
+                  b.paper?[4].wrong==true && b.paper?[2].wrong==false,"omitted answers and flagged omission scored")
+        await snap("10-blank")
         b.close()
         try await wait("leave fresh round"){self.presentedViewController==nil && self.activeTicket==nil}
     }
@@ -224,9 +248,19 @@ extension StudyController {
         try await wait("restore drawing"){!b.busy && b.tiles.first?.imageReady==true}
         try check(b.drawings[1]?.strokes.count==1 && b.paper?[3].choice==5,"topic ink restored")
         b.finish()
+        try await wait("theme grade"){!b.busy}
+        try check(b.paper?.graded==true && b.paper?.recordedWrong==1 && b.paper?[3].keys==[4,5],"topic OMR stored in place")
+        b.finish()
+        try await wait("theme reader"){b.dock.ready}
+        b.reviewNumber(3)
+        try await wait("theme change while reading"){!b.busy && b.dock.ready && b.dock.current==3}
+        try check(b.paper?.graded==true && b.paper?[1].wrong==true && b.paper?.position==2,"topic navigation keeps grading")
+        await snap("13-topic-review")
+        b.hideReading()
+        b.close()
         try await wait("theme grade handoff"){self.presentedViewController==nil && self.activeTicket==nil}
         let answer=try await script("return window.probeTopicFinished")
-        try check(answer=="grade-2-3-5","topic OMR handoff")
+        try check(answer=="close-2-3-5","topic OMR handoff")
     }
     private func testPalette(_ b:BoardController) async throws {
         let safe=b.view.safeAreaLayoutGuide.layoutFrame.insetBy(dx:9,dy:9)

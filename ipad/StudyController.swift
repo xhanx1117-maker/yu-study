@@ -78,6 +78,17 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         NotificationCenter.default.addObserver(self, selector: #selector(activated), name: UIApplication.didBecomeActiveNotification, object: nil)
         connect()
     }
+    func moveReader(to destination:UIView?){
+        let target=destination ?? view!
+        guard web.superview !== target else {return}
+        web.removeFromSuperview()
+        target.insertSubview(web,at:0)
+        let guide=target.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo:guide.topAnchor),web.bottomAnchor.constraint(equalTo:guide.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo:guide.leadingAnchor),web.trailingAnchor.constraint(equalTo:guide.trailingAnchor)])
+        target.layoutIfNeeded()
+    }
     private func loading() {
         cover.backgroundColor = .systemBackground
         cover.frame = view.bounds
@@ -202,12 +213,14 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         } else { connect() }
     }
     private func prompt(_ message: String, title: String, cancel: Bool, field: String? = nil, answer: @escaping (Bool,String?) -> Void) {
-        guard presentedViewController == nil, view.window != nil else { answer(false,nil); return }
+        let board=presentedViewController as? BoardController
+        let owner:UIViewController=(board?.dock.shown==true ? board:nil) ?? self
+        guard owner.presentedViewController == nil, owner.view.window != nil else { answer(false,nil); return }
         let a = UIAlertController(title: title, message: message, preferredStyle: .alert)
         if let field { a.addTextField { $0.text = field } }
         if cancel { a.addAction(UIAlertAction(title: "취소",style: .cancel) { _ in answer(false,nil) }) }
         a.addAction(UIAlertAction(title: "확인",style: .default) { [weak a] _ in answer(true,a?.textFields?.first?.text) })
-        present(a,animated: true)
+        owner.present(a,animated:true)
     }
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         prompt(message,title:"Yu: study",cancel:false) { _,_ in completionHandler() }
@@ -262,6 +275,11 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
                 }
                 activeTicket = ticket
                 openBoard(ticket)
+            case "guide":
+                if let ticket=body["ticket"] as? String,ticket==activeTicket,
+                   let board=presentedViewController as? BoardController,let expanded=body["expanded"] as? Bool {
+                    board.dock.setGuide(expanded)
+                }
             case "export":
                 guard exportReply == nil, openFile == nil else { throw StudyError("이전 저장을 마친 뒤 다시 시도해 주세요.") }
                 openFile = try OutgoingFile(body)

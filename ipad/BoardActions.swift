@@ -10,6 +10,7 @@ extension BoardController {
     }
     func togglePanel(){
         guard !busy,!penActive else {return}
+        if dock.shown {hideReading(animated:false)}
         panelVisible.toggle()
         if !floating {UserDefaults.standard.set(panelVisible,forKey:"yu.pen.panel")}
         let visible=panelVisible
@@ -94,7 +95,7 @@ extension BoardController {
         }
         if s.graded {rows.append(menuAction("채점 표시","eye",active:showResults){$0.showResults.toggle();$0.refresh()})}
         if !s.graded || !s.topic {
-            rows.append(menuAction("문항 해설","text.book.closed"){ $0.close("explain") })
+            rows.append(menuAction("문항 해설","text.book.closed"){ $0.openReading($0.activeN) })
         }
         if !s.topic {
             if s.locked {rows.append(menuAction("새 회차로 풀기","doc.badge.plus"){ $0.askNew() })}

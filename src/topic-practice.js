@@ -275,11 +275,11 @@ export function restorePractice(draft,index,subject){
     new Set(rows.map(r=>r.key)).size!==rows.length)return;
   return rows;
 }
-export function practiceGrade(items,marks){
+export function practiceGrade(items,marks,{scoreBlanks=false}={}){
   const rows=[],wrong=[],uncertain=[],details={},skipped=[],pending=[],positions=[];
   for(const [i,r] of items.entries()){
-    const mark=marks[i],choice=mark?.choice;
-    if(!Number.isInteger(choice)||choice<1||choice>r.size){skipped.push(i);continue}
+    const mark=marks[i],choice=mark?.choice===undefined?0:mark.choice;
+    if(!Number.isInteger(choice)||choice<(scoreBlanks?0:1)||choice>r.size){skipped.push(i);continue}
     if(r.textOnly||!r.answers.length||r.conflict){pending.push(i);continue}
     const n=rows.push(r);
     positions.push(i);

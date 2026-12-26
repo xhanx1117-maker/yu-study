@@ -1,0 +1,33 @@
+/* Embedded in the active board's trailing column / bottom sheet. */
+dialog.pad-reading[open] {inset:0;display:block;width:100%;height:100%;max-height:none;max-width:none;
+  overflow:hidden;border:0;border-radius:0;box-shadow:none;background:var(--surface);color:var(--ink);padding:0;margin:0}
+.pad-reading::backdrop {background:var(--surface)}
+.pad-reading .mock-reading.practice-dialog {display:block;position:static;overflow:hidden;padding:0;border:0;
+  width:100%;max-width:none;height:100%;max-height:none;margin:0;min-height:0;min-width:0}
+.pad-reading .mock-reading .review-page {display:grid;height:100%;min-height:0;width:100%;min-width:0;
+  overflow:hidden;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 0 minmax(0,1fr);
+  background:var(--surface);margin:0;padding:0;gap:0}
+.pad-reading .mock-reading .review-page.has-passage {grid-template-rows:auto minmax(0,40%) minmax(0,1fr)}
+.pad-reading .mock-reading .review-page :is(.review-problem,.review-solution){display:block;position:relative;
+  min-height:0;max-height:none;min-width:0;width:100%;height:100%;margin:0;overflow:auto;overscroll-behavior:contain;
+  border:0;border-radius:0;background:var(--surface);padding:0 14px 18px;scrollbar-width:thin}
+.pad-reading .mock-reading .review-page .review-problem{padding-block:0}
+.pad-reading .mock-reading .review-page.has-passage .review-problem{padding-block:10px;border-bottom:1px solid var(--edge)}
+.pad-reading .pad-top{display:flex;align-items:center;padding:0 10px;gap:8px;min-height:40px;border-bottom:1px solid var(--edge)}
+.pad-reading .pad-top button {display:inline-flex;align-items:center;justify-content:center;padding:4px 6px;min-height:38px;
+  font-size:13px;font-weight:560;white-space:nowrap;border:none;background:transparent;box-shadow:none;color:var(--ink)}
+.pad-reading .pad-top [aria-expanded=true],.pad-reading .pad-top [aria-pressed=true]{color:var(--accent)}
+.pad-reading .pad-top [data-larger]{font-size:16px;min-width:38px}
+.pad-reading .pad-links{flex:1;min-width:0;color:var(--muted);overflow-x:auto;white-space:nowrap;font-size:12px;scrollbar-width:none}
+.pad-reading .pad-links .pad-guide {color:var(--accent);font-size:12.5px}
+.pad-reading .mock-reading .lesson-tabs {position:sticky;top:0;z-index:3;overflow-x:auto;
+  margin:0 -14px;padding:0 7px;background:var(--surface);scrollbar-width:none}
+.pad-reading .mock-reading .lesson-tabs button {min-height:42px;padding:0 6px;font-size:13px;white-space:nowrap}
+.pad-reading .mock-reading .review-solution .lesson-content{padding:12px 0 4px}
+.pad-reading .mock-reading .review-solution .lesson-section:not([hidden]) {max-width:100%;overflow-wrap:anywhere}
+.pad-reading :is(.lesson-content,.review-original,.question-read){word-break:normal}
+@media(max-height:440px) and (min-width:650px){
+  .pad-reading .mock-reading .review-page.has-passage{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .pad-reading .has-passage .pad-top{grid-column:span 2}
+  .pad-reading .has-passage .review-problem{box-shadow:inset -1px 0 var(--edge)}
+}

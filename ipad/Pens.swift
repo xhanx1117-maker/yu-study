@@ -77,10 +77,13 @@ enum InkCodec {
         }
         return PKStroke(ink:PKInk(pen.kind,color:pen.pigment),path:PKStrokePath(controlPoints:dots,creationDate:Date()))
     }
-    static func decode(_ page:InkPage?,size:CGSize) -> PKDrawing {
+    static func decode(_ page:InkPage?,size:CGSize,legacy:CGAffineTransform = .identity) -> PKDrawing {
         guard let page else { return PKDrawing() }
         if let value=page.pencilKit, !value.isEmpty, value.utf8.count<=48*1024*1024,
-           let data=Data(base64Encoded:value), let pk=try? PKDrawing(data:data), !pk.strokes.isEmpty { return pk }
+           let data=Data(base64Encoded:value), let pk=try? PKDrawing(data:data), !pk.strokes.isEmpty {
+            guard page.projection != 2,!legacy.isIdentity else {return pk}
+            return pk.transformed(using:legacy)
+        }
         let strokes:[PKStroke]=page.strokes.compactMap { s in
             guard let pen=Pen(rawValue:s.tool),pen != .eraser,pen.limits.contains(s.width),
                   !s.points.isEmpty,s.points.count%2==0 else {return nil}

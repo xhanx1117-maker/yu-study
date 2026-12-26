@@ -20,23 +20,13 @@ extension BoardController {
     }
     func finish(){
         guard !busy,!penActive,let s=paper else {return}
-        if s.topic {close("grade");return}
-        if s.graded {
-            let review=s.recordedWrong>0 || s.flagged>0
-            close(review ? "review":"explain");return
-        }
+        if dock.shown {hideReading();if s.graded {return}}
+        if s.graded {openReading();return}
         if s.locked {askNew();return}
-        if let n=s.firstMissing {
-            let mapped=s.targets.contains(where:{$0.n==n && $0.choice>0})
-            if !mapped && !panelVisible { togglePanel() }
-            jump(n,fold:mapped)
-            notify("미응답 \(s.count-s.picked)문항 · \(n)번부터 확인해 주세요.")
-            return
-        }
         grade()
     }
     func grade(_ confirmed:[String:[Int]]=[:]){
-        guard !busy,!penActive,let s=paper,!s.topic,!s.locked,s.firstMissing==nil else {return}
+        guard !busy,!penActive,let s=paper,!s.locked else {return}
         setBusy(true,"정답표 대조 중")
         acting=Task { [weak self] in
             guard let self else {return}
@@ -62,7 +52,7 @@ extension BoardController {
                 refresh(full:true)
                 if let n=wrong.first {jump(n,fold:true)}
                 let score=Int((Double(s.count-wrong.count)/Double(s.count)*100).rounded())
-                let detail=confirmed.isEmpty ? "":" · 직접 확인 \(confirmed.count)"
+                let detail=(s.picked<s.count ? " (미응답 \(s.count-s.picked) 포함)":"")+(confirmed.isEmpty ? "":" · 직접 확인 \(confirmed.count)")
                 notify("\(score)점  ·  정답 \(s.count-wrong.count)  ·  오답 \(wrong.count)"+detail)
             } catch {
                 setBusy(false)
@@ -73,6 +63,7 @@ extension BoardController {
     func close(_ action:String="close"){
         guard !busy,!penActive else {return}
         if disconnected {preserveAndExit();return}
+        if dock.shown {hideReading(animated:false)}
         guard let s=paper else {exit(action);return}
         remember()
         setBusy(true,"기록 저장 중")
@@ -89,6 +80,7 @@ extension BoardController {
     }
     func exit(_ action:String){
         guard let onExit else {return}
+        if dock.shown {hideReading(animated:false)}
         self.onExit=nil
         sharpWork?.cancel()
         toastWork?.cancel()
@@ -125,7 +117,7 @@ extension BoardController {
         guard var s=paper,let geometry else {return}
         let rows=drawings.map{ (page,drawing)->InkPage in
             let encoded=InkCodec.encode(drawing,size:geometry.pages[page])
-            return InkPage(page:page,strokes:encoded.1,pencilKit:encoded.0)
+            return InkPage(page:page,strokes:encoded.1,pencilKit:encoded.0,projection:2)
         }
         s.pages=rows
         let name="Yu-study-pen-"+UUID().uuidString.prefix(8)+".json"
@@ -151,7 +143,13 @@ extension BoardController {
             return command
         }
     }
-    @objc func closeFromKeys(){if let wheel {wheel.hide()}else if floating && panelVisible {togglePanel()}else{close()}}
+    @objc func closeFromKeys(){
+        if let wheel {wheel.hide()}
+        else if dock.guide {Task { _ = try? await connection.invoke("review-back") }}
+        else if dock.shown {hideReading()}
+        else if floating && panelVisible {togglePanel()}
+        else {close()}
+    }
     @objc func previousFromKeys(){adjacent(-1)}
     @objc func nextFromKeys(){adjacent(1)}
     @objc func undoFromKeys(){travel(redo:false)}
