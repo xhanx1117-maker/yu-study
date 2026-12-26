@@ -29,6 +29,9 @@ export function screenText(value){
   }).join('\n').replace(/\n{3,}/g,'\n\n').trim();
 }
 export function answerHeading(label){
+  // Distinguish a manually registered key from the learner's own choice.
+  if(label==='사용자 입력')return '등록한 정답';
+  if(label==='직접 확인')return '직접 확인한 답';
   if(label==='개인 해설 · 원본 대조'||label==='제작 시 대조한 출제 당시 정답')return '출제 당시 정답';
   return label?.endsWith(' 제시 답')?'해설 제시 답':label;
 }
