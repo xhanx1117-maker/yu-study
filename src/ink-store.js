@@ -1,6 +1,6 @@
 import {transaction,entries,get} from './db.js';
 import {revisionKey} from './study-store.js';
-import {scopeOf,prefixOf,keyOf,validRecord,inkPrefix} from './ink-records.js';
+import {scopeOf,prefixOf,keyOf,validRecord,inkPrefix,removedInkKey} from './ink-records.js';
 
 export const pencilSaved=(attempt,hash,number=0)=>entries(prefixOf(scopeOf(attempt,hash,number)));
 export const pencilPage=(attempt,hash,number,page)=>get('meta',keyOf({attempt,hash,number,page}));
@@ -45,6 +45,7 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
     // a rapid redo if Safari suspends/unloads the page in between.
     const writing=transaction(['meta'],'readwrite',({meta},read)=>{
       const key=keyOf(next);
+      if(!number&&!old.revision)read(meta.getKey(removedInkKey(attempt,hash)),removed=>{if(removed)throw changed()});
       read(meta.get(key),live=>{
         if(waiting.get(page)===batch)waiting.delete(page);
         if(live?.revision!==old.revision)throw changed();

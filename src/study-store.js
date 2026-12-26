@@ -32,6 +32,34 @@ function refreshTotals(store,questions,sessions,read){
   });
 }
 const removed=(id,edited)=>({id,removed:true,edited});
+// Read the log by session. Records already purged from the notebook can
+// still be in a calendar or a report. No unrelated occurrence is withdrawn.
+export function removeRoundLog(store,read,archive,retired,affected){
+  if(!retired?.length)return;
+  const edited=new Date().toISOString(),changed=new Set(),index=store.index('session');
+  let pending=retired.length;
+  for(const {id} of retired)read(index.getAll(id),rows=>{
+    for(const row of rows){
+      affected.add(row.doc);
+      if(row.q)changed.add(row.q);
+      store.put(removed(row.id,edited));
+    }
+    if(--pending)return;
+    // The menu numbers the surviving original attempts in insertion order.
+    const counts=new Map();
+    const siblings=archive.sessions.filter(a=>affected.has(a.doc)&&a.kind!=='worksheet');
+    if(!siblings.length)return refreshTotals(store,changed,[],read);
+    let waiting=siblings.length;
+    for(const a of siblings){
+      const number=1+(counts.get(a.doc)||0);counts.set(a.doc,number);
+      read(index.getAll(a.id),entries=>{
+        for(const row of entries)if(row.sessionNumber!==number&&row.kind!=='undated')store.put({...row,sessionNumber:number});
+        if(!--waiting)refreshTotals(store,changed,[],read);
+      });
+    }
+  });
+}
+
 export function flushStudy(store,archive,read){
   const ops=takeChanges(archive);
   if(!ops.length)return false;
@@ -99,7 +127,8 @@ export function restoreStudy(store,read,archive,incoming,provided,merge,remap,on
   for(const row of legacyRows(incoming,new Set(rows.keys())))rows.set(row.id,row);
   const attempts=new Map(archive.sessions.map(a=>[a.id,a])),cancelled=new Set(),dates=new Map();
   const questions=new Set(),sessions=new Set();
-  const items=[...rows.values()].map(source=>{
+  const retired=new Set(archive.removedPaperRounds?.map(r=>r.id));
+  const items=[...rows.values()].filter(row=>row.removed||!retired.has(row.session)).map(source=>{
     if(source.removed)return removed(source.id,source.edited);
     const doc=remap.get(source.doc)||source.doc;
     return {...source,doc,...(source.q?{q:doc+'#'+source.number}:{})};
@@ -116,6 +145,11 @@ export function restoreStudy(store,read,archive,incoming,provided,merge,remap,on
   function batch(start){
     if(start>=items.length){
       if(merge)refreshTotals(store,questions,sessions,read);
+      if(merge&&retired.size){
+        const hashes=new Set(archive.removedPaperRounds.map(r=>r.hash));
+        const affected=new Set(archive.documents.filter(d=>hashes.has(d.hash)).map(d=>d.id));
+        removeRoundLog(store,read,archive,archive.removedPaperRounds,affected);
+      }
       mergeIntoNotebook(archive,cancelled,dates);onReady();return;
     }
     const end=Math.min(start+180,items.length);

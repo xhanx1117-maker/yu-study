@@ -19,6 +19,7 @@ extension StudyController {
                 }
                 if ProcessInfo.processInfo.arguments.contains("-FingerTests") {
                     _=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
+                    if ProcessInfo.processInfo.arguments.contains("-RoundTests") { return }
                     let board=try await begin()
                     if ProcessInfo.processInfo.arguments.contains("-RouteProbe") {
                         board.paperArea.panGestureRecognizer.minimumNumberOfTouches=2
@@ -61,6 +62,7 @@ extension StudyController {
                 let b=try await begin()
                 try await exercise(b)
                 try await reopen()
+                try await removeTestRound()
                 try await topicProbe()
                 let prefs=PenSettings()
                 prefs.pick(0x394ac9,marker:false)
@@ -353,6 +355,29 @@ extension StudyController {
         await delay(190)
         b.close()
         try await wait("leave fresh round"){self.presentedViewController==nil && self.activeTicket==nil}
+    }
+    private func removeTestRound() async throws {
+        let scope=try await script("""
+            (await probeWait('#grading:not([inert]) #newSession')).click();
+            return (await probeWait('#grading:not([inert]) #sessions option:nth-child(3)')).value;
+            """)
+        let hash=try await script("return (await (await import(new URL('proof-src/db.js',document.baseURI).href)).state()).documents[0].hash")
+        try check(UUID(uuidString:scope) != nil && hash.count==64,"third round exists")
+        let timer="yu.exam120."+scope+"."+hash, position="yu.pen.position."+scope
+        let defaults=UserDefaults.standard
+        defaults.set(Data([1]),forKey:timer)
+        defaults.set([0.1,0.2,1.1],forKey:position)
+        let state=try await script("""
+            document.querySelector('#round-trigger').click();
+            const current=await probeWait('#round-list:popover-open .round-pick[aria-pressed="true"]');
+            current.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
+            (await probeWait('#round-list [data-revealed] .round-remove')).click();
+            await probeWait('#grading:not([inert]) #sessions option:nth-child(2):last-child');
+            const s=await (await import(new URL('proof-src/db.js',document.baseURI).href)).state();
+            return [s.sessions.length,s.removedPaperRounds?.[0]?.id,s.sessions.filter(a=>a.grading?.confirmed).length].join('|');
+            """)
+        try check(state=="2|"+scope+"|2" && defaults.object(forKey:timer)==nil &&
+                  defaults.object(forKey:position)==nil,"removed only the new round, timer and scroll position")
     }
     private func topicProbe() async throws {
         await delay(400)

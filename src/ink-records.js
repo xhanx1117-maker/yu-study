@@ -2,6 +2,15 @@ import {validPace} from './pace-model.js';
 import {usableStroke} from './ink-model.js';
 
 export const inkPrefix='pencil:1:';
+// A deleted round may still be open in another view. Guard the first
+// write to a previously blank page as well as ordinary revision checks.
+export const removedInkPrefix='pencil:removed:';
+export const removedInkKey=(attempt,hash)=>removedInkPrefix+encodeURIComponent(attempt)+':'+hash;
+export function eraseRoundInk(meta,{id,hash}){
+  const prefix=prefixOf(scopeOf(id,hash));
+  meta.delete(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+  meta.put(true,removedInkKey(id,hash));
+}
 export const resetPrefix='topics:reset:1:';
 export const practicePrefix='topics:practice:1:';
 export const drillPrefix=practicePrefix+'drill:';
@@ -98,7 +107,7 @@ export function packPencil(archive,pencil){
   return pencil;
 }
 export function clearPencil(meta){
-  for(const prefix of [inkPrefix,resetPrefix,practicePrefix])
+  for(const prefix of [inkPrefix,removedInkPrefix,resetPrefix,practicePrefix])
     meta.delete(IDBKeyRange.bound(prefix,prefix+'\uffff'));
 }
 export function restorePencil(meta,read,next,pencil,merge){

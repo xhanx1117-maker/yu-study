@@ -186,7 +186,8 @@ export function mountReview(app,s,index,hooks,mode){
       }
       v.reviews.push({id:crypto.randomUUID(),q:q.id,date:when,outcome});
       if(outcome==='오답'){
-        const session=crypto.randomUUID();v.sessions.push({id:session,doc:d.id,date:when,kind:'review'});
+        const session=crypto.randomUUID();v.reviews.at(-1).session=session;
+        v.sessions.push({id:session,doc:d.id,date:when,kind:'review'});
         record(v,d,session,[q.number],when);
       }
     });

@@ -153,6 +153,41 @@ import XCTest
         XCTAssertFalse(number.exists)
         XCTAssertTrue(sheet.exists)
     }
+    func testSwipeToDeleteRound()throws{
+        continueAfterFailure=false
+        app.launchArguments=["-FingerTests","-RoundTests","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]
+        XCUIDevice.shared.orientation = .landscapeRight
+        app.launch()
+        defer {app.terminate()}
+        let web=app.webViews.firstMatch
+        let add=web.buttons["새 회차"]
+        XCTAssertTrue(add.waitForExistence(timeout:45))
+        func round(_ n:Int)->XCUIElement {
+            web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "풀이 회차 "+String(n)+"회")).firstMatch
+        }
+        XCTAssertTrue(round(1).waitForExistence(timeout:8))
+        for n in [2,3]{
+            add.tap()
+            XCTAssertTrue(round(n).waitForExistence(timeout:8))
+        }
+        settle()
+        round(3).tap();settle()
+        let item=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@", "3회 ·")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout:8))
+        shot("rounds")
+        let from=item.coordinate(withNormalizedOffset:CGVector(dx:0.8,dy:0.5))
+        let to=item.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.5))
+        from.press(forDuration:0.08,thenDragTo:to)
+        settle()
+        shot("round-swipe")
+        let remove=web.buttons["3회 삭제"]
+        XCTAssertTrue(remove.isHittable)
+        remove.tap()
+        XCTAssertTrue(round(2).waitForExistence(timeout:8))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertFalse(round(3).exists)
+        shot("round-after")
+    }
     func testTimerControls()throws{
         continueAfterFailure=false
         app.launchArguments=["-FingerTests","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]

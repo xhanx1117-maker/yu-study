@@ -74,7 +74,45 @@
   .sheet-marks b{font-variant-numeric:tabular-nums}
   .sheet-marks button{min-height:var(--hit);overflow-wrap:anywhere}
   .grade-round,.grade-editor{display:flex;align-items:center;gap:6px;min-width:0;margin-block:8px}
-  .grade-round #sessions{flex:1 1 0;min-width:0}
+  .grade-round :is(#sessions,#round-trigger){flex:1 1 0;min-width:0}
+  .grade-round #sessions.visually-hidden{pointer-events:none;min-height:0;min-width:0;width:1px;height:1px;padding:0;border:0}
+  #round-trigger{justify-content:space-between;padding-inline:11px 8px;gap:4px;letter-spacing:0}
+  #round-trigger span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #round-trigger svg{transform:rotate(90deg);color:var(--muted);flex:none}
+  #round-trigger[aria-expanded=true]{background:var(--wash);border-color:transparent}
+  #round-list{
+    --action-width:66px;position:fixed;inset:auto;margin:0;padding:5px;
+    width:min(252px,100vw - 20px);max-height:min(328px,80dvh);overflow:auto;
+    border:1px solid var(--hairline);border-radius:18px;color:var(--ink);
+    background:var(--surface);
+    box-shadow:0 8px 32px #0002,0 1px 5px #0001;
+    overscroll-behavior:contain;scrollbar-width:thin;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none
+  }
+  #round-list::backdrop{background:transparent}
+  #round-list .round-row{overflow:clip;border-radius:12px;touch-action:pan-y;position:relative}
+  #round-list .round-row+.round-row{margin-top:2px}
+  #round-list [data-revealed]{--shift:calc(-1 * var(--action-width))}
+  #round-list .round-track{display:flex;align-items:stretch;transform:translate3d(var(--shift,0),0,0)}
+  @media(prefers-reduced-motion:no-preference){
+    #round-list .round-row:not([data-tracking]) :is(.round-track,.round-pick span,.round-pick svg){transition:transform .21s cubic-bezier(.22,.78,.24,1)}
+  }
+  #round-list button{
+    padding:0;margin:0;min-width:0;min-height:46px;border:none;box-shadow:none;
+    touch-action:pan-y;transform:none;border-radius:11px;background:transparent;color:var(--ink);
+    font-size:.9375rem;letter-spacing:0;font-weight:450;white-space:nowrap;outline-offset:-3px
+  }
+  #round-list .round-pick{flex:0 0 100%;justify-content:start;gap:9px;padding-inline-start:10px}
+  #round-list .round-pick :is(svg,span){transform:translateX(calc(-.92 * var(--shift,0px)))}
+  #round-list .round-pick svg{visibility:hidden}
+  #round-list .round-pick[aria-pressed=true]{background:var(--wash);font-weight:590}
+  #round-list .round-pick[aria-pressed=true] svg{visibility:visible}
+  #round-list .round-pick:active{background:var(--soft)}
+  #round-list .round-remove{
+    flex:0 0 calc(var(--action-width) - 4px);margin-left:4px;background:#d53038;
+    color:white;font-weight:600;font-size:var(--type-control)
+  }
+  #round-list .round-remove:active{background:#b92129}
   .grade-editor label{margin:0;font-size:var(--type-control);color:var(--muted)}
   .grade-editor #mark-number{min-width:0;width:4rem;padding-inline:6px;text-align:center}
   .grade-editor #edit-mark{margin-inline-start:auto;min-width:0;padding-inline:6px}

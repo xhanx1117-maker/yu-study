@@ -271,6 +271,16 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
             case "ready": ready()
             case "theme":
                 overrideUserInterfaceStyle = body["dark"] as? Bool == true ? .dark : .light
+            case "forgetRound":
+                // The archive transaction committed. Drop only the two
+                // device-local values owned by this original paper attempt.
+                guard let scope=body["scope"] as? String,!scope.isEmpty,scope.utf8.count<=1024,
+                      let hash=body["hash"] as? String,hash.utf8.count==64,hash.allSatisfy({ $0.isHexDigit }) else {
+                    throw StudyError("풀이 회차를 확인하세요.")
+                }
+                let defaults=UserDefaults.standard
+                defaults.removeObject(forKey:"yu.exam120.\(scope).\(hash)")
+                defaults.removeObject(forKey:"yu.pen.position."+scope)
             case "open":
                 guard activeTicket == nil, presentedViewController == nil,
                       let ticket = body["ticket"] as? String, UUID(uuidString:ticket) != nil else {

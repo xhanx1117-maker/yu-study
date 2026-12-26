@@ -1,4 +1,7 @@
 import {onPad} from './ipad-host.js';
+import {paperRounds} from './paper-rounds.js';
+import {deleteRound} from './round-store.js';
+import {roundPicker} from './round-picker.js';
 import {pencilReader} from './paper-pencil.js';
 import {priorPrint} from './printed-ui.js';
 import {originalKey,editionHint} from './printed-state.js';
@@ -83,7 +86,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  if(!alive()){firstPage.width=firstPage.height=1;await close();return}
  const app=$('#app');app.innerHTML='<header class="reader-header"><div class="reader-title">'+action('view-back',icon('back',18)+'뒤로')+'<h1>'+esc(paperDisplayTitle(d))+'</h1><div class="reader-tools">'+action('reader-wide','')+(isPaper?action('print-original',icon('print',18)+'인쇄')+'<button id="jump-grade" aria-controls="grading">'+icon('review',18)+'채점</button>':'')+'</div></div><div class="row workspace-tabs reader-actions" role="group" aria-label="시험지 자료">'+companionButtons(group,id,true,{answers:!!official,solutions:!!resources.notesFor(owner).size})+resourceButtons(owner,resources,counts)+'</div></header><div class="workspace"><div><div class="reader-toolbar"><div class="reader-pages" role="group" aria-label="페이지 이동">'+action('prev','이전')+'<label class="visually-hidden" for="pg">페이지</label><input id="pg" type="number" inputmode="numeric" min="1" max="'+pdf.numPages+'" value="'+page+'"><span class="reader-page-total" aria-label="전체 '+pdf.numPages+'페이지">/ '+pdf.numPages+'</span>'+action('next','다음')+'</div>'+(isPaper?'<div class="ink-launch">'+action('pencil-toggle',icon('marker',18)+'필기 풀이')+'</div>':'')+action('original','원본 저장')+'</div><div class="sheet"><div class="paper"><canvas></canvas></div></div></div><div>'+gradingControls(d.count)+'<details class="box region-tools"><summary>문항 영역 검수</summary><label>문항 번호 <input id="rn" type="number" min="1" max="'+d.count+'" value="1"></label>'+action('auto','자동 인식')+action('drag','영역 그리기')+'<details class="shared-edit"><summary>공통 지문 지정</summary><label>시작 문항<input id="shared-first" type="number" min="1" max="'+d.count+'" value="'+regionN+'"></label><label>끝 문항<input id="shared-last" type="number" min="1" max="'+d.count+'" value="'+Math.min(d.count,regionN+1)+'"></label>'+action('shared-drag','이 문항들의 공통 지문 그리기')+'</details>'+action('whole','현재 페이지 추가')+action('undoReg','마지막 영역 제거')+action('resetReg','영역 초기화')+'<p class="sub" id="reginfo"></p></details></div></div>';
  app.querySelector('.paper canvas').replaceWith(firstPage);files.clearFrame();
- const paperStats=isPaper?studyStats(s).get(d.id):null;
+ let describeStudy;
  const sheet=app.querySelector('.sheet');let saveTimer,baseline=new Set(),restoreScroll=true,positionDirty=false;
  // readPosition also returns a fallback for first visits. That fallback is
  // not stored yet, even if page, scroll and zoom match exactly.
@@ -188,11 +191,14 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
 
  if(!isPaper)column.innerHTML='<p class="box">'+esc(materialKind(d)==='정답지'?answerLabel(d):d.type)+'</p>'+(questionNumber?'<p>'+questionNumber+'번 · 페이지를 직접 선택하거나 문항 번호를 찾으세요.</p><button id="find-number">'+questionNumber+'번 위치 찾기</button><div id="number-hits" role="status"></div>':'');
  else{
-   const tools=document.createElement('details');tools.className='box';tools.innerHTML='<summary>시험지 풀이·복습 상태</summary><label>상태<select id="reader-study">'+options(studyStates,studyState(d,paperStats))+'</select></label><p class="sub" id="reader-stat"></p>';
+   const tools=document.createElement('details');tools.className='box';tools.innerHTML='<summary>시험지 풀이·복습 상태</summary><label>상태<select id="reader-study">'+options(studyStates)+'</select></label><p class="sub" id="reader-stat"></p>';
    column.append(tools);
-   function describe(doc,counts){$('#reader-stat').textContent='풀이 '+(counts?.solved.size||0)+'회 · 마지막 풀이 '+(counts?.lastSolved?.slice(0,10)||'없음')+' · 마지막 복습 '+([doc.lastReview||'',counts?.lastReview||''].sort().at(-1)?.slice(0,10)||'없음')+' · 고유 오답 '+(counts?.wrong.size||0)+' · 누적 '+(counts?.attempts||0)}
-   describe(d,paperStats);
-   on('reader-study',async e=>{const status=e.target.value;await saveDoc((doc,v)=>setStudy(v,doc,status));const v=await state();if(alive())describe(v.documents.find(doc=>doc.id===id),studyStats(v).get(id))},'change');
+   describeStudy=v=>{
+     const doc=v.documents.find(x=>x.id===id),counts=studyStats(v).get(id);
+     if(!doc)return;
+     $('#reader-study').value=studyState(doc,counts);
+     $('#reader-stat').textContent='풀이 '+(counts?.solved.size||0)+'회 · 마지막 풀이 '+(counts?.lastSolved?.slice(0,10)||'없음')+' · 마지막 복습 '+([doc.lastReview||'',counts?.lastReview||''].sort().at(-1)?.slice(0,10)||'없음')+' · 고유 오답 '+(counts?.wrong.size||0)+' · 누적 '+(counts?.attempts||0)}
+   on('reader-study',async e=>{const status=e.target.value;await saveDoc((doc,v)=>setStudy(v,doc,status));const v=await state();if(alive())describeStudy(v)},'change');
    if(group?.status?.answers?.needsReview){const hint=document.createElement('small');hint.textContent='정답지 연결 검토 · 자료 관리에서 정답지를 지정할 수 있습니다.';tools.append(hint)}
  }
  async function saveDoc(fn){await change(v=>{fn(v.documents.find(x=>x.id===id),v)})}
@@ -238,8 +244,10 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }
  async function panel(v){
    v??=await state();if(!alive())return;
-   const list=v.sessions.filter(a=>a.doc===id&&a.kind!=='worksheet');
+   const list=paperRounds(v,id);
+   describeStudy(v);
    $('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10).replaceAll('-','.'))+'</option>').join('');
+   updateRounds(list);
    if(shownAttempt?.id!==session)mode='wrong';
    $('#sessions').title=$('#sessions').selectedOptions[0]?.textContent||'';
    shownAttempt=list.find(a=>a.id===session);summary=gradeSummary(shownAttempt);
@@ -524,8 +532,20 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    await saveMarks(true);if(!alive())return;notice('이번 회차 채점을 완료했습니다.');
  }));
  on('edit-mark',()=>editNumber(Number($('#mark-number').value)));
+ const updateRounds=isPaper&&roundPicker($('#sessions'),target=>gradeAction(async()=>{
+   await pencil?.flush();
+   const result=await deleteRound(d,target,session);
+   if(!alive())return;
+   session=result.session;recommendationKey=null;
+   context.onSelectRound?.();await panel(result.archive);
+ }),lifetime.signal);
  on('sessions',e=>gradeAction(async()=>{
-   const next=e.target.value;await pencil?.flush();await saveDoc(x=>{x.session=next});session=next;context.onSelectRound?.();await panel();
+   const next=e.target.value;await pencil?.flush();
+   await saveDoc((x,v)=>{
+     if(!paperRounds(v,id).some(a=>a.id===next))throw Error('풀이 회차를 다시 선택하세요.');
+     x.session=next;
+   });
+   session=next;context.onSelectRound?.();await panel();
  }),'change');
  async function newRound(){
    await pencil?.flush();const next=crypto.randomUUID();

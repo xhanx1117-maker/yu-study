@@ -44,8 +44,14 @@ export function snapshots(s,ops=null){
   const docs=sessions&&new Set(s.sessions.filter(a=>sessions.has(a.id)).map(a=>a.doc));
   const documents=new Map((docs?s.documents.filter(d=>docs.has(d.id)):s.documents).map(d=>[d.id,d]));
   const questions=new Map((ids?s.questions.filter(q=>ids.has(q.id)):s.questions).map(q=>[q.id,q]));
-  const attempts=new Map(),counts=new Map(),labels=themeMap(s.books),examInfo=new Map();
-  for(const a of s.sessions){if(docs&&!docs.has(a.doc))continue;const n=(counts.get(a.doc)||0)+1;counts.set(a.doc,n);if(!sessions||sessions.has(a.id))attempts.set(a.id,{a,n})}
+  const attempts=new Map(),counts=new Map(),originals=new Map(),labels=themeMap(s.books),examInfo=new Map();
+  for(const a of s.sessions){
+    if(docs&&!docs.has(a.doc))continue;
+    counts.set(a.doc,(counts.get(a.doc)||0)+1);
+    if(a.kind!=='worksheet')originals.set(a.doc,(originals.get(a.doc)||0)+1);
+    const n=(a.kind==='worksheet'?counts:originals).get(a.doc);
+    if(!sessions||sessions.has(a.id))attempts.set(a.id,{a,n});
+  }
   function base(kind,id,time,sessionId,legacy){
     if(!time||typeof time!=='string'||(!validDay(time)&&!/(?:Z|[+-]\d\d:?\d\d)$/i.test(time)))return;
     const day=studyDay(time),attempt=attempts.get(sessionId),doc=documents.get(attempt?.a.doc);

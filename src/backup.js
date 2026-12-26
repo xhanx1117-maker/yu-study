@@ -27,7 +27,8 @@ import {mergeBookletPairs} from './booklet-catalog.js';
 import {mergePaperStudy} from './paper-study-model.js';
 import {recallKey,mergeRecall,validateDeck} from './recall-model.js';
 
-import {snapshotPencil,packPencil,checkPencilBackup,restorePencil} from './ink-records.js';
+import {reconcileRemovedRounds} from './paper-rounds.js';
+import {snapshotPencil,packPencil,checkPencilBackup,restorePencil,eraseRoundInk} from './ink-records.js';
 import {download} from './download.js';
 export {download};
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
@@ -234,6 +235,7 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   existing.inventoryMarks={...incoming.inventoryMarks,...existing.inventoryMarks};
   mergeRetirements(existing,incoming,map,proofs);
   const purged=(incoming.purgedAttempts||[]).map(raw=>{try{const [id,q,instance]=JSON.parse(raw);return JSON.stringify([id,qmap.get(q)||q,instance])}catch{return raw}});
+  reconcileRemovedRounds(existing,incoming.removedPaperRounds);
   return validate(reconcilePurged(existing,purged));
 }
 const stage='restore:blob:';
@@ -313,13 +315,19 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         onProgress(index,needed.length);
       }
       const proofs=merge?await (await import('./resource-store.js')).proofKeys():undefined;
+      const forgotten=[];
       await transaction(['meta','files','studyLog'],'readwrite',({meta,files,studyLog},read)=>read(meta.get('archive'),raw=>{
         const current=raw||initial();
         read(meta.get(revisionKey),revision=>{if(revision!==before.revision)throw Error('복원 중 학습 기록이 변경되었습니다. 다시 시도해 주세요.')});
         if(JSON.stringify(current)!==before.archive)throw Error('복원 중 다른 창에서 자료가 바뀌었습니다. 다시 시도해 주세요.');
         const remap=new Map(incoming.documents.map(d=>[d.id,d.id]));
+        if(merge&&incoming.removedPaperRounds?.length){
+          const ids=new Map(current.sessions.map(a=>[a.id,a.doc]));
+          for(const row of incoming.removedPaperRounds)if(ids.has(row.id))forgotten.push({...row,doc:ids.get(row.id)});
+        }
         const next=merge?mergeRecords(current,incoming,choices,remap,proofs):reconcilePurged(incoming,current.purgedAttempts);
         restorePencil(meta,read,next,pencil,merge);
+        for(const r of next.removedPaperRounds||[])eraseRoundInk(meta,r);
         if(merge&&recall)read(meta.get(recallKey),v=>meta.put(mergeRecall(v,recall,remap,choices),recallKey));
         if(!merge){
           if(recall)meta.put({...recall,revision:crypto.randomUUID()},recallKey);
@@ -353,6 +361,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         restoreStudy(studyLog,read,next,incoming,studyRows,merge,remap,()=>{meta.put(crypto.randomUUID(),revisionKey);meta.put(next,'archive')});
       }));
       if(!merge)paperDrafts.clear();
+      if(forgotten.length)await (await import('./round-store.js')).forgetRoundState(forgotten);
       return true;
     }finally{await cleanRestoreStage()}
   });

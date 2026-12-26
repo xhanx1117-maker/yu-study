@@ -6,6 +6,7 @@ import {checkDrill} from './drill-pack.js';
 import {effectiveQuestion,guideCatalog,b5ById} from './b5-types.js';
 import {validateLessons} from './practice-lessons.js';
 import {checkPracticeVersions,practiceId} from './practice-versions.js';
+import {checkRemovedRounds} from './paper-rounds.js';
 import {recordAdded,recordWithdrawn} from './study-events.js';
 import {checkLibraryCards} from './library-cards.js';
 import {checkCatalog} from './official-model.js';
@@ -74,6 +75,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
  if(s.bankTags!==undefined)validateTags(s);
  if(s.outputLog!==undefined)validateOutputs(s.outputLog);
  for(const k of ['documents','questions','events','sessions','reviews','books']){if(!Array.isArray(s[k])||new Set(s[k].map(x=>x.id)).size!==s[k].length||s[k].some(x=>!x.id))throw Error('백업 ID 오류')}
+ checkRemovedRounds(s);
  if(!Array.isArray(s.examTypes)||s.examTypes.some(x=>typeof x!=='string'))throw Error('시험 종류 오류');
  const ts=new Set(themes({schemaVersion:1,books:s.books,guide:true}).map(t=>t.id));
  for(const d of s.documents)if(d.linkEvidence!==undefined&&(!Array.isArray(d.linkEvidence)||d.linkEvidence.some(e=>

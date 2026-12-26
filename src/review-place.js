@@ -23,6 +23,12 @@ export function finishReview(saved){
   try{if(here(bookmark()))localStorage.removeItem(reviewStorage)}catch{}
 }
 
+export function forgetPaperReview(id){
+  const matches=v=>v&&!v.sheet&&v.attempt===id;
+  for(const [key,value] of places)if(matches(value))places.delete(key);
+  const saved=bookmark();if(matches(saved))finishReview(saved);
+}
+
 function valid(saved,sheet,attempt,scope,key){
   if(!key||saved?.key!==key||saved.scope!==scope)return;
   const ref=sheet.refs[saved.serial-1];
