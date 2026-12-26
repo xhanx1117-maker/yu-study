@@ -132,7 +132,10 @@ final class PenSettings {
     var pencil: PKTool {
         if mode == .lasso {return PKLassoTool()}
         if tool == .eraser { return part ? PKEraserTool(.bitmap,width:width) : PKEraserTool(.vector) }
-        return PKInkingTool(pressure && tool != .yellow ? .pen:tool.kind,color:color,width:width)
+        let kind:PKInkingTool.InkType = pressure && tool != .yellow ? .pen:tool.kind
+        // The monoline tool takes a radius. The UI, number-region trail,
+        // held lines, and portable representation all specify the diameter.
+        return PKInkingTool(kind,color:color,width:kind == .monoline ? width/2:width)
     }
     func toggleEraser() { tool = tool == .eraser ? .black : .eraser }
 }
@@ -140,17 +143,29 @@ final class PenSettings {
 enum InkCodec {
     // PencilKit control point sizes are nib-specific. They are not the
     // width shown on paper. Use paper units at the editor/backup boundary.
+    // Marker edges feather inwards at fine widths and slightly outwards at
+    // heavy widths. The two endpoints come from measuring a transparent
+    // PencilKit sheet on iPadOS 26 and 27. Invert the same ramp when making
+    // portable strokes so repeating a backup never accumulates a width error.
+    private static func markerScale(_ value:CGFloat,intoNib:Bool)->CGFloat {
+        let paper:ClosedRange<CGFloat> = 9...16
+        let nib:ClosedRange<CGFloat> = 9.34...15.82
+        let from=intoNib ? paper:nib, to=intoNib ? nib:paper
+        let t=min(1,max(0,(value-from.lowerBound)/(from.upperBound-from.lowerBound)))
+        let fine=to.lowerBound-from.lowerBound, thick=to.upperBound-from.upperBound
+        return max(0,value+fine+(thick-fine)*t)
+    }
     static func pointSize(_ width:CGFloat,kind:PKInkingTool.InkType)->CGFloat {
         switch kind {
         case .monoline:return 2+width*0.5
-        case .marker:return 2*width
+        case .marker:return 2*markerScale(width,intoNib:true)
         default:return width
         }
     }
     static func paperWidth(_ size:CGFloat,kind:PKInkingTool.InkType)->CGFloat {
         switch kind {
         case .monoline:return max(0,(size-2)*2)
-        case .marker:return size*0.5
+        case .marker:return markerScale(size*0.5,intoNib:false)
         default:return size
         }
     }
