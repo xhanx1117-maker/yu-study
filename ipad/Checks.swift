@@ -127,10 +127,10 @@ extension StudyController {
         b.eraserShortcut();try check(b.pens.tool == .black,"black")
         b.pens.part=true;b.pens.width=2.4;b.applyPen()
         b.bar.strip.thickness.sendActions(for:.touchUpInside)
+        try await popoverReady(b,"pen")
         await snap("05-pen")
         try check(b.currentBrush != nil,"width")
-        b.currentBrush?.dismiss(animated:false)
-        await delay(120)
+        try await closePopover(b)
         let before=b.fitScale
         b.paperArea.setZoomScale(before*2.2,animated:false)
         b.scrollViewDidEndZooming(b.paperArea,with:b.column,atScale:b.effectiveScale)
@@ -147,6 +147,7 @@ extension StudyController {
         b.travel(redo:false);try check(b.drawings[1]?.strokes.count==1,"undo")
         b.travel(redo:true);try check(b.drawings[1]?.strokes.count==2,"redo")
         try await exerciseEdit(b,tile)
+        try await exerciseHeldLine(b,tile)
         let e=InkCodec.encode(b.drawings[1]!,size:tile.size)
         let data=InkPage(page:1,strokes:e.1,pencilKit:e.0)
         try check(InkCodec.decode(data,size:tile.size).strokes.count==2 && e.1.count==2 && e.1[0].tool=="yellow" && e.1[1].tool=="sky","portable and PencilKit representations")
@@ -193,6 +194,10 @@ extension StudyController {
                   b.paper?[2].blue==true && b.paper?[4].doubt==true && b.paper?.recordedWrong==1,"one red correction")
         b.answer(1,2,blue:false)
         try check(b.paper?[1].choice==3,"grading immutable")
+        let reopened=try await b.connection.invoke("open")
+        let retried=try JSONDecoder().decode(Paper.self,from:Data(reopened.utf8)).validated()
+        try check(retried.graded && retried.locked && retried[1].wrong && retried.recordedWrong==1 &&
+                  retried[2].blue == true && retried[4].doubt,"duplicate open keeps committed result")
         b.finish()
         try await wait("embedded answer"){b.dock.ready}
         try check(b.dock.shown && b.dock.current==1 && !b.panelVisible && b.dock.group==1 && b.stage.bounds.width>300,"inline answer with wrong filter")
@@ -290,6 +295,21 @@ extension StudyController {
         let answer=try await script("return window.probeTopicFinished")
         try check(answer=="close-2-3-5","topic OMR handoff")
     }
+    private func popoverReady(_ b:BoardController,_ expected:String) async throws {
+        try await wait("show "+expected) {
+            guard let panel=b.presentedViewController else {return false}
+            return panel.viewIfLoaded?.window != nil && !panel.isBeingPresented && !panel.isBeingDismissed &&
+                   panel.transitionCoordinator==nil && panel.view.bounds.height>150
+        }
+    }
+    private func closePopover(_ b:BoardController) async throws {
+        guard let sheet=b.presentedViewController else {throw StudyError("expected an open popover")}
+        var closed=false
+        sheet.dismiss(animated:false){closed=true}
+        try await wait("popover dismissal") {
+            closed && b.presentedViewController==nil && sheet.viewIfLoaded?.window==nil && !b.busy
+        }
+    }
     private func exerciseToolbar(_ b:BoardController) async throws {
         let strip=b.bar.strip
         let wide=b.stage.bounds.width
@@ -299,17 +319,17 @@ extension StudyController {
         b.toggleTools()
         await delay(280)
         b.pageChooser()
+        try await popoverReady(b,"pages")
         await snap("04-pages")
         try check(b.presentedViewController is UITableViewController,"page gallery")
-        b.presentedViewController?.dismiss(animated:false)
-        await delay(160)
+        try await closePopover(b)
         for p:Pen in [.yellow,.eraser] {
             b.select(p)
             strip.thickness.sendActions(for:.touchUpInside)
+            try await popoverReady(b,p.rawValue)
             await snap("05-"+p.rawValue)
             try check(b.currentBrush != nil && (b.currentBrush?.view.bounds.height ?? 0)>200,"anchored brush options")
-            b.currentBrush?.dismiss(animated:false)
-            await delay(130)
+            try await closePopover(b)
         }
         b.select(.black)
         let initial=b.pens.width
@@ -323,6 +343,55 @@ extension StudyController {
         let bent=InkCodec.stroke([CGPoint(x:62,y:51),CGPoint(x:73,y:73),CGPoint(x:114,y:29)],pen:.yellow,width:14)
         try check(StraightInk.finish(bent,width:14,zoom:1.1,held:false,marker:true)==nil,"curves preserved")
     }
+    private func exerciseHeldLine(_ b:BoardController,_ tile:PaperTile) async throws {
+        guard let pad=tile.canvas,let old=b.drawings[tile.page] else {throw StudyError("missing drawing")}
+        let start=CGPoint(x:108,y:161)
+        let end=CGPoint(x:398,y:163)
+        let points=[start,CGPoint(x:146,y:158),CGPoint(x:214,y:165),CGPoint(x:281,y:162),end]
+        let before=b.pens.holdLine
+        defer {b.pens.holdLine=before}
+        b.select(.black)
+        b.pens.holdLine=true
+        guard var probe=StraightInk.fit(points,width:1.8,zoom:b.effectiveScale,held:true) else {throw StudyError("no straight candidate")}
+        probe.drag(CGPoint(x:end.x+0.25,y:end.y+0.20))
+        try check(probe.start==start && probe.tip.y==start.y,"held line starts at first contact")
+        for degree in 0..<360 {
+            let angle=CGFloat(degree)*CGFloat.pi/180
+            let p=CGPoint(x:start.x+cos(angle)*65,y:start.y+sin(angle)*65)
+            probe.drag(p)
+            guard probe.start==start,probe.tip==p else {throw StudyError("angle "+String(degree))}
+        }
+        try check(StraightInk.fit([start,CGPoint(x:114,y:161)],width:2,zoom:2,held:true)==nil &&
+           StraightInk.fit([start,CGPoint(x:128,y:184),CGPoint(x:160,y:139)],width:2,zoom:2,held:true)==nil &&
+           StraightInk.fit([start,end,CGPoint(x:122,y:159)],width:2,zoom:2,held:true)==nil,"ticks, writing and doubling back do not snap")
+        guard let line=StraightInk.fit(points,width:b.pens.width,zoom:b.effectiveScale,held:true) else {throw StudyError("no hold")}
+        tile.canvasViewDidBeginUsingTool(pad)
+        try check(tile.lockLine(line) && pad.layer.mask != nil,"straight preview over retained ink")
+        await snap("06-line")
+        let finish=CGPoint(x:319,y:248)
+        tile.rotateLine(CGPoint(x:61,y:182))
+        tile.rotateLine(finish)
+        try check(b.drawings[tile.page]==old && tile.lineLocked,"preview has no undo entries")
+        await snap("06-pivot")
+        var raw=pad.drawing
+        raw.strokes.append(InkCodec.stroke(points+[CGPoint(x:61,y:182),finish],pen:.black,width:b.pens.width))
+        pad.drawing=raw
+        tile.canvasViewDidEndUsingTool(pad)
+        try await wait("line rendered") {pad.layer.mask==nil}
+        let set=pad.drawing
+        let reopened=try PKDrawing(data:set.dataRepresentation())
+        guard let saved=reopened.strokes.last else {throw StudyError("missing pivot")}
+        try check(set.strokes.count==old.strokes.count+1 && reopened.strokes.count==set.strokes.count &&
+                  saved.path.count==2 && saved.path.first?.location==start && saved.path.last?.location==finish,
+                  "360 degree pivot saves endpoints without arc")
+        b.travel(redo:false)
+        try check(b.drawings[tile.page]==old && pad.drawing.strokes.count==old.strokes.count,"one undo deletes pivot")
+        b.travel(redo:true)
+        try check(pad.drawing.strokes.last?.path.last?.location==finish,"one redo restores pivot")
+        b.travel(redo:false)
+        try check(b.drawings[tile.page]==old && pad.drawing.strokes.count==old.strokes.count,"roundtrip restores paper")
+        note("trace","Pivot 360, live line, correction, lift, one undo and redo passed")
+    }
     private func exerciseColors(_ b:BoardController) async throws {
         let strip=b.bar.strip
         let p=b.pens,oldWidth=p.width
@@ -334,6 +403,7 @@ extension StudyController {
         b.select(.black)
         try check(strip.colors.filter{!$0.isHidden}.map(\.rgb)==InkPalette.base(false),"four independent writing swatches")
         strip.colors[0].sendActions(for:.touchUpInside)
+        try await popoverReady(b,"colours")
         await snap("05-colors")
         guard let panel=b.presentedViewController as? InkColorPopover else {throw StudyError("color editor missing")}
         try check(ColorField.pixels.count==120 && ColorField.pixels[11]==0 && InkPalette.parse(" #0b29e3 ")==0xb29e3 && InkPalette.parse("-0ffff")==nil,"grid and hex input")
@@ -347,8 +417,7 @@ extension StudyController {
         p.updateBank{$0.store(style)}
         panel.tabs.selectedSegmentIndex=3;panel.tabs.sendActions(for:.valueChanged)
         await snap("05-style")
-        panel.dismiss(animated:false)
-        await delay(160)
+        try await closePopover(b)
         let last=PenSettings()
         try check(last.writers.selected==0x394ac9 && last.writers.saved.contains(0x394ac9) && last.writers.styles.contains(style) && last.markers==oldMarkers,"writer palette and style survive relaunch")
         strip.highlighter.sendActions(for:.touchUpInside)
