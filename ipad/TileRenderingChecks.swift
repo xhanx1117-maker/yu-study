@@ -47,21 +47,30 @@ import PencilKit
     private var mask=[Bool](repeating:false,count:144*80)
     private var pigment=0,missing=0,residue=0
     private var registration=[Int](),edge=0,background=0
+    private var tones=[Int]()
     init(_ area:UIScrollView,canvas:PKCanvasView?=nil) {
         let format=UIGraphicsImageRendererFormat()
-        format.scale=1;format.opaque=true;format.preferredRange = .standard
+        format.scale=1;format.opaque=canvas==nil;format.preferredRange = .standard
         var drew=false
         let rect=CGRect(x:0,y:0,width:144,height:80)
-        let shot=UIGraphicsImageRenderer(size:rect.size,format:format).image { c in
-            UIColor.magenta.setFill();c.fill(rect)
+        let raw=UIGraphicsImageRenderer(size:rect.size,format:format).image { c in
             if let canvas {
                 let box=canvas.convert(canvas.bounds,to:area)
-                UIColor.white.setFill();c.fill(rect)
                 drew=canvas.drawHierarchy(in:box.offsetBy(dx:-area.bounds.minX,dy:-area.bounds.minY),afterScreenUpdates:true)
             } else {
+                UIColor.magenta.setFill();c.fill(rect)
                 drew=area.drawHierarchy(in:CGRect(origin:.zero,size:area.bounds.size),afterScreenUpdates:true)
             }
         }
+        // A canvas-only diagnostic has transparent paper. Composite its real
+        // alpha separately so the hierarchy snapshot cannot clear the white.
+        let shot:UIImage
+        if canvas != nil {
+            format.opaque=true
+            shot=UIGraphicsImageRenderer(size:rect.size,format:format).image { c in
+                UIColor.white.setFill();c.fill(rect);raw.draw(at:.zero)
+            }
+        } else {shot=raw}
         image=shot;captured=drew
         guard let cg=shot.cgImage,
               let ctx=CGContext(data:nil,width:144,height:80,bitsPerComponent:8,bytesPerRow:576,
@@ -79,6 +88,7 @@ import PencilKit
             for y in 0..<80 {
                 let i=((topFirst ? y:79-y)*144+x)*4
                 let r=Int(pixels[i]),g=Int(pixels[i+1]),b=Int(pixels[i+2])
+                if y==40 && (x==34 || x==70 || x==107) {tones.append(r-b)}
                 // Distance from each pixel centre to the 15 pt round stroke
                 // in half-points. Allow 1.5 pt at the antialiased boundary.
                 let dx=max(0,56-(2*x+1),2*x+1-228),dy=2*y+1-80
@@ -137,8 +147,12 @@ import PencilKit
             difference(other)*100<=14*max(pigment,other.pigment)
             && abs(depth-other.depth)<=max(16,other.depth/3)
     }
+    func sameStroke(as other:TileSample)->Bool {
+        guard matches(other),tones.count==3,other.tones.count==3 else {return false}
+        return tones.indices.allSatisfy {tones[$0]>18 && abs(tones[$0]-other.tones[$0])<=16}
+    }
     var description:String {
-        "capture=\(captured) blue=\(blue) white=\(white) spill=\(spill) columns=\(columns) L/M/R=\(left)/\(middle)/\(right) depth=\(depth) pigment=\(pigment) missing=\(missing) residue=\(residue) edge=\(edge) background=\(background)"
+        "capture=\(captured) blue=\(blue) white=\(white) spill=\(spill) columns=\(columns) L/M/R=\(left)/\(middle)/\(right) depth=\(depth) pigment=\(pigment) missing=\(missing) residue=\(residue) edge=\(edge) background=\(background) tones=\(tones)"
     }
 }
 
@@ -246,8 +260,9 @@ extension StudyController {
         }
         // Retiring a preview, hitting the failure ceiling or seeing ink on a
         // different attachment cannot stand in for an actual delegate reply.
+        @discardableResult
         @MainActor func observe(_ title:String,_ pad:PKCanvasView,_ number:Int,_ zoom:CGFloat,
-                                _ before:TileSample,priorFailures:Int=0,_ done:()->Bool) async throws {
+                                _ before:TileSample,priorFailures:Int=0,_ done:()->Bool) async throws ->TileSample {
             report("waiting \(title) wanted=\(number) "+status(pad))
             let expected=pad.drawing
             var firstMiss:Int?
@@ -269,9 +284,9 @@ extension StudyController {
                     if firstMiss==nil {report("first live changed=\(live.difference(before)) "+live.description)}
                     if live.matches(before) {
                         save(live,stage+"-live")
-                        return
+                        return live
                     }
-                    if firstMiss != nil {rejectImage(live);return}
+                    if firstMiss != nil {rejectImage(live);return live}
                     firstMiss=frames.count
                 }
             }
@@ -424,7 +439,7 @@ extension StudyController {
         save(zoomed,"zoom-covered")
         guard zoomed.registered else {throw StudyError("zoom preview capture or registration failed")}
         guard zoomed.matches(initial),tile.renderProbe.preview === covered else {throw StudyError("zoom preview viewport coverage")}
-        try await observe("PencilKit finished the covered zoom",pad,zoomNumber,2,zoomed) {
+        let zoomLive=try await observe("PencilKit finished the covered zoom",pad,zoomNumber,2,zoomed) {
             tile.renderProbe.preview==nil && covered.superview==nil && board.sharpWork != nil &&
                 board.sharpWork !== previousWork
         }
@@ -435,16 +450,45 @@ extension StudyController {
                   "first stroke takes precedence over a queued resize")
         try check(old.delegate==nil && pad.delegate === tile && board.penActive,
                   "the old canvas has no route to end the current pen contact")
-        stage="lift"
-        let liftNumber=tile.coverNumber+1
-        board.penDidEnd()
-        try await observe("last scale resumes and PencilKit finishes at pen lift",pad,liftNumber,1,initial) {
-            pad.zoomScale==1 && tile.renderProbe.preview==nil
+        // Only a reduction of the previously observed live drawing may reuse
+        // its surface. No new cover, completion credit or expiry is allowed.
+        let expectedInk=pad.drawing
+        @MainActor func reduced(_ prior:TileSample,cover:Int,accepted:Int,failures:Int) async throws {
+            @MainActor func intact()->Bool {
+                visible(tile,pad) && !board.penActive && !tile.writing && pad.drawing==expectedInk &&
+                    tile.renderProbe.preview==nil && tile.coverNumber==cover && tile.completedCover==accepted &&
+                    tile.renderExpirations==failures && !board.connection.pending && board.recentEdits.isEmpty &&
+                    board.drawings[1]==ink && pad.drawingPolicy == .pencilOnly
+            }
+            report("waiting for live reduction "+status(pad))
+            var last=prior
+            var i=0
+            while i<2 {
+                try await frames.next()
+                guard intact() else {throw StudyError("unexpected covered or edited reduction "+stage)}
+                if i==0 && pad.zoomScale != 1 {continue}
+                guard pad.zoomScale==1,pad.transform.isIdentity,pad.bounds.size==size else {
+                    throw StudyError("unstable reduced canvas "+stage)
+                }
+                i+=1
+                let now=TileSample(board.paperArea)
+                guard frames.elapsed<4,intact(),pad.zoomScale==1 else {throw StudyError("reduction capture "+stage)}
+                report("uncovered \(i) changed=\(now.difference(prior)) "+status(pad))
+                save(now,stage+"-live-\(i)")
+                if !now.sameStroke(as:prior) || !now.sameStroke(as:last) || !now.sameStroke(as:initial) {
+                    rejectImage(now)
+                }
+                last=now
+            }
         }
+        stage="lift"
+        report("waiting last scale resumes and PencilKit finishes at pen lift (live frame proof)")
+        board.penDidEnd()
+        try await reduced(zoomLive,cover:zoomNumber,accepted:zoomNumber,failures:0)
         try check(!board.penActive && pad.delegate === tile,"visible canvas completed after the pen gate reopened")
         try check(pad.drawing.strokes.count==1 && board.drawings[1]==ink && board.recentEdits.isEmpty &&
                   !board.connection.pending,"rendering never saves or creates undo entries")
-        // Negative case, separate from all three required native completions.
+        // Negative case, separate from the completed render and live reduction.
         // Exercise only the failure closure before UIKit has a turn to render.
         // It must unblock the queued resize without recording a completion.
         stage="expiry"
@@ -457,15 +501,24 @@ extension StudyController {
               lost.superview==nil,tile.renderProbe.preview==nil,board.sharpWork !== work,
               board.sharpWork?.isCancelled==false else {throw StudyError("missing completion left a stuck cover or claimed success")}
         report("injected expiry without completion "+status(pad))
+        stage="resume"
+        // Let the actual queued work read the board's current 1x viewport.
+        // A timeout cannot certify the missing 2x render.
+        try await reduced(zoomLive,cover:tile.coverNumber,accepted:previous,failures:1)
         stage="recovery"
-        board.sharpenVisible()
+        // Request a genuinely higher resolution for the native recovery proof.
+        _=try request(a,3)
         guard let recovery=tile.renderProbe.preview,recovery !== lost else {throw StudyError("resize after expiry")}
         expire()
         guard tile.renderProbe.preview === recovery,tile.renderExpirations==1 else {throw StudyError("late expiry cleared current ink")}
-        try await observe("PencilKit recovered after cover expiry",pad,tile.coverNumber,1,initial,priorFailures:1) {
+        let freshCover=tile.coverNumber
+        let recovered=try await observe("PencilKit recovered after cover expiry",pad,freshCover,3,initial,priorFailures:1) {
             recovery.superview==nil && tile.renderProbe.preview==nil && !board.connection.pending &&
                 board.recentEdits.isEmpty && board.drawings[1]==ink
         }
+        stage="restore"
+        board.sharpenVisible()
+        try await reduced(recovered,cover:freshCover,accepted:freshCover,failures:1)
         stage="replacement"
         let obsolete=try request(b,3)
         let replacement=PaperRenderer(Data())

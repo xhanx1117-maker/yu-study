@@ -170,7 +170,10 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var inkRevision=0
     private var resizeAfterInk=false, resizing=false
     private var committed=PKDrawing()
-    private var displayed=PKDrawing()
+    // Record only the canvas and scale confirmed by PencilKit. Undo and
+    // changes to the displayed layer invalidate that confirmation.
+    private var renderedInk:(canvas:ObjectIdentifier,scale:CGFloat)?
+    private var displayed=PKDrawing() {didSet {renderedInk=nil}}
     private var frozen:UIImageView?
     private var isolated=false
     private var lastErase=false
@@ -307,8 +310,10 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         guard pad === canvas,!active,!resizing else {return}
         retireGuide()
         guard abs(pad.zoomScale-lastScale)<0.01 else {return}
-        if inkPreview != nil || !firstInk.isNull {
-            guard !displayed.strokes.isEmpty,pad.drawing==displayed else {return}
+        let matches = !displayed.strokes.isEmpty && pad.drawing==displayed
+        if inkPreview != nil || !firstInk.isNull {guard matches else {return}}
+        if matches,!pad.isHidden,pad.window != nil {
+            renderedInk=(ObjectIdentifier(pad),lastScale)
         }
         #if SIM_CHECK
         if inkPreview != nil {
@@ -391,7 +396,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     func tune() {
         guard let owner, let pad=canvas else {return}
         pad.isHidden = !owner.showInk
-        if pad.isHidden {releaseInkPreview()}
+        if pad.isHidden {renderedInk=nil;releaseInkPreview()}
         // The board's lasso spans tiles and filters handwriting and marker
         // strokes. Keep PencilKit rendering, with one gesture owner.
         pad.isUserInteractionEnabled=owner.showInk && owner.pens.mode == .write
@@ -475,7 +480,16 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         // PencilKit's completion identifies a canvas, not a zoom request.
         // Serialize covered resizes and re-read the latest viewport on completion.
         if inkPreview != nil {resizeAfterInk=true;return}
-        keepInkVisible(visible,scale:scale)
+        // PencilKit can reuse its rendered tiles on a reduction without
+        // another delegate call. Keep that live surface exposed throughout.
+        let reuse=z<lastScale && renderedInk?.canvas==ObjectIdentifier(pad) &&
+            z <= (renderedInk?.scale ?? 0) && firstInk.isNull && !showingGuide &&
+            pad.window != nil && !pad.isHidden && abs(pad.zoomScale-lastScale)<0.01 &&
+            !displayed.strokes.isEmpty && pad.drawing==displayed
+        if !reuse {keepInkVisible(visible,scale:scale)}
+        #if SIM_CHECK
+        if reuse {renderLog?("live reduction \(lastScale) to \(z) attachment=\(serial) revision=\(inkRevision)")}
+        #endif
         resizing=true
         defer {resizing=false}
         lastScale=z
@@ -493,7 +507,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             pad.pinchGestureRecognizer?.isEnabled=false
             pad.contentOffset = .zero
             pad.transform=CGAffineTransform(scaleX:1/z,y:1/z)
-            if inkPreview != nil {pad.layoutIfNeeded()}
+            if reuse || inkPreview != nil {pad.layoutIfNeeded()}
         }
     }
     func sharpen(_ renderer:PaperRenderer, visible:CGRect, zoom:CGFloat, displayScale:CGFloat) {
@@ -563,6 +577,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         CATransaction.commit()
     }
     func trimRendering(detaching:Bool=false) {
+        renderedInk=nil
         resizeAfterInk=false
         releaseInkPreview()
         if detaching || imageReady {dropDetail()} else {cancelDetail()}
