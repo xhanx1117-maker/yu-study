@@ -159,7 +159,18 @@ struct LassoPage {
         case remove,duplicate(CGAffineTransform),move(CGAffineTransform)
         case tint(Int),opacity(CGFloat),layer(Int),front,back,group,ungroup
     }
-    mutating func apply(_ edit:Edit) {
+    @discardableResult mutating func apply(_ edit:Edit)->Bool {
+        // Tint replaces the brush. Resolve only selected ink and keep the
+        // current native brush if its renderer is ambiguous.
+        var tintKinds=[Int:PKInkingTool.InkType]()
+        if case .tint = edit {
+            let picked=rows.indices.filter{rows[$0].picked}
+            let nibs=InkNib(picked.map{rows[$0].stroke})
+            for (j,i) in picked.enumerated() where !nibs.uncertain.contains(j) {
+                tintKinds[i]=nibs.kind(rows[i].stroke,at:j)
+            }
+            guard tintKinds.count==picked.count else {return false}
+        }
         var copies=[InkStack.Entry]()
         let group=base.nextGroup
         var newGroups=[Int:Int]()
@@ -188,8 +199,9 @@ struct LassoPage {
                 rows[i].placement=nil
                 copies.append(clone)
             case .tint(let rgb):
+                guard let kind=tintKinds[i] else {continue}
                 let alpha=s.ink.color.inkComponents?.alpha ?? 1
-                rows[i].stroke.ink=PKInk(s.ink.inkType,color:UIColor(rgb:rgb).withAlphaComponent(alpha))
+                rows[i].stroke.ink=PKInk(kind,color:UIColor(rgb:rgb).withAlphaComponent(alpha))
             case .opacity(let value):
                 if s.ink.inkType == .marker {
                     rows[i].stroke.ink=PKInk(.marker,color:s.ink.color.withAlphaComponent(value))
@@ -212,6 +224,7 @@ struct LassoPage {
         }
         rows.sort{$0.tag.layer<$1.tag.layer}
         base=InkStack.assembled(rows)
+        return true
     }
 }
 

@@ -170,7 +170,7 @@ extension StudyController {
               twice.strokes[2].mask?.contains(CGPoint(x:90,y:81.5))==true,
               twice.strokes[2].mask?.contains(CGPoint(x:90,y:80))==false
         else {throw StudyError("mixed ink changed on second write")}
-        try InkArchive.verify(all,twice.strokes,rebuilt:true)
+        try InkArchive.verify(all,twice.strokes)
         try await verifyFailedEditReversal(paper,geometry,good,sliver,bad)
     }
 

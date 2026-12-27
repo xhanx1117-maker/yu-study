@@ -65,6 +65,7 @@ extension StudyController {
         }
         inspectDiagonalArchives(original,sizes:[first.size,second.size])
         try verifyDiagonalArchives(original,sizes:[first.size,second.size])
+        try verifyNibMatrix()
         try await rejectBrokenPair(b,paper)
         b.lasso.options=oldOptions
         b.close()
@@ -81,12 +82,13 @@ extension StudyController {
         }
         try await verifyPair(paper,counts:[1,1],depth:4)
         try await checkMixedPair(reopened,paper)
-        reopened.answer(1,3,blue:false,fromPanel:true)
-        reopened.select(.black)
-        reopened.paperArea.setZoomScale(reopened.fitScale,animated:false)
-        reopened.scrollViewDidEndZooming(reopened.paperArea,with:reopened.column,atScale:reopened.effectiveScale)
-        reopened.scrollToPage(1,animated:false)
-        reopened.close()
+        let finalBoard=try await verifyNibTickets(reopened,paper,original[0])
+        finalBoard.answer(1,3,blue:false,fromPanel:true)
+        finalBoard.select(.black)
+        finalBoard.paperArea.setZoomScale(finalBoard.fitScale,animated:false)
+        finalBoard.scrollViewDidEndZooming(finalBoard.paperArea,with:finalBoard.column,atScale:finalBoard.effectiveScale)
+        finalBoard.scrollToPage(1,animated:false)
+        finalBoard.close()
         try await wait("close cleared fixture"){self.activeTicket==nil && self.presentedViewController==nil}
         note("trace","PAIR-INK complete: menu 1+1 to 0+0, undo redo undo, reopen, mixed layers, clear")
     }

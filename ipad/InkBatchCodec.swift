@@ -42,9 +42,9 @@ extension InkCodec {
         try Task.checkCancellation()
         // Do not round-trip the geometry before projection. Rebuilding the
         // native archive from the stroke list also drops deleted revisions.
-        let data=try InkArchive.encode(strokes,remaining:remaining,reverse:reverse)
+        let (data,nibs)=try InkArchive.encode(strokes,remaining:remaining,reverse:reverse)
         try Task.checkCancellation()
-        let lines=lines(state.drawing,size:size)
+        let lines=lines(state.drawing,size:size,verified:nibs)
         guard !lines.isEmpty else {throw InkSaveFailure.projection}
         guard lines.count<=30000 else {throw InkSaveFailure.limit}
         let pk=data.base64EncodedString()

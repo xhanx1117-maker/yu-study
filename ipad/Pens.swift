@@ -216,6 +216,8 @@ enum InkCodec {
         guard let page else { return PKDrawing() }
         if let value=page.pencilKit, !value.isEmpty, value.utf8.count<=48*1024*1024,
            let data=Data(base64Encoded:value), let pk=try? PKDrawing(data:data), !pk.strokes.isEmpty {
+            // Keep the native brush, including archived monolines reporting
+            // .pen. Only projection and brush replacement need its paper kind.
             guard page.projection != 2,!legacy.isIdentity else {return pk}
             return pk.transformed(using:legacy)
         }
@@ -265,19 +267,21 @@ enum InkCodec {
         }
         return result
     }
-    static func lines(_ drawing:PKDrawing,size:CGSize) -> [StrokeLine] {
+    static func lines(_ drawing:PKDrawing,size:CGSize,verified:InkNib?=nil) -> [StrokeLine] {
         // Web backups and PDF export keep visible vector segments, including
         // cuts from the pixel eraser. The PencilKit archive preserves pressure.
         func unit(_ n:CGFloat)->Int { Int(min(10000,max(0,(n*10000).rounded()))) }
         var out=[StrokeLine]()
-        for s in drawing.strokes {
+        let strokes=drawing.strokes
+        let nibs=verified ?? InkNib(strokes)
+        for (i,s) in strokes.enumerated() {
             let path=s.path
             guard !path.isEmpty else {continue}
             let pen=Pen(s.ink)
             let pigment=s.ink.color.inkComponents
             let alpha=pen == .yellow ? pigment?.alpha:nil
             let ratio=hypot(s.transform.a,s.transform.b)
-            let w=paperWidth(path[path.count/2].size.width,kind:s.ink.inkType)*ratio
+            let w=paperWidth(path[path.count/2].size.width,kind:nibs.kind(s,at:i))*ratio
             let width=min(pen.limits.upperBound,max(pen.limits.lowerBound,(w*100).rounded()/100))
             if let pieces=rulerPieces(s,radius:width/(2*max(0.01,ratio))) {
                 // A centre-line segment at one end does not prove that an

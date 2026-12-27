@@ -2,6 +2,28 @@
 import UIKit
 import PencilKit
 
+// Keep the previous reconstruction only as the independent #52 control.
+extension InkArchive {
+    static func snapshotOf(_ source:[PKStroke],rebuild:Bool)->PKDrawing {
+        if !rebuild {return PKDrawing(strokes:source)}
+        var clean=PKDrawing()
+        clean.strokes=source.map(detached)
+        return clean
+    }
+
+    // A fresh identity, never a portable reconstruction or a deleted canvas
+    // revision. Only a plain monoline can be rebuilt from its control points.
+    // Keep opaque brush state and every erasure mask on their native strokes.
+    private static func detached(_ stroke:PKStroke)->PKStroke {
+        guard stroke.ink.inkType == .monoline,stroke.mask==nil,!stroke.path.isEmpty else {return stroke}
+        let width=InkCodec.paperWidth(stroke.path[stroke.path.count/2].size.width,kind:.monoline)
+        guard Pen.black.limits.contains(width) else {return stroke}
+        let path=PKStrokePath(controlPoints:Array(stroke.path),creationDate:stroke.path.creationDate)
+        let nib=PKInkingTool(.monoline,color:stroke.ink.color,width:width/2)
+        return PKStroke(ink:nib.ink,path:path,transform:stroke.transform,mask:nil,randomSeed:stroke.randomSeed)
+    }
+}
+
 extension StudyController {
     // Only the known, synthetic pair. Compare alpha area per unit of the
     // original polyline length at 6x, including the same end caps each time.
@@ -43,7 +65,11 @@ extension StudyController {
                 var detail=InkArchive.summary(strokes)
                 if let s=strokes.first,strokes.count==1,!s.path.isEmpty {
                     let diameter=s.path[s.path.count/2].size.width
-                    let w=InkCodec.paperWidth(diameter,kind:s.ink.inkType)*hypot(s.transform.a,s.transform.b)
+                    let nibs=InkNib(strokes)
+                    let scale=hypot(s.transform.a,s.transform.b)
+                    let raw=InkCodec.paperWidth(diameter,kind:s.ink.inkType)*scale
+                    let w=InkCodec.paperWidth(diameter,kind:nibs.kind(s,at:0))*scale
+                    detail+=" rawPaper=\(raw) \(nibs.sample)"
                     let portable=InkCodec.lines(value,size:size)
                     detail+=" nib=\(diameter) paper=\(w) lines=\(portable.count) vector=\(portable.first?.width ?? -1)"
                 }
@@ -51,7 +77,7 @@ extension StudyController {
                     detail+=" alphaWidth=\(b) delta=\(b-a)"
                 } else {detail+=" alphaWidth=unavailable"}
                 do {
-                    try InkArchive.verify(original,strokes,rebuilt:true)
+                    try InkArchive.verify(original,strokes)
                     detail+=" match"
                 } catch let fault as InkArchive.Fault {detail+=" "+InkArchive.label(fault)}
                 catch {detail+=" unavailable"}
@@ -81,7 +107,7 @@ extension StudyController {
 
     func verifyReopenedDiagonal(_ drawing:PKDrawing,prior:PKDrawing) throws {
         do {
-            try InkArchive.verify(prior.strokes,drawing.strokes,rebuilt:true)
+            try InkArchive.verify(prior.strokes,drawing.strokes)
         } catch let fault as InkArchive.Fault {
             throw StudyError("diagonal archive "+InkArchive.label(fault))
         }
@@ -125,21 +151,23 @@ extension StudyController {
         masked.mask=UIBezierPath(rect:line.renderBounds.insetBy(dx:1,dy:1))
         moved.transform=CGAffineTransform(translationX:2,y:0)
         for fresh in [false,true] {
+            let control=InkArchive.snapshotOf([line],rebuild:fresh).strokes
+            try InkArchive.verify([line],control)
             do {
-                try InkArchive.verify([line],[],rebuilt:fresh)
+                try InkArchive.verify(control,[])
                 throw StudyError("accepted missing stroke")
             } catch InkArchive.Fault.count {}
             do {
-                try InkArchive.verify([line],[pressure],rebuilt:fresh)
+                try InkArchive.verify(control,[pressure])
                 throw StudyError("accepted changed pen type")
             } catch InkArchive.Fault.kind(_,_) {}
             do {
-                try InkArchive.verify([masked],[line],rebuilt:fresh)
+                try InkArchive.verify([masked],control)
                 throw StudyError("accepted erased mask loss")
             } catch InkArchive.Fault.mask {}
         }
         do {
-            try InkArchive.verify([line],[moved],rebuilt:true)
+            try InkArchive.verify([line],[moved])
             throw StudyError("accepted a displaced reconstruction")
         } catch InkArchive.Fault.geometry {}
     }

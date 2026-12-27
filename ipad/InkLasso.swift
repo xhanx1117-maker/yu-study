@@ -389,7 +389,12 @@ private final class LassoTrace:UIGestureRecognizer {
     func edit(_ command:LassoPage.Edit) {
         guard valid,fragment != nil,let owner else {clear();return}
         var next=pages
-        for page in pages.keys {next[page]?.apply(command)}
+        for page in pages.keys {
+            guard next[page]?.apply(command)==true else {
+                owner.notify("원래 펜 굵기를 확인할 수 없어 색상을 바꾸지 않았어요.")
+                return
+            }
+        }
         guard next.values.allSatisfy({$0.rows.count<=30000}) else {owner.notify("한 페이지에 담을 수 있는 필기 수를 넘었어요.");return}
         let stamp=revision
         owner.commitInk(next.mapValues(\.base),rejected:{ [weak self] in
