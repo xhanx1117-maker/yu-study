@@ -2,12 +2,25 @@
 import UIKit
 import PencilKit
 
+// Observe the next two display callbacks, including a failing first sample.
+// No polling for a good image and no substitute for a missed display tick.
+@MainActor private final class LiftFrames:NSObject {
+    var sample:(@MainActor (Int)throws->Void)?
+    private(set) var count=0
+    private(set) var failure:Error?
+    @objc func frame(_ link:CADisplayLink) {
+        guard count<2,let sample else {return}
+        count+=1
+        do {try sample(count)} catch {if failure==nil {failure=error}}
+    }
+}
+
 extension StudyController {
     // The first synthetic question has an empty margin to the right of its
     // short answers. Inspect the composite scroll view, not a reference
     // drawing or the blue handles. Two samples precede release.
     private func sampleLift(_ b:BoardController,_ tile:PaperTile,_ name:String,
-                            center:CGFloat,clearOld:Bool) throws {
+                            center:CGFloat,clearOld:Bool,extra:Bool=false) throws {
         let crop=CGRect(x:200,y:198,width:240,height:80)
         let sheet=b.paperArea,rect=tile.convert(crop,to:sheet)
         guard sheet.window != nil,sheet.bounds.contains(rect) else {throw StudyError("lift outside viewport "+name)}
@@ -22,7 +35,8 @@ extension StudyController {
         }
         let folder=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
         guard let png=shot.pngData() else {throw StudyError("no lift capture "+name)}
-        try png.write(to:folder.appendingPathComponent("lasso-lift-"+name+".png"))
+        let file=extra ? "lift-handoff":"lasso-lift"
+        try png.write(to:folder.appendingPathComponent(file+"-"+name+".png"))
         guard captured,let cg=shot.cgImage,cg.width==480,cg.height==160,
               let ctx=CGContext(data:nil,width:480,height:160,bitsPerComponent:8,bytesPerRow:1920,
                                 space:CGColorSpaceCreateDeviceRGB(),
@@ -64,9 +78,71 @@ extension StudyController {
             }
         }
         let observed=crop.minX+CGFloat(left+right+1)/4
-        note("lasso-lift","\(name) zoom=\(b.effectiveScale) target K/R/B=\(target) old=\(old) blackX=\(observed) expected=\(center)")
+        if center==260 {
+            let other=columns(370)
+            note("lift-handoff","\(name) old370=\(other)")
+            guard other==[0,0,0] else {throw StudyError("old lift at 370 "+name)}
+        }
+        note(file,"\(name) zoom=\(b.effectiveScale) target K/R/B=\(target) old=\(old) blackX=\(observed) expected=\(center)")
+        if extra {
+            guard target.allSatisfy({$0>=72}),!clearOld || old==[0,0,0],
+                  right>left,abs(observed-center)*b.effectiveScale<=2 else {throw StudyError("uncovered lift "+name)}
+            return
+        }
         try check(target.allSatisfy{$0>=72} && (!clearOld || old==[0,0,0]),"visible K/R/B lift "+name)
         try check(right>left && abs(observed-center)*b.effectiveScale<=2,"ink follows pointer within two screen points "+name)
+    }
+
+    // Six strokes exist both before and after the move. Check the two
+    // endpoints and pigment of each, rather than relying on a count or UUID.
+    private func liftCenters(_ drawing:PKDrawing,_ center:CGFloat,_ name:String) throws {
+        let strokes=drawing.strokes
+        let pens:[Pen]=[.red,.black,.sky]
+        var valid=strokes.count==6,centers=[CGFloat]()
+        for (i,s) in strokes.enumerated() {
+            guard !s.path.isEmpty else {throw StudyError("empty lift path "+name)}
+            let a=s.path[0].location.applying(s.transform)
+            let z=s.path[s.path.count-1].location.applying(s.transform)
+            let x:CGFloat=i<3 ? 120:center,y=CGFloat(220+18*(i%3))
+            centers.append(((a.x+z.x)*50).rounded()/100)
+            if Pen(s.ink) != pens[i%3] || abs(a.x-x+40)>1 || abs(z.x-x-40)>1 ||
+                abs(a.y-y)>1 || abs(z.y-y)>1 {valid=false}
+        }
+        note("lift-handoff","\(name) centers=\(centers) valid=\(valid)")
+        guard valid else {throw StudyError("lift endpoints or colors "+name)}
+    }
+
+    private func savedLift(_ b:BoardController,_ tile:PaperTile,_ moved:InkStack) async throws {
+        guard let paper=b.paper else {throw StudyError("lift paper")}
+        try await b.flush(paper.scope)
+        let scope=String(decoding:try JSONEncoder().encode(paper.scope),as:UTF8.self)
+        let json=try await script("""
+            const {pencilSaved}=await import(new URL('proof-src/ink-store.js',document.baseURI).href);
+            const rows=await pencilSaved(\(scope),'\(paper.hash)');
+            const found=rows.filter(r=>r.page===\(tile.page));
+            if(found.length!==1||!found[0].revision)throw Error('lift saved page');
+            return JSON.stringify(found[0]);
+            """)
+        let row=try JSONDecoder().decode(InkPage.self,from:Data(json.utf8))
+        guard b.paper?.scope==paper.scope,row.page==tile.page,row.projection==2,
+              row.inkBrush?.rows.count==6,row.strokes.count==6 else {throw StudyError("lift DB metadata")}
+        let restored=try InkCodec.openPage(row,size:tile.size)
+        try liftCenters(restored.drawing,370,"DB")
+        try InkArchive.verify(moved.drawing.strokes,restored.drawing.strokes)
+        let expected=InkCodec.lines(moved.drawing,size:tile.size)
+        guard restored.rows==moved.rows,expected.count==6 else {throw StudyError("lift DB stack")}
+        for (line,ref) in zip(row.strokes,expected) {
+            guard line.points==ref.points,line.tool==ref.tool,line.rgb==ref.rgb,
+                  abs(line.width-ref.width)<0.01 else {throw StudyError("lift DB vectors")}
+        }
+        note("lift-handoff","DB confirmed native=6 vectors=6 stack=match")
+    }
+
+    private func uncoveredLift(_ b:BoardController,_ tile:PaperTile,_ name:String,_ x:CGFloat) throws {
+        guard b.lasso.landedPages.isEmpty,b.lasso.movingPages.isEmpty,tile.renderProbe.preview==nil else {
+            throw StudyError("covered lift "+name)
+        }
+        try sampleLift(b,tile,name,center:x,clearOld:x != 260,extra:true)
     }
 
     func proveLassoLift(_ b:BoardController,_ tile:PaperTile) async throws {
@@ -116,7 +192,7 @@ extension StudyController {
         try sampleLift(b,tile,"before-release",center:370,clearOld:true)
         try check(pad.drawing==live && b.sheetInk(id)==pasted && b.recentEdits.count==count+2,
                   "no transient canvas or history writes")
-        let calls=tile.renderCalls
+        let calls=tile.renderCalls,placement=tile.placementNumber,version=b.versions[id] ?? 0
         editor.end(end)
         let moved=b.sheetInk(id)
         try check(editor.landedPages==[id] && b.paperArea.contentOffset==base && tile.frame==frame,
@@ -130,12 +206,58 @@ extension StudyController {
                   !strip.frame.intersects(visible),"menu outside moved ink and inside safe area")
         // Do not let the opaque landing composition prove its own result.
         // Require native rendering, then remove the selection before sampling.
-        try await wait("lasso move native completion") {
-            tile.canvas === pad && tile.renderCalls>calls && !tile.replacementPending && tile.renderProbe.preview==nil
+        let stamp=version+1
+        @MainActor func inspect(_ name:String) throws {
+            note("lift-handoff","\(name) placement=\(tile.presentedPlacement)/\(tile.placementNumber) calls=\(tile.renderCalls) edits=\(b.recentEdits.count-count) version=\(b.versions[id] ?? -1)")
+            try liftCenters(b.sheetInk(id).drawing,370,name+" model")
+            try liftCenters(pad.drawing,370,name+" pad")
+            guard tile.canvas === pad,!pad.isHidden,pad.window != nil,
+                  b.sheetInk(id)==moved,stamp==b.versions[id],b.recentEdits.count==count+3,
+                  editor.movingPages.isEmpty,editor.landedPages.isEmpty,
+                  !tile.replacementPending,tile.renderProbe.preview==nil else {throw StudyError("lift changed "+name)}
+        }
+        @MainActor func confirmed(_ prior:Int,_ priorCalls:Int) ->Bool {
+            tile.canvas === pad && tile.renderCalls>priorCalls && !tile.replacementPending &&
+                tile.renderProbe.preview==nil && tile.placementNumber>prior &&
+                tile.presentedPlacement==tile.placementNumber
+        }
+        note("lift-handoff","release prior=\(placement) placement=\(tile.placementNumber) calls=\(calls) version=\(version)->\(b.versions[id] ?? -1) edits=\(b.recentEdits.count-count)")
+        try liftCenters(moved.drawing,370,"release model")
+        try liftCenters(pad.drawing,370,"release pad")
+        do {try await wait("lasso move native completion") {confirmed(placement,calls)}} catch {
+            note("lift-handoff","incomplete placement=\(tile.presentedPlacement)/\(tile.placementNumber) calls=\(tile.renderCalls) pending=\(tile.replacementPending) samePad=\(tile.canvas === pad)")
+            throw error
         }
         editor.clear()
         try check(editor.landedPages.isEmpty && pad.drawing.strokes.count==6,"native result uncovered")
-        try sampleLift(b,tile,"native",center:370,clearOld:true)
+        // The first frame is still decisive. Keep its failure while gathering
+        // independent later frames and the real store receipt for diagnosis.
+        var first:Error?
+        do {
+            try sampleLift(b,tile,"native",center:370,clearOld:true)
+        } catch {first=error}
+        do {try inspect("native")} catch {if first==nil {first=error}}
+        let frames=LiftFrames()
+        frames.sample={ [self] i in
+            let name="next-\(i)"
+            try uncoveredLift(b,tile,name,370)
+            try inspect(name)
+        }
+        let link=CADisplayLink(target:frames,selector:#selector(LiftFrames.frame(_:)))
+        link.add(to:.main,forMode:.common)
+        do {
+            defer {link.invalidate();frames.sample=nil}
+            try await wait("lift display callbacks") {frames.count==2}
+            if let failure=frames.failure {throw failure}
+        } catch {if first==nil {first=error}}
+        do {
+            try await savedLift(b,tile,moved)
+            try inspect("flushed")
+        } catch {
+            note("lift-handoff","DB or post-flush verification failed")
+            if first==nil {first=error}
+        }
+        if let first {throw first}
         select(370)
         editor.showHandles()
         let grip=CGPoint(x:bounds.maxX+6/b.effectiveScale,y:bounds.maxY+6/b.effectiveScale)
@@ -151,10 +273,18 @@ extension StudyController {
         b.travel(redo:true)
         try check(b.sheetInk(id)==grown,"redo lift resize")
         b.travel(redo:false)
+        let undoPlacement=tile.placementNumber,undoCalls=tile.renderCalls
         b.travel(redo:false)
         try check(b.sheetInk(id)==pasted,"undo three-color move")
+        try await wait("lift restored paste") {confirmed(undoPlacement,undoCalls)}
+        try liftCenters(pad.drawing,260,"undo pad")
+        try uncoveredLift(b,tile,"undo",260)
+        let redoPlacement=tile.placementNumber,redoCalls=tile.renderCalls
         b.travel(redo:true)
         try check(b.sheetInk(id)==moved,"redo three-color move")
+        try await wait("lift settled replay") {confirmed(redoPlacement,redoCalls)}
+        try liftCenters(pad.drawing,370,"redo pad")
+        try uncoveredLift(b,tile,"redo",370)
         select(370)
         focus(b.fitScale)
         let stable=pad.drawing
@@ -166,6 +296,10 @@ extension StudyController {
                   b.sheetInk(id)==moved && !b.penActive,"cancel lift after zoom")
         for _ in 0..<3 {b.travel(redo:false)}
         try check(b.sheetInk(id)==before && b.recentEdits.count==count,"lift proof leaves original ink and history")
+        guard let paper=b.paper else {throw StudyError("lift restore scope")}
+        try await b.flush(paper.scope)
+        guard b.sheetInk(id)==before,b.recentEdits.count==count else {throw StudyError("lift restored flush")}
+        note("lift-handoff","restored after cancel")
         note("lasso-lift","completed paste move resize undo redo zoom cancel")
         try proveLassoCorrections(b,tile)
     }

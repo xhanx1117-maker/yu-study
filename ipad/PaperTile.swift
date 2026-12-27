@@ -186,7 +186,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     // Only a real PencilKit reply confirms the current presentation.
     // Undo and changes to the displayed layer revoke that confirmation.
     private var renderedInk:ObjectIdentifier?
-    private var displayed=PKDrawing() {didSet {renderedInk=nil}}
+    private var displayed=PKDrawing() {didSet {renderedInk=nil;placement=nil}}
     private var frozen:UIImageView?
     private var isolated=false
     private var lastErase=false
@@ -209,6 +209,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     var imageFailed:Bool { live && !imageReady && lowJob==nil }
     var live:Bool { canvas != nil }
     #if SIM_CHECK
+    private(set) var placementNumber=0,presentedPlacement=0
     private(set) var renderCalls=0, renderExpirations=0
     private(set) var coverNumber=0, completedCover=0
     var renderLog:((String)->Void)?
@@ -344,6 +345,15 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         retireGuide()
         guard abs(pad.zoomScale-lastScale)<0.01 else {return}
         let matches = !displayed.strokes.isEmpty && pad.drawing==displayed
+        if let edit=placement {
+            guard matches else {return}
+            edit.rendered=true
+            guard edit.submitted,!edit.assigning,!pad.isHidden,pad.window != nil else {return}
+            placement=nil
+            #if SIM_CHECK
+            presentedPlacement=placementNumber
+            #endif
+        }
         if inkPreview != nil || !firstInk.isNull {guard matches else {return}}
         if matches || (displayed.strokes.isEmpty && pad.drawing.strokes.isEmpty) {
             replacedInk = .null
@@ -436,6 +446,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     }
     func tune() {
         guard let owner, let pad=canvas else {return}
+        if owner.pens.mode != .lasso || !owner.showInk {placement=nil}
         pad.isHidden = !owner.showInk
         if pad.isHidden {renderedInk=nil;releaseInkPreview()}
         // An isolated eraser replaces the drawing. Keep the original pad
@@ -669,6 +680,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         CATransaction.commit()
     }
     func trimRendering(detaching:Bool=false) {
+        placement=nil
         sharpenAfterBase=false
         renderedInk=nil
         resizeAfterInk=false
@@ -735,15 +747,73 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             frozen?.removeFromSuperview();frozen=nil
             displayed=drawing
         }
-        if displayed != canvas.drawing {
+        let previous=canvas.drawing
+        let moved=lassoDisplay(displayed,over:previous)
+        if moved != nil || displayed != previous {
             // Apply undo/redo to the current PencilKit revision. Replaying a
             // historical revision can bring erased ink back with the next stroke.
-            var current=canvas.drawing
-            current.strokes=displayed.strokes
+            var current=previous
+            current.strokes=moved ?? displayed.strokes
             displayed=current
-            replaceDrawing(current,on:canvas)
+            if moved != nil {installPlacement(current,over:previous,on:canvas)}
+            else {replaceDrawing(current,on:canvas)}
         }
     }
+    // The canvas can coalesce paste and move before the first render.
+    // A transformed stroke can retain its old PencilKit identity. Rebuild
+    // only the unmasked display copies, preserving their original path,
+    // creation date, pressure and grain. The board still owns the originals.
+    private func lassoDisplay(_ drawing:PKDrawing,over old:PKDrawing)->[PKStroke]? {
+        guard owner?.pens.mode == .lasso,!isolated,!active,!pendingInk else {return nil}
+        let target=drawing.strokes,prior=old.strokes
+        guard !target.isEmpty,target.count==prior.count else {return nil}
+        var next=target,changed=false
+        for i in target.indices {
+            let a=prior[i],b=target[i]
+            guard a.transform != b.transform,a.path.creationDate==b.path.creationDate,
+                  a.path.count==b.path.count,a.randomSeed==b.randomSeed,
+                  a.ink.inkType==b.ink.inkType else {continue}
+            guard a.mask==nil,b.mask==nil,b.ink.inkType == .monoline || b.ink.inkType == .pen else {continue}
+            changed=true
+            next[i]=PKStroke(ink:b.ink,path:b.path,transform:b.transform,mask:nil,randomSeed:b.randomSeed)
+        }
+        return changed ? next:nil
+    }
+
+    // A render callback carries no version. Require the same attached pad,
+    // current drawing and completion of this installation's layer transaction.
+    // Neither an arbitrary callback count nor a timer acknowledges this edit.
+    private final class Placement {
+        let prior:PKDrawing
+        let reissued:Bool
+        var submitted=false,rendered=false,assigning=false
+        init(_ old:PKDrawing,_ retry:Bool) {prior=old;reissued=retry}
+    }
+    private var placement:Placement?
+    private func installPlacement(_ value:PKDrawing,over old:PKDrawing,on pad:PKCanvasView,retry:Bool=false) {
+        let edit=Placement(old,retry)
+        #if SIM_CHECK
+        placementNumber &+= 1
+        #endif
+        placement=edit
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self,weak pad,weak edit] in
+            DispatchQueue.main.async { [weak self,weak pad,weak edit] in
+                guard let self,let pad,let edit,self.placement === edit,self.canvas === pad else {return}
+                edit.submitted=true
+                if edit.rendered {self.finishRendering(pad)}
+            }
+        }
+        edit.assigning=true
+        replaceDrawing(value,on:pad)
+        pad.setNeedsLayout()
+        pad.layoutIfNeeded()
+        pad.setNeedsDisplay()
+        edit.assigning=false
+        CATransaction.commit()
+    }
+
     private func replaceDrawing(_ value:PKDrawing,on pad:PKCanvasView) {
         // Several edits can precede one render. A cancelled preview, an
         // expiry or memory pressure does not confirm that earlier ink is gone.
@@ -796,6 +866,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     }
     func canvasViewDidBeginUsingTool(_ canvasView:PKCanvasView) {
         guard canvasView === canvas else {return}
+        placement=nil
         abortLine()
         active=true
         lastErase=owner?.pens.mode == .write && owner?.pens.tool == .eraser
@@ -843,6 +914,14 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     }
     func capture() {
         guard let canvas,let owner,contact==nil,displayed != canvas.drawing else {return}
+        // A callback during programmatic replacement can still expose the
+        // exact previous revision. Never turn that echo into an undo or save.
+        // Different drawings (even of the same length) and real input pass.
+        if let edit=placement,!active,!pendingInk,!isolated,!canvas.isUserInteractionEnabled,
+           owner.pens.mode == .lasso,canvas.drawing==edit.prior,owner.sheetInk(page).drawing==committed {
+            if !edit.assigning && !edit.reissued {installPlacement(displayed,over:edit.prior,on:canvas,retry:true)}
+            return
+        }
         if active && !awaitingInk.isEmpty {return}
         var result=canvas.drawing
         var snapped=false
