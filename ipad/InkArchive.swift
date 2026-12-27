@@ -15,7 +15,15 @@ enum InkArchive {
         var bound:[PKStroke]?
         #endif
         let source=state.drawing.strokes
-        let snapshot=PKDrawing(strokes:source)
+        let prepared:(strokes:[PKStroke],pinned:[Int])
+        do {prepared=try Capsule.prepare(source)}
+        catch Fault.mask {
+            #if SIM_CHECK
+            record(reverse,"mask-lost preparation")
+            #endif
+            throw InkSaveFailure.restore
+        }
+        let snapshot=PKDrawing(strokes:prepared.strokes)
         let bytes=snapshot.dataRepresentation()
         guard !bytes.isEmpty else {throw InkSaveFailure.archive}
         guard bytes.count<=remaining/4*3 else {throw InkSaveFailure.limit}
@@ -28,6 +36,7 @@ enum InkArchive {
             bound=read.drawing.strokes
             #endif
             try verify(source,read.drawing.strokes)
+            try Capsule.confirm(source,read.drawing.strokes,prepared.pinned)
             if parts.contains(where:{$0 != 1}),InkCodec.project(read,size:size).parts != parts {
                 throw Fault.count
             }
@@ -205,7 +214,8 @@ enum InkArchive {
         // A long-lived page may keep its original markers across many saves.
         private final class Series:NSObject {
             let rings:[Ring]
-            init(_ rings:[Ring]) {self.rings=rings}
+            let drifts:Bool
+            init(_ rings:[Ring],_ drifts:Bool) {self.rings=rings;self.drifts=drifts}
         }
         private static let cache:NSCache<NSString,Series> = {
             let cache=NSCache<NSString,Series>()
@@ -213,29 +223,75 @@ enum InkArchive {
             return cache
         }()
 
-        private static func standard(_ length:CGFloat,_ width:CGFloat)->[Ring]? {
+        // The writable reference consists only of P0 and its first real PK
+        // read P1. A further native read is a drift detector, never authority
+        // to advance a user's drawing to a third polygon.
+        private static func standard(_ length:CGFloat,_ width:CGFloat)->Series? {
             let key="\(Double(length).bitPattern)/\(Double(width).bitPattern)" as NSString
-            if let hit=cache.object(forKey:key) {return hit.rings}
-            var s=InkCodec.stroke([.zero,CGPoint(x:length,y:0)],pen:.yellow,width:width)
-            guard let start=ring(s) else {return nil}
-            var rings=[start]
-            let t=s.transform
-            for _ in 1...4 {
-                guard !Task.isCancelled,let last=rings.last else {return nil}
+            if let hit=cache.object(forKey:key) {return hit}
+            func roundTrip(_ s:PKStroke)->PKStroke? {
+                guard !Task.isCancelled else {return nil}
                 let bytes=PKDrawing(strokes:[s]).dataRepresentation()
                 guard let copy=try? PKDrawing(data:bytes),copy.strokes.count==1,
-                      let read=copy.strokes.first,read.ink.inkType == .marker,let next=ring(read),
-                      Delta(last,next,t,t).d<=0.0105,Delta(start,next,t,t).d<=0.0205 else {return nil}
-                if next==last {
-                    cache.setObject(Series(rings),forKey:key)
-                    return rings
-                }
-                guard !rings.contains(next) else {return nil}
-                rings.append(next)
-                s=read
+                      let read=copy.strokes.first,read.ink.inkType == .marker else {return nil}
+                return read
             }
-            return nil // no fixed point within four reads
+            let s=InkCodec.stroke([.zero,CGPoint(x:length,y:0)],pen:.yellow,width:width)
+            guard let p0=ring(s),let first=roundTrip(s),let p1=ring(first),
+                  Delta(p0,p1,s.transform,first.transform).d<=0.0105 else {return nil}
+            var drifts=false
+            if p0 != p1 {
+                guard let second=roundTrip(first),let p2=ring(second),
+                      p2.count==p1.count,p2 != p0 else {return nil}
+                drifts=p2 != p1
+            }
+            let value=Series(p0==p1 ? [p0]:[p0,p1],drifts)
+            cache.setObject(value,forKey:key)
+            return value
         }
+
+        // Recreate the *unquantized* path on a value copy. Feeding the
+        // already flattened mask back into its setter can itself round it.
+        // No archived bytes, editable drawing or inkBrush are patched.
+        static func prepare(_ source:[PKStroke]) throws ->(strokes:[PKStroke],pinned:[Int]) {
+            var out=source,pinned=[Int]()
+            for (i,s) in source.enumerated() {
+                if i.isMultiple(of:64) {try Task.checkCancellation()}
+                guard let (length,width)=dimensions(s),s.mask != nil,
+                      let ref=standard(length,width),ref.drifts,
+                      let input=ring(s),ref.rings.last==input else {continue}
+                let radius=width/2
+                let strip=CGRect(x:-radius,y:-radius,width:length+width,height:width)
+                var local=CGAffineTransform(scaleX:1,y:1/1.55)
+                var copy=s
+                copy.mask=UIBezierPath(cgPath:CGPath(roundedRect:strip,cornerWidth:radius,
+                                                     cornerHeight:radius,transform:&local))
+                guard ring(copy)==ref.rings.first,ring(s)==input else {throw Fault.mask}
+                out[i]=copy
+                pinned.append(i)
+            }
+            return (out,pinned)
+        }
+
+        static func confirm(_ source:[PKStroke],_ output:[PKStroke],_ pinned:[Int]) throws {
+            guard source.count==output.count else {throw Fault.count}
+            for i in pinned {
+                guard source.indices.contains(i) else {throw Fault.count}
+                let a=source[i],b=output[i]
+                guard a.transform==b.transform,let x=a.mask,let y=b.mask,
+                      x.usesEvenOddFillRule==y.usesEvenOddFillRule,x.cgPath==y.cgPath,
+                      let original=ring(a),ring(b)==original else {throw Fault.mask}
+            }
+        }
+
+        #if SIM_CHECK
+        // Compare the diagnostic copies to a fixed, independently generated
+        // seed. Neither the delta nor the alpha image confers membership.
+        static func reference(_ root:PKStroke)->[Ring]? {
+            guard let (l,w)=dimensions(root) else {return nil}
+            return standard(l,w)?.rings
+        }
+        #endif
 
         static func proof(_ a:PKStroke,_ b:PKStroke,_ step:Step)->Delta? {
             guard let (l,w)=dimensions(a),let (m,z)=dimensions(b),
@@ -248,7 +304,7 @@ enum InkArchive {
             #else
             seed=(l,w)
             #endif
-            guard let series=standard(seed.0,seed.1),
+            guard let series=standard(seed.0,seed.1)?.rings,
                   let i=series.firstIndex(of:x),let j=series.firstIndex(of:y) else {return nil}
             let delta=Delta(x,y,a.transform,b.transform)
             guard delta.d.isFinite else {return nil}
@@ -260,7 +316,7 @@ enum InkArchive {
                 guard i==min(j+1,series.count-1),delta.d<=0.0105 else {return nil}
             case .fromStart(let n):
                 guard (1...4).contains(n),i==0,j==min(n,series.count-1),
-                      delta.d<=(n==1 ? 0.0105:0.0205) else {return nil}
+                      delta.d<=0.0105 else {return nil}
             #endif
             }
             return delta

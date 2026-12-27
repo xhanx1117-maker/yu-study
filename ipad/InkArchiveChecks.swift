@@ -273,7 +273,14 @@ extension StudyController {
                            _ log:inout String) throws {
         let size=CGSize(width:1000,height:1414)
         let input=source.drawing.strokes
-        let bytes=PKDrawing(strokes:input).dataRepresentation()
+        let bytes:Data
+        if name=="workbook" {
+            let row=try InkCodec.batchPage(source,page:2,size:size,reverse:stage=="inverse",remaining:16*1024*1024)
+            guard let pk=row.pencilKit,let data=Data(base64Encoded:pk),let binding=row.inkBrush,
+                  row.inkStack==source.rows else {throw InkArchive.Fault.brush}
+            _=try binding.opening(data,segments:row.strokes.count)
+            bytes=data
+        } else {bytes=PKDrawing(strokes:input).dataRepresentation()}
         let raw=try PKDrawing(data:bytes)
         guard let marker=input.first,let rawMarker=raw.strokes.first,let reference=original.drawing.strokes.first,
               marker.ink.inkType == .marker,marker.mask != nil else {throw StudyError("missing synthetic marker")}
@@ -386,10 +393,10 @@ extension StudyController {
                               _ log:inout String) throws ->InkStack {
         let size=CGSize(width:1000,height:1414)
         let projection=InkCodec.project(state,size:size)
-        let bytes=PKDrawing(strokes:state.drawing.strokes).dataRepresentation()
+        let page=try InkCodec.storagePage(state,page:2,size:size)
+        guard let pk=page.pencilKit,let bytes=Data(base64Encoded:pk) else {throw InkArchive.Fault.decode}
         let (brush,bound)=try InkBrush.bind(state,parts:projection.parts,bytes:bytes)
-        let page=InkPage(page:2,strokes:projection.lines,pencilKit:bytes.base64EncodedString(),
-                         inkStack:state.rows,inkBrush:brush)
+        guard page.inkBrush==brush else {throw InkArchive.Fault.brush}
         let encoded=try JSONEncoder().encode(page)
         let opened=try InkCodec.openPage(JSONDecoder().decode(InkPage.self,from:encoded),size:size)
         guard let a=state.drawing.strokes.first,let first=root.drawing.strokes.first,
@@ -447,17 +454,132 @@ extension StudyController {
         path.close()
         var altered=source
         altered.mask=path
+        let unpinned=try InkArchive.Capsule.prepare([altered])
         guard let copy=InkArchive.Capsule.ring(altered),copy.count==ring.count,
-              InkArchive.Capsule.proof(source,altered,.next)==nil else {throw StudyError("invalid capsule control")}
+              unpinned.pinned.isEmpty,InkArchive.Capsule.proof(source,altered,.next)==nil
+        else {throw StudyError("invalid capsule control")}
         do {
             try InkArchive.verify([source],[altered])
             throw StudyError("accepted capsule deformation")
         } catch InkArchive.Fault.mask {}
     }
 
+    // Keep the uncorrected native control independent from the product run.
+    // Even after a failed comparison, follow every decodable raw generation.
+    private func precisionProof(_ original:InkStack) throws {
+        var lines=["PRECISION-V1"],failure:Error?
+        guard let root=original.drawing.strokes.first else {throw InkArchive.Fault.count}
+        let reference=InkArchive.Capsule.reference(root)
+        let seed=InkArchive.Capsule.ring(root)
+        func position(_ ring:InkArchive.Capsule.Ring)->String {
+            if reference?.first==ring {return "p0"}
+            if reference?.last==ring {return "p1"}
+            return "other"
+        }
+        func number(_ v:CGFloat)->String {String(format:"%.8f",Double(v))}
+        var raw=root
+        for n in 1...4 {
+            var log="RAW \(n)",reason="decode"
+            do {
+                let before=raw
+                let bytes=PKDrawing(strokes:[before]).dataRepresentation()
+                let pk=try PKDrawing(data:bytes)
+                guard pk.strokes.count==1,let next=pk.strokes.first else {throw InkArchive.Fault.count}
+                raw=next
+                reason="ring"
+                guard let seed,let a=InkArchive.Capsule.ring(before),let b=InkArchive.Capsule.ring(next),
+                      b.count==18 else {throw InkArchive.Fault.mask}
+                let d=InkArchive.Capsule.Delta(a,b,before.transform,next.transform).d
+                let start=InkArchive.Capsule.Delta(seed,b,root.transform,next.transform).d
+                let src=position(a),dst=position(b)
+                let check:String
+                if src=="other" {check="unmatched"}
+                else if dst=="other" {check="off-standard"}
+                else if d>0.0105 {check="limit"}
+                else if a==b {check="identical"}
+                else if src=="p0" && dst=="p1" {check="capsule"}
+                else {check="nonadjacent"}
+                log+=" n=\(b.count) ref=\(dst) check=\(check) d="+number(d)+" start="+number(start)
+                reason="standard"
+                guard let reference,reference.count==2 else {throw InkArchive.Fault.mask}
+                reason="seed"
+                guard reference.first==seed else {throw InkArchive.Fault.mask}
+                reason="first"
+                if n==1 {
+                    guard check=="capsule",InkArchive.Capsule.proof(root,next,.next) != nil else {
+                        throw InkArchive.Fault.mask
+                    }
+                }
+                // An off-standard generation cannot become a writable edge.
+                if a != b && check != "capsule" {
+                    reason="unverified-drift"
+                    guard InkArchive.Capsule.proof(before,next,.next)==nil else {throw InkArchive.Fault.mask}
+                    do {
+                        try InkArchive.verify([before],[next])
+                        throw StudyError("accepted uncorrected drift")
+                    } catch InkArchive.Fault.mask {}
+                }
+                log+=" PASS"
+            } catch {
+                if failure==nil {failure=error}
+                log+=" error="+reason+" FAIL"
+            }
+            lines.append(log)
+        }
+        var current=original,complete=true
+        let size=CGSize(width:1000,height:1414)
+        for n in 1...4 {
+            var log="SAVE \(n)",reason="prior"
+            do {
+                guard complete,let input=current.drawing.strokes.first else {throw InkArchive.Fault.mask}
+                reason="prepare"
+                let expected=try InkArchive.Capsule.prepare(current.drawing.strokes)
+                guard let a=InkArchive.Capsule.ring(input),let tmp=expected.strokes.first,
+                      let t=InkArchive.Capsule.ring(tmp) else {throw InkArchive.Fault.mask}
+                reason="encode"
+                let row:InkPage
+                do {row=try InkCodec.storagePage(current,page:2,size:size)}
+                catch InkSaveFailure.restore {reason="readback";throw InkArchive.Fault.mask}
+                reason="reopen"
+                let data=try JSONEncoder().encode(row)
+                let reopened=try InkCodec.openPage(JSONDecoder().decode(InkPage.self,from:data),size:size)
+                guard let result=reopened.drawing.strokes.first,let b=InkArchive.Capsule.ring(result) else {
+                    throw InkArchive.Fault.mask
+                }
+                let src=position(a),temp=position(t),out=position(b)
+                log+=" n=\(b.count) src=\(src) temp=\(temp) out=\(out)"
+                reason="membership"
+                guard src==(n==1 ? "p0":"p1"),temp=="p0",out=="p1",b.count==18,
+                      expected.pinned==(n==1 ? []:[0]),original.rows==reopened.rows,
+                      InkArchive.Capsule.ring(input)==a,
+                      row.inkBrush?.rows==[[3,6000,1]],row.strokes.count==1 else {throw InkArchive.Fault.mask}
+                reason="actual"
+                try InkArchive.verify(current.drawing.strokes,reopened.drawing.strokes)
+                try InkArchive.Capsule.confirm([input],[result],expected.pinned)
+                try InkArchive.verify(original.drawing.strokes,reopened.drawing.strokes,step:.fromStart(n))
+                current=reopened
+                log+=" vertices=\(b.count) exact=1 PASS"
+            } catch {
+                if failure==nil {failure=error}
+                complete=false
+                log+=" error="+reason+" FAIL"
+            }
+            lines.append(log)
+        }
+        lines.append(failure==nil ? "PRECISION-SUITE PASS":"PRECISION-SUITE FAIL")
+        let url=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("ink-precision.txt")
+        try (lines.joined(separator:"\n")+"\n").write(to:url,atomically:true,encoding:.utf8)
+        if let failure {throw failure}
+    }
+
     private func verifyCapsuleSuite(preserving prior:Error?) throws {
         var failure=prior
         var lines=["CAPSULE-V1"]
+        do {
+            guard let workbook=maskFixtures().first(where:{$0.0=="workbook"}) else {throw InkArchive.Fault.count}
+            try precisionProof(workbook.1)
+        } catch {if failure==nil {failure=error}}
         var first:PKStroke?,stable:PKStroke?
         for (name,source) in maskFixtures() where ["mixed","single","pressure","wide","workbook"].contains(name) {
             var current=source
