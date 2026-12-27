@@ -58,7 +58,34 @@ extension StudyController {
         return restored
     }
 
+    // XCUITest may still be waiting for the menu to idle before sending a tap.
+    // Bound only that human step. Never use this budget to drain or read a save.
+    private func waitForSaveGesture(_ b:BoardController,_ observed:()->Bool) async throws {
+        let deadline=ProcessInfo.processInfo.systemUptime+120
+        while !b.disconnected && ProcessInfo.processInfo.systemUptime<deadline {
+            if observed() {return}
+            try await Task.sleep(nanoseconds:65_000_000)
+        }
+        throw StudyError("save gesture not observed")
+    }
+
     private func observeSaveAlert(_ b:BoardController,_ tile:PaperTile,_ paper:Paper) async throws {
+        let start=ProcessInfo.processInfo.systemUptime
+        var phase="setup",finished=false
+        var steps=[String]()
+        func mark(_ name:String) {
+            phase=name
+            steps.append("\(name)=\(Int((ProcessInfo.processInfo.systemUptime-start)*1000))")
+        }
+        defer {
+            if !finished {
+                let elapsed=Int((ProcessInfo.processInfo.systemUptime-start)*1000)
+                let state="save-failed-\(phase) ms=\(elapsed) busy=\(b.busy) pending=\(b.connection.pending) error=\(b.connection.failure != nil)"
+                b.paperArea.accessibilityValue=state
+                mark(state)
+            }
+            note("touch","save probe ms "+steps.joined(separator:" "))
+        }
         // Reject exactly one live ink dispatch before it reaches the store.
         // The actual retry must go through the original function and commit.
         let install=try await script("""
@@ -76,11 +103,17 @@ extension StudyController {
             """)
         guard install=="armed" else {throw StudyError("missing ink trap")}
         tile.addInk(InkCodec.stroke([CGPoint(x:230,y:220),CGPoint(x:310,y:220)],pen:.red,width:5))
+        mark("automatic")
         try await wait("automatic save alert") {
             (b.presentedViewController as? UIAlertController)?.message?.contains("1쪽 필기 저장 시험")==true
         }
         let original=b.sheetInk(1)
         guard original.drawing.strokes.count==1 else {throw StudyError("missing pending stroke")}
+        mark("return-input")
+        try await waitForSaveGesture(b) {
+            b.presentedViewController==nil || b.presentedViewController?.isBeingDismissed==true
+        }
+        mark("dismiss")
         try await wait("dismiss automatic save alert"){b.presentedViewController==nil}
         // Re-run the normal passive notification while the same failure is
         // outstanding. A second alert would block the next actual menu tap.
@@ -88,20 +121,40 @@ extension StudyController {
         b.saveState()
         guard b.presentedViewController==nil,b.connection.failure != nil,!b.paperArea.isUserInteractionEnabled,
               b.sheetInk(1)==original else {throw StudyError("repeated alert or lost drawing")}
+        mark("empty-store")
         _=try await storedInput(paper,count:0)
+        mark("menu-input")
         b.paperArea.accessibilityValue="save-dismissed-once"
+        try await waitForSaveGesture(b) {
+            b.presentedViewController is UIAlertController || b.busy || b.connection.failure==nil
+        }
+        mark("explicit")
         try await wait("explicit save alert"){
             (b.presentedViewController as? UIAlertController)?.message?.contains("1쪽 필기 저장 시험")==true
         }
+        guard !b.busy,b.connection.failure != nil,b.issueVisible else {throw StudyError("early retry")}
+        mark("retry-input")
+        b.paperArea.accessibilityValue="save-awaiting-retry"
+        try await waitForSaveGesture(b) {
+            b.busy || b.connection.failure==nil || b.presentedViewController==nil ||
+            b.presentedViewController?.isBeingDismissed==true
+        }
+        mark("drain")
+        b.paperArea.accessibilityValue="save-retry-draining"
         try await wait("confirmed retry"){
             b.presentedViewController==nil && b.connection.failure==nil && !b.connection.pending &&
             !b.busy && b.encoding.isEmpty && b.paperArea.isUserInteractionEnabled
         }
+        mark("readback")
+        b.paperArea.accessibilityValue="save-retry-readback"
         let stored=try await storedInput(paper,count:1)
         let attempts=try await script("return String(window.inputInkAttempts)")
+        mark(attempts=="2" ? "receipt":"attempt-count")
         guard attempts=="2",b.sheetInk(1)==original,!b.issueVisible,
               abs(stored.bounds.midX-original.drawing.bounds.midX)<1 else {throw StudyError("retry receipt")}
         note("touch","failed once, passive dismissal, explicit recovery, retry stored one stroke")
+        mark("persisted")
+        finished=true
         b.paperArea.accessibilityValue="save-retry-persisted"
     }
 

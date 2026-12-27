@@ -6,6 +6,7 @@ extension StudyController {
     // A new ticket for each open. Use the real canvas delegate, menu action,
     // bridge and session rows. No page-count-dependent skip in this exercise.
     func proveTwoPageInk() async throws {
+        try InkArchive.maskLog("MASK-V1",start:true)
         let b=try await begin()
         guard let paper=b.paper,let first=b.tiles.first(where:{$0.page==1}),
               let second=b.tiles.first(where:{$0.page==2}) else {throw StudyError("two page fixture missing")}
@@ -84,7 +85,12 @@ extension StudyController {
             try verifyReopenedDiagonal(restored,prior:prior)
         }
         try await verifyPair(paper,counts:[1,1],depth:4)
-        try await checkMixedPair(reopened,paper)
+        var mixedFailure:Error?
+        do {try await checkMixedPair(reopened,paper)}
+        catch {mixedFailure=error}
+        // Finish every isolated probe, even when the live pair was rejected.
+        // A rejected pair must never enter ticket replay or the success path.
+        try verifyMaskSuite(preserving:mixedFailure)
         let finalBoard=try await verifyNibTickets(reopened,paper,original[0])
         finalBoard.answer(1,3,blue:false,fromPanel:true)
         finalBoard.select(.black)

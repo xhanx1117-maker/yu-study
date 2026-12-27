@@ -12,6 +12,7 @@ enum InkArchive {
     static func encode(_ state:InkStack,parts:[Int],size:CGSize,remaining:Int,reverse:Bool?) throws ->(Data,InkBrush) {
         #if SIM_CHECK
         let start=ProcessInfo.processInfo.systemUptime
+        var bound:[PKStroke]?
         #endif
         let source=state.drawing.strokes
         let snapshot=PKDrawing(strokes:source)
@@ -23,6 +24,9 @@ enum InkArchive {
             // Capture the typed source before reading the outgoing bytes. Only
             // this read of these bytes can use the associated interpretation.
             let (brush,read)=try InkBrush.bind(state,parts:parts,bytes:bytes)
+            #if SIM_CHECK
+            bound=read.drawing.strokes
+            #endif
             try verify(source,read.drawing.strokes)
             if parts.contains(where:{$0 != 1}),InkCodec.project(read,size:size).parts != parts {
                 throw Fault.count
@@ -35,6 +39,9 @@ enum InkArchive {
             return (bytes,brush)
         } catch let fault as Fault {
             #if SIM_CHECK
+            if case .mask = fault,let bound {
+                recordBoundMaskFailure(source,bound,reverse:reverse)
+            }
             let raw=(try? PKDrawing(data:bytes)).map{summary($0.strokes)} ?? "unreadable"
             record(reverse,"\(label(fault)) source \(summary(source)) snapshot \(summary(snapshot.strokes)) read \(raw)")
             #endif
@@ -52,58 +59,183 @@ enum InkArchive {
             guard !input.path.isEmpty,!output.path.isEmpty else {throw Fault.path}
             let a=input.ink.inkType,b=output.ink.inkType
             guard a==b else {throw Fault.kind(a,b)}
-            guard (input.mask==nil)==(output.mask==nil) else {throw Fault.mask}
-            guard equivalentLine(input,output,kind:a) else {throw Fault.geometry}
-            if let original=input.mask,let copy=output.mask {
-                guard sameMask(original,copy) ||
-                      (a == .marker && sameMarkerCommands(original,copy,transform:input.transform)) else {throw Fault.mask}
+            if input.mask != nil || output.mask != nil {
+                guard compareMask(input,output).accepted else {throw Fault.mask}
             }
+            guard equivalentLine(input,output,kind:a) else {throw Fault.geometry}
         }
     }
 
-    // Normalization handles reversed winding and subpath order. A cut, hole
-    // or displaced island must not disappear behind an equal bounding box.
-    private static func sameMask(_ a:UIBezierPath,_ b:UIBezierPath)->Bool {
-        if a.usesEvenOddFillRule==b.usesEvenOddFillRule,a.cgPath==b.cgPath {return true}
-        let left=a.cgPath.normalized(using:a.usesEvenOddFillRule ? .evenOdd:.winding)
-        let right=b.cgPath.normalized(using:b.usesEvenOddFillRule ? .evenOdd:.winding)
-        return left.subtracting(right,using:.winding).isEmpty &&
-               right.subtracting(left,using:.winding).isEmpty
+    // Keep the direct Fault.mask contract for callers and negative controls.
+    // The report distinguishes an absent mask from a rejected boundary.
+    struct MaskCheck {
+        let reason:String
+        let accepted:Bool
+        let drift:CGFloat?
+        init(_ reason:String,_ accepted:Bool=false,_ drift:CGFloat?=nil) {
+            self.reason=reason;self.accepted=accepted;self.drift=drift
+        }
     }
 
-    // Marker ruler paths have fractional radii and transforms. If the two
-    // areas differ only at binary32 precision, require the very same path
-    // commands and endpoints, including every island and hole. This extra
-    // check never substitutes a rectangle or raster overlap for the mask.
-    private static func sameMarkerCommands(_ a:UIBezierPath,_ b:UIBezierPath,
-                                           transform:CGAffineTransform)->Bool {
-        guard a.usesEvenOddFillRule==b.usesEvenOddFillRule else {return false}
-        func commands(_ path:CGPath)->[UInt32]? {
-            var result=[UInt32](),valid=true
-            path.applyWithBlock { element in
-                let e=element.pointee
-                let count:Int
-                switch e.type {
-                case .moveToPoint,.addLineToPoint:count=1
-                case .addQuadCurveToPoint:count=2
-                case .addCurveToPoint:count=3
-                case .closeSubpath:count=0
-                @unknown default:valid=false;return
-                }
-                result.append(UInt32(e.type.rawValue))
-                for i in 0..<count {
-                    let p=e.points[i],x=Float(p.x),y=Float(p.y)
-                    let rounded=CGPoint(x:CGFloat(x),y:CGFloat(y)).applying(transform)
-                    let paper=p.applying(transform)
-                    guard hypot(rounded.x-paper.x,rounded.y-paper.y)<=0.0005 else {valid=false;return}
-                    result.append(x.bitPattern)
-                    result.append(y.bitPattern)
+    static func compareMask(_ a:PKStroke,_ b:PKStroke)->MaskCheck {
+        guard let original=a.mask else {
+            return b.mask==nil ? MaskCheck("none",true,0):MaskCheck("unexpected")
+        }
+        guard let copy=b.mask else {return MaskCheck("missing")}
+        let x=original.cgPath,y=copy.cgPath
+        guard !x.isEmpty,!y.isEmpty else {return MaskCheck("empty")}
+        let rule=original.usesEvenOddFillRule,other=copy.usesEvenOddFillRule
+        let marker=a.ink.inkType == .marker
+        if marker {
+            let box=x.boundingBoxOfPath
+            // A small change in a matrix component can displace a long stroke.
+            // Bound its effect on the entire mask, not just the path samples.
+            guard !box.isNull,!box.isInfinite,!box.isEmpty else {return MaskCheck("empty")}
+            for px in [box.minX,box.maxX] {
+                for py in [box.minY,box.maxY] {
+                    let p=CGPoint(x:px,y:py),u=p.applying(a.transform),v=p.applying(b.transform)
+                    let d=hypot(u.x-v.x,u.y-v.y)
+                    guard d<=0.0005 else {return MaskCheck("transform",false,d)}
                 }
             }
+        }
+        if rule==other,x==y {return MaskCheck("identical",true,0)}
+        let left=x.normalized(using:rule ? .evenOdd:.winding)
+        let right=y.normalized(using:other ? .evenOdd:.winding)
+        guard !left.isEmpty,!right.isEmpty else {return MaskCheck("empty-fill")}
+        if left.subtracting(right,using:.winding).isEmpty &&
+           right.subtracting(left,using:.winding).isEmpty {return MaskCheck("equal-fill",true,0)}
+        guard marker else {return MaskCheck("boundary")}
+        // A normalized path may reverse winding or rearrange contours. Never
+        // infer equivalence from overlap, extrema, samples or projected ink.
+        // Compare the actual filled boundaries, including inner rings. A
+        // near match on raw commands alone could join two touching islands.
+        let box=left.boundingBoxOfPath
+        let budget=min(CGFloat(0.0005),CGFloat(Float(max(1,box.width,box.height)).ulp)*4)
+        guard let delta=MaskEdge.deviation(left,right,a.transform,b.transform,limit:budget) else {
+            return MaskCheck("contour")
+        }
+        return delta<=budget ? MaskCheck("normalized",true,delta):MaskCheck("boundary",false,delta)
+    }
+
+    // Express lines and quadratics in the cubic Bernstein basis. The maximum
+    // control-point difference bounds the entire corresponding curve since
+    // the four coefficients are nonnegative and sum to one. Work only on
+    // mismatched marker masks, cap work and require every contour to match.
+    private struct MaskEdge {
+        let start,u,v,end:CGPoint
+        let line:Bool
+        init(_ start:CGPoint,_ u:CGPoint,_ v:CGPoint,_ end:CGPoint,line:Bool=false) {
+            self.start=start;self.u=u;self.v=v;self.end=end;self.line=line
+        }
+        static func mix(_ a:CGPoint,_ b:CGPoint,_ t:CGFloat)->CGPoint {
+            CGPoint(x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t)
+        }
+        static func distance(_ a:CGPoint,_ b:CGPoint)->CGFloat {hypot(a.x-b.x,a.y-b.y)}
+        static func straight(_ a:CGPoint,_ b:CGPoint)->Self {
+            Self(a,mix(a,b,1/3),mix(a,b,2/3),b,line:true)
+        }
+        func error(_ other:Self)->CGFloat {
+            max(Self.distance(start,other.start),Self.distance(u,other.u),
+                Self.distance(v,other.v),Self.distance(end,other.end))
+        }
+        // A genuine subdivision must share its join and both de Casteljau
+        // control nets. An extra notch, doubled-back edge or hole is not a split.
+        func divided(_ l:Self,_ r:Self)->CGFloat? {
+            guard line==l.line,line==r.line,l.end==r.start else {return nil}
+            let p=Self.distance(l.v,l.end),q=Self.distance(r.start,r.u)
+            guard p>0,q>0 else {return nil}
+            let t=p/(p+q)
+            let a=Self.mix(start,u,t),b=Self.mix(u,v,t),c=Self.mix(v,end,t)
+            let d=Self.mix(a,b,t),e=Self.mix(b,c,t),k=Self.mix(d,e,t)
+            if line,Self.distance(k,l.end)>0.0000001 {return nil}
+            return max(l.error(Self(start,a,d,k)),r.error(Self(k,e,c,end)))
+        }
+
+        static func contours(_ path:CGPath,_ transform:CGAffineTransform)->[[Self]]? {
+            var result=[[Self]](),ring=[Self]()
+            var at:CGPoint?=nil,origin:CGPoint?=nil,valid=true,count=0
+            func finish() {
+                guard let start=origin,let p=at else {return}
+                if p != start {ring.append(straight(p,start))}
+                if ring.isEmpty {valid=false}
+                result.append(ring)
+                ring=[];at=nil;origin=nil
+            }
+            path.applyWithBlock { element in
+                count+=1
+                guard valid,count<=4096 else {valid=false;return}
+                let e=element.pointee
+                func point(_ i:Int)->CGPoint {
+                    let p=e.points[i].applying(transform)
+                    if !p.x.isFinite || !p.y.isFinite {valid=false}
+                    return p
+                }
+                switch e.type {
+                case .moveToPoint:
+                    finish()
+                    at=point(0);origin=at
+                case .closeSubpath:finish()
+                case .addLineToPoint:
+                    guard let p=at else {valid=false;return}
+                    let q=point(0)
+                    if p != q {ring.append(straight(p,q))}
+                    at=q
+                case .addQuadCurveToPoint:
+                    guard let p=at else {valid=false;return}
+                    let c=point(0),q=point(1)
+                    ring.append(Self(p,mix(p,c,2/3),mix(q,c,2/3),q));at=q
+                case .addCurveToPoint:
+                    guard let p=at else {valid=false;return}
+                    let q=point(2)
+                    ring.append(Self(p,point(0),point(1),q));at=q
+                @unknown default:valid=false
+                }
+            }
+            finish()
             return valid && !result.isEmpty ? result:nil
         }
-        guard let original=commands(a.cgPath),let copy=commands(b.cgPath) else {return false}
-        return original==copy
+
+        static func deviation(_ x:CGPath,_ y:CGPath,_ a:CGAffineTransform,_ b:CGAffineTransform,
+                              limit:CGFloat)->CGFloat? {
+            guard let lhs=contours(x,a),let rhs=contours(y,b),lhs.count==rhs.count else {return nil}
+            func match(_ left:[Self],_ right:[Self])->CGFloat? {
+                var maximum:CGFloat=0
+                guard let first=left.first,
+                      let offset=right.firstIndex(where:{distance($0.start,first.start)<=limit}) else {return nil}
+                var i=0,j=0
+                func edge(_ n:Int)->Self {right[(n+offset)%right.count]}
+                while i<left.count && j<right.count {
+                    let l=left[i],r=edge(j)
+                    if distance(l.end,r.end)<=limit {
+                        maximum=max(maximum,l.error(r))
+                        i+=1;j+=1
+                    } else if j+1<right.count,distance(l.end,edge(j+1).end)<=limit,
+                              let d=l.divided(r,edge(j+1)) {
+                        maximum=max(maximum,d)
+                        i+=1;j+=2
+                    } else if i+1<left.count,distance(left[i+1].end,r.end)<=limit,
+                              let d=r.divided(l,left[i+1]) {
+                        maximum=max(maximum,d)
+                        i+=2;j+=1
+                    } else {return nil}
+                }
+                return i==left.count && j==right.count ? maximum:nil
+            }
+            var maximum:CGFloat=0
+            for (left,right) in zip(lhs,rhs) {
+                // A subdivision may make the first point internal on one
+                // side. A single filled ring also permits reversed traversal.
+                var delta=match(left,right) ?? match(right,left)
+                if delta==nil,lhs.count==1 {
+                    let flipped=right.reversed().map{Self($0.end,$0.v,$0.u,$0.start,line:$0.line)}
+                    delta=match(left,flipped) ?? match(flipped,left)
+                }
+                guard let delta else {return nil}
+                maximum=max(maximum,delta)
+            }
+            return maximum
+        }
     }
 
     // Compare in paper space with the original tolerances for native rounding.
@@ -153,7 +285,73 @@ enum InkArchive {
         case .brush:return "brush-binding"
         }
     }
+    // Diagnostic only, when no exact correspondence could be proved. Report
+    // the largest nearest-sample distance in both directions, in paper units.
+    // Different segmentations can give a nonzero value even for equal shapes.
+    static func sampleGap(_ a:PKStroke,_ b:PKStroke)->(CGFloat,CGFloat)? {
+        func points(_ s:PKStroke)->[CGPoint]? {
+            guard let mask=s.mask,let rings=MaskEdge.contours(mask.cgPath,s.transform) else {return nil}
+            var points=[CGPoint]()
+            for ring in rings {
+                for e in ring {
+                    let n=e.line ? 1:16
+                    guard points.count+n<=512 else {return nil}
+                    for i in 0..<n {
+                        let t=CGFloat(i)/CGFloat(n)
+                        let p=MaskEdge.mix(e.start,e.u,t),q=MaskEdge.mix(e.u,e.v,t),r=MaskEdge.mix(e.v,e.end,t)
+                        points.append(MaskEdge.mix(MaskEdge.mix(p,q,t),MaskEdge.mix(q,r,t),t))
+                    }
+                }
+            }
+            return points
+        }
+        func gap(_ from:[CGPoint],_ to:[CGPoint])->CGFloat {
+            var maximum:CGFloat=0
+            for p in from {
+                var nearest=CGFloat.infinity
+                for q in to {nearest=min(nearest,MaskEdge.distance(p,q))}
+                maximum=max(maximum,nearest)
+            }
+            return maximum
+        }
+        guard let x=points(a),let y=points(b) else {return nil}
+        return (gap(x,y),gap(y,x))
+    }
     private static let logLock=NSLock()
+    static func maskLog(_ text:String,start:Bool=false) throws {
+        logLock.lock()
+        defer {logLock.unlock()}
+        let url=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("ink-mask.txt")
+        let before:String
+        if start {before=""}
+        else {before=try String(contentsOf:url,encoding:.utf8)}
+        let pass="MASK-SUITE PASS\n",fail="MASK-SUITE FAIL\n"
+        var result=before+text+"\n"
+        if text.hasPrefix("LIVE "),before.hasSuffix(pass) || before.hasSuffix(fail) {
+            result=String(before.dropLast(pass.count))+text+"\n"+fail
+        }
+        let conflict=before.contains("\nLIVE ") && result.hasSuffix(pass)
+        if conflict {result=String(result.dropLast(pass.count))+fail}
+        try result.write(to:url,atomically:true,encoding:.utf8)
+        if conflict {throw Fault.mask}
+    }
+
+    // The actual bound comparison is distinct from a new raw decode in
+    // ink-archive.txt. Only the positive save path reports a live failure.
+    private static func recordBoundMaskFailure(_ source:[PKStroke],_ bound:[PKStroke],reverse:Bool?) {
+        let lane=reverse.map{$0 ? "inverse":"forward"} ?? "single"
+        for i in source.indices where bound.indices.contains(i) {
+            let report=compareMask(source[i],bound[i])
+            if !report.accepted {
+                let details=maskDetails(source[i],bound[i])
+                try? maskLog("LIVE "+lane+" index=\(i) "+details)
+                return
+            }
+        }
+        try? maskLog("LIVE "+lane+" mismatch-not-repeatable")
+    }
+
     // Only simulator diagnostics need serialization. Keep the first evidence even when a later
     // UI action surfaces only a generic preflight error. No ink or identifiers.
     private static func record(_ reverse:Bool?,_ stage:String) {

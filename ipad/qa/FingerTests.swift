@@ -356,10 +356,19 @@ import XCTest
         XCTAssertFalse(round(3).exists)
         shot("round-after")
     }
+    // Called only by a failing SaveAlertProbe assertion, never before a tap.
+    private func saveProbeDetail() -> String {
+        let paper=app.scrollViews["paper"]
+        guard paper.exists,let status=paper.value as? String,status.hasPrefix("save-") else {
+            return " (save probe unavailable)"
+        }
+        return " (observed "+status+")"
+    }
     private func requireInput(_ value:String) {
         let sheet=app.scrollViews["paper"]
         let signal=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",value),object:sheet)
-        XCTAssertEqual(XCTWaiter.wait(for:[signal],timeout:18),.completed,"missing "+value)
+        XCTAssertEqual(XCTWaiter.wait(for:[signal],timeout:18),.completed,
+                       "missing "+value+(value.hasPrefix("save-") ? saveProbeDetail() : ""))
     }
     private func launchInput(_ flag:String) {
         continueAfterFailure=false
@@ -371,7 +380,7 @@ import XCTest
         launchInput("-SaveAlertProbe")
         defer {app.terminate()}
         let warning=app.alerts["자동 저장이 멈췄어요"]
-        XCTAssertTrue(warning.waitForExistence(timeout:45))
+        XCTAssertTrue(warning.waitForExistence(timeout:45),saveProbeDetail())
         shot("save-warning")
         warning.buttons["돌아가기"].tap()
         requireInput("save-dismissed-once")
@@ -379,9 +388,9 @@ import XCTest
         shot("save-preserved")
         app.buttons["input-more"].tap()
         let recovery=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","저장 문제 및 복구")).firstMatch
-        XCTAssertTrue(recovery.waitForExistence(timeout:6))
+        XCTAssertTrue(recovery.waitForExistence(timeout:6),saveProbeDetail())
         recovery.tap()
-        XCTAssertTrue(warning.waitForExistence(timeout:6))
+        XCTAssertTrue(warning.waitForExistence(timeout:6),saveProbeDetail())
         shot("save-explicit")
         warning.buttons["저장 다시 시도"].tap()
         requireInput("save-retry-persisted")

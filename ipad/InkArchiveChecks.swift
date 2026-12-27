@@ -178,4 +178,253 @@ extension StudyController {
         } catch InkArchive.Fault.geometry {}
     }
 }
+
+extension InkArchive {
+    // Only counts and scalar differences for a fixed synthetic fixture.
+    static func maskDetails(_ a:PKStroke,_ b:PKStroke)->String {
+        func commands(_ mask:UIBezierPath?)->String {
+            guard let mask else {return "nil"}
+            if mask.cgPath.isEmpty {return "empty"}
+            var counts=[Int](repeating:0,count:5)
+            mask.cgPath.applyWithBlock { e in
+                let n=Int(e.pointee.type.rawValue)
+                if counts.indices.contains(n) {counts[n]+=1}
+            }
+            return (mask.usesEvenOddFillRule ? "e":"w")+counts.map{String($0)}.joined(separator:",")
+        }
+        func decimal(_ x:CGFloat)->String {String(format:"%.8f",Double(x))}
+        let test=compareMask(a,b)
+        var delta="na"
+        if let p=a.mask,let q=b.mask {
+            let l=p.cgPath.normalized(using:p.usesEvenOddFillRule ? .evenOdd:.winding)
+            let r=q.cgPath.normalized(using:q.usesEvenOddFillRule ? .evenOdd:.winding)
+            let loss=l.subtracting(r,using:.winding).isEmpty ? 0:1
+            let gain=r.subtracting(l,using:.winding).isEmpty ? 0:1
+            delta="\(loss),\(gain)"
+        }
+        let t=a.transform,u=b.transform
+        let matrix=max(abs(t.a-u.a),abs(t.b-u.b),abs(t.c-u.c),abs(t.d-u.d),abs(t.tx-u.tx),abs(t.ty-u.ty))
+        let drift=test.drift.map{decimal($0)} ?? "na"
+        var sample="na"
+        if !test.accepted,let pair=sampleGap(a,b) {sample=decimal(pair.0)+","+decimal(pair.1)}
+        return "s=\(commands(a.mask)) b=\(commands(b.mask)) check=\(test.reason) diff=\(delta) matrix=\(decimal(matrix)) dev=\(drift) samples=\(sample)"
+    }
+}
+
+extension StudyController {
+    // Keep PK rendering out of the application comparator. Compare the full
+    // alpha plane on an identical, padded paper-space rect for each reading.
+    private func maskAlpha(_ drawing:PKDrawing,_ rect:CGRect) throws ->[UInt8] {
+        guard rect.width>0,rect.height>0,rect.width<600,rect.height<600,
+              let image=drawing.image(from:rect,scale:4).cgImage else {throw StudyError("mask image")}
+        let w=image.width,h=image.height
+        guard w==Int(rect.width*4),h==Int(rect.height*4),
+              let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
+                                space:CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo:CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data=ctx.data else {throw StudyError("mask image context")}
+        let frame=CGRect(x:0,y:0,width:CGFloat(w),height:CGFloat(h))
+        ctx.clear(frame)
+        ctx.draw(image,in:frame)
+        let bytes=data.assumingMemoryBound(to:UInt8.self)
+        return withExtendedLifetime(ctx) {
+            var plane=[UInt8](repeating:0,count:w*h)
+            for i in plane.indices {plane[i]=bytes[4*i+3]}
+            return plane
+        }
+    }
+
+    private func maskFixtures()->[(String,InkStack)] {
+        let a=CGPoint(x:50,y:135),b=CGPoint(x:205,y:135)
+        let straight=InkCodec.stroke([a,b],pen:.yellow,width:12)
+        let line=InkCodec.stroke([CGPoint(x:54,y:130),CGPoint(x:68,y:140)],pen:.black,width:2)
+        let pen=InkCodec.stroke([CGPoint(x:70,y:140),CGPoint(x:190,y:140)],pen:.black,width:2.85,
+                                ink:PKInk(.pen,color:Pen.black.color))
+        func page(_ marker:PKStroke,_ other:PKStroke?=nil)->InkStack {
+            if let other {return InkStack(PKDrawing(strokes:[marker,other]),rows:[[0,4,-1],[1,4,1]])}
+            return InkStack(PKDrawing(strokes:[marker]),rows:[[0,4,-1]])
+        }
+        var cut=InkCodec.stroke([CGPoint(x:80,y:155),CGPoint(x:440,y:155)],pen:.yellow,width:16)
+        var bands=InkCodec.stroke([CGPoint(x:100,y:130),CGPoint(x:360,y:130)],pen:.yellow,width:16)
+        if let outline=cut.mask {
+            var mask=outline.cgPath
+            for rect in [CGRect(x:160,y:130,width:50,height:50),CGRect(x:285,y:130,width:48,height:50)] {
+                let gap=rect.applying(cut.transform.inverted())
+                mask=mask.subtracting(CGPath(rect:gap,transform:nil),using:.winding)
+            }
+            cut.mask=UIBezierPath(cgPath:mask)
+        }
+        let islands=UIBezierPath(rect:CGRect(x:16,y:0.65,width:76,height:4.25))
+        islands.append(UIBezierPath(rect:CGRect(x:132,y:0.65,width:100,height:4.25)))
+        bands.mask=islands
+        let rotated=InkCodec.stroke([a,CGPoint(x:165.125,y:278.375)],pen:.yellow,width:3.3/0.21)
+        let wide=InkCodec.stroke([b,CGPoint(x:50.375,y:136.25)],pen:.yellow,width:5.3/0.21)
+        let topic=InkCodec.stroke([CGPoint(x:119,y:155),CGPoint(x:238,y:156)],pen:.yellow,width:14)
+        let workbook=InkCodec.stroke([CGPoint(x:70,y:90),CGPoint(x:139,y:91)],pen:.yellow,width:6)
+        return [("mixed",page(straight,line)),("single",page(straight)),("pressure",page(straight,pen)),
+                ("rotate",page(rotated)),("wide",page(wide)),("gaps",page(cut)),("bands",page(bands)),
+                ("topic",page(topic)),("workbook",page(workbook))]
+    }
+
+    private func maskRound(_ name:String,_ stage:String,_ source:InkStack,_ original:InkStack,
+                           _ log:inout String) throws {
+        let size=CGSize(width:1000,height:1414)
+        let input=source.drawing.strokes
+        let bytes=PKDrawing(strokes:input).dataRepresentation()
+        let raw=try PKDrawing(data:bytes)
+        guard let marker=input.first,let rawMarker=raw.strokes.first,let reference=original.drawing.strokes.first,
+              marker.ink.inkType == .marker,marker.mask != nil else {throw StudyError("missing synthetic marker")}
+        log+=" raw{"+InkArchive.maskDetails(marker,rawMarker)+"}"
+        let projection=InkCodec.project(source,size:size)
+        let (brush,read)=try InkBrush.bind(source,parts:projection.parts,bytes:bytes)
+        guard let bound=read.drawing.strokes.first else {throw StudyError("missing bound marker")}
+        log+=" bound{"+InkArchive.maskDetails(marker,bound)+"}"
+        let referenceDrawing=PKDrawing(strokes:[reference])
+        let rect=referenceDrawing.bounds.insetBy(dx:-8,dy:-8).integral
+        let alpha=try maskAlpha(referenceDrawing,rect)
+        let area=alpha.reduce(0){$0+Int($1)}
+        guard area>0 else {throw StudyError("empty marker render")}
+        func error(_ stroke:PKStroke)throws ->Double {
+            let sample=try maskAlpha(PKDrawing(strokes:[stroke]),rect)
+            guard sample.count==alpha.count else {throw StudyError("marker image scale")}
+            var sum=0
+            for i in alpha.indices {sum+=abs(Int(sample[i])-Int(alpha[i]))}
+            return Double(sum)/Double(area)
+        }
+        let first=try error(rawMarker),second=try error(bound)
+        log+=" parts=\(projection.parts.first ?? -1) alpha="+String(format:"%.8f,%.8f",first,second)
+        let page=InkPage(page:2,strokes:projection.lines,pencilKit:bytes.base64EncodedString(),
+                         inkStack:source.rows,inkBrush:brush)
+        let encoded=try JSONEncoder().encode(page)
+        let row=try JSONDecoder().decode(InkPage.self,from:encoded)
+        let restored=try InkCodec.openPage(row,size:size)
+        let expected=name=="gaps" ? 3:(name=="bands" ? 2:1)
+        guard row.inkBrush==brush,!projection.lines.isEmpty,row.inkStack==original.rows,restored.rows==original.rows,
+              projection.parts.first==expected,brush.rows.first?.first==3,
+              InkCodec.project(restored,size:size).parts==projection.parts else {throw StudyError("marker segments")}
+        if name=="mixed" || name=="pressure" {
+            let neighbor=name=="mixed" ? [1,2000,1]:[2,2850,1]
+            guard brush.rows==[[3,12000,1],neighbor] else {throw InkArchive.Fault.brush}
+        }
+        // A visually close image is an extra assertion, never permission to
+        // bypass any geometry, mask, brush or actual byte-readback test.
+        try InkArchive.verify(input,read.drawing.strokes)
+        try InkArchive.verify(original.drawing.strokes,restored.drawing.strokes)
+        guard InkArchive.compareMask(marker,rawMarker).accepted,first<=0.01,second<=0.01 else {
+            throw StudyError("marker output changed")
+        }
+        if stage=="inverse" {
+            // Verify the same prior page as the rollback target, including
+            // the reverse boundary comparison. The live pair alone owns the FIFO.
+            try InkArchive.verify(restored.drawing.strokes,original.drawing.strokes)
+        }
+    }
+
+    private func maskControls()->[(String,PKStroke,PKStroke,Bool)] {
+        let line=InkCodec.stroke([CGPoint(x:50,y:135),CGPoint(x:205,y:135)],pen:.yellow,width:12)
+        let box=CGRect(x:0,y:-3,width:155,height:6)
+        func stroke(_ p:UIBezierPath?)->PKStroke {var s=line;s.mask=p;return s}
+        let rect=stroke(UIBezierPath(rect:box))
+        let round=line.mask?.cgPath
+        func cut(_ r:CGRect)->PKStroke {
+            guard let round else {return line}
+            return stroke(UIBezierPath(cgPath:round.subtracting(CGPath(rect:r,transform:nil),using:.winding)))
+        }
+        let notch=cut(CGRect(x:70,y:-1,width:0.1,height:9))
+        let slit=cut(CGRect(x:70,y:-9,width:0.1,height:18))
+        let hole=cut(CGRect(x:70,y:0,width:0.1,height:0.1))
+        let island=UIBezierPath(rect:box)
+        island.append(UIBezierPath(rect:CGRect(x:70,y:3.35,width:0.1,height:0.1)))
+        let stripe=UIBezierPath(rect:CGRect(x:11,y:0.65,width:40,height:3))
+        let partial=stroke(stripe)
+        let joined=UIBezierPath(rect:CGRect(x:11,y:0.65,width:123,height:3))
+        let two=UIBezierPath(rect:CGRect(x:11,y:0.65,width:40,height:3))
+        two.append(UIBezierPath(rect:CGRect(x:80,y:0.65,width:54,height:3)))
+        let path=UIBezierPath(rect:box)
+        let inner=UIBezierPath(rect:CGRect(x:70,y:0,width:2,height:1))
+        path.append(inner.reversing())
+        let closed=UIBezierPath(rect:box)
+        closed.append(inner)
+        var shifted=rect
+        shifted.transform=rect.transform.concatenating(CGAffineTransform(translationX:0.01,y:0))
+        let split=UIBezierPath()
+        split.move(to:CGPoint(x:0,y:-3))
+        split.addLine(to:CGPoint(x:79,y:-3))
+        split.addLine(to:CGPoint(x:155,y:-3))
+        split.addLine(to:CGPoint(x:155,y:3))
+        split.addLine(to:CGPoint(x:0,y:3))
+        split.close()
+        let rounded=UIBezierPath(rect:CGRect(x:0,y:-3,width:CGFloat(Float(155).nextUp),height:6))
+        func cap(_ split:Bool,_ moved:Bool=false)->PKStroke {
+            let curve=UIBezierPath()
+            curve.move(to:.zero)
+            if split {
+                curve.addCurve(to:CGPoint(x:4,y:3),controlPoint1:CGPoint(x:0,y:2),controlPoint2:CGPoint(x:2,y:3))
+                curve.addCurve(to:CGPoint(x:8,y:0),controlPoint1:CGPoint(x:6,y:3),controlPoint2:CGPoint(x:8,y:2))
+            } else {
+                curve.addCurve(to:CGPoint(x:8,y:0),controlPoint1:CGPoint(x:moved ? 1:0,y:4),
+                               controlPoint2:CGPoint(x:8,y:4))
+            }
+            curve.close()
+            return stroke(curve)
+        }
+        return [("split",rect,stroke(split),true),("curve",cap(false),cap(true),true),
+                ("precision",rect,stroke(rounded),true),("bend",cap(false),cap(false,true),false),
+                ("missing",line,stroke(nil),false),
+                ("empty",line,stroke(UIBezierPath()),false),("notch",line,notch,false),
+                ("slit",line,slit,false),("hole",hole,line,false),("island",stroke(island),rect,false),
+                ("band",stroke(two),partial,false),("bridge",stroke(two),stroke(joined),false),
+                ("winding",stroke(path),stroke(closed),false),("shift",rect,shifted,false)]
+    }
+
+    func verifyMaskSuite(preserving primary:Error?) throws {
+        var failure=primary
+        var lines=[String]()
+        for (name,source) in maskFixtures() {
+            for stage in ["forward","inverse","resave"] {
+                var log="CASE "+name+" "+stage
+                do {
+                    try autoreleasepool {
+                        var state=source
+                        if stage=="resave" {
+                            // Prepare the second generation independently even
+                            // if first-generation verification refused the edit.
+                            let parts=InkCodec.project(source,size:CGSize(width:1000,height:1414)).parts
+                            let data=PKDrawing(strokes:source.drawing.strokes).dataRepresentation()
+                            let (brush,read)=try InkBrush.bind(source,parts:parts,bytes:data)
+                            guard brush.rows.count==source.drawing.strokes.count else {throw InkArchive.Fault.count}
+                            state=read
+                            state.tags=source.tags
+                        }
+                        try maskRound(name,stage,state,source,&log)
+                    }
+                    log+=" PASS"
+                } catch {
+                    if failure==nil {failure=error}
+                    let label=(error as? InkArchive.Fault).map{InkArchive.label($0)} ?? "roundtrip"
+                    log+=" error="+label+" FAIL"
+                }
+                lines.append(log)
+            }
+        }
+        for (name,a,b,expected) in maskControls() {
+            var passed=false
+            do {
+                try InkArchive.verify([a],[b])
+                passed=expected
+            } catch InkArchive.Fault.mask {
+                passed = !expected
+            } catch {if failure==nil {failure=error}}
+            if !passed,failure==nil {failure=StudyError("mask control "+name)}
+            let mode=expected ? "equivalent":"reject"
+            let end=passed ? " PASS":" FAIL"
+            lines.append("CONTROL "+name+" "+mode+" "+InkArchive.maskDetails(a,b)+end)
+        }
+        lines.append(failure==nil ? "MASK-SUITE PASS":"MASK-SUITE FAIL")
+        do {try InkArchive.maskLog(lines.joined(separator:"\n"))}
+        catch {if failure==nil {failure=error}}
+        if let failure {throw failure}
+    }
+}
+
 #endif
