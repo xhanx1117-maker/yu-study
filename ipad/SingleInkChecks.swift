@@ -63,6 +63,7 @@ extension StudyController {
         try check(conversions==1 && !queue.pending && probe.counts==[1,0,1,1,0,0],"retry reuses the pinned payload")
         try await verifyCloseInk(source,bad)
         try await verifyDiscardWait()
+        try await verifySaveRecovery(source,bad)
     }
 
     private func verifyDiscardWait() async throws {

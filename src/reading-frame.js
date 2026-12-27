@@ -92,7 +92,7 @@ export function readingFrame(view,signal,{
     button.toggleAttribute('data-key-pair',symbol.includes('·'));
     button.toggleAttribute('data-check',Boolean(check));
     button.toggleAttribute('data-missing',symbol==='–');
-    button.setAttribute('aria-label',[item.label,description,item.mark].filter(Boolean).join(' · '));
+    button.setAttribute('aria-label',[item.label,description,item.markLabel||item.mark].filter(Boolean).join(' · '));
   }
   function legend(){
     if(!answersOnly)return;
@@ -118,7 +118,7 @@ export function readingFrame(view,signal,{
     if(!overview)key.querySelector('[data-to="'+item.serial+'"],[data-number="'+item.serial+'"]')?.setAttribute('aria-current','true');
     keepAnswerVisible();
     find('.read-track i').style.transform='scaleX('+((index+1)/total)+')';
-    if(!overview)find('[data-read-current]').textContent=[item.label,item.mark,(index+1)+' / '+total].filter(Boolean).join(' · ');
+    if(!overview)find('[data-read-current]').textContent=[item.label,item.markLabel||item.mark,(index+1)+' / '+total].filter(Boolean).join(' · ');
   }
   function release(){
     for(const d of view.querySelectorAll('.ink-look'))d.dispatchEvent(new Event('release-ink'));

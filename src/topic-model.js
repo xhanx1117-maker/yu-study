@@ -1,3 +1,4 @@
+import {analysisArchive} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {versioned} from './replica.js';
 const levels=['기본','표준','고난도'];
@@ -29,6 +30,7 @@ export function mergeTags(existing,incoming,choices){
 }
 
 export function coverage(s,index,today=new Date()){
+  s=analysisArchive(s);
   const docs=index.docs,qs=new Map(s.questions.map(q=>[q.id,q])),tags=new Map((s.bankTags||[]).map(t=>[t.id,t]));
   const papers=new Map((s.officialPapers||[]).map(p=>[p.id,p])),groups=new Map(),age=date=>(today-Date.parse(date))/86400000;
   function group(subject,theme='',concept=''){

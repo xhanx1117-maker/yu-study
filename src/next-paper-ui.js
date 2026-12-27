@@ -1,6 +1,7 @@
 import {gradeStamp,subjectRotation} from './next-memory.js';
 import {revisitPool} from './next-revisit.js';
 import {recommendedOrder,revisitCard} from './next-revisit-ui.js';
+import {originalAction,cardState,restoreCards,emphasizeAction} from './next-paper-display.js';
 import {loadScheduler} from './recall-store.js';
 import {analysisArchive} from './analysis-policy.js';
 import {originalKey,printMarks,recentPrint} from './printed-state.js';
@@ -9,7 +10,7 @@ import {bookletGroups} from './booklet-views.js';
 import {goals,practiceAlternatives,reservePapers} from './recommendation-ranking.js';
 import {feedbackRecords,logRecommendation,clearFeedback} from './recommendation-store.js';
 import {comparison,recommendationCard,reservePanel,feedbackPanel} from './recommendation-card.js';
-import {recommendationData} from './recommendation-focus.js';
+import {recommendationData,withDecisionEvidence} from './recommendation-focus.js';
 import {studyDay} from './study-events.js';
 import {subjects} from './model.js';
 import {isPsatVerbal} from './psat-scope.js';
@@ -90,6 +91,7 @@ export async function mountNextPage(app,s,restoredSubject,open,back,restore={},r
     plan.observations(),plan,studyDay(now));
   if(!order.length)order.push(subjects[0]);
   const cycle={
+    bring,
     launch:launch||((id)=>open(id)),
     restart:updated=>mountNextPage(app,updated,undefined,open,back,{},remember,active,bring,launch)
   };
@@ -106,7 +108,7 @@ export async function mountNextPage(app,s,restoredSubject,open,back,restore={},r
     try{
       await mountNext(slot,s,latest.get(subject)?.d||{subject},open,current,settings,remember,analysis,
         updated=>{s=updated;analysis=null},cycle);
-      return !slot.isConnected||!!slot.querySelector("article,[data-resume-drill]");
+      return !slot.isConnected||!!slot.querySelector('article,[data-resume-drill],[data-paper-do="resume"]');
     }
     finally{slot.removeAttribute('aria-busy')}
   }
@@ -115,25 +117,33 @@ export async function mountNextPage(app,s,restoredSubject,open,back,restore={},r
   for(const sub of order){if(!active()||await pick(sub))break}
 }
 
+const nextVisits=new WeakMap();
 export async function mountNext(box,s,source,open,archive=null,restore={},remember,analysis,onGrade,cycle){
+  const visitToken={};
+  nextVisits.set(box,visitToken);
+  const activeVisit=()=>box.isConnected&&nextVisits.get(box)===visitToken;
   const deferKey='next-paper:deferred:'+source.subject;
   const [index,keys,current,deferred,records]=await Promise.all([resourcesFor(s),
     transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done)),archive||state(),get('meta',deferKey),feedbackRecords(source.subject)]);
-  if(!box.isConnected)return;
+  if(!activeVisit())return;
   const papers=[...s.documents,...index.virtual],files=new Set(keys),groups=materialIndex(papers);
   const [{profiles,unavailable},automatic,lib]=await Promise.all([questionProfiles(s,source.subject,files,box),
     automaticBooklets(s,{subject:source.subject,active:()=>box.isConnected}).catch(()=>[]),cycle?loadScheduler().catch(()=>null):null]);
   const booklets=bookletGroups(papers.map(d=>({d})),s,index,new Map(),automatic);
-  if(!box.isConnected)return;
+  if(!activeVisit())return;
   const now=new Date(),range=restore.focus?.range;
-  const plan=(analysis||recommendationData(s,index))(source.subject,now,range);
+  const base=(analysis||recommendationData(s,index))(source.subject,now,range);
+  const stamp=gradeStamp(s);
+  const plan=current!==s&&gradeStamp(current)!==stamp?base:
+    await withDecisionEvidence(s,base,source.subject,{active:activeVisit});
+  if(!activeVisit())return;
   const preference='yu-next-paper-expanded',rotated=new Set(restore.rotated||(deferred?.day===studyDay(now)?deferred.ids:[])),rankings=new Map();
   let prefs=current.nextPaperPreferences||[],expanded=localStorage.getItem(preference)==='1',managing=false,busy=false;
   let mode=Object.hasOwn(goals,restore.mode)?restore.mode:restore.focus?.topic?'weak':'auto',more=Boolean(restore.more),topic=restore.focus?.topic;
   let includeReserved=Boolean(restore.includeReserved),reservedId=restore.reservedId,feedback;
-  const stamp=gradeStamp(s);
-  let schedule,visitKey,checking;
-  const snapshot=()=>({stamp,focus:{topic,range},mode,more,rotated:[...rotated],includeReserved,reservedId});
+  let schedule,visitKey,checking,cardKeys=[],opened=restore.opened;
+  const snapshot=()=>({stamp,focus:{topic,range},mode,more,rotated:[...rotated],includeReserved,reservedId,
+    opened:cardState(box,cardKeys)});
   remember?.(snapshot);
   async function refresh(){
     // A closed drill exposes the previous recommendation while its new
@@ -188,7 +198,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     finally{watch.disconnect();busy=false;button.disabled=false;progress.textContent=''}
   }
 
-  async function draw(){
+  async function draw(comparing=false){
     if(!box.isConnected)return;
     checking?.abort();
     checking=new AbortController();
@@ -225,19 +235,24 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       if(signal.aborted||!box.isConnected)return;
     }
     const visit=order[0]?.type?order[0]:null;
+    const visible=visit?[visit]:ranked.slice(0,more?3:1);
+    const actions=cycle?await Promise.all(visible.map(item=>originalAction(current,item.d))):[];
+    if(signal.aborted||!activeVisit())return;
+    const previous=comparing?cardState(box,cardKeys):undefined;
+    cardKeys=visible.map(item=>JSON.stringify([item.id,item.d?.id,item.d?.hash]));
     const excluded=prefs.filter(r=>r.mode!=='available'&&r.subject===source.subject);
     const receipts=printMarks();
-    const cards=visit?revisitCard(visit,source.subject,index,plan.pace):ranked.slice(0,more?3:1).map((item,i)=>{
+    const cards=visit?revisitCard(visit,source.subject,index,plan.pace,actions[0]):visible.map((item,i)=>{
       const {d,notes}=item,group=groups.groupFor(d.id),p=index.paperFor(d),title=paperDisplayTitle(d,p);
       const details=[!title.includes(item.heldYear)&&item.heldYear+'년 시행',bookletLabel(d.form),d.round&&'제'+d.round+'회',d.date,
         p?.answerHash&&files.has(p.answerHash)||group?.answers.some(a=>files.has(a.hash))||index.hasManualAnswers(d)||index.hasNoteAnswers(d)?'정답 자료 보유':'정답 보유 미확인',
         notes?'해설 '+notes+'문항':group?.solutions.length?'해설 PDF 보유':'해설 미등록'].filter(Boolean);
       return recommendationCard(item,i,challenge,fallback,plan,title,details.join(' · '),
-        Boolean(remember),recentPrint(receipts,[originalKey(d)]));
+        Boolean(remember),recentPrint(receipts,[originalKey(d)]),{progress:actions[i]?.progress,single:cycle&&visible.length===1});
     }).join('');
     const manager=!excluded.length?'':'<details data-manager '+(managing?'open':'')+'><summary>제외한 시험 관리 · '+excluded.length+'개</summary>'+
       excluded.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' · '+(r.mode==='solved'?'이미 푼 시험':r.mode==='reserved'?'실전용 보관':'추천 제외')+'</span><button data-restore="'+i+'">제외 해제</button></div>').join('')+'</details>';
-    const emptyHint=excluded.length?'아래에서 제외한 시험을 확인할 수 있어요.':expanded?'자료실에 미풀이 문제지 원본을 추가해 주세요.':'‘그 외 시험도 포함’을 선택해 추천 범위를 넓혀 보세요.';
+    const emptyHint=excluded.length?'아래에서 제외한 시험을 확인해 보세요.':expanded?'다른 과목을 선택하거나 시험지를 추가해 보세요.':'‘그 외 시험도 포함’으로 범위를 넓혀 보세요.';
     const modeControl='<label><span class="sr-only">추천 기준</span><select data-next-mode>'+
       Object.entries(goals).map(([id,name])=>'<option value="'+id+'" '+(mode===id?'selected':'')+'>'+name+'</option>').join('')+'</select></label>';
     const period=range?(range[0]||'처음')+' ~ '+range[1]:'최근 30일 오답 · 90일 반복 오답과 △';
@@ -252,23 +267,23 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       top?.why||(strategy==='weak'?period:strategy==='exam'?'미풀이 국가직·지방직 9급 원본 우선':
       strategy==='gap'?'최근 다른 기출 2회 이상에서 나온 미학습 주제':
       top?.challengeTier===1?'남은 오답과 같은 주제 · 난도 미확인':'직접 평가와 문항 구조를 참고했어요.');
-    const guidance=visit?'':'<div class="practice-scope"><div><b>'+esc(headline)+'</b><span>'+esc(hintText)+'</span></div>'+
+    const guidance=visit||(mode==='auto'&&(!top||actions[0]?.progress))?'':'<div class="practice-scope"><div><b>'+esc(headline)+'</b><span>'+esc(hintText)+'</span></div>'+
       (focusKey?'<button data-unfocus>조건 해제</button>':mode!=='auto'&&mode!=='weak'?'<button data-weak>약점 보완</button>':'')+'</div>';
     const periodLabel=visit?'':' <small>2015~'+studyDay(now).slice(0,4)+'</small>';
     const scopeLabel=visit?.type==='review'?'복습 시기가 된 문항 우선':visit?'지난 채점 결과와 풀이 간격 기준':
       expanded?'확장 범위 · 타 급수와 국회직·군무원·소방 포함':'기본 범위 · 국가직·지방직·서울시 9급';
     box.innerHTML='<div class="practice-options"><div><h3>'+esc(source.subject)+' · 다음 시험지'+periodLabel+'</h3><small class="sub">'+scopeLabel+'</small></div>'+modeControl+'<label><input type="checkbox" data-scope '+(expanded?'checked':'')+'> 그 외 시험도 포함</label></div>'+
-      '<div data-drill-drafts></div>'+guidance+(visit?'':hint)+(!visit&&more&&ranked.length>1?comparison(ranked.slice(0,3),index,challenge):'')+(cards||'<p class="sub" role="status">'+(
+      '<div data-drill-drafts></div>'+guidance+(visit?'':hint)+(!visit&&more&&ranked.length>1?comparison(visible,index,challenge,actions):'')+(cards||'<p class="sub" role="status">'+(
         topic&&mode==='weak'?'이 약점과 연결된 새 문항을 찾지 못했어요. 조건을 해제하면 같은 과목의 다른 시험지를 볼 수 있어요.':
         mix&&schedule?.future?'다음 복습은 '+esc(schedule.future.slice(5).replace('-', '월 '))+'일이에요. '+emptyHint:
         '현재 범위에서 추천할 '+esc(source.subject)+' 미풀이 원본이 없습니다. '+emptyHint)+'</p>')+
+      (!cards&&cycle?.bring&&!focusKey?'<button id="next-bring">시험지 가져오기</button>':'')+
       (unavailable?'<p class="sub">문항 원문을 분석할 수 없는 시험지 '+unavailable+'개</p>':'')+
       (order.length>1?'<div class="row"><button data-swap>'+(visit?'다른 추천 보기':'다른 시험 추천')+'</button>'+
         (!visit&&ranked.length>1?'<button data-more aria-expanded="'+more+'">'+(more?'비교 접기':'추천 '+Math.min(3,ranked.length)+'개 비교')+'</button>':'')+'</div>':'')+
       '<div class="next-tools">'+reservePanel(reserve.reserved,index,includeReserved,reserve.days)+
       feedbackPanel(feedback,records.length)+manager+'</div>';
-    const slot=box.querySelector('[data-drill-drafts]');
-    if(remember)void import('./study-drill.js').then(({resumeDrills})=>resumeDrills(slot,{subject:source.subject,origin:'next',archive:s,openReader:open,refresh})).catch(()=>{});
+    if(comparing)restoreCards(box,cardKeys,previous);
     const managerPanel=box.querySelector('[data-manager]');
     if(managerPanel)managerPanel.ontoggle=e=>{if(e.target.isConnected)managing=e.target.open};
     else managing=false;
@@ -282,6 +297,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     });
     box.onclick=guard(async e=>{
       const b=e.target.closest('button');if(!b||busy||signal.aborted)return;
+      if(b.id==='next-bring')return cycle.bring();
       if(b.hasAttribute('data-include-reserved')||b.hasAttribute('data-reserved')){
         reservedId=reserve.reserved[Number(b.dataset.reserved)]?.id;
         includeReserved=Boolean(reservedId)||!includeReserved;
@@ -294,7 +310,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         await clearFeedback(source.subject);records.length=0;rankings.clear();await draw();return;
       }
       if(b.hasAttribute('data-start-revisit')&&visit){
-        if(visit.type==='retake')return cycle.launch(visit.d.id,true);
+        if(visit.type==='retake')return cycle.launch(visit.d.id,!!actions[0]?.retry);
         const progress=b.closest('article').querySelector('.next-progress');
         busy=true;b.disabled=true;progress.textContent='문항과 정답표 확인 중…';
         try{
@@ -326,7 +342,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});return;
       }
       if(b.hasAttribute('data-more')){
-        more=!more;await draw();
+        more=!more;await draw(true);
         (box.querySelector('.paper-compare')||box.querySelector('article'))?.scrollIntoView({block:'nearest'});return;
       }
       if(b.hasAttribute('data-swap')){
@@ -359,11 +375,14 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       const item=ranked[Number(b.dataset.open??b.dataset.pdf??b.dataset.printPaper)];
       if(!item)return;
       if(b.hasAttribute('data-open')){
-        const id=item.d.bankOnly?await registerBankPaper(index.paperFor(item.d)):item.d.id;
-        if(!b.isConnected)return;
-        await record(item,'open');
-        if(b.isConnected)return cycle?cycle.launch(id,false):open(id);
-        return;
+        busy=true;
+        try{
+          const id=item.d.bankOnly?await registerBankPaper(index.paperFor(item.d)):item.d.id;
+          if(!b.isConnected)return;
+          await record(item,'open');
+          if(!b.isConnected)return;
+          return cycle?cycle.launch(id,false):open(id);
+        }finally{busy=false}
       }
       if(b.hasAttribute('data-print-paper')){
         busy=true;b.disabled=true;
@@ -393,6 +412,13 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       download(blob,item.d.filename||item.d.title+'.pdf');
       await record(item,'save');
     });
+    const slot=box.querySelector('[data-drill-drafts]');
+    // Bind the new controls immediately, then wait for the resume rows
+    // before subject fallback and scroll restoration use the result.
+    if(remember)await import('./study-drill.js').then(({resumeDrills})=>resumeDrills(slot,{subject:source.subject,origin:'next',archive:s,openReader:open,refresh})).catch(()=>{});
+    if(signal.aborted||!activeVisit()||!slot.isConnected)return;
+    if(cycle)emphasizeAction(box,slot);
+    restoreCards(box,cardKeys,opened);opened=undefined;
   }
   await draw();
 }

@@ -25,19 +25,29 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
   let state,loaded,serial=0,desired=false,starting=false,current,ready=false,request,requestCount;
   let activeN=1;
   const valid=s=>!signal.aborted&&state===s&&!s.life.signal.aborted;
+  const isLocked=a=>!!(a?.grading?.confirmed||a?.grading?.wrong?.length||Object.keys(a?.grading?.details||{}).length||events()||manualDraft(doc,a));
   function paintButton(){
-    const title=starting?'준비 중':state?'필기 종료':'필기 풀이';
-    if(toggle.dataset.caption!==title){
-      toggle.dataset.caption=title;
+    const count=answered(state?.marks||loaded?.marks||{});
+    const resume=!state&&!starting&&loaded;
+    let title=starting?'준비 중':state?'필기 종료':'필기 풀이';
+    if(resume)title=isLocked(current)?'필기 보기':count?'필기 이어 풀기':title;
+    const caption=resume?title+' '+count+'/'+doc.count:title;
+    if(toggle.dataset.caption!==caption){
+      toggle.dataset.caption=caption;
       toggle.setAttribute('aria-pressed',String(!!state));
       toggle.innerHTML=icon('marker',18)+title;
+      if(resume){
+        const progress=document.createElement('small');
+        progress.textContent=count+'/'+doc.count;
+        toggle.append(progress);
+        toggle.setAttribute('aria-label',title+' · 저장한 필기 답안 '+doc.count+'문항 중 '+count+'개');
+      }else toggle.removeAttribute('aria-label');
     }
     toggle.disabled=!!starting||!!state?.grading;
-    if(!state&&!loaded)status.remove();
-    else if(!status.parentElement)toggle.before(status);
-    const count=answered(state?.marks||loaded?.marks||{});
-    status.textContent=state?count+' / '+doc.count:'필기 답안 '+count+' / '+doc.count;
-    status.setAttribute('aria-label',state?'답안판 보기 · '+count+'문항 응답':'필기 답안 다시 열기');
+    if(!state){status.remove();return}
+    if(!status.parentElement)toggle.before(status);
+    status.textContent=count+' / '+doc.count;
+    status.setAttribute('aria-label','답안판 보기 · '+count+'문항 응답');
   }
   function leave(){
     state?.life.abort();state=null;
@@ -108,7 +118,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
     paintButton();
   }
   function updateControls(){
-    if(!state)return;
+    if(!state){if(loaded)paintButton();return}
     const s=state,finish=q('#finish-grade');
     finish.parentElement.hidden=s.locked;
     const missing=s.pending?.filter(n=>!s.local[n]?.length).length;
@@ -235,7 +245,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
       if(signal.aborted)return;
       await nativePaper({...pad,doc,pdf,attempt:current,positions,baseDoc,signal,getMinutes,valid:()=>!signal.aborted,
         manual:a=>manualDraft(doc,a),
-        isLocked:a=>!!(a?.grading?.confirmed||a?.grading?.wrong?.length||Object.keys(a?.grading?.details||{}).length||events()||manualDraft(doc,a)),
+        isLocked,
         leave:async (action,omitted)=>{
           if(signal.aborted)return;
           restore(action,pad.recommended);

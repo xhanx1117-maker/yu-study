@@ -31,7 +31,9 @@ export function mergeClock(old,next,total,marks,n){
   }
   return {v:1,seconds:next.seconds,items};
 }
-export const usableTime=m=>m&&m.quality!=='low'&&!m.assisted&&m.choice!==0&&m.seconds>=4&&m.seconds<=600;
+export const usableTime=m=>m&&['focus','estimate'].includes(m.quality)&&!m.assisted&&
+  (m.choice===undefined||Number.isInteger(m.choice)&&m.choice>=1&&m.choice<=5)&&
+  Number.isSafeInteger(m.seconds)&&m.seconds>=4&&m.seconds<=600;
 export const secondsText=s=>s>=60?Math.floor(s/60)+'분'+(s%60?' '+s%60+'초':''):s+'초';
 export function median(list){
   if(!list.length)return null;
@@ -46,7 +48,7 @@ export function paceContext(events,targets={}){
     buckets.get(key).push(value);
   }
   for(const e of events){
-    if(e.kind!=='grade'||!e.fresh||!usableTime(e.sample)||e.weight<.65)continue;
+    if(e.kind!=='grade'||!e.fresh||!usableTime(e.sample)||e.sample.quality!=='focus'||e.weight<.75)continue;
     collect(subjects,e.subject,e.sample.seconds);
     if(e.groups?.[0].theme)collect(topics,e.groups[0].key,e.sample.seconds);
   }
@@ -62,9 +64,9 @@ export function paceContext(events,targets={}){
     const {sample,subject}=e,b=base.get(subject);
     if(!b?.measured||!usableTime(sample))return null;
     const seconds=typical.get(e.groups?.[0]?.key)||b.seconds;
-    const factor=sample.quality==='focus'?1.6:2;
-    return {seconds,elapsed:sample.seconds,slow:sample.seconds>=Math.max(seconds+20,factor*seconds),
-      fast:sample.seconds<=Math.min(18,seconds*.35)};
+    const measured=sample.quality==='focus';
+    return {seconds,elapsed:sample.seconds,slow:measured&&sample.seconds>=Math.max(seconds+20,1.6*seconds),
+      fast:measured&&sample.seconds<=Math.min(18,seconds*.35)};
   }
   return {base,compare};
 }

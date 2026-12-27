@@ -9,6 +9,7 @@ import {practiceQuestion,practicePrompt} from './practice-paper.js';
 import {paperKey,versionOf} from './practice-versions.js';
 import {markedPrompt} from './lesson-text.js';
 import {mountLesson} from './lesson-reader.js';
+import {gradedKorean} from './korean-lesson.js';
 import {mountNoteLesson} from './note-lesson.js';
 import {readingHtml,originalQuestionHtml,paintReadingOriginal} from './question-reading.js';
 import {compareChoices,separateChoices,scanChoices} from './choice-compare.js';
@@ -36,7 +37,7 @@ function sourceLine(row,item,created,sibling){
   const meta=created?.practice?created.kind:[paperDisplayTitle(doc),bookletLabel(doc.form),row.direct?'':'원문 '+number+'번'].filter(Boolean).join(' · ');
   return '<div class="lesson-source"><div class="mock-source"><h3><b>'+esc(item.label)+'</b></h3>'+
     (meta?'<span>'+(created?.practice?' ':' · ')+esc(meta)+'</span>':'')+'</div>'+
-    (item.mark?'<em class="review-mark" data-mark="'+(item.mark==='오답'?'wrong':'flag')+'">'+esc(item.mark)+'</em>':'')+
+    (item.mark?'<em class="review-mark" data-mark="'+(item.mark==='오답'?'wrong':'flag')+'">'+esc(item.markLabel||item.mark)+'</em>':'')+
     (created?.practice?'<span class="read-round">제'+doc.practicePaper.round+'회</span>':'')+
     (sibling?'<button data-to="'+sibling.serial+'">같은 지문 '+sibling.number+'번'+icon('chevron',15)+'</button>':'')+'</div>';
 }
@@ -189,7 +190,7 @@ export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,p
     const extra=(own.length?'<h4>함께 보관한 해설</h4>'+
       readingHtml(row.answer,own,row.emptyState,{parts,text,original:false}):'')+reference;
     mountLesson(problem,solution,created,doc.practiceLessons?.cards[number-1],prefs,warningHtml,extra,onStep,
-      {topic:topics[0],subject:doc.subject,pick:miss});
+      {topic:topics[0],subject:doc.subject,pick:miss,reviewed:gradedKorean(row,item.gradedMark,archive,ink?.paper)});
   }else{
     const info=created?[...created.sources,created.asOf&&'기준일 '+created.asOf].filter(Boolean):[];
     const sources=info.length?'<h4>자료와 기준일</h4>'+info.map(line=>'<p>'+esc(line)+'</p>').join(''):'';

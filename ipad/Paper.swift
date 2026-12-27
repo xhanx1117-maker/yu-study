@@ -74,6 +74,7 @@ struct Paper: Codable {
     var canUngrade:Bool?=nil
     var visiblePages:[Int]?=nil
     var timerScope: String?=nil
+    var inkPermit: String?=nil
     var pace: SavedPace?=nil
     var zones: [PencilZone]?=nil
     var count: Int { sizes.count }
@@ -151,9 +152,11 @@ final class BoardConnection {
         let args: [String:Any]
         let replace: String?
         var retryInk:(@MainActor () async throws -> [String:Any]?)?=nil
+        var inkEdit:FailedInkEdit?=nil
     }
     private var batchSequence=0
     private var actions: [Action] = []
+    private var unchangedBlank=[Int:(session:UUID,nextVersion:Int)]()
     private var task: Task<Void,Never>?
     private var drainLimit:Int?
     private(set) var acknowledged:UInt64=0
@@ -161,17 +164,45 @@ final class BoardConnection {
     private(set) var discarding=false
     private var discardWait:(id:UUID,deadline:DispatchTime,finish:(Bool)->Bool)?
     private(set) var failure: Error?
-    var pending: Bool { task != nil || !actions.isEmpty }
+    var pending: Bool { task != nil || !actions.isEmpty || failure != nil }
     var changed: (() -> Void)?
     var memo: (String,Data)?
+    // A retake changes the JS store before its reply reaches the canvas.
+    // Park the old FIFO until this exact reply authorizes its final append.
+    private var changingRound=false
+    private(set) var inkHandoff:(scope:String,permit:String,page:BoardPage)?
     init(_ ticket:String, _ bridge:StudyBridge) { self.ticket=ticket; self.bridge=bridge }
     func invoke(_ method:String, _ args:[String:Any]=[:]) async throws -> String {
         guard let bridge else { throw StudyError("서재를 다시 열어 주세요.") }
+        if let h=inkHandoff,(method=="ink" || method=="flush") {
+            guard args["scope"] as? String==h.scope else {throw StudyError("필기 회차가 달라졌어요.")}
+            var tail=args
+            tail["permit"]=h.permit
+            return try await bridge.call(ticket,method=="ink" ? "inkTail":"flushTail",tail)
+        }
         return try await bridge.call(ticket,method,args)
     }
     func load(_ method:String, index:Int=0, scope:String?=nil) async throws -> BoardPage {
-        let result=try await invoke(method,["index":index,"scope":scope ?? ""])
-        let info=try JSONDecoder().decode(Paper.self,from:Data(result.utf8)).validated()
+        guard !changingRound,inkHandoff==nil else {throw StudyError("이전 회차 저장을 먼저 확인해 주세요.")}
+        let protect=method=="fresh" && scope != nil
+        var args:[String:Any]=["index":index,"scope":scope ?? ""]
+        if protect {
+            guard !pending else {throw StudyError("마지막 필기를 확인해 주세요.")}
+            changingRound=true
+            args["protectInk"]=true
+            args["retakeID"]=UUID().uuidString
+        }
+        defer {if protect {changingRound=false;pump()}}
+        let result:String
+        do {result=try await invoke(method,args)}
+        catch {
+            // Read back only this in-flight response. Never repeat fresh.
+            guard protect,!Task.isCancelled,let recovered=try? await invoke("readRetake",args) else {throw error}
+            result=recovered
+        }
+        var info=try JSONDecoder().decode(Paper.self,from:Data(result.utf8)).validated()
+        let permission=info.inkPermit
+        info.inkPermit=nil
         var source=Data()
         if let memo, memo.0==info.hash && memo.1.count==info.bytes { source=memo.1 }
         else {
@@ -186,7 +217,21 @@ final class BoardConnection {
             }
             memo=(info.hash,source)
         }
-        return try BoardPage(info, source)
+        let page=try BoardPage(info, source)
+        if protect,let scope {
+            guard let permit=permission,!permit.isEmpty,scope != info.scope else {
+                throw StudyError("새 회차의 저장 연결을 확인하지 못했어요.")
+            }
+            inkHandoff=(scope,permit,page)
+        }
+        return page
+    }
+    func releaseHandoff(){
+        guard let h=inkHandoff else {return}
+        inkHandoff=nil
+        // First action of the new FIFO. Never create a second retake to
+        // retry this acknowledgement.
+        send("releaseTail",["scope":h.page.info.scope,"permit":h.permit])
     }
     func send(_ method:String, _ args:[String:Any], replace:String?=nil) {
         let action=Action(method:method,args:args,replace:replace)
@@ -197,10 +242,40 @@ final class BoardConnection {
     }
     // Keep a failed conversion at its FIFO position. Never send a fabricated
     // empty drawing. Only an explicit retry can start this conversion again.
-    func holdInk(_ error:StudyError,retry:@escaping @MainActor () async throws -> [String:Any]?) {
-        actions.append(Action(method:"ink",args:[:],replace:nil,retryInk:retry))
+    func holdInk(_ error:StudyError,edit:FailedInkEdit?=nil,retry:@escaping @MainActor () async throws -> [String:Any]?) {
+        actions.append(Action(method:"ink",args:[:],replace:nil,retryInk:retry,inkEdit:edit))
         if failure==nil {failure=error}
         changed?()
+    }
+    // Only an unsent conversion can be reversed. Never remove a pinned
+    // payload after a transport error, a batch, a pick or an in-flight write.
+    var failedEdit:FailedInkEdit? {
+        guard failure != nil,!discarding,!sending,task==nil,
+              let head=actions.first,head.method=="ink",head.retryInk != nil else {return nil}
+        return head.inkEdit
+    }
+    func isUnwrittenRevision(_ edit:FailedInkEdit)->Bool {
+        guard edit.forward,edit.startsBlank else {return false}
+        if edit.version==1 {return true}
+        guard let blank=unchangedBlank[edit.page] else {return false}
+        return blank.session==edit.session && blank.nextVersion==edit.version
+    }
+    func reverseConversion(_ edit:FailedInkEdit,restoring args:[String:Any]?)->Bool {
+        guard failedEdit==edit else {return false}
+        if let args {
+            guard args["scope"] as? String == edit.scope,args["page"] as? Int == edit.page,
+                  let pk=args["pencilKit"] as? String,!pk.isEmpty,
+                  let lines=args["strokes"] as? [[String:Any]],!lines.isEmpty else {return false}
+            actions[0]=Action(method:"ink",args:args,replace:nil)
+        } else {
+            // No earlier write exists and this page was absent on opening.
+            guard isUnwrittenRevision(edit) else {return false}
+            actions.removeFirst()
+            // Returning to the original blank consumes one display revision.
+            // A redo can fail again without an intervening write on this page.
+            unchangedBlank[edit.page]=(edit.session,edit.version+2)
+        }
+        return true
     }
     var nextBatchSequence:Int {batchSequence+1}
     func enqueueBatch(_ json:String,sequence:Int) throws {
@@ -219,7 +294,18 @@ final class BoardConnection {
         discarding=true
         let id=UUID()
         discardWait=(id,deadline,finish)
-        guard sending else {finishDiscardWait(true);return}
+        if let h=inkHandoff {
+            // Authorize leaving only the old, explicitly declined tail.
+            // Keep the canvas and the normal retry path on any lost reply.
+            guard !sending else {finishDiscardWait(false);return}
+            Task { [weak self] in
+                guard let self,self.discardWait?.id==id,DispatchTime.now()<deadline else {return}
+                let reply=try? await self.invoke("declineTail",["scope":h.scope,"permit":h.permit,
+                                                              "action":"close","discard":true])
+                guard self.discardWait?.id==id else {return}
+                self.finishDiscardWait(reply=="ok" && self.inkHandoff?.permit==h.permit)
+            }
+        } else if !sending {finishDiscardWait(true);return}
         DispatchQueue.main.asyncAfter(deadline:deadline) { [weak self] in
             guard let self,self.discardWait?.id==id else {return}
             self.finishDiscardWait(false)
@@ -234,7 +320,7 @@ final class BoardConnection {
         if !ready || !leaving {discarding=false}
     }
     private func pump() {
-        guard task==nil, failure==nil, !discarding, !actions.isEmpty else { return }
+        guard !changingRound,task==nil, failure==nil, !discarding, !actions.isEmpty else { return }
         task=Task { [weak self] in
             guard let self else { return }
             var settled=true
@@ -257,7 +343,7 @@ final class BoardConnection {
                     if next.method=="inkBatch" && reply != "ok" {
                         throw StudyError("필기 묶음의 저장을 확인하지 못했어요.")
                     }
-                    if next.method=="ink" && reply != "ok" {
+                    if (next.method=="ink" || next.method=="releaseTail") && reply != "ok" {
                         throw StudyError("필기 저장을 확인하지 못했어요.")
                     }
                     self.acknowledged &+= 1
@@ -283,7 +369,15 @@ final class BoardConnection {
         guard !discarding else {return}
         failure=nil;pump()
     }
+    // A retry may deliver the last write, yet fail its final flush. Keep
+    // recovery available without replaying an already acknowledged action.
+    func retainRetryFailure(_ error:Error) {
+        guard failure==nil,!discarding else {return}
+        failure=error
+        changed?()
+    }
     @discardableResult func flush(_ scope:String,current: @MainActor ()->Bool = {true}) async throws ->UInt64? {
+        guard !changingRound else {return nil}
         while let task {
             // Only a waiting save splits the pump. Later arrivals stay in
             // FIFO order but cannot extend this wait indefinitely.

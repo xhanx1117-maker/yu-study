@@ -1,3 +1,4 @@
+import {analysisArchive} from './analysis-policy.js';
 import {fingerprint} from './ox-fingerprint.js';
 export {fingerprint};
 import {oxKey} from './paper-study-model.js';
@@ -40,6 +41,7 @@ const slot=r=>JSON.stringify([r.doc,r.number]);
 export const sourceName=item=>[item.source,item.form&&item.form+'책형',item.ref.number+'번',item.ref.option+'번 선지'].filter(Boolean).join(' · ');
 export const scopeTopics=item=>[...new Set(item.pages.filter(p=>p.subject===item.subject).map(p=>p.id))];
 export function signals(s,subject){
+  s=analysisArchive(s);
   const errors=new Map(oxSources(s,subject).map(x=>[oxKey(x.ref),x])),flags=new Set();
   function uncertain(g,ref){
     if(!g?.confirmed)return;

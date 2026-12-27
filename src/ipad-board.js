@@ -1,6 +1,7 @@
 import {paceWindow,mergeClock} from './pace-model.js';
 import {encoded,sendPad,paperBoard} from './ipad-host.js';
 import {receiveBatch,decodeBatch} from './ink-batch.js';
+import {beginHandoff,finishHandoff,carryInk} from './ink-handoff.js';
 import {openInk} from './ink-store.js';
 import {captureAnswers,answerReview} from './answer-review.js';
 import {validPicks,validInkStack} from './ink-records.js';
@@ -47,6 +48,23 @@ export async function dispatch(ticket,op,data={}){
   try{
     const s=session;
     if(ticket!==s?.ticket||!check(s)||s.moving)throw stale();
+    // A lost move reply must never trigger a second newRound().
+    if(op==='readRetake'){
+      const h=s.inkHandoff;
+      if(!h||s.writingBatch||h.plan||h.verified||h.declined||data.scope!==h.scope||data.retakeID!==h.request||
+         s.store!==h.destination||s.scope!==h.target)throw stale();
+      return JSON.stringify({...s.packet(),scope:s.scope,bytes:s.file.size,pages:pageData(s.store),inkPermit:h.permit});
+    }
+    if(op==='inkTail'||op==='flushTail'||op==='releaseTail'||op==='declineTail'){
+      if(s.writingBatch||s.lastBatch&&!s.lastBatch.done)throw stale();
+      s.writingBatch=true;
+      try{return await carryInk(s,op,data,()=>session===s&&check(s)&&!s.moving)}
+      finally{s.writingBatch=false}
+    }
+    if(s.inkHandoff){
+      if(op==='leave'&&(!s.inkHandoff.declined||data.action!=='close'||data.discard))throw stale();
+      if(!['part','leave','review','review-close','review-back'].includes(op))throw stale();
+    }
     // The reader has its own cancellation serial. Closing invalidates even an
     // in-flight open, without waiting behind unrelated ink writes.
     if(op==='review'||op==='review-close'||op==='review-back'){
@@ -76,6 +94,9 @@ export async function dispatch(ticket,op,data={}){
     }
     if(op==='ungrade'&&(!s.canUndoGrade?.()||!data.scope||s.scope!==data.scope))throw stale();
     if(op==='open'||op==='fresh'||op==='page'||op==='ungrade'){
+      if(op==='fresh'&&data.scope!==undefined&&data.scope!==s.scope)throw stale();
+      const prior=op==='fresh'&&data.protectInk===true?beginHandoff(s,data):undefined;
+      s.releasedInk=undefined;
       s.reader?.hide();
       s.moving=true;
       try{await s.move(op,data)}finally{s.moving=false}
@@ -84,7 +105,8 @@ export async function dispatch(ticket,op,data={}){
       if(s.lastBatch&&s.lastBatch.store!==s.store)s.lastBatch={sequence:s.lastBatch.sequence,done:true};
       const info=s.packet();
       if(!s.file||s.file.size<=0)throw Error('원본 PDF를 다시 가져와 주세요.');
-      return JSON.stringify({...info,scope:s.scope,bytes:s.file.size,pages:pageData(s.store)});
+      const inkPermit=prior?finishHandoff(s,prior):undefined;
+      return JSON.stringify({...info,scope:s.scope,bytes:s.file.size,pages:pageData(s.store),inkPermit});
     }
     const wire=op==='inkBatch'&&typeof data==='string';
     if(wire)data=decodeBatch(data);
@@ -105,6 +127,7 @@ export async function dispatch(ticket,op,data={}){
     // A native-only row would disappear from pageData. Reject before retrying any write.
     if(op==='ink'&&data.pencilKit&&data.strokes?.length===0)
       throw Error('필기 원본과 표시할 선이 일치하지 않아 저장을 멈췄어요.');
+    if(op==='ink')s.store.assertWritable(data.page);
     if(s.store.error)await s.store.retry();
     if(s.retryDraft)await s.retryDraft();
     if(op==='ink'){

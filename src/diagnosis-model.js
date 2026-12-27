@@ -1,6 +1,7 @@
 import {experienced} from './exam-sittings.js';
+import {paperKey,versionOf} from './practice-versions.js';
 import {paceContext} from './pace-model.js';
-import {analysisArchive,evidenceFor,omissionCheck,originalArchive} from './analysis-policy.js';
+import {analysisArchive,evidenceFor,omissionCheck,originalArchive,localStudySource} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {learningPlan} from './learning-plan.js';
 import {isPsatVerbal} from './psat-scope.js';
@@ -114,10 +115,11 @@ export function priorExposure(s,questions,docs,ref,resources){
   const raw=s[originalArchive],past=experienced(s,resources),first=new Map();
   if(raw){
     const omitted=new Set(raw.studyModes.filter(m=>m.mode==='off').map(m=>m.id));
+    const originals=new Set(raw.sessions.filter(a=>a.kind!=='worksheet').map(a=>a.id));
     visitStudyEvents(raw,questions,(doc,n,time,kind,ok,reason,ev,session)=>{
       if(!time||!session)return;
-      const keyId='sheet:'+session.replace(/\/source-\d+$/u,'');
-      if(!omitted.has('paper:'+session)&&!omitted.has(keyId))return;
+      const keyId=originals.has(session)?'paper:'+session:'sheet:'+session.replace(/\/source-\d+$/u,'');
+      if(!omitted.has(keyId))return;
       const key=ref(doc,n)?.key,at=Date.parse(time);
       if(key&&Number.isFinite(at)&&(!first.has(key)||at<first.get(key)))first.set(key,at);
     });
@@ -128,6 +130,7 @@ export function priorExposure(s,questions,docs,ref,resources){
 // The history screen can collect theme observations during the same scan.
 // It doesn't build the heavier concept/learning-plan index.
 export function historyCounts(s,docs,resources,onFocus,onRecord){
+  s=analysisArchive(s);
   const byDay=new Map(), dates=new Map(), subjects=new Map();
   const official=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const counts=()=>({wrong:0,tested:0,correct:0});
@@ -170,9 +173,32 @@ export function historyCounts(s,docs,resources,onFocus,onRecord){
     return {total,days,accuracy:ratio(total.correct,total.tested)};
   };
 }
+// Repagination can change a PDF hash even for a solution-only erratum.
+// Follow an explicit revision chain per question. Equal titles, themes
+// or series/round alone do not prove the printed questions are the same.
+function practiceSource(documents){
+  const local=localStudySource(),previous=new Map();
+  for(const d of documents)if(d.practicePaper&&d.practiceHash)
+    previous.set(d.practiceHash,previous.has(d.practiceHash)?null:d);
+  const printed=q=>JSON.stringify([q.passage,q.prompt,q.choices,q.inline,q.underlines,q.answer]);
+  return (d,n)=>{
+    let owner=d;
+    while(owner.practicePaper?.replaces){
+      const next=owner.practicePaper,old=previous.get(next.replaces),p=old?.practicePaper;
+      if(!p||old.subject!==d.subject||next.subject!==d.subject||paperKey(p)!==paperKey(next)||
+         versionOf(p)!==versionOf(next)-1)break;
+      const a=p.questions?.[n-1],b=next.questions?.[n-1];
+      if(a?.number!==n||b?.number!==n||!a.prompt||!a.answer||!Array.isArray(a.choices)||
+         !a.choices.length||printed(a)!==printed(b))break;
+      owner=old;
+    }
+    return local(owner);
+  };
+}
+
 export function diagnosisIndex(s,notebook,resources){
   s=analysisArchive(s);
-  const evidenceMeta=evidenceFor(s,notebook.docs,resources);
+  const evidenceMeta=evidenceFor(s,notebook.docs,resources),source=practiceSource(s.documents);
   const omitted=omissionCheck(s),exposed=new Map();
   const dates=new Map(),events=[],units=new Map(),references=new Map(),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const tags=new Map((s.bankTags||[]).map(t=>[t.id,t])),paperByDoc=new Map();
@@ -206,7 +232,8 @@ export function diagnosisIndex(s,notebook,resources){
     const paper=paperByDoc.get(doc);
     if(isPsatVerbal(d)||isPsatVerbal(papers.get(paper))){references.set(id,null);return null}
     const local=effectiveQuestion(d,n,questions.get(id),paper,tags.get(paper+'-Q'+n));
-    const {key,theme,concept}=topicFor(d.subject,id,paper,n,local,tags,themeMap);
+    const {key:canonical,theme,concept}=topicFor(d.subject,id,paper,n,local,tags,themeMap);
+    const key=paper?canonical:source(d,n)+'#'+n;
     const groups=levels(d.subject,theme,concept);
     for(const g of groups)g.linked.add(key);
     const value={id,key,doc,number:n,subject:d.subject,groups};references.set(id,value);return value;
@@ -225,7 +252,7 @@ export function diagnosisIndex(s,notebook,resources){
   }
   visitStudyEvents(s,questions,(doc,n,...fields)=>add(ref(doc,n),...fields));
   events.sort((a,b)=>a.day.localeCompare(b.day)||a.time.localeCompare(b.time));
-  const seen=new Set(),first=new Set(),encountered=new Map();
+  const seen=new Set(),coreMisses=new Map(),first=new Set(),encountered=new Map();
   const previous=priorExposure(s,questions,notebook.docs,ref,resources);
 
   for(const e of events){
@@ -235,7 +262,12 @@ export function diagnosisIndex(s,notebook,resources){
         (!exposed.has(e.key)||exposed.get(e.key)>e.time);
       first.add(e.key);
     }
-    if(e.kind==='wrong'){e.repeat=seen.has(e.key);seen.add(e.key)}
+    if(e.kind==='wrong'){
+      e.repeat=seen.has(e.key);seen.add(e.key);
+      const prior=coreMisses.get(e.key);
+      e.coreRepeat=e.weight>=.75&&!!prior&&prior!==e.session;
+      if(e.weight>=.75)coreMisses.set(e.key,e.session);
+    }
     for(const g of e.groups){g.history.push(e);if(e.kind==='wrong')g.wrongs.push(e)}
   }
   const bookOrder=new Map(notebook.catalog.map((t,i)=>[t.id,i]));
@@ -286,7 +318,18 @@ export function diagnosisIndex(s,notebook,resources){
       g.fresh=Boolean(g.wrong&&first>=recent&&first<=to);
       g.long=Boolean(g.wrong&&first&&lastWrong&&at(lastWrong)-at(first)>=30*dayMs);
       g.stale=Boolean(g.lastKnown&&at(g.lastKnown)<=cutoff);
-      g.mastery=g.marked.size<3?'검증 부족':g.wrong||g.pendingConfidence?.size?'복습 권장':g.accuracy>=90?'정답 근거 충분':'추가 점검';
+      // The history totals include retries. Only first, independent grades
+      // can establish that a topic was learned on different questions.
+      let independent=0,clear=0;
+      for(let i=g.previous;i<g.unit.history.length;i++){
+        const e=g.unit.history[i];
+        if(e.day>to)break;
+        if(e.kind!=='grade'||!e.fresh||e.weight<.75||e.sample?.assisted)continue;
+        independent++;
+        if(e.correct&&!e.uncertain&&!e.sample?.doubt)clear++;
+      }
+      g.mastery=independent<3?'검증 부족':g.wrong||g.pendingConfidence?.size?'복습 권장':
+        clear/independent>=.9?'정답 근거 충분':'추가 점검';
     }
     const timeline=events.slice(start,stop).filter(e=>!subject||e.subject===subject);
     const pace=paceContext(events.slice(0,stop),s.paceTargets);

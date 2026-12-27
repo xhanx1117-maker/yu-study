@@ -159,6 +159,7 @@ extension StudyController {
         for _ in 0..<max(0,b.recentEdits.count-count) {b.travel(redo:false)}
         try check(b.sheetInk(id)==original,"undo paste ordering and cut restores source")
         editor.options=LassoOptions()
+        try await proveLassoLift(b,tile)
         // A two-point marker crosses the box. Its two outer portions must
         // survive this edit and both native and portable archival paths.
         let line=InkCodec.stroke([CGPoint(x:50,y:155),CGPoint(x:330,y:155)],pen:.yellow,width:13)
@@ -188,6 +189,7 @@ extension StudyController {
         var narrow=LassoPage(source)
         narrow.select(path,window:window,options:LassoOptions(),tap:false)
         try check(narrow.rows.contains(where:{$0.picked}) && narrow.rows.contains(where:{!$0.picked}),"nonrectangular loop clips rather than using its bounding box")
+        try proveEnclosedMarker()
         // The same action spanning the gutter takes exactly one undo.
         if let second=b.tiles.dropFirst().first,second.page != id {
             let oldSecond=b.sheetInk(second.page)
@@ -209,6 +211,36 @@ extension StudyController {
             b.commitInk([id:InkStack(PKDrawing(strokes:[bottom])),second.page:InkStack(PKDrawing(strokes:[top]))])
             try await settled("two page setup")
             let n=b.recentEdits.count
+            let scale=b.effectiveScale,offset=b.paperArea.contentOffset
+            let seam=(tile.frame.maxY+second.frame.minY)/2
+            b.paperArea.setZoomScale(b.fitScale*0.76,animated:false)
+            b.offset(CGPoint(x:-b.paperArea.contentInset.left,y:seam*b.effectiveScale-b.paperArea.bounds.height/2),animated:false)
+            b.showVisible()
+            let pair=[b.sheetInk(id),b.sheetInk(second.page)]
+            editor.pick(box(CGRect(x:82,y:tile.frame.maxY-52,width:220,height:118)))
+            let grip=CGPoint(x:180,y:seam-18),destination=CGPoint(x:225,y:seam-15)
+            try check(tile.live && second.live && editor.start(grip),"lift both sides of the visible gutter")
+            editor.track(destination)
+            try check(editor.movingPages==[id,second.page] && [b.sheetInk(id),b.sheetInk(second.page)]==pair,
+                      "both lifts precede any page replacement")
+            await snap("lasso-lift-seam")
+            editor.end(destination)
+            try check(b.busy && editor.movingPages==[id,second.page],"keep both lifts through batch preparation")
+            try await settled("seam move")
+            try check(editor.landedPages==[id,second.page] && b.recentEdits.count==n+1,
+                      "one accepted seam move covers both destinations")
+            for (i,key) in [id,second.page].enumerated() {
+                let before=pair[i].drawing.bounds,after=b.sheetInk(key).drawing.bounds
+                try check(abs(after.midX-before.midX-45)<0.5 && abs(after.midY-before.midY-3)<0.5,
+                          "matching seam displacement page \(key)")
+            }
+            b.travel(redo:false)
+            try await settled("undo seam move")
+            try check([b.sheetInk(id),b.sheetInk(second.page)]==pair && editor.landedPages.isEmpty &&
+                      b.recentEdits.count==n,"seam undo retires both lifts")
+            b.paperArea.setZoomScale(scale,animated:false)
+            b.offset(offset,animated:false)
+            b.showVisible()
             editor.pick(box(CGRect(x:82,y:tile.frame.maxY-52,width:220,height:118)))
             try check(editor.fragment?.drawing.strokes.count==2,"one lasso across pages")
             editor.edit(.remove)

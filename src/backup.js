@@ -18,6 +18,7 @@ import {mergeOutputs} from './output-log.js';
 import {mergeTags} from './topic-model.js';
 import {projectId,currentProfile} from './project-context.js';
 import {paperDrafts} from './grade-drafts.js';
+import {answerStates} from './paper-grading.js';
 import {mergeEdits,mergeBooks,versioned} from './replica.js';
 import {mergeRetirements} from './personal-sync.js';
 import {mergeStudyModes} from './analysis-policy.js';
@@ -250,9 +251,31 @@ export async function cleanRestoreStage(){
   }));
 }
 const activeJobKey='bulk:active';
+// Ungraded and pre-grading archives need no conversion. A recorded paper
+// grade has always carried its own total, marks and revision, even before
+// parents or △ existed. The document count may have since been corrected.
+function checkPaperGrades(sessions){
+  const number=n=>Number.isInteger(n)&&n>=1&&n<=300;
+  const detail=([key,m])=>number(+key)&&String(+key)===key&&answerStates.includes(m?.state)&&
+    Number.isInteger(m.choice)&&m.choice>=0&&m.choice<=10&&(m.uncertain===undefined||typeof m.uncertain==='boolean');
+  for(const {grading:g} of sessions){
+    if(g===undefined)continue;
+    if(!g||!number(g.total)||typeof g.confirmed!=='boolean'||typeof g.revision!=='string'||!g.revision||
+      g.parents!==undefined&&!Array.isArray(g.parents)||!Array.isArray(g.wrong)||g.wrong.some(n=>!number(n)||n>g.total)||
+      new Set(g.wrong).size!==g.wrong.length||!g.details||typeof g.details!=='object'||Array.isArray(g.details)||
+      !Object.entries(g.details).every(detail))
+      throw Error('백업의 시험지 채점 기록이 불완전합니다. 원본 백업을 확인하세요.');
+  }
+}
 export async function restore(file,{merge=false,fetchMissing=null,expectedMetadata=null,choices=null,interactive=true,onProgress=()=>{}}={}){
   return exclusive(async()=>{
-    if(await get('meta',activeJobKey))throw Error('자료 가져오기 화면에서 현재 작업을 마친 후 백업을 복원하세요.');
+    // Normal answers and grades do not take the bulk lock. Cover changes
+    // during ZIP reads and confirmation as well as file staging.
+    const before=await transaction(['meta'],'readonly',({meta},read,done)=>{
+      read(meta.get(activeJobKey),job=>{if(job)throw Error('자료 가져오기 화면에서 현재 작업을 마친 후 백업을 복원하세요.')});
+      const snapshot={};read(meta.get('archive'),s=>{snapshot.archive=JSON.stringify(s||initial())});
+      read(meta.get(revisionKey),revision=>{snapshot.revision=revision});done(snapshot);
+    });
     await cleanRestoreStage();
     const members=await openZip(file),map=new Map(members.map(e=>[e.path,e]));
     if(map.size!==members.length)throw Error('중복된 백업 경로가 있습니다.');
@@ -264,6 +287,7 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     if(delta&&!merge)throw Error('변경분 ZIP은 설정의 ‘백업 병합’으로 여세요.');
     if((manifest.project||'default')!==projectId)throw Error('다른 학습 프로젝트의 백업입니다. 먼저 해당 프로젝트로 전환하세요.');
     const incoming=validate(JSON.parse(await meta.text())),keys=archiveHashes(incoming),expected=new Set(manifest.files);
+    checkPaperGrades(incoming.sessions);
     const pencil=incoming.pencil;checkPencilBackup(pencil);delete incoming.pencil;
     const recall=incoming.recall;validateDeck(recall);delete incoming.recall;
     for(const d of incoming.documents)if(d.practicePaper&&await hash(new Blob([JSON.stringify(d.practicePaper)]))!==d.practiceHash)
@@ -280,10 +304,6 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     if(missing.length&&!fetchMissing)throw Error('받는 기기에 원본 파일 '+missing.length+'개가 더 필요합니다. 이 기기의 파일 목록으로 변경분 ZIP을 다시 만드세요.');
     if(interactive&&!confirm('PDF '+incoming.documents.length+'건과 오답 이력 '+incoming.events.length+'건을 '+(merge?'기존 자료에 병합할까요?':'복원하여 현재 자료를 교체할까요? 현재 자료를 유지하려면 취소하고 ‘백업 병합’을 선택하세요.')))return false;
     if(!interactive&&!merge)throw Error('전체 교체 복원에는 확인이 필요합니다.');
-    const before=await transaction(['meta'],'readonly',({meta},read,done)=>{
-      const snapshot={};read(meta.get('archive'),s=>{snapshot.archive=JSON.stringify(s||initial())});
-      read(meta.get(revisionKey),revision=>{snapshot.revision=revision});done(snapshot);
-    });
     try{
       const needed=keys.filter(k=>!local.has(k));
       // Batch brief local transfers on iPad: a small working set and a

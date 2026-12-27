@@ -1,7 +1,7 @@
 import {onPad} from './ipad-host.js';
 import {paperRounds} from './paper-rounds.js';
 import {deleteRound} from './round-store.js';
-import {roundPicker} from './round-picker.js';
+import {confirmRoundRemoval,roundDate,roundPicker} from './round-picker.js';
 import {pencilReader} from './paper-pencil.js';
 import {priorPrint} from './printed-ui.js';
 import {originalKey,editionHint} from './printed-state.js';
@@ -16,7 +16,8 @@ import {icon} from './interface.js';
 import {canDiscoverCount,expandedScanCount} from './scan-count.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {gradeSummary,saveGrade,sessionWrongNumbers,uncertainNumbers} from './paper-grading.js';
-import {editMark,gradeModeButtons,updateGradeMode,bindGradeHold} from './grade-ui.js';
+import {editMark,gradeModeButtons,updateGradeMode,bindGradeHold,paperGradePrompt} from './grade-ui.js';
+import {paperOmissions,policyKey} from './analysis-policy.js';
 import {printOriginal} from './original-print.js';
 import {state,get,change} from './db.js';
 import {materialKind,materialIndex,answerLabel} from './materials.js';
@@ -38,7 +39,7 @@ function gradingControls(count){
    '<div class="grade-round"><select id="sessions" aria-label="풀이 회차"></select>'+action('newSession','새 회차')+'</div>'+
    gradeModeButtons()+'<div class="numbers" role="group" aria-label="채점할 문항"></div>'+
    '<div class="grade-editor"><label for="mark-number">문항</label><input id="mark-number" type="number" inputmode="numeric" min="1" max="'+count+'" value="1">'+
-   action('edit-mark','선지·오답 원인')+'</div>'+
+   action('edit-mark','문항 기록 편집')+'</div>'+
    '<label class="paper-duration">풀이 시간 <input id="paper-minutes" type="text" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="선택">분</label>'+
    '<div class="grade-save">'+action('partial-grade','표시만 저장')+action('finish-grade','전체 채점 완료','primary')+'</div><div class="grade-status"><p id="paper-score" class="sub" role="status"></p><button id="cancel-marks" hidden>변경 취소</button></div>'+
    '<button id="jump-paper">'+icon('file',16)+'<span>시험지로 돌아가기</span></button><div id="wrong-explanations"></div><div id="next-after-grade"></div></details>';
@@ -204,7 +205,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  if(!isPaper)column.innerHTML='<p class="box">'+esc(materialKind(d)==='정답지'?answerLabel(d):d.type)+'</p>'+(questionNumber?'<p>'+questionNumber+'번 · 페이지를 직접 선택하거나 문항 번호를 찾으세요.</p><button id="find-number">'+questionNumber+'번 위치 찾기</button><div id="number-hits" role="status"></div>':'');
  else{
    const tools=document.createElement('details');tools.className='box';tools.innerHTML='<summary>시험지 풀이·복습 상태</summary><label>상태<select id="reader-study">'+options(studyStates)+'</select></label><p class="sub" id="reader-stat"></p>';
-   column.append(tools);
+   column.querySelector('.region-tools').before(tools);
    describeStudy=v=>{
      const doc=v.documents.find(x=>x.id===id),counts=studyStats(v).get(id);
      if(!doc)return;
@@ -236,12 +237,14 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    partial.disabled=!dirty;
    score.classList.toggle('completed',completed);
    if(completed){
+     const blanks=paperOmissions(shownAttempt.grading,d.count)?.size;
      score.innerHTML='<span>'+icon('check',16)+'채점 완료</span><strong>'+summary.score+'점</strong>'+
-       '<small>'+summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+tag+(duration?' · '+duration+'분':'')+'</small>';
+       '<small>'+summary.total+'문항 · 정답 '+summary.correct+' · 오답 '+summary.wrong+
+       (blanks?' (미응답 '+blanks+' 포함)':'')+tag+(duration?' · '+duration+'분':'')+'</small>';
    }else{
      score.textContent=dirty?(partial.hidden?'저장 전 · 이번 회차만 수정해요.':'저장 전 · 전체 채점은 점수까지 기록해요.'):
        summary?'기존 '+summary.total+'문항 기록은 유지돼요. 전체 '+d.count+'문항을 확인한 뒤 채점을 저장해 주세요.':
-       (selected.size||uncertain.size||Object.keys(shownAttempt?.grading?.details||{}).length?'부분 풀이'+tag+' · ':'')+'전체 채점을 완료하면 점수가 표시됩니다.';
+       (selected.size||uncertain.size||Object.keys(shownAttempt?.grading?.details||{}).length?'부분 풀이'+tag+' · ':'')+'오답과 △만 표시하세요. 나머지는 정답으로 채점해요.';
    }
    $('#wrong-explanations').hidden=dirty;$('#next-after-grade').hidden=dirty;
    showChanges?.(completed);
@@ -260,7 +263,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    v??=await state();if(!alive())return;
    const list=paperRounds(v,id);
    describeStudy(v);
-   $('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(a.date.slice(0,10).replaceAll('-','.'))+'</option>').join('');
+   $('#sessions').innerHTML=list.map((a,i)=>'<option value="'+esc(a.id)+'" '+(a.id===session?'selected':'')+'>'+ (i+1)+'회 · '+esc(roundDate(a.date))+'</option>').join('');
    updateRounds(list);
    if(shownAttempt?.id!==session)mode='wrong';
    $('#sessions').title=$('#sessions').selectedOptions[0]?.textContent||'';
@@ -273,7 +276,22 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    duration=draft?.duration!==undefined?draft.duration:shownAttempt?.grading?.minutes??null;
    $('#paper-minutes').value=duration||'';
    drawDetails?.();
-   const policy=v.studyModes?.find(m=>m.id==='paper:'+session);
+   const current=shownAttempt;
+   await resultPanel(v);
+   if(!alive()||current!==shownAttempt)return;
+   const counts=stats(v),byNumber=new Map(v.questions.filter(q=>q.doc===id).map(q=>[q.number,q]));
+   $('.numbers').innerHTML=Array.from({length:d.count},(_,i)=>{
+     const n=i+1,count=counts.get(id+'#'+n)||0;
+     const history=[count?count+'회':'',byNumber.get(n)?.status==='숙지 완료'?'✔':''].filter(Boolean).join(' ');
+     return '<button data-n="'+n+'" data-history="'+history+'" title="길게 눌러 채점 기록 편집">'+String(n).padStart(2,'0')+'<small></small></button>';
+   }).join('');
+   for(const b of column.querySelectorAll('[data-n]'))paintNumber(b);
+   refreshGrades();
+   await pencil?.round(shownAttempt);
+ }
+ // Changing the analysis policy must not reload the live ink board or its answers.
+ async function resultPanel(v){
+   const key=policyKey(session),policy=v.studyModes?.find(m=>m.id===key);
    const stamp=session+'|'+(shownAttempt?.grading?.revision||'')+'|'+(policy?.revision||'');
    if(recommendationKey!==stamp){
      recommendationKey=stamp;
@@ -286,6 +304,12 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
        }):null;
      const links=$('#wrong-explanations');
      links.replaceChildren();
+     const score=$('.grade-status',column);
+     if(summary?.total===d.count)$('.numbers',column).after(score,links);
+     else{
+       $('.grade-save',column).after(score);
+       $('#jump-paper',column).after(links);
+     }
      function explain(title,numbers,attribute){
        if(!numbers.length)return;
        const row=document.createElement('div');row.className='row';
@@ -319,11 +343,22 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
        explain('△ 다시 보기',[...flagBaseline],'uncertainExplanation');
      }
      if(shownAttempt?.grading){
-       const {analysisControls,paceBreakdown}=await import('./analysis-controls.js');
+       const {roundAnalysis,paceBreakdown}=await import('./analysis-controls.js');
        if(!alive()||recommendationKey!==stamp)return;
-       const button=document.createElement('button');button.textContent=policy?.mode==='off'?'분석 제외 · 변경':'이번 회차 분석 설정';
-       button.onclick=guard(()=>analysisControls({id:'paper:'+shownAttempt.id,refresh:()=>panel(),active:alive}));
-       links.append(button);links.insertAdjacentHTML('beforeend',paceBreakdown(shownAttempt.grading.pace));
+       const active=()=>alive()&&attempt.id===session&&recommendationKey===stamp&&!links.hidden;
+       const analysis=roundAnalysis({id:key,policy,settings:true,run:gradeAction,active,
+         refresh:async()=>{
+           const fresh=await state();
+           if(!active())return;
+           await resultPanel(fresh);
+           if(alive()&&attempt.id===session&&!links.hidden)showChanges?.(summary?.total===d.count);
+         }});
+       links.insertBefore(analysis,links.querySelector('.row'));
+       links.insertAdjacentHTML('beforeend',paceBreakdown(attempt.grading.pace,
+         {result:summary?.total===d.count?attempt.grading:undefined}));
+       for(const b of links.querySelectorAll('[data-pace-read]'))b.onclick=guard(()=>{
+         if(active()&&b.isConnected&&!paperDrafts.read(d,attempt))return resource(d,'notes',+b.dataset.paceRead);
+       });
      }
      const host=$('#next-after-grade');host.replaceChildren();
      if(summary){
@@ -341,15 +376,6 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
        disclosure.addEventListener('toggle',suggest);
      }
    }
-   const counts=stats(v),byNumber=new Map(v.questions.filter(q=>q.doc===id).map(q=>[q.number,q]));
-   $('.numbers').innerHTML=Array.from({length:d.count},(_,i)=>{
-     const n=i+1,count=counts.get(id+'#'+n)||0;
-     const history=[count?count+'회':'',byNumber.get(n)?.status==='숙지 완료'?'✔':''].filter(Boolean).join(' ');
-     return '<button data-n="'+n+'" data-history="'+history+'" title="길게 눌러 채점 기록 편집">'+String(n).padStart(2,'0')+'<small></small></button>';
-   }).join('');
-   for(const b of column.querySelectorAll('[data-n]'))paintNumber(b);
-   refreshGrades();
-   await pencil?.round(shownAttempt);
  }
  let showMark=Boolean(questionNumber);
  const regionTools=column.querySelector('.region-tools');
@@ -548,26 +574,40 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }));
  on('finish-grade',()=>gradeAction(async()=>{
    if(pencil?.active)return pencil.finish();
-   if(pencil?.saved&&!summary&&!confirm('필기 답안 '+pencil.saved+'개가 따로 있어요. 필기 답안을 사용하지 않고 종이 시험지 표시만 채점할까요?'))return;
-   if(summary?.total===d.count&&!paperDrafts.read(d,shownAttempt))return;
-   const prompt=summary&&summary.total===d.count?'이번 회차의 채점 기록을 수정할까요?':'전체 '+d.count+'문항을 모두 풀고 채점했나요?';
-   if(!confirm(prompt+'\n정답 '+(d.count-selected.size)+'개'+(uncertain.size?' (△ '+uncertain.size+'개 포함)':'')+' · 오답 '+selected.size+'개'))return;
+   const editing=summary?.total===d.count;
+   if(editing&&!paperDrafts.read(d,shownAttempt))return;
+   if(!confirm(paperGradePrompt(d.count,selected.size,uncertain.size,pencil?.saved,editing)))return;
    await saveMarks(true);if(!alive())return;notice('이번 회차 채점을 완료했습니다.');
  }));
  on('edit-mark',()=>editNumber(Number($('#mark-number').value)));
- const updateRounds=isPaper&&roundPicker($('#sessions'),target=>gradeAction(async()=>{
-   await pencil?.flush();
-   const result=await deleteRound(d,target,session);
-   if(!alive())return;
+ const updateRounds=isPaper&&roundPicker($('#sessions'),(target,label,index)=>gradeAction(async()=>{
+   let result;
+   try{
+     await pencil?.flush();
+     if(!alive())return;
+     result=await deleteRound(d,target,session,{index,signal:lifetime.signal,
+       confirm:last=>alive()&&confirmRoundRemoval(paperDisplayTitle(d),label,last,lifetime.signal)});
+   }catch(error){
+     const reason=error.name==='QuotaExceededError'?'저장 공간을 확보한 뒤 다시 시도해 주세요.':error.message;
+     throw Error(label+' 삭제를 완료하지 못했어요. '+(reason||'시험지를 다시 열어 주세요.'),{cause:error});
+   }
+   if(!result||!alive())return;
    session=result.session;recommendationKey=null;
    context.onSelectRound?.();await panel(result.archive);
+   if(alive())notice(label+' 기록을 삭제했어요.'+(result.cleared?'':' 기기의 타이머와 필기 위치 정리를 확인하지 못했어요.'),result.cleared?'status':'error');
  }),lifetime.signal);
  on('sessions',e=>gradeAction(async()=>{
-   const next=e.target.value;await pencil?.flush();
-   await saveDoc((x,v)=>{
-     if(!paperRounds(v,id).some(a=>a.id===next))throw Error('풀이 회차를 다시 선택하세요.');
-     x.session=next;
-   });
+   const next=e.target.value;
+   try{
+     await pencil?.flush();if(!alive())return;
+     await saveDoc((x,v)=>{
+       if(!paperRounds(v,id).some(a=>a.id===next))throw Error('풀이 회차를 다시 선택하세요.');
+       x.session=next;
+     });
+   }catch(error){
+     e.target.value=session;throw error;
+   }
+   if(!alive())return;
    session=next;context.onSelectRound?.();await panel();
  }),'change');
  async function newRound(){

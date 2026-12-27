@@ -17,7 +17,7 @@ export function chooseGoal(rows,now){
   if(near)return {goal:'exam',why:'목표 시험이 2주 안에 있어요. 한 회를 시간에 맞춰 풀어 보세요.'};
   if(rows.some(r=>!r.selective&&(strong(r)||r.verified)))return {goal:'weak',why:'틀렸거나 확신이 부족했던 주제를 새 문제에 적용해 보세요.'};
   if(rows.some(r=>gaps(r)))return {goal:'gap',why:'자주 나왔지만 아직 풀지 않은 주제가 있어요.'};
-  if(rows.some(r=>r.links.length||r.checks.length))return {goal:'weak',why:'이전 풀이와 연결된 문항을 먼저 확인해 보세요.'};
+  if(rows.some(r=>r.links.some(t=>t.kind!=='보조 테마'&&t.core!==false)||r.checks.some(t=>t.core!==false)))return {goal:'weak',why:'이전 풀이와 연결된 문항을 먼저 확인해 보세요.'};
   if(rows.some(r=>r.level==='stretch'&&r.challengeTier>=2&&r.core&&!r.selective))return {goal:'challenge',why:'최근 첫 풀이가 안정적이라 도전 문항을 골랐어요.'};
   return {goal:'exam',why:'새 문제를 한 회 풀어 과목별 기준을 잡아 보세요.'};
 }

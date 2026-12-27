@@ -1,0 +1,223 @@
+#if SIM_CHECK
+import UIKit
+import PencilKit
+
+@MainActor private final class SaveRecoveryBridge:StudyBridge {
+    let scope:String
+    var writes=[InkPage]()
+    var events=[String]()
+    var flushes=0
+    var rejectFlush=false
+    init(_ scope:String) {self.scope=scope}
+    func call(_ ticket:String,_ operation:String,_ payload:[String:Any]) async throws ->String {
+        guard ticket=="save-recovery",payload["scope"] as? String == scope else {throw StudyError("wrong save owner")}
+        events.append(operation)
+        if operation=="mark",payload["n"] as? Int == 1,
+           let mark=payload["mark"] as? [String:Any],mark["choice"] as? Int == 3 {return "ok"}
+        if operation=="flush" {
+            flushes+=1
+            return rejectFlush ? "unconfirmed":"ok"
+        }
+        guard operation=="ink" else {throw StudyError("unexpected recovery operation")}
+        let data=try JSONSerialization.data(withJSONObject:payload)
+        let row=try JSONDecoder().decode(InkPage.self,from:data)
+        guard row.page==1,let pk=row.pencilKit,pk.isEmpty==row.strokes.isEmpty else {throw StudyError("invalid ink row")}
+        writes.append(row)
+        return "ok"
+    }
+}
+
+extension StudyController {
+    func verifySaveRecovery(_ source:BoardController,_ bad:InkStack) async throws {
+        guard var paper=source.paper,let geometry=source.geometry,geometry.pages.count>1 else {
+            throw StudyError("missing save test geometry")
+        }
+        let size=geometry.pages[1]
+        let line=HeldLine(CGPoint(x:100,y:130),CGPoint(x:360,y:130),zoom:2.22,marker:true)
+        var stripe=line.stroke(16,ink:PKInk(.marker,color:UIColor(rgb:0xffd922).withAlphaComponent(0.42)))
+        let first=CGRect(x:16,y:0.65,width:76,height:4.25),second=CGRect(x:132,y:0.65,width:100,height:4.25)
+        let cut=UIBezierPath(rect:first)
+        cut.append(UIBezierPath(rect:second))
+        stripe.mask=cut
+        let state=InkStack(PKDrawing(strokes:[stripe]),rows:[[0,7,-1]])
+        let portable=InkCodec.lines(state.drawing,size:size)
+        let bands=portable.sorted {($0.points.first ?? 0)<($1.points.first ?? 0)}
+        guard bands.count==2,bands.allSatisfy({$0.points.count==4}) else {throw StudyError("missing side bands")}
+        for (row,band) in zip(bands,[first,second]) {
+            let area=band.applying(stripe.transform)
+            let p=row.points
+            let x=CGFloat(p[0])*size.width/10000,end=CGFloat(p[2])*size.width/10000
+            let y=CGFloat(p[1])*size.height/10000
+            try check(row.tool=="yellow" && row.rgb==0xffd922 && abs((row.alpha ?? 0)-0.42)<0.02 &&
+                      row.width>=5 && x<end && p[1]==p[3] && x-row.width/2>=area.minX && end+row.width/2<=area.maxX &&
+                      y-row.width/2>=area.minY && y+row.width/2<=area.maxY,
+                      "clipped marker capsule stays in its own band after rounding")
+        }
+        var split=stripe
+        let mixedMask=UIBezierPath(rect:first)
+        mixedMask.append(UIBezierPath(rect:CGRect(x:132,y:-5,width:100,height:10)))
+        split.mask=mixedMask
+        let partial=InkStack(PKDrawing(strokes:[split]),rows:[[0,7,-1]])
+        let combined=try InkCodec.storagePage(partial,page:1,size:size)
+        let fragments=combined.strokes.sorted {($0.points.first ?? 0)<($1.points.first ?? 0)}
+        guard fragments.count==2,fragments.allSatisfy({$0.points.count==4}) else {
+            throw StudyError("side band beside a surviving centre")
+        }
+        let side=fragments[0],centre=fragments[1]
+        let restoredSplit=InkCodec.decode(combined,size:size)
+        let again=InkCodec.lines(restoredSplit,size:size)
+        try check(side.points==bands[0].points && side.width==bands[0].width &&
+                  side.points[2]<centre.points[0] && side.points[1]>centre.points[1] &&
+                  abs(centre.width-16)<0.02 && again.count==2 && restoredSplit.strokes.count==1 &&
+                  combined.inkStack==state.rows,"one native marker retains its side band and separate centre segment")
+        let reversed=try InkCodec.batchPage(state,page:1,size:size,reverse:true,remaining:16*1024*1024)
+        let mixed=try InkCodec.batchPage(InkStack(),page:2,size:size,reverse:false,remaining:16*1024*1024)
+        try check(reversed.strokes.count==2 && reversed.inkStack==state.rows &&
+                  mixed.strokes.isEmpty && mixed.pencilKit=="","batch restores both mask islands beside a genuine clear")
+        var rotated=stripe
+        rotated.transform=CGAffineTransform(a:0,b:1,c:-1.55,d:0,tx:450.014,ty:228.017)
+        let vertical=InkCodec.lines(PKDrawing(strokes:[rotated]),size:size)
+        try check(vertical.count==2 && vertical.allSatisfy({$0.points.count==4 && $0.points[0]==$0.points[2]}),
+                  "rotated retained bands use the stroke transform once")
+        var thin=stripe
+        thin.mask=UIBezierPath(rect:CGRect(x:18,y:2,width:80,height:1))
+        let sliver=InkStack(PKDrawing(strokes:[thin]))
+        try check(InkCodec.lines(sliver.drawing,size:size).isEmpty,"never widen an unrepresentable sliver")
+        var rejected=false
+        do {_=try InkCodec.storagePage(sliver,page:1,size:size)}
+        catch is InkSaveFailure {rejected=true}
+        try check(rejected,"a native-only page cannot become a successful write")
+        var holed=stripe
+        let hole=CGPath(rect:CGRect(x:50,y:2,width:4,height:1),transform:nil)
+        holed.mask=UIBezierPath(cgPath:CGPath(rect:first,transform:nil).subtracting(hole,using:.winding))
+        try check(InkCodec.lines(PKDrawing(strokes:[holed]),size:size).isEmpty,
+                  "never bridge a hole inside the proposed replacement band")
+        var tagged=state
+        tagged.tags[1]=InkTag(group:1,layer:0)
+        rejected=false
+        do {_=try InkCodec.storagePage(tagged,page:1,size:size)}
+        catch InkSaveFailure.layers {rejected=true}
+        try check(rejected,"metadata must address real PencilKit strokes, not portable fragments")
+        let export=try InkCodec.recoveryPage(sliver,page:1,size:size)
+        let support=try JSONDecoder().decode(InkPage.self,from:JSONEncoder().encode(export))
+        let retained=InkCodec.decode(support,size:size)
+        try check(support.strokes.isEmpty && retained.strokes.count==1 && retained.strokes.first?.mask != nil,
+                  "recovery file retains masked native ink without sending a blank page")
+        let dot=InkCodec.stroke([CGPoint(x:80,y:120)],pen:.black,width:1.8)
+        let dotPage=try InkCodec.storagePage(InkStack(PKDrawing(strokes:[dot])),page:1,size:size)
+        try check(dotPage.strokes.count==1 && dotPage.strokes[0].points.count>=2,"tap survives portable rounding")
+
+        // A detached board cannot touch the live session or present a modal.
+        // Exercise its real queue, failure latch, recovery menu and retry barrier.
+        paper.locked=true
+        let bridge=SaveRecoveryBridge(paper.scope),queue=BoardConnection("save-recovery",bridge)
+        let board=BoardController(connection:queue)
+        board.paper=paper;board.geometry=geometry;board.bar.owner=board
+        queue.changed={ [weak board] in board?.saveState() }
+        defer {queue.changed=nil;board.toastWork?.cancel()}
+        try check(board.commitInk([1:bad]),"seed an unprojectable native edit")
+        var blocked=false
+        do {try await board.flush(paper.scope)} catch {blocked=true}
+        let menu=board.bar.extra.menu?.children.map(\.title) ?? []
+        try check(blocked && !board.paperArea.isUserInteractionEnabled && board.bar.detail.text=="저장 확인 필요" &&
+                  menu.contains("저장 문제 및 복구") && menu.contains("저장 다시 시도") &&
+                  board.claimSaveNotice(requested:false),"failure remains accessible with a single automatic notice")
+        board.saveState()
+        board.penActive=true
+        try check(!board.claimSaveNotice(requested:true),"manual recovery waits for an active stroke")
+        board.penActive=false
+        try check(!board.claimSaveNotice(requested:false) && board.claimSaveNotice(requested:true),
+                  "passive repeat stays closed, explicit recovery can reopen")
+        board.retrySave()
+        await board.acting?.value
+        try check(queue.pending && queue.failure != nil && bridge.writes.isEmpty && !board.busy &&
+                  board.sheetInk(1)==bad && !board.claimSaveNotice(requested:false),"failed retry keeps ink and the notice latch")
+        try check(board.commitInk([1:state]),"late masked revision supersedes failure")
+        bridge.rejectFlush=true
+        board.retrySave()
+        await board.acting?.value
+        try check(bridge.writes.count==1 && bridge.flushes==1 && queue.pending && queue.failure != nil &&
+                  !board.paperArea.isUserInteractionEnabled && queue.failedEdit==nil,
+                  "unconfirmed retry flush retains recovery without allowing an acknowledged edit to be removed")
+        bridge.rejectFlush=false
+        board.retrySave()
+        await board.acting?.value
+        try check(bridge.writes.count==1 && bridge.flushes==2 && !queue.pending && queue.failure==nil &&
+                  !board.issueVisible && board.paperArea.isUserInteractionEnabled,"retry flush without a duplicate write")
+        var row=bridge.writes[0]
+        row.projection=2
+        let restored=InkCodec.decode(row,size:size,legacy:CGAffineTransform(translationX:60,y:70))
+        guard let stroke=restored.strokes.first,let mask=stroke.mask else {throw StudyError("lost restored mask")}
+        try check(restored.strokes.count==1 && row.strokes.count==2 && row.inkStack==state.rows &&
+                  abs(stroke.transform.tx-100)<0.05 && mask.contains(CGPoint(x:32,y:2)) &&
+                  !mask.contains(CGPoint(x:110,y:2)) && mask.contains(CGPoint(x:160,y:2)),
+                  "fresh decode preserves mask gap, transform, layers and group")
+        let good=source.sheetInk(1)
+        let all=good.drawing.strokes+sliver.drawing.strokes+bad.drawing.strokes
+        let mixedInk=InkStack(PKDrawing(strokes:all),rows:[[1,7,0],[2,8,1]])
+        let full=try InkCodec.storagePage(mixedInk,page:1,size:size)
+        let copy=InkCodec.decode(full,size:size)
+        try check(full.strokes.count==1 && copy.strokes.count==3 && full.inkStack==mixedInk.rows &&
+                  copy.strokes[1].mask?.contains(CGPoint(x:28,y:2.5))==true &&
+                  copy.strokes[1].mask?.contains(CGPoint(x:28,y:0))==false &&
+                  copy.strokes[2].mask?.contains(CGPoint(x:90,y:81.5))==true,
+                  "one portable neighbour does not lose the thin marker or masked pen in the native archive")
+        try await verifyFailedEditReversal(paper,geometry,good,sliver,bad)
+    }
+
+    private func verifyFailedEditReversal(_ original:Paper,_ geometry:PaperGeometry,
+                                          _ good:InkStack,_ sliver:InkStack,_ bad:InkStack) async throws {
+        var paper=original
+        paper.pages=[]
+        let bridge=SaveRecoveryBridge(paper.scope),queue=BoardConnection("save-recovery",bridge)
+        let board=BoardController(connection:queue)
+        board.paper=paper;board.geometry=geometry
+        defer {board.toastWork?.cancel()}
+        try check(board.commitInk([1:good]),"seed valid ink before an unrepresentable edit")
+        try await board.flush(paper.scope)
+        try check(board.commitInk([1:sliver]),"apply thin masked marker alone")
+        await board.encoding[1]?.value
+        guard let edit=queue.failedEdit else {throw StudyError("missing failed revision")}
+        let session=board.inkSession
+        board.inkSession=UUID()
+        try check(board.reversalTarget(edit)==nil,"another opening cannot reverse this failure")
+        board.inkSession=session
+        let pick=Pick(choice:3)
+        board.recentEdits.append(.pick(1,Pick(),pick))
+        queue.send("mark",["scope":paper.scope,"n":1,"mark":pick.dictionary],replace:"a1")
+        try check(board.reversalTarget(edit)?.state==good && queue.pending && bridge.events==["ink","flush"],
+                  "dismissal leaves the conversion and subsequent answer pending")
+        board.retrySave(reversing:edit)
+        await board.acting?.value
+        try check(!queue.pending && queue.failure==nil && board.sheetInk(1)==good &&
+                  board.recentEdits.count==2 && board.futureEdits.count==1 &&
+                  bridge.events==["ink","flush","ink","mark","flush"] &&
+                  bridge.writes.allSatisfy({!$0.strokes.isEmpty}),"only the failed edit is reversed at its FIFO position")
+        board.travel(redo:true)
+        await board.encoding[1]?.value
+        try check(board.sheetInk(1)==sliver && queue.failedEdit != nil && board.reversalTarget(edit)==nil &&
+                  bridge.writes.count==2,"redo restores the precise failed original, not a clear or a stale confirmation")
+
+        let emptyBridge=SaveRecoveryBridge(paper.scope),emptyQueue=BoardConnection("save-recovery",emptyBridge)
+        let empty=BoardController(connection:emptyQueue)
+        empty.paper=paper;empty.geometry=geometry
+        try check(empty.commitInk([1:bad]),"failed first pen stroke on a previously absent page")
+        await empty.encoding[1]?.value
+        guard let first=emptyQueue.failedEdit else {throw StudyError("missing first edit")}
+        empty.retrySave(reversing:first)
+        await empty.acting?.value
+        try check(empty.sheetInk(1).drawing.strokes.isEmpty && empty.futureEdits.count==1 &&
+                  !emptyQueue.pending && emptyBridge.events==["flush"] && emptyBridge.writes.isEmpty,
+                  "confirmed undo of an unsent first stroke never writes a blank page")
+        empty.travel(redo:true)
+        await empty.encoding[1]?.value
+        guard let again=emptyQueue.failedEdit else {throw StudyError("missing repeated first failure")}
+        try check(again != first && empty.reversalTarget(first)==nil && empty.sheetInk(1)==bad,
+                  "redo of the first stroke requires a new confirmation")
+        empty.retrySave(reversing:again)
+        await empty.acting?.value
+        try check(!emptyQueue.pending && emptyBridge.events==["flush","flush"],
+                  "undo after redo still cannot send a fabricated clear")
+    }
+}
+#endif

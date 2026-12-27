@@ -23,7 +23,7 @@ export function reviewEvidence(s,rows){
       const n=row.question.number;
       if(n>a.grading.total||Date.parse(date)<=Date.parse(row.latest)||wrong.has(n))continue;
       const sample=evidenceSample(a.grading,n);
-      reviews.push({q:row.id,date,outcome:flags.has(n)||sample?.assisted?'△':'정답',sample});
+      reviews.push({q:row.id,date,outcome:flags.has(n)||sample?.assisted||sample?.doubt?'△':'정답',sample});
     }
   }
   for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed){
@@ -34,7 +34,10 @@ export function reviewEvidence(s,rows){
   // Manual and worksheet grades already have a review entry. Preserve one outcome per day.
   const assisted=new Set();
   for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed&&(a.pace||a.answerExposure)){
-    w.refs.forEach((r,i)=>{if(evidenceSample(a,i+1)?.assisted)assisted.add(a.id+'|'+r.doc+'#'+r.number)});
+    w.refs.forEach((r,i)=>{
+      const sample=evidenceSample(a,i+1);
+      if(sample?.assisted||sample?.doubt)assisted.add(a.id+'|'+r.doc+'#'+r.number);
+    });
   }
   return assisted.size?reviews.map(r=>r.outcome==='정답'&&assisted.has(r.worksheetAttempt+'|'+r.q)?{...r,outcome:'△'}:r):reviews;
 }
@@ -89,12 +92,16 @@ function reviewCalibration(rows,byQuestion,today,day){
 // an advanced drill or an answer read in advance cannot lengthen the interval.
 export function reviewAdjustment(archive,today){
   const s=analysisArchive(archive),index=performanceIndex(s);
-  const evidence=evidenceFor(s,index.docs),peers=new Map();
+  const evidence=evidenceFor(s,index.docs),peers=new Map(),blocked=new Map();
   const key=r=>r.theme||r.concept?JSON.stringify([r.subject,r.theme,r.concept]):'';
   for(const a of index.attempts){
     if(a.day>today)continue;
     for(const q of a.entries){
-      if(!q.first)continue;
+      if(q.wrong||q.flag||index.trainingHolds.get(q)==='unconfirmed'){
+        if(!blocked.has(q.key))blocked.set(q.key,[]);
+        blocked.get(q.key).push(a.day);
+      }
+      if(!q.first||index.trainingHolds.has(q))continue;
       const k=key(q);
       if(!k)continue;
       const m=evidence(q.doc,q.number,a.id,q.serial,a.sheet);
@@ -111,6 +118,7 @@ export function reviewAdjustment(archive,today){
     let n=0,clean=0,peer=1,cap;
     if(list)for(const q of list){
       if(q.key===r.key||q.day<=wrong||q.day>anchor||end-stamp(q.day)>60*dayMs)continue;
+      if(q.clean&&blocked.get(q.key)?.some(day=>day>=q.day&&day<=anchor))continue;
       n++;if(q.clean)clean++;
     }
     if(n>=3)peer=clean/n<=.5 ? .75 :clean===n&&n>=4?1.2:1;

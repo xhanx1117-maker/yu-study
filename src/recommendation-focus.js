@@ -1,4 +1,7 @@
+export {withDecisionEvidence} from './recommendation-evidence.js';
 import {examList} from './exam-list.js';
+import {passageBlocks} from './session-passages.js';
+import {regionRecord} from './region-records.js';
 import {analysisArchive} from './analysis-policy.js';
 import {performanceIndex} from './performance.js';
 import {trainingSignals} from './training-signal.js';
@@ -8,10 +11,37 @@ import {studyDay} from './study-events.js';
 import {cleanupCategory,libraryExamCategory,libraryPsatLabel} from './library-labels.js';
 import {compact,gradeOf} from './exam-identity.js';
 
+// A passage links exposure, not answer identities. Reuse the print rules
+// for explicit number ranges and shared crops, once per requested original.
+function passageIndex(s,docs){
+  let questions;
+  const cache=new Map();
+  return (id,n)=>{
+    const doc=docs.get(id);
+    if(!doc||!['영어','국어'].includes(doc.subject))return;
+    if(!cache.has(id)){
+      questions??=new Map(s.questions.map(q=>[q.id,q]));
+      const rows=Array.from({length:doc.count},(_,i)=>{
+        const number=i+1,q=questions.get(id+'#'+number)||{number};
+        const record=regionRecord(doc,q);
+        return {doc,number,text:record.text||q.text,examRegions:record.regions};
+      });
+      const shared=new Map();
+      for(const {rows:block} of passageBlocks(rows))if(block.length>1){
+        const key=id+'#'+block[0].number;
+        for(const r of block)shared.set(r.number,key);
+      }
+      cache.set(id,shared);
+    }
+    return cache.get(id).get(n);
+  };
+}
+
 // Share a read-only analysis only during one visit to the recommendations page.
 export function recommendationData(s,index){
   s=analysisArchive(s);
   const notebook=notebookIndex(s,{resources:index}),data=diagnosisIndex(s,notebook,index);
+  const passage=passageIndex(s,notebook.docs);
   let history;
   return (subject,now,range)=>{
     const day=studyDay(now);
@@ -23,15 +53,30 @@ export function recommendationData(s,index){
     const trends=new Map();
     if(themes.length){
       history??=performanceIndex(s,index);
-      const rows=trainingSignals(history,themes.map(theme=>({theme})),{subject,from:result.from,to:result.to});
+      const concepts=new Map();
+      for(const t of result.plan.ranked)if(t.theme){
+        if(!concepts.has(t.theme))concepts.set(t.theme,new Set());
+        concepts.get(t.theme).add(t.concept);
+      }
+      // A single explicit concept needs matching practice. A chapter
+      // spanning several concepts still has its own broader trend.
+      const targets=themes.map(theme=>({theme,concept:concepts.get(theme).size===1?
+        concepts.get(theme).values().next().value:''}));
+      const rows=trainingSignals(history,targets,{subject,from:result.from,to:result.to});
       for(const row of rows)if(row.status)trends.set(row.theme,row);
     }
     let records;
-    return {...result.plan,trends,themeMap:notebook.themeMap,observations:()=>records??=data.observations(subject,result.to)};
+    return {...result.plan,trends,passage,themeMap:notebook.themeMap,observations:()=>records??=data.observations(subject,result.to)};
   };
 }
 
 export const comparable=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/[\s‐‑–—―－-]+/gu,'');
+
+// Keep the identity used for a fresh-paper check and a mixed review identical.
+export function skillKey(theme,concept){
+  const name=comparable(concept);
+  return theme?JSON.stringify(['theme:'+theme,name]):'name:'+name;
+}
 
 // Arrange evidence by the actual catalog ID. A number such as "43" or a
 // display title alone is never enough to transfer a tag across textbooks.
@@ -83,11 +128,13 @@ export function matchTopics(plan,subject,focusKey,targets=reviewTargets(plan,sub
       if(!t)return;
       const target=targets.get(t.theme||t.key),primary=kind==='주 테마';
       const direct=primary||kind==='세부 개념';
-      const strength=weight*(1+Math.min(2,primary?target.score:t.score))*(target.weight||1)*(target.core?1:.56);
+      const decision=direct&&!focusKey&&comparable(row.tagConcept)===comparable(t.concept)?
+        plan?.decisions?.get(t.key)||0:0;
+      const strength=weight*(1+Math.min(2,primary?target.score:t.score))*(target.weight||1)*(target.core?1:.56)*(1+decision);
       if(!best||Number(direct)>Number(best.direct)||direct===best.direct&&best.strength<strength)
         best={label:primary||kind==='보조 테마'?t.group.unit.themeTitle:t.label,
           key:target.key,core:target.core,urgent:direct&&target.urgent,direct,kind,strength,
-          repeated:!target.recovering&&Boolean(primary?target.repeat:t.repeated),pending:primary?target.count:t.items.length,
+          repeated:direct&&!target.recovering&&Boolean(primary?target.repeat:t.repeated),pending:primary?target.count:t.items.length,
           trend:direct&&target.reason||''};
     }
     for(const label of row.concepts){

@@ -174,7 +174,7 @@ export function removeEvents(archive, expected) {
   const selected=new Map(expected.map(e=>[e.id,e]));
   const removed=archive.events.filter(e=>{
     const old=selected.get(e.id);
-    return old && old.q===e.q && old.session===e.session && old.date===e.date;
+    return old && old.q===e.q && old.session===e.session && old.date===e.date && attemptKey(old)===attemptKey(e);
   });
   if(removed.length!==selected.size)throw Error('오답 기록이 변경되었습니다. 목록을 다시 열어 확인하세요.');
   if(!removed.length) return;

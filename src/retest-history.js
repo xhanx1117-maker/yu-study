@@ -1,3 +1,4 @@
+import {analysisArchive,blankPositions,paperOmissions,evidenceSample} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {studyDay} from './study-events.js';
 import {isPsatVerbal} from './psat-scope.js';
@@ -7,6 +8,7 @@ import {uncertainNumbers} from './paper-grading.js';
 // Read it once. Collapse repeated positions in one attempt conservatively.
 // Only index originals that have ever had a mistake or an uncertain mark.
 export function retestHistory(s,docs,resources){
+  s=analysisArchive(s);
   const questions=new Map(s.questions.map(q=>[q.id,q])),sessions=new Map(s.sessions.map(a=>[a.id,a]));
   const byDoc=new Map(),grades=[],times=new Map();
   function add(id,n,date,result){
@@ -29,9 +31,10 @@ export function retestHistory(s,docs,resources){
   for(const a of s.sessions){
     if(a.kind==='worksheet'||!a.grading?.confirmed)continue;
     const at=a.solvedAt||a.grading.updated;
-    for(const n of a.grading.wrong)add(a.doc,n,at,2);
+    const blanks=paperOmissions(a.grading,docs.get(a.doc)?.count);
+    for(const n of a.grading.wrong)if(!blanks?.has(n))add(a.doc,n,at,2);
     for(const n of uncertainNumbers(a))add(a.doc,n,at,1);
-    grades.push([a.doc,at,a.grading.total]);
+    grades.push([a.doc,at,a.grading,blanks]);
   }
   for(const r of s.reviews||[]){
     if(r.worksheetAttempt||!['정답','오답'].includes(r.outcome))continue;
@@ -40,9 +43,12 @@ export function retestHistory(s,docs,resources){
   }
   for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed){
     const wrong=new Set(a.wrong),flags=new Set(a.uncertain);
-    w.refs.forEach(({doc,number},i)=>covers(w,a,i+1)&&add(doc,number,a.confirmedAt||a.updated,wrong.has(i+1)?2:flags.has(i+1)?1:0));
+    const blanks=blankPositions(w,a);
+    w.refs.forEach(({doc,number},i)=>covers(w,a,i+1)&&!blanks.has(i+1)&&!evidenceSample(a,i+1)?.assisted&&
+      add(doc,number,a.confirmedAt||a.updated,wrong.has(i+1)?2:flags.has(i+1)?1:0));
   }
-  for(const [id,date,total] of grades)for(const n of byDoc.get(id)?.keys()||[])if(n<=total)add(id,n,date,0);
+  for(const [id,date,g,blanks] of grades)for(const n of byDoc.get(id)?.keys()||[])
+    if(n<=g.total&&!blanks?.has(n)&&!evidenceSample(g,n)?.assisted)add(id,n,date,0);
   const changes=[];
   for(const [id,rows] of byDoc)for(const [number,evidence] of rows){
     if(evidence.size<2)continue;

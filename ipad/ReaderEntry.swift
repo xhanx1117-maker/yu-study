@@ -51,7 +51,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     let pageBadge=uiButton("",nil,label:"페이지와 확대 비율")
     let block=BoardProgress()
     var entry=BoardEntry.loading
-    var missingOnEntry=Set<ObjectIdentifier>()
+    private var positioningPaper=false
     let toast=uiLabel(14,.medium,.white)
     let marker=UIPencilInteraction()
     var wheel:SqueezePalette?
@@ -240,21 +240,46 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     }
     func load(_ method:String,index:Int=0,readAfter:Bool=false,filterAfter:Bool=false) {
         guard !busy,!penActive,!disconnected,entry != .leaving else {return}
+        guard connection.inkHandoff==nil else {saveState(requested:true);return}
+        let session=inkSession,scope=paper?.scope
         if entry == .failed {entry = .loading}
         if method=="fresh" || method=="ungrade" {hideReading(animated:false)}
         setBusy(true,method=="fresh" ? "새 회차 준비 중":"시험지 여는 중")
         acting=Task { [weak self] in
             guard let self else {return}
             var startedMove=false
+            var saved=versions
             do {
-                if let old=paper {try await flush(old.scope); remember()}
+                if let scope {try await flush(scope); remember()}
                 try Task.checkCancellation()
+                try requireSettledInk(session,scope:scope)
+                if method=="fresh" {
+                    paperArea.isUserInteractionEnabled=false
+                    if let paper,let source=renderer?.source,source.count==paper.bytes {
+                        connection.memo=(paper.hash,source)
+                    }
+                }
+                saved=versions
                 startedMove=true
-                let page=try await connection.load(method,index:index,scope:paper?.scope)
+                let page=try await connection.load(method,index:index,scope:scope)
                 try Task.checkCancellation()
-                install(page,first:method=="open")
+                guard inkSession==session,paper?.scope==scope,!disconnected else {
+                    throw StudyError("시험지 연결이 달라졌어요.")
+                }
+                // A scope change may have started in the bridge. Never tear
+                // down the old canvas on a stale or superseded response.
+                // Keep a live board on its save error path, not the failed
+                // opening dialog whose return action exits without a flush.
+                startedMove=false
+                if let scope,connection.inkHandoff != nil {
+                    try await flush(scope)
+                    try installRetake(session,scope:scope)
+                }else{
+                    try requireSettledInk(session,scope:scope)
+                    guard versions==saved else {throw StudyError("시험지를 여는 동안 필기가 바뀌었어요.")}
+                    try install(page,first:method=="open")
+                }
                 if entry == .loading {
-                    missingOnEntry.removeAll()
                     entry = .rendering
                     firstImageChanged()
                     return
@@ -273,6 +298,13 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
                 if method=="open" {offerInitialRound()}
             } catch {
                 guard !disconnected,entry != .leaving else {return}
+                if session==inkSession,scope != nil,(connection.inkHandoff != nil ||
+                   (startedMove && (hasPendingInk || saved != versions))) {
+                    connection.retainRetryFailure(error)
+                    setBusy(false)
+                    saveState()
+                    return
+                }
                 if entry == .cancelling {exit("close");return}
                 if entry == .loading {entry = .failed}
                 setBusy(false)
@@ -289,8 +321,22 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     #if SIM_CHECK
     var skipChoice=false
     #endif
-    func install(_ page:BoardPage, first:Bool) {
+    func installRetake(_ session:UUID,scope:String) throws {
+        try requireSettledInk(session,scope:scope)
+        guard let h=connection.inkHandoff,h.scope==scope,h.page.info.hash==paper?.hash else {
+            throw StudyError("새 회차와 원래 시험지가 일치하지 않아요.")
+        }
+        // No actor suspension between the last old-scope check, detaching
+        // the old canvases and retiring the one-page write capability.
+        try install(h.page,first:false)
+        connection.releaseHandoff()
+    }
+    func install(_ page:BoardPage, first:Bool) throws {
+        guard !penActive,!hasPendingInk else {throw StudyError("마지막 필기를 확인해 주세요.")}
         let info=page.info
+        // Layout sets fit scale first. Do not mount the top page, overwrite
+        // the saved anchor or queue a detail patch before restoring position.
+        positioningPaper=true
         sharpWork?.cancel()
         sharpenAfterPen=false
         mounted.removeAll()
@@ -340,9 +386,10 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         view.setNeedsLayout();view.layoutIfNeeded()
         if info.focus>0 && info.focus<=info.count && !info.topic { revealNumber(info.focus,animated:false) }
         else if !restorePosition(){scrollToPage(info.startPage,animated:false)}
+        positioningPaper=false
         showVisible();sharpenSoon()
         refresh(full:true,focus:activeN)
-        if isUnmapped && !info.locked {notify("일부 번호는 답안판에서 직접 표시해 주세요.")}
+        if entry == .visible && isUnmapped && !info.locked {notify("일부 번호는 답안판에서 직접 표시해 주세요.")}
     }
 
     override func viewDidLayoutSubviews(){
@@ -431,14 +478,19 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         paperArea.setContentOffset(CGPoint(x:x,y:y),animated:animated && PaperStyle.speed>0)
     }
     func remember(){
-        guard paper != nil,!layoutBusy,!pinching,!paperArea.isZooming else {return}
+        guard paper != nil,!positioningPaper,!layoutBusy,!pinching,!paperArea.isZooming else {return}
         let (x,y,z)=anchor()
         if !x.isFinite || !y.isFinite || !z.isFinite {return}
         UserDefaults.standard.set([Double(x),Double(y),Double(z)],forKey:positionKey)
     }
     func restorePosition()->Bool {
-        guard let pos=UserDefaults.standard.array(forKey:positionKey) as? [Double],pos.count==3,
-              pos.allSatisfy(\.isFinite),pos[2]>=0.06,pos[2]<10 else {return false}
+        guard let pos=UserDefaults.standard.array(forKey:positionKey) as? [Double] else {return false}
+        return restoreAnchor(pos)
+    }
+    func restoreAnchor(_ pos:[Double])->Bool {
+        // Stored zoom is relative to fit. A narrow window can legitimately
+        // reach 4.5 / 0.12, even though its absolute zoom stays at 4.5.
+        guard pos.count==3,pos.allSatisfy(\.isFinite),pos[2]>=0.06,pos[2]<=4.5/0.12 else {return false}
         paperArea.zoomScale=min(paperArea.maximumZoomScale,max(paperArea.minimumZoomScale,CGFloat(pos[2])*fitScale))
         updatePadding();place(CGFloat(pos[0]),CGFloat(pos[1]))
         return true
@@ -494,10 +546,11 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     }
     func viewForZooming(in scrollView:UIScrollView)->UIView? {column}
     func scrollViewDidZoom(_ scrollView:UIScrollView) {
-        if layoutBusy {return}
+        if layoutBusy || positioningPaper {return}
         updatePadding()
-        updateBadge()
-        lasso.reposition()
+        // The custom pinch updates its viewport in resizePaper. UIKit's
+        // own animated double-tap zoom also needs newly exposed tiles.
+        if !pinching {showVisible()}
     }
     func scrollViewDidScroll(_ scrollView:UIScrollView) {
         if !layoutBusy && !pinching && !scrollView.isZooming {showVisible()}
@@ -508,6 +561,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         updatePadding();showVisible();sharpenSoon();remember()
     }
     func scrollViewWillBeginDragging(_ scrollView:UIScrollView){
+        sharpWork?.cancel()
         if paper?.topic==false && (paper?.count ?? 0)>1 {questionClock.select(nil)}
     }
     func scrollViewDidEndDecelerating(_ scrollView:UIScrollView){sharpenSoon();remember()}
@@ -532,7 +586,9 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         let width=paperArea.bounds.width/zoom,height=paperArea.bounds.height/zoom
         let x = s.topic || restore ? pt.x : (pt.x>column.bounds.width/2 ? column.bounds.width*0.75:column.bounds.width*0.25)
         let target=CGRect(x:x-width/2,y:pt.y-height/2,width:width,height:height)
-        paperArea.zoom(to:target,animated:PaperStyle.speed>0)
+        let animate=PaperStyle.speed>0
+        paperArea.zoom(to:target,animated:animate)
+        if !animate {updatePadding();showVisible();sharpenSoon();remember()}
     }
     func fit(){
         let y=anchor().1
@@ -554,7 +610,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         return lo..<end
     }
     func showVisible() {
-        guard !layoutBusy,let renderer,let info=paper, paperArea.bounds.width>1 else {return}
+        guard !positioningPaper,!layoutBusy,let renderer,let info=paper, paperArea.bounds.width>1 else {return}
         let rect=column.convert(paperArea.bounds,from:paperArea)
         let extra=rect.insetBy(dx:-35,dy:-min(340,rect.height*0.42))
         let far=rect.insetBy(dx:-100,dy:-max(610,rect.height*0.76))
@@ -564,21 +620,30 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         }
         var best=CGFloat.infinity, number=activePage
         var nearest:Int?
+        var neighbours=[PaperTile]()
+        func mount(_ tile:PaperTile) {
+            tile.attach(self,renderer:renderer,drawing:drawings[tile.page] ?? PKDrawing(),scale:effectiveScale)
+            mounted.append(tile)
+        }
         for i in tileRange(extra) {
             let tile=tiles[i]
             let frame=tile.frame
             if frame.intersects(extra){
                 if !tile.live {
-                    tile.attach(self,renderer:renderer,drawing:drawings[tile.page] ?? PKDrawing(),scale:effectiveScale)
-                    mounted.append(tile)
+                    if frame.intersects(rect) {mount(tile)}
+                    else {neighbours.append(tile)}
                 }
                 let d=abs(frame.midY-rect.midY)
                 if d<best {number=tile.page;best=d;nearest=i}
             }
         }
+        for tile in neighbours {mount(tile)}
         for tile in mounted {
             let visible=tile.convert(paperArea.bounds,from:paperArea).intersection(tile.bounds)
             tile.viewportChanged(visible,zoom:effectiveScale)
+            if entry == .visible && !visible.isEmpty && tile.imageFailed && !renderReported {
+                renderError(tile.page)
+            }
         }
         if number != activePage && !info.topic { activePage=number }
         updateBadge(pageIndex:nearest)
@@ -588,6 +653,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         if sharpenAfterPen {sharpenSoon(resuming:true)}
     }
     func sharpenSoon(resuming:Bool=false){
+        guard !positioningPaper,entry != .leaving else {return}
         sharpWork?.cancel()
         sharpenAfterPen=false
         let item=DispatchWorkItem { [weak self] in self?.sharpenVisible() }
@@ -596,7 +662,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         else {DispatchQueue.main.asyncAfter(deadline:.now()+0.08,execute:item)}
     }
     func sharpenVisible(){
-        guard let renderer,!pinching,!paperArea.isZooming,!disconnected else {return}
+        guard let renderer,!pinching,!paperArea.isZooming,!paperArea.isDragging,
+              !paperArea.isDecelerating,!disconnected,entry != .leaving else {return}
         if penActive {sharpenAfterPen=true;return}
         for tile in mounted {
             let visible=tile.convert(paperArea.bounds,from:paperArea).intersection(tile.bounds)

@@ -6,7 +6,7 @@ const rowLabel=q=>q.check==='slow'?'시간이 오래 걸린 정답':q.check==='a
 const numbered=(n,unit='문항')=>n.toLocaleString('ko-KR')+unit;
 
 function reason(item,challenge,plan){
-  if(item.strategy==='exam')return (item.newStyle?'최근 출제 유형의 ':'')+'미풀이 원본이에요. '+(item.estimate?'약 '+item.estimate.minutes+'분을 잡고 ':'')+'중간 채점 없이 한 번에 풀어 보세요.';
+  if(item.strategy==='exam')return (item.newStyle?'최근 출제 유형의 ':'')+'미풀이 원본이에요. 중간 채점 없이 한 번에 풀어 보세요.';
   if(item.strategy==='gap')return '다른 기출에도 반복된 '+(item.gaps.find(t=>!t.clue)?.topic.label||'미학습 주제')+'부터 확인해 보세요.';
   if(challenge){
     if(item.challengeTier===1)return '전에 틀린 주제를 새 문제로 연습할 수 있어요. 문항 난도는 확인되지 않았어요.';
@@ -34,9 +34,9 @@ function reason(item,challenge,plan){
   return '풀이 기록이 쌓이면 오답과 △ 표시를 반영해 추천해요.';
 }
 
-function facts(item,challenge){
+function facts(item,challenge,progress){
   const {d,fresh,matches,checks,gaps,difficult,challengeCount}=item;
-  const cells=[['미풀이',fresh,' / '+d.count]];
+  const cells=[progress?['응답',progress,'']:['미풀이',fresh,' / '+d.count]];
   if(!challenge){
     if(matches)cells.push(['약점 관련',matches,'문항']);
     if(checks.length)cells.push(['재확인',checks.length,'문항']);
@@ -84,22 +84,25 @@ function basis(item,challenge){
   return '<details class="practice-details"><summary>'+label+(teaser?'<span class="next-teaser">'+teaser+'</span>':'')+'</summary>'+detail+'</details>';
 }
 
-export function recommendationCard(item,i,challenge,fallback,plan,title,meta,canPrint,receipt){
+export function recommendationCard(item,i,challenge,fallback,plan,title,meta,canPrint,receipt,{progress,single}={}){
   const label=fallback?'일반 기출 대안':challenge?challengeNames[item.challengeTier]:(i?'대안 '+i:'주추천');
+  const kicker=progress?'풀이 중':label+(item.selective?' · 선별 풀이 권장':item.status==='부분 풀이'?' · 부분 풀이':'');
   const quick=canPrint&&item.quick.length>0&&item.quick.length<item.d.count;
-  const counts=facts(item,challenge);
-  const summary=counts?'':'미풀이 '+item.fresh+' / '+item.d.count+'문항 · ';
+  const counts=facts(item,challenge,progress);
+  const summary=counts?'':progress?progress+' 응답 · ':'미풀이 '+item.fresh+' / '+item.d.count+'문항 · ';
+  const open=progress?'이어 풀기':'시험지 열기'+(item.estimate?' · 약 '+item.estimate.minutes+'분':'');
   const caution=item.held?'검토가 필요한 '+numbered(item.held)+'은 추천 문항에서 뺐어요. 원본 전체에는 포함돼요.':
     item.checkLaw?item.heldYear+'년 기출이에요. 출제 당시와 현재 법령·판례의 차이를 확인하세요.':
     item.heldYear<2025&&['국어','영어'].includes(item.d.subject)?'2025년 이전 기출이에요. 최근 시험과 출제 유형이 다를 수 있어요.':'';
   return '<article class="reading-note practice-panel next-card" data-pick="'+i+'" tabindex="-1">'+
-    '<div class="practice-kicker"><b>'+label+(item.selective?' · 선별 풀이 권장':item.status==='부분 풀이'?' · 부분 풀이':'')+'</b>'+
-    (item.goal?'<span>목표 · '+esc(item.goal)+'</span>':'')+'</div><h3>'+esc(title)+'</h3>'+
+    (single&&kicker==='주추천'&&!item.goal?'':'<div class="practice-kicker"><b>'+kicker+'</b>'+
+    (item.goal?'<span>목표 · '+esc(item.goal)+'</span>':'')+'</div>')+'<h3>'+esc(title)+'</h3>'+
     '<p class="practice-meta">'+summary+esc(meta)+'<span data-receipt>'+(receipt?' · '+esc(receipt):'')+'</span></p>'+counts+
-    '<p>'+esc(reason(item,challenge,plan))+'</p>'+
+    (progress?'':'<p>'+esc(reason(item,challenge,plan))+'</p>')+
     (caution?'<p class="law-reminder">'+esc(caution)+'</p>':'')+
     (item.coachTitle?'<p class="practice-meta">저장한 학습 계획 · '+esc(item.coachTitle)+'</p>':'')+
-    '<div class="row practice-actions"><button class="'+(quick&&item.selective?'':'primary')+'" data-open="'+i+'">시험지 열기'+(item.estimate?' · 약 '+item.estimate.minutes+'분':'')+'</button>'+
+    '<div class="row practice-actions"><button class="'+(quick&&item.selective?'':'primary')+'" data-open="'+i+'"'+
+    (progress?' data-continue-original':'')+'>'+open+'</button>'+
     (quick?'<button class="'+(item.selective?'primary':'quick-action')+'" data-quick-run="'+i+'">추천 '+numbered(item.quick.length)+' 풀기'+(item.estimate?.quick?' · 약 '+item.estimate.quick+'분':'')+'</button>':'')+
     '<details class="paper-output-menu"><summary>저장·인쇄</summary><div class="row">'+
     '<button data-print-paper="'+i+'" title="시험지 전체 인쇄">인쇄</button>'+
@@ -109,15 +112,18 @@ export function recommendationCard(item,i,challenge,fallback,plan,title,meta,can
     '<details><summary>추천 조정</summary><div class="row"><button data-solved="'+i+'">이 시험은 이미 풀었어요</button><button data-skip="'+i+'">이번 추천에서 제외</button></div></details></article>';
 }
 
-export function comparison(items,index,challenge){
+export function comparison(items,index,challenge,actions=[]){
+  const ongoing=actions.some(a=>a.progress);
   const row=(a,b,c,d)=>'<span>'+a+'</span><span>'+b+'</span><span>'+c+'</span><span>'+d+'</span>';
-  return '<section class="paper-compare" aria-label="추천 시험지 비교"><div>'+row('시험지','미풀이',challenge?'도전':'추천','해설')+'</div>'+
+  return '<section class="paper-compare" aria-label="추천 시험지 비교"><div>'+row('시험지',ongoing?'문항':'미풀이',challenge?'도전':'추천','해설')+'</div>'+
     items.map((item,i)=>{
       const d=item.d;
       const tags=[challenge?challengeNames[item.challengeTier]:item.priorityHits.length?'집중 보완 '+item.priorityHits.length+'주제':'',
         item.fit?'테마 일치 '+item.fit.percent+'%':'',item.selective?'선별 풀이 권장':''].filter(Boolean);
       const detail=tags.length?'<small>'+esc(tags.join(' · '))+'</small>':'';
-      return '<button data-jump="'+i+'">'+row('<b>'+(i+1)+'.</b> '+esc(paperDisplayTitle(d,index.paperFor(d)))+detail,item.fresh+'/'+d.count,
+      const progress=actions[i]?.progress;
+      const count=progress?'응답 '+progress:(ongoing?'미풀이 ':'')+item.fresh+'/'+d.count;
+      return '<button data-jump="'+i+'">'+row('<b>'+(i+1)+'.</b> '+esc(paperDisplayTitle(d,index.paperFor(d)))+detail,count,
         item.quick.length+'개',item.notes+'개')+'</button>';
     }).join('')+'<small>추천 수는 미풀이 중 '+(challenge?'도전 문항':'약점이나 재확인·미학습 후보와 연결된 문항')+' 수예요. 해설은 텍스트 해설 기준이에요.</small></section>';
 }

@@ -5,6 +5,9 @@ import CoreGraphics
 // Each render queue owns one Core Graphics document. Rendering a scaled visible
 // patch after a zoom leaves the full page underneath it throughout the gesture.
 final class PaperRenderer {
+    // Owned by the requesting tile, never by the render queue. A cancelled
+    // work item may already be painting a PDF when the viewport moves.
+    final class Interest {}
     private let queue=DispatchQueue(label:"yu.paper.pages",qos:.userInitiated)
     let source: Data
     private var document: CGPDFDocument?
@@ -13,12 +16,15 @@ final class PaperRenderer {
     var intercept: ((Int,CGRect,@escaping (UIImage?)->Void)->DispatchWorkItem)?
     #endif
     init(_ source:Data) { self.source=source }
-    func render(page:Int, size:CGSize, rect:CGRect, crop:CGRect, scale:CGFloat, foreground:Bool=false, deliver:@escaping (UIImage?)->Void) -> DispatchWorkItem {
+    func render(page:Int, size:CGSize, rect:CGRect, crop:CGRect, scale:CGFloat, foreground:Bool=false,
+                interest:Interest?=nil,deliver:@escaping (UIImage?)->Void) -> DispatchWorkItem {
         #if SIM_CHECK
         if let intercept {return intercept(page,rect,deliver)}
         #endif
+        let watched=interest != nil
+        let cancelled:()->Bool={ [weak interest] in watched && interest==nil }
         let job=DispatchWorkItem { [weak self] in
-            guard let self else {return}
+            guard let self,!cancelled() else {return}
             autoreleasepool {
                 if self.document==nil, let provider=CGDataProvider(data:self.source as CFData) {
                     self.document=CGPDFDocument(provider)
@@ -32,7 +38,8 @@ final class PaperRenderer {
                 let areaLimit=sqrt(9_000_000/max(1,rect.width*rect.height))
                 format.scale=min(scale,areaLimit,7680/max(rect.width,rect.height))
                 if foreground {
-                    let image=PaperForeground.render(pdf,size:size,rect:rect,crop:crop,scale:format.scale)
+                    let image=PaperForeground.render(pdf,size:size,rect:rect,crop:crop,scale:format.scale,cancelled:cancelled)
+                    guard !cancelled() else {return}
                     DispatchQueue.main.async {deliver(image)}
                     return
                 }
@@ -155,6 +162,8 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private let marks=UIView()
     private var lowJob:DispatchWorkItem?
     private var highJob:DispatchWorkItem?
+    private var lowInterest,highInterest:PaperRenderer.Interest?
+    private var sharpenAfterBase=false
     private var serial=0, detailSerial=0
     private(set) var canvas:PKCanvasView?
     fileprivate var active=false {
@@ -166,6 +175,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var requestedRegion=CGRect.null
     private var requestedScale:CGFloat=0
     private var inkPreview:UIImageView?
+    private var previewBounds=CGRect.null
     private var firstInk=CGRect.null
     // PencilKit can still be presenting an earlier drawing after assignment.
     // Keep only its footprint in page coordinates, never its pixels or strokes.
@@ -180,7 +190,13 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var frozen:UIImageView?
     private var isolated=false
     private var lastErase=false
-    private var pendingLine=false
+    private var contact:InkContact?
+    private var awaitingInk=[InkContact]()
+    private var motion:InkMotion?
+    private var deferredEraser=false
+    private var routedInk=[PKStroke]()
+    private var siblingChanged=false
+    var pendingInk:Bool {contact != nil || !awaitingInk.isEmpty}
     private weak var clock:StrokeClock?
     private weak var routed:NumberGesture?
     private var guide:RulerPreview?
@@ -190,6 +206,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     var page:Int { cut.page }
     var writing:Bool { active }
     var imageReady:Bool { base.image != nil }
+    var imageFailed:Bool { live && !imageReady && lowJob==nil }
     var live:Bool { canvas != nil }
     #if SIM_CHECK
     private(set) var renderCalls=0, renderExpirations=0
@@ -352,12 +369,17 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         if base.image==nil && lowJob==nil {
             let now=serial
             let initial=min(3.5,max(2.25,scale*2.15))
-            lowJob=renderer.render(page:page,size:size,rect:region,crop:crop,scale:initial,foreground:true) { [weak self,weak renderer] image in
+            lowInterest=PaperRenderer.Interest()
+            lowJob=renderer.render(page:page,size:size,rect:region,crop:crop,scale:initial,foreground:true,interest:lowInterest) { [weak self,weak renderer] image in
                 guard let self,self.serial==now,let renderer,self.owner?.renderer === renderer else { return }
                 self.base.image=image
-                self.lowJob=nil
+                self.lowJob=nil;self.lowInterest=nil
                 self.owner?.firstImageChanged(self)
-                if image==nil {self.owner?.renderError(self.page)}
+                if self.sharpenAfterBase {
+                    self.sharpenAfterBase=false
+                    if image != nil {self.owner?.sharpenSoon(resuming:true)}
+                }
+                if image==nil,self.owner?.entry == .visible {self.owner?.renderError(self.page)}
             }
         }
         let pad=PKCanvasView(frame:CGRect(origin:CGPoint(x:-region.minX,y:-region.minY),size:size))
@@ -416,6 +438,13 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         guard let owner, let pad=canvas else {return}
         pad.isHidden = !owner.showInk
         if pad.isHidden {renderedInk=nil;releaseInkPreview()}
+        // An isolated eraser replaces the drawing. Keep the original pad
+        // intact while PencilKit still owes a writing contact.
+        deferredEraser=pendingInk && owner.pens.tool == .eraser
+        if deferredEraser {
+            if !active {pad.isUserInteractionEnabled=false}
+            return
+        }
         // The board's lasso spans tiles and filters handwriting and marker
         // strokes. Keep PencilKit rendering, with one gesture owner.
         pad.isUserInteractionEnabled=owner.showInk && owner.pens.mode == .write
@@ -430,7 +459,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     // A single opaque patch above the live canvas prevents transparent markers
     // from doubling. Corrections are below the canvas, PDF type and marks above.
     private func keepInkVisible(_ visible:CGRect,scale:CGFloat) {
-        guard let pad=canvas,!pad.isHidden,!active,!showingGuide,inkPreview==nil,
+        guard let pad=canvas,!pad.isHidden,!active,!showingGuide,
               !visible.isEmpty,!displayed.strokes.isEmpty,pad.drawing==displayed else {return}
         let viewport=visible.offsetBy(dx:region.minX,dy:region.minY).intersection(region)
         let current=displayed.bounds.insetBy(dx:-2,dy:-2).intersection(region)
@@ -440,7 +469,11 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         // Render only current ink and corrections, still below both PDF layers.
         let area: CGRect
         if replacedInk.isEmpty {
-            area=viewport.intersection(current)
+            guard viewport.intersects(current) else {return}
+            // A page can first enter by a single row of ink. Leave a small
+            // margin for scrolling without rasterizing an entire long page.
+            let margin=min(192,120/max(0.1,scale))
+            area=viewport.insetBy(dx:-margin,dy:-margin).intersection(current)
         } else {
             guard viewport.intersects(current) || viewport.intersects(replacedInk) else {return}
             area=current.union(replacedInk)
@@ -449,8 +482,19 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         let pixels=min(4,scale*max(1,traitCollection.displayScale),
                        sqrt(1_000_000/max(1,area.width*area.height)),2048/max(area.width,area.height))
         guard pixels>0,let image=restingInk(displayed,area:area,scale:pixels) else {return}
+        let local=area.offsetBy(dx:-region.minX,dy:-region.minY)
+        previewBounds=current.offsetBy(dx:-region.minX,dy:-region.minY)
+        if let patch=inkPreview {
+            // Keep the same expiry and completion owner, with no second
+            // translucent copy or time extension during a long scroll.
+            UIView.performWithoutAnimation {
+                patch.frame=local
+                patch.image=image
+            }
+            return
+        }
         let patch=UIImageView(image:image)
-        patch.frame=area.offsetBy(dx:-region.minX,dy:-region.minY)
+        patch.frame=local
         patch.backgroundColor=backgroundColor
         patch.isUserInteractionEnabled=false
         insertSubview(patch,aboveSubview:pad)
@@ -481,6 +525,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         expiryProbe=nil
         #endif
         firstInk = .null
+        previewBounds = .null
         inkPreview?.removeFromSuperview()
         inkPreview=nil
         if resizeAfterInk {
@@ -491,11 +536,23 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     func viewportChanged(_ visible:CGRect,zoom:CGFloat) {
         // A page often enters the viewport by a blank strip before the first
         // stroke. A completed canvas needs no placeholder at all.
-        if !visible.isEmpty && firstInk.intersects(visible) {
+        if let patch=inkPreview {
+            let needed=previewBounds.intersection(visible)
+            // A round-trip through CALayer can round the crop edges.
+            let tolerance=0.25/max(1,zoom)
+            if !needed.isEmpty && !patch.frame.insetBy(dx:-tolerance,dy:-tolerance).contains(needed) {
+                keepInkVisible(visible,scale:zoom)
+            }
+        } else if !visible.isEmpty && firstInk.intersects(visible) {
             firstInk = .null
             keepInkVisible(visible,scale:zoom)
         }
-        if highJob != nil && (visible.isEmpty ||
+        if visible.isEmpty {
+            sharpenAfterBase=false
+            if imageReady {dropDetail()} else {cancelDetail()}
+            return
+        }
+        if highJob != nil && (
             !requestedRegion.contains(visible.offsetBy(dx:region.minX,dy:region.minY).intersection(region)) ||
             abs(requestedScale-min(9,zoom*traitCollection.displayScale*1.1))>=0.17) {
             cancelDetail()
@@ -543,6 +600,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     func sharpen(_ renderer:PaperRenderer, visible:CGRect, zoom:CGFloat, displayScale:CGFloat) {
         guard canvas != nil,!visible.isEmpty,!active,owner?.renderer === renderer else {return}
         updateResolution(zoom,visible:visible)
+        // The serial queue cannot finish a detail patch before the base.
+        // Decide with its actual pixel density and the latest viewport.
+        if lowJob != nil {sharpenAfterBase=true;return}
         let scale=min(9,zoom*displayScale*1.1)
         let visible=visible.offsetBy(dx:region.minX,dy:region.minY).intersection(region)
         if let cg=base.image?.cgImage {
@@ -566,9 +626,10 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         requestedRegion=rect;requestedScale=scale
         detailSerial+=1
         let now=detailSerial
-        highJob=renderer.render(page:page,size:size,rect:rect,crop:crop,scale:scale,foreground:true) { [weak self,weak renderer] image in
+        highInterest=PaperRenderer.Interest()
+        highJob=renderer.render(page:page,size:size,rect:rect,crop:crop,scale:scale,foreground:true,interest:highInterest) { [weak self,weak renderer] image in
             guard let self,self.detailSerial==now,let renderer,self.owner?.renderer === renderer else {return}
-            self.highJob=nil
+            self.highJob=nil;self.highInterest=nil
             guard let image else {return}
             self.highRegion=rect;self.highScale=scale
             // Two translucent copies of a glyph would darken its outline.
@@ -593,6 +654,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private func cancelDetail() {
         guard let highJob else {return}
         detailSerial+=1
+        highInterest=nil
         highJob.cancel()
         self.highJob=nil
     }
@@ -607,14 +669,16 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         CATransaction.commit()
     }
     func trimRendering(detaching:Bool=false) {
+        sharpenAfterBase=false
         renderedInk=nil
         resizeAfterInk=false
         releaseInkPreview()
         if detaching || imageReady {dropDetail()} else {cancelDetail()}
     }
     func detach() {
-        guard !active else {return}
+        guard !active,!pendingInk else {return}
         serial+=1
+        lowInterest=nil
         lowJob?.cancel();lowJob=nil
         trimRendering(detaching:true)
         base.image=nil
@@ -626,12 +690,15 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         replacedInk = .null
         committed=PKDrawing();displayed=PKDrawing();isolated=false
         frozen?.removeFromSuperview();frozen=nil
-        pendingLine=false
+        motion=nil;deferredEraser=false
         corrections.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
         marks.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
         lastMark=[:]
     }
     func addInk(_ stroke:PKStroke) {
+        // A non-answer trace on a number is already an exact stroke. Defer
+        // appending it rather than overwriting PencilKit's unpublished tail.
+        if pendingInk {routedInk.append(stroke);return}
         var drawing=committed
         drawing.strokes.append(stroke)
         apply(drawing)
@@ -639,6 +706,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     }
     func apply(_ drawing:PKDrawing) {
         guard canvas != nil,committed != drawing else {return}
+        // Two topic crops may share a PDF page. A sibling can commit while
+        // this pad still owns an unpublished tail. Rebase that tail later.
+        if pendingInk {siblingChanged=true;return}
         committed=drawing
         display(drawing)
     }
@@ -684,21 +754,83 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         }
         pad.drawing=value
     }
+    func observeInk(at point:CGPoint)->InkMotion {
+        let observation=InkMotion(point)
+        motion=observation
+        return observation
+    }
+    func cancelInk(_ observation:InkMotion) {
+        observation.cancelled=true
+        awaitingInk.removeAll{$0.motion === observation}
+        finishWaiting()
+    }
+    private func finishWaiting(){
+        guard !pendingInk else {return}
+        if siblingChanged,let owner {
+            siblingChanged=false
+            apply(owner.sheetInk(page).drawing)
+        }
+        if !routedInk.isEmpty {
+            let strokes=routedInk
+            routedInk.removeAll()
+            for stroke in strokes {addInk(stroke)}
+        }
+        if deferredEraser && !active {tune()}
+    }
+    private func checkEmptyContact(_ id:UUID,on pad:PKCanvasView) {
+        // Let the corresponding touch-ended and drawing notifications finish.
+        // A real move or a pivot can never expire on a clock. Only retire
+        // this exact empty contact, never a later one or a new attachment.
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.05) { [weak self,weak pad] in
+            guard let self,let pad,self.canvas === pad,
+                  self.awaitingInk.contains(where:{$0.id==id}) else {return}
+            if !self.active {self.capture()}
+            guard let index=self.awaitingInk.firstIndex(where:{$0.id==id && !$0.expectsStroke}) else {return}
+            self.awaitingInk.remove(at:index)
+            if !self.active,!self.pendingInk,pad.drawing != self.displayed,
+               pad.drawing.strokes.count<=self.displayed.strokes.count {
+                self.replaceDrawing(self.displayed,on:pad)
+            }
+            self.finishWaiting()
+        }
+    }
     func canvasViewDidBeginUsingTool(_ canvasView:PKCanvasView) {
         guard canvasView === canvas else {return}
         abortLine()
         active=true
         lastErase=owner?.pens.mode == .write && owner?.pens.tool == .eraser
-        pendingLine=owner?.pens.mode == .write && !lastErase
+        if let owner,owner.pens.mode == .write,!lastErase {
+            contact=InkContact(owner.pens,zoom:owner.effectiveScale)
+        } else {
+            contact=nil
+        }
         owner?.penDidBegin(page)
     }
     func canvasViewDrawingDidChange(_ canvasView:PKCanvasView) {
-        if canvasView === canvas,!active { capture() }
+        guard canvasView === canvas else {return}
+        if !active {capture();return}
+        // A stationary dot can have a real sample before lift. A callback
+        // for an older contact alone is not evidence for the current one.
+        if contact?.sawAppend==false,
+           canvasView.drawing.strokes.count>displayed.strokes.count+awaitingInk.count {
+            contact?.sawAppend=true
+        }
     }
     func canvasViewDidEndUsingTool(_ canvasView:PKCanvasView) {
         guard canvasView === canvas else {return}
         active=false
+        if var finished=contact {
+            finished.motion=motion
+            finished.ended=Date()
+            finished.held=clock?.stopped==true
+            finished.pivot=takeLine()
+            if motion?.cancelled != true {awaitingInk.append(finished)}
+            contact=nil
+        }
+        motion=nil
         capture()
+        if let last=awaitingInk.last,!last.expectsStroke {checkEmptyContact(last.id,on:canvasView)}
+        finishWaiting()
         owner?.penDidEnd()
         if lastErase,let owner,owner.pens.returnAfterErasing {
             DispatchQueue.main.async { [weak owner,weak self,weak canvasView] in
@@ -710,14 +842,18 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         }
     }
     func capture() {
-        guard let canvas,let owner,(!active || !pendingLine),displayed != canvas.drawing else {return}
-        releaseInkPreview()
+        guard let canvas,let owner,contact==nil,displayed != canvas.drawing else {return}
+        if active && !awaitingInk.isEmpty {return}
         var result=canvas.drawing
         var snapped=false
-        if pendingLine && !active && result.strokes.count>displayed.strokes.count,
-           let stroke=result.strokes.last {
+        let added=result.strokes.count-displayed.strokes.count
+        // A writing contact cannot remove any committed ink. Wait for the
+        // append if PencilKit first reports an older, equal or shorter revision.
+        if !awaitingInk.isEmpty && added<=0 {return}
+        releaseInkPreview()
+        if !awaitingInk.isEmpty && !active && added>0 {
             #if SIM_CHECK
-            if inkTouchKind == .direct,!stroke.path.isEmpty {
+            if inkTouchKind == .direct,let stroke=result.strokes.last,!stroke.path.isEmpty {
                 let sample=stroke.path[stroke.path.count/2]
                 owner.paperArea.accessibilityLabel="Input \(owner.pens.width) stamp \(sample.size) transform \(stroke.transform.a) az \(sample.azimuth) altitude \(sample.altitude) force \(sample.force) size \(stroke.renderBounds.size)"
                 if stroke.ink.inkType == .marker {
@@ -732,24 +868,52 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
                 }
             }
             #endif
-            // One pen contact adds one stroke. Neither a discarded undo branch
-            // nor the long adjustment arc may become part of the saved drawing.
-            let straight=takeLine() ?? StraightInk.finish(stroke,width:owner.pens.width,zoom:owner.effectiveScale,
-                held:owner.pens.tool != .yellow && owner.pens.holdLine && clock?.stopped==true,
-                marker:owner.pens.tool == .yellow && owner.pens.markerLine)
-            if straight != nil || result.strokes.count != displayed.strokes.count+1 {
-                result.strokes=displayed.strokes+[straight ?? stroke]
-                snapped=true
+            // At most one new stroke per completed contact. Ignore an extra
+            // prefix from an undone revision and keep the committed prefix,
+            // including earlier corrections, if callbacks have been batched.
+            let count=min(added,awaitingInk.count)
+            let fresh=result.strokes.suffix(count)
+            // A cancelled contact may have ended without producing ink.
+            // Skip it only for a path dated *inside* a later contact. When
+            // creation dates are unavailable or delayed, keep delivery order.
+            if awaitingInk.count>count,let first=fresh.first,
+               let index=awaitingInk.prefix(awaitingInk.count-count+1).lastIndex(where:{$0.contains(first)}) {
+                // A later date can disambiguate an empty tap, but it cannot
+                // cancel a real movement or borrow that movement's settings.
+                guard !awaitingInk.prefix(index).contains(where:{$0.expectsStroke}) else {return}
+                awaitingInk.removeFirst(index)
             }
+            let contacts=Array(awaitingInk.prefix(count))
+            awaitingInk.removeFirst(count)
+            let rebase=siblingChanged
+            siblingChanged=false
+            var strokes=(rebase ? owner.sheetInk(page).drawing:displayed).strokes
+            let total=strokes.count+count
+            for (input,raw) in zip(contacts,fresh) {
+                let straight=input.finish(raw)
+                if added==1 && straight==nil && !rebase {break}
+                strokes.append(straight ?? raw)
+                snapped=true
+                if strokes.count<total {
+                    // One undo entry per contact, even for a shared callback.
+                    var partial=result
+                    partial.strokes=strokes
+                    committed=includingFrozenInk(partial)
+                    owner.didDraw(page:page,value:committed,origin:self)
+                }
+            }
+            if snapped {result.strokes=strokes}
         }
-        pendingLine=false
         displayed=result
-        if isolated {
-            let original=committed.strokes.filter{$0.ink.inkType != .marker}
-            committed=PKDrawing(strokes:result.strokes+original)
-        }else{committed=result}
+        committed=includingFrozenInk(result)
         if snapped {replaceDrawing(result,on:canvas);canvas.setNeedsDisplay()}
         owner.didDraw(page:page,value:committed,origin:self)
+        finishWaiting()
+    }
+    private func includingFrozenInk(_ result:PKDrawing)->PKDrawing {
+        guard isolated else {return result}
+        let original=committed.strokes.filter{$0.ink.inkType != .marker}
+        return PKDrawing(strokes:result.strokes+original)
     }
     func paint(animated changed:Int?=nil) {
         guard live,let owner,let paper=owner.paper else {return}

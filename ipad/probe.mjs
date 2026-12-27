@@ -61,6 +61,23 @@ for(let p=1;p<=2;p++){
 const bytes=await pdf.save();const digest=createHash('sha256').update(bytes).digest('hex');
 await writeFile(where+'/demo.pdf',bytes);
 await writeFile(where+'/demo.json',JSON.stringify({items,digest}));
+// Keep the two-page baseline byte-for-byte. A separate fixture opens on
+// page four with the same twenty synthetic questions, five per page.
+const rounds=await PDFDocument.create();
+const font=await rounds.embedFont(StandardFonts.Helvetica);
+for(let p=1;p<=4;p++){
+ const page=rounds.addPage([600,800]);
+ page.drawText('SIMULATOR  /  ENGLISH     '+p+' / 4',{x:34,y:765,font,size:13});
+ for(let j=0;j<5;j++){
+  const item=items[5*(p-1)+j],y=720-j*142;
+  const example=item.text.split('\n').map(t=>t.replace(/[①-⑤]/g,c=>String(c.charCodeAt(0)-0x2460+1)+'.'));
+  page.drawText(example.join('\n'),{x:38,y,font,size:11,lineHeight:16});
+ }
+}
+const roundBytes=await rounds.save();
+await writeFile(where+'/rounds.pdf',roundBytes);
+await writeFile(where+'/rounds.json',JSON.stringify({digest:createHash('sha256').update(roundBytes).digest('hex'),
+ items:items.map((row,i)=>({...row,regions:[{page:1+Math.floor(i/5),x:0.05,y:(65+142*(i%5))/800,w:0.9,h:132/800}]}))}));
 await writeFile(where+'/pencil-frame-map.json','{}');
 await writeFile(where+'/pencil-map.json',JSON.stringify({[digest]:anchors}));
 

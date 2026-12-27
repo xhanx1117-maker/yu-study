@@ -45,10 +45,35 @@ extension PKStroke {
         let copy=PKStrokePath(controlPoints:Array(path),creationDate:Date())
         return PKStroke(ink:ink,path:copy,transform:transform.concatenating(move),mask:mask,randomSeed:randomSeed)
     }
+    // A longitudinal erase can remove the entire centre of a ruled marker.
+    // Admit only a nonempty side mask inside the constant-width body. Use
+    // the full mask envelope, not its intersection with the visible crop.
+    private func enclosesMarkerRemnant(_ prior:UIBezierPath,outline:CGPath,region:CGRect)->Bool {
+        guard ink.inkType == .marker,(ink.color.inkComponents?.alpha ?? 0)>0,
+              let first=path.first,let last=path.last,last.location.x>first.location.x else {return false}
+        let sx=hypot(transform.a,transform.b),sy=hypot(transform.c,transform.d)
+        let width=InkCodec.paperWidth(first.size.width,kind:.marker)*sx
+        let maskBox=prior.cgPath.boundingBoxOfPath
+        guard sx>0,sy>0,width.isFinite,abs(transform.a*transform.c+transform.b*transform.d)<0.0001*sx*sy,
+              !maskBox.isEmpty,maskBox.minY>0 || maskBox.maxY<0,
+              maskBox.minX>=first.location.x,maskBox.maxX<=last.location.x,
+              max(abs(maskBox.minY),abs(maskBox.maxY))*sy<=width/2,
+              maskBox.height*sy>=Pen.yellow.limits.lowerBound,
+              path.allSatisfy({abs($0.location.y)<0.0001 && $0.opacity>0 &&
+                  abs($0.size.width-first.size.width)<0.0001 && abs($0.size.height-first.size.width)<0.0001})
+        else {return false}
+        let full=maskBox.applying(transform)
+        guard region.contains(full),outline.boundingBoxOfPath.contains(full) else {return false}
+        let filled=prior.cgPath.normalized(using:prior.usesEvenOddFillRule ? .evenOdd:.winding)
+        guard !filled.isEmpty,!filled.boundingBoxOfPath.isEmpty else {return false}
+        // Bounding boxes alone cannot rule out a notch, hole or gap-only loop.
+        let cover=CGPath(rect:full,transform:nil)
+        return cover.subtracting(outline,using:.evenOdd).isEmpty
+    }
     // A stroke can cross the outline. Keep the outside portion in place,
     // including any holes made by the pixel eraser. Masks live before the
     // stroke transform, even for a ruler line that has been rotated.
-    func split(at outline:CGPath,in region:CGRect)->(inside:PKStroke,outside:PKStroke?)? {
+    func split(at outline:CGPath,in region:CGRect,allowRemnant:Bool=false)->(inside:PKStroke,outside:PKStroke?)? {
         let box=lassoBounds
         guard !path.isEmpty,!box.isNull,region.intersects(box),outline.boundingBoxOfPath.intersects(box),
               abs(transform.a*transform.d-transform.b*transform.c)>0.000001 else {return nil}
@@ -70,7 +95,11 @@ extension PKStroke {
                 test(dot.location)
             }
         }
-        guard inside else {return nil}
+        guard inside else {
+            guard allowRemnant,!outside,let prior,
+                  enclosesMarkerRemnant(prior,outline:outline,region:region) else {return nil}
+            return (self,nil)
+        }
         if !outside {return (self,nil)}
         var inverse=transform.inverted()
         let clip=outline.intersection(CGPath(rect:region,transform:nil),using:.evenOdd)
@@ -99,7 +128,7 @@ struct LassoPage {
         var hitGroup=0
         for var row in rows {
             if !row.picked,options.accepts(row.stroke),
-               let pieces=row.stroke.split(at:local,in:window.region) {
+               let pieces=row.stroke.split(at:local,in:window.region,allowRemnant:!tap) {
                 if !tap {
                     if let rest=pieces.outside {
                         var kept=row;kept.stroke=rest

@@ -1,4 +1,4 @@
-import {analysisArchive} from './analysis-policy.js';
+import {analysisArchive,originalArchive,omissionCheck,evidenceSample} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {studyDay} from './study-events.js';
 import {gradeSummary,uncertainNumbers} from './paper-grading.js';
@@ -12,7 +12,9 @@ const symptoms={correct:0,uncertain:1,wrong:2};
 // Keep the source ID + original number throughout. Paper serial numbers may repeat
 // the same question. Use the least certain outcome at equal timestamps.
 export function dailyPlan(s,visible,today=studyDay(new Date())){
+  const sheets=(s[originalArchive]||s).worksheets||[];
   s=analysisArchive(s);
+  const omitted=omissionCheck(s);
   const docs=new Map(visible.filter(d=>!d.deleted&&!d.libraryHidden&&!isPsatVerbal(d)).map(d=>[d.id,d]));
   const questions=new Map(s.questions.map(q=>[q.id,q])),wrong=new Map(),last=new Map();
   const within=(d,n)=>d&&Number.isInteger(n)&&n>=1&&n<=d.count;
@@ -28,7 +30,7 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
   };
   for(const e of s.events){
     const q=questions.get(e.q),doc=docs.get(q?.doc);
-    if(!within(doc,q?.number))continue;
+    if(!within(doc,q?.number)||omitted(e.session,e.q,e.number))continue;
     const time=Date.parse(e.date);
     if(!Number.isFinite(time))continue;
     const row=wrong.get(e.q)||{id:e.q,question:q,doc,count:0,time:-Infinity,events:[]};
@@ -54,14 +56,18 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
     rounds.push({a,date,flags});
   }
   let pending;
-  const held=new Set();
-  for(const w of s.worksheets||[]){
+  const held=new Set(),submitted=new Set();
+  // Completion is a property of the actual sheet, independent of analytics.
+  for(const w of sheets){
     if(w.daily&&w.refs.length&&!w.queue?.hidden&&!w.attempts.at(-1)?.confirmed&&
        w.refs.every(r=>within(docs.get(r.doc),r.number))){
       for(const r of w.refs)held.add(key(r.doc,r.number));
       if(!pending||w.created>pending.created)pending=w;
     }
+  }
+  for(const w of s.worksheets||[]){
     for(const a of w.attempts)if(a.confirmed){
+      submitted.add(a.id);
       const misses=new Set(a.wrong);
       for(const pos of a.uncertain||[]){
         const r=w.refs[pos-1];
@@ -69,26 +75,38 @@ export function dailyPlan(s,visible,today=studyDay(new Date())){
       }
     }
   }
-  for(const r of s.reviews||[])if(r.outcome==='정답'||r.outcome==='오답')
-    setLast(r.q,r.outcome==='정답'?'correct':'wrong',r.date);
+  // The mirrored worksheet review has no information about hints. Read
+  // the actual graded positions below, once, including helped duplicates.
+  for(const r of s.reviews||[]){
+    if(r.worksheetAttempt&&submitted.has(r.worksheetAttempt))continue;
+    if(r.outcome==='정답'||r.outcome==='오답')setLast(r.q,r.outcome==='정답'?'correct':'wrong',r.date);
+  }
   for(const {a,date,flags} of rounds){
     // A long paper may have just one mark. Iterate only the numbers ever
     // flagged or missed, bounded by the actual length of this particular round.
     const numbers=tracked.get(a.doc);if(!numbers)continue;
     const misses=new Set(a.grading.wrong),time=Date.parse(date);
     for(const [n,id] of numbers){
-      if(n>a.grading.total)continue;
+      if(n>a.grading.total||omitted(a.id,id,n))continue;
+      const sample=evidenceSample(a.grading,n);
       if(misses.has(n))setLast(id,'wrong',date,time);
-      else if(!flags.has(n))setLast(id,'correct',date,time);
+      else if(!flags.has(n)&&!sample?.assisted&&!sample?.doubt)setLast(id,'correct',date,time);
     }
   }
   for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed){
-    const misses=new Set(a.wrong),flags=new Set(a.uncertain||[]);
+    const misses=new Set(a.wrong),flags=new Set(a.uncertain||[]),blocked=new Set(),clear=new Set();
+    const date=a.confirmedAt||a.updated;
     w.refs.forEach((r,i)=>{
       if(!covers(w,a,i+1))return;
       const id=key(r.doc,r.number);
-      if(flagged.has(id))setLast(id,misses.has(i+1)?'wrong':flags.has(i+1)?'uncertain':'correct',a.confirmedAt||a.updated);
+      if(!flagged.has(id)||omitted(a.id,id,r.number,i+1))return;
+      const sample=evidenceSample(a,i+1);
+      if(misses.has(i+1))setLast(id,'wrong',date);
+      else if(flags.has(i+1))setLast(id,'uncertain',date);
+      else if(sample?.assisted||sample?.doubt)blocked.add(id);
+      else clear.add(id);
     });
+    for(const id of clear)if(!blocked.has(id))setLast(id,'correct',date);
   }
   const all=[],intake=[];
   for(const [id,item] of flagged){

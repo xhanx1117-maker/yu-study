@@ -1,4 +1,5 @@
 import {legacyRows,occurrenceId,rankOccurrences,snapshots,studyDay,summarizeAttempts,takeChanges,validDay} from './study-events.js';
+import {attemptKey} from './notebook-model.js';
 
 export const revisionKey='study:revision';
 export function upgradeStudy(db,tx,progress){
@@ -101,6 +102,22 @@ export function verifyStudyRows(rows){
   }
   return rows;
 }
+// Regrading wrong → correct → wrong reuses the session/number ID, but
+// creates a new occurrence. The archive merge kept the local ID. Replace
+// it only if the resolved log actually withdrew that local occurrence.
+function reconcileRegrades(archive,incoming,cancelled){
+  if(!archive.events.some(e=>cancelled.has(occurrenceId(e))))return;
+  const candidates=new Map(incoming.events.map(e=>[e.id,e]));
+  const hidden=new Set(archive.purgedAttempts);
+  for(const batch of archive.removedMistakes||[])for(const e of batch.events)hidden.add(attemptKey(e));
+  for(const [i,old] of archive.events.entries()){
+    if(!cancelled.has(occurrenceId(old)))continue;
+    const next=candidates.get(old.id);
+    if(!next||next.session!==old.session||next.number!==old.number||cancelled.has(occurrenceId(next)))continue;
+    const mapped={...next,q:old.q},key=attemptKey(mapped),change=archive.mistakeChanges?.[key];
+    if(!hidden.has(key)&&(!change||change.state==='active'))archive.events[i]=mapped;
+  }
+}
 function mergeIntoNotebook(archive,cancelled,dates){
   function keep(e){
     const id=occurrenceId(e);if(cancelled.has(id))return false;
@@ -150,6 +167,7 @@ export function restoreStudy(store,read,archive,incoming,provided,merge,remap,on
         const affected=new Set(archive.documents.filter(d=>hashes.has(d.hash)).map(d=>d.id));
         removeRoundLog(store,read,archive,archive.removedPaperRounds,affected);
       }
+      if(merge&&cancelled.size)reconcileRegrades(archive,incoming,cancelled);
       mergeIntoNotebook(archive,cancelled,dates);onReady();return;
     }
     const end=Math.min(start+180,items.length);

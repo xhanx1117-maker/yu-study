@@ -2,6 +2,16 @@ import {$,esc,options,modal,guard} from './ui.js';
 import {reasonsFor} from './mark-details.js';
 import {answerStates,errorReasons} from './paper-grading.js';
 
+export function paperGradePrompt(total,wrong,flags,saved,editing){
+  const unmarked=total-wrong-flags;
+  const lines=[editing?'이번 회차의 점수를 종이 표시로 다시 계산할까요?':'전체 '+total+'문항을 다 풀었나요? 종이 시험지 표시로 채점해요.'];
+  if(saved)lines.push('필기 답안 '+saved+'개는 따로 보존하고 이번 채점에는 쓰지 않아요. 이 회차의 필기 답안은 채점 후 수정할 수 없어요.');
+  if(unmarked===total)lines.push('오답·△ 표시가 없어요. '+total+'문항 모두 정답으로 처리해요.');
+  else if(unmarked>0)lines.push('표시하지 않은 '+unmarked+'문항은 정답으로 처리해요.');
+  lines.push('정답 '+(total-wrong)+'개'+(flags?' (△ '+flags+'개 포함)':'')+' · 오답 '+wrong+'개');
+  return lines.join('\n');
+}
+
 export function gradeModeButtons(){
   return '<div role="group" class="grade-modes" aria-label="번호를 눌러 표시할 항목">'+
     '<button type="button" data-grade-mode="wrong" aria-pressed="true">오답 <b>0</b></button>'+

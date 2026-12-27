@@ -52,11 +52,14 @@ enum StraightInk {
     static let delay=0.36
     static func fit(_ points:[CGPoint],width:CGFloat,zoom:CGFloat,held:Bool,marker:Bool=false)->HeldLine? {
         guard zoom.isFinite,zoom>0,points.count>=2,let start=points.first,let end=points.last else {return nil}
+        if marker {
+            guard let (a,b)=MarkerLine.endpoints(points,width:width,zoom:zoom,held:held) else {return nil}
+            return HeldLine(a,b,zoom:zoom,marker:true)
+        }
         let dx=end.x-start.x,dy=end.y-start.y
         let distance=hypot(dx,dy)
         guard distance*zoom>=30,distance>max(width*1.25,6) else {return nil}
-        let penLimit=held ? min(22/zoom,max(6/zoom,0.085*distance)):min(14/zoom,max(4/zoom,0.059*distance))
-        let limit=marker ? min(penLimit,min((held ? 6:2.5)/zoom,width*(held ? 0.45:0.2))):penLimit
+        let limit=held ? min(22/zoom,max(6/zoom,0.085*distance)):min(14/zoom,max(4/zoom,0.059*distance))
         var last=start,length:CGFloat=0,along:CGFloat=0
         for p in points {
             let x=p.x-start.x,y=p.y-start.y
@@ -71,48 +74,63 @@ enum StraightInk {
     }
     static func finish(_ stroke:PKStroke,width:CGFloat,zoom:CGFloat,held:Bool,marker:Bool)->PKStroke? {
         let highlight=marker && stroke.ink.inkType == .marker
-        guard held || highlight,stroke.mask==nil,stroke.transform.isIdentity,
-              stroke.path.count>2 || (highlight && stroke.path.count==2) else {return nil}
+        guard stroke.mask==nil else {return nil}
+        if highlight {
+            // Only a newly appended, unmasked stroke enters this path. The
+            // canvas can record its control points in a local frame. Project
+            // once and use the selected paper width, never a tapered nib size.
+            let t=stroke.transform
+            let determinant=t.a*t.d-t.b*t.c
+            guard determinant.isFinite,abs(determinant)>0.000001,
+                  (2...4096).contains(stroke.path.count) else {return nil}
+            let points=stroke.path.map{$0.location.applying(t)}
+            return fit(points,width:width,zoom:zoom,held:held,marker:true)?.stroke(width,ink:stroke.ink)
+        }
+        guard held,stroke.ink.inkType != .marker,stroke.transform.isIdentity,stroke.path.count>2 else {return nil}
         let points=stroke.path.map{$0.location}
-        if let line=fit(points,width:width,zoom:zoom,held:held,marker:highlight) {
-            return line.stroke(width,ink:stroke.ink)
-        }
-        guard highlight else {return nil}
-        return markerBand(points,ink:stroke.ink,width:width,zoom:zoom)
+        return fit(points,width:width,zoom:zoom,held:true)?.stroke(width,ink:stroke.ink)
     }
+}
 
-    // A gently uneven underline should not jump to the chord on lift.
-    // Keep the endpoints and direction, damping only small transverse noise.
-    // Do not reconstruct handwriting, loops, sharp corners or long paths.
-    private static func markerBand(_ points:[CGPoint],ink:PKInk,width:CGFloat,zoom:CGFloat)->PKStroke? {
-        guard zoom.isFinite,zoom>0,width.isFinite,width>0,(5...512).contains(points.count),
-              let start=points.first,let end=points.last else {return nil}
-        let dx=end.x-start.x,dy=end.y-start.y,distance=hypot(dx,dy)
-        guard distance*zoom>=30,distance>width*1.25 else {return nil}
-        let c=dx/distance,s=dy/distance
-        let bound=min(width*0.08,0.8/zoom)
-        var band=points
-        for i in 1..<points.count {
-            let a=points[i-1],p=points[i]
-            let step=(p.x-a.x)*c+(p.y-a.y)*s
-            let across=(p.y-a.y)*c-(p.x-a.x)*s
-            let offset=(p.y-start.y)*c-(p.x-start.x)*s
-            guard step>=0,abs(across)<=max(1.5/zoom,step*0.65),
-                  abs(offset)<=min(14/zoom,width) else {return nil}
-            guard i+1<points.count else {continue}
-            let next=points[i+1]
-            let span=(next.x-a.x)*c+(next.y-a.y)*s
-            guard span>0 else {continue}
-            let chord=((next.y-a.y)*c-(next.x-a.x)*s)*step/span
-            let correction=max(-bound,min(bound,(chord-across)*0.5))
-            band[i]=CGPoint(x:p.x-s*correction,y:p.y+c*correction)
-        }
-        let stroke=InkCodec.stroke(band,pen:.yellow,width:width,ink:ink)
-        if stroke.mask != nil {return stroke}
-        let center=CGMutablePath()
-        center.addLines(between:band)
-        let outline=center.copy(strokingWithWidth:width,lineCap:.round,lineJoin:.round,miterLimit:2,transform:.identity)
-        return PKStroke(ink:ink,path:stroke.path,transform:.identity,mask:UIBezierPath(cgPath:outline))
+// Evidence of a real stroke is independent of both straightening switches.
+// Never synthesize ink from these points. Only PencilKit supplies the stroke.
+final class InkMotion {
+    private let start:CGPoint
+    private(set) var moved=false
+    var cancelled=false
+    init(_ start:CGPoint){self.start=start}
+    func observe(_ p:CGPoint){
+        if p != start {moved=true}
+    }
+}
+
+// PKCanvasView may publish a contact after tool-up or together with the
+// next one. Keep its own settings and final pivot until the stroke arrives.
+struct InkContact {
+    let id=UUID()
+    var motion:InkMotion?
+    var sawAppend=false
+    var expectsStroke:Bool {sawAppend || pivot != nil || motion?.moved==true}
+    let width,zoom:CGFloat
+    let marker,enabled:Bool
+    let began=Date()
+    var ended=Date.distantFuture
+    var held=false
+    var pivot:PKStroke?
+
+    @MainActor init(_ pens:PenSettings,zoom:CGFloat) {
+        self.zoom=zoom
+        width=pens.width
+        marker=pens.tool == .yellow
+        enabled=pens.tool == .yellow ? pens.markerLine:pens.holdLine
+    }
+    func finish(_ stroke:PKStroke)->PKStroke? {
+        guard enabled,marker==(stroke.ink.inkType == .marker),stroke.mask==nil else {return nil}
+        return pivot ?? StraightInk.finish(stroke,width:width,zoom:zoom,held:!marker && held,marker:marker)
+    }
+    func contains(_ stroke:PKStroke)->Bool {
+        let date=stroke.path.creationDate
+        return marker==(stroke.ink.inkType == .marker) && began<=date && date<=ended
     }
 }
 
@@ -127,18 +145,21 @@ final class StrokeClock:UIGestureRecognizer {
     private var generation=0
     private var armed=false
     private var listening=false
+    private var motion:InkMotion?
     private(set) var stopped=false
     override func canPrevent(_ other:UIGestureRecognizer)->Bool {false}
     override func canBePrevented(by other:UIGestureRecognizer)->Bool {false}
     override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
         stop()
+        motion=nil
         stopped=false
         guard let t=touches.first,let tile,let host=tile.owner,host.showInk,!host.busy else {state = .failed;return}
         host.pencilActivity(tile,point:tile.pagePoint(t))
-        guard host.pens.mode == .write,host.pens.tool != .eraser,
-              (host.pens.tool == .yellow ? host.pens.markerLine : host.pens.holdLine) else {
+        guard host.pens.mode == .write,host.pens.tool != .eraser else {
             state = .failed;return
         }
+        motion=tile.observeInk(at:tile.tip(t))
+        guard (host.pens.tool == .yellow ? host.pens.markerLine : host.pens.holdLine) else {return}
         scale=host.effectiveScale
         listening=true
         last=tile.tip(t)
@@ -159,8 +180,10 @@ final class StrokeClock:UIGestureRecognizer {
         }
     }
     private func update(_ t:UITouch,final:Bool=false) {
-        guard listening,let tile,let first=points.first else {return}
+        guard let tile else {return}
         let point=tile.tip(t)
+        motion?.observe(point)
+        guard listening,let first=points.first else {return}
         if tile.lineLocked {
             if !final {tile.rotateLine(point)}
             return
@@ -172,7 +195,7 @@ final class StrokeClock:UIGestureRecognizer {
         if let p=points.last,hypot(point.x-p.x,point.y-p.y)*scale>=1.1 {
             if points.count>=3072 {stop();return}
             points.append(point)
-            if !armed && hypot(point.x-first.x,point.y-first.y)*scale>=30 {arm(StraightInk.delay)}
+            if !armed && hypot(point.x-first.x,point.y-first.y)*scale>=(tile.owner?.pens.isMarker == true ? 16:30) {arm(StraightInk.delay)}
         }
     }
     override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
@@ -185,6 +208,7 @@ final class StrokeClock:UIGestureRecognizer {
         state = .failed
     }
     override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent) {
+        if let motion {tile?.cancelInk(motion)}
         stopped=false;stop();tile?.abortLine()
         state = .failed
     }
@@ -192,7 +216,7 @@ final class StrokeClock:UIGestureRecognizer {
         listening=false;generation+=1;armed=false
         points.removeAll(keepingCapacity:true)
     }
-    override func reset() {stop();super.reset()}
+    override func reset() {motion=nil;stop();super.reset()}
 }
 
 // Keep the live PencilKit canvas visible. Cover only the trail of the

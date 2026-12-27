@@ -27,6 +27,8 @@ import {localAnswers,readingAnswer} from './reading-answers.js';
 import {worksheetDraft} from './grade-drafts.js';
 import {markFeedback} from './motion.js';
 import {gradeModeButtons,updateGradeMode} from './grade-ui.js';
+import {roundAnalysis} from './analysis-controls.js';
+import {blankPositions,policyKey} from './analysis-policy.js';
 import {offerKoreanDrillCopy} from './korean-drill-ui.js';
 import {lifetime} from './practice-dialog.js';
 import {boardEnabled,launchSheet,openSubset} from './workbook-ui.js';
@@ -208,7 +210,9 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
   const canWrite=boardEnabled(sheet);
   const paperLabel=complete?'필기 보기':previous?.board?'이어 풀기':'필기 풀이';
   const pdfLabel=sheet.topicPractice?'답안지 PDF':canWrite?'PDF 저장':'문제지 PDF';
-  const score=complete?(pair&&!subject?'기존 통합 채점 · ':'채점 완료 · ')+correct+' / '+total+' · '+Math.round(1000*correct/total)/10+'점':
+  const blanks=complete&&blankPositions(sheet,previous).size;
+  const score=complete?(pair&&!subject?'기존 통합 채점 · ':'채점 완료 · ')+correct+' / '+total+' · '+Math.round(1000*correct/total)/10+'점'+
+    (blanks?' · 오답 '+previous.wrong.length+' (미응답 '+blanks+' 포함)':''):
     previous?.board?'풀이 중 · '+total+'문항':previous?'표시 저장됨 · 이어서 채점하세요.':canWrite?total+'문항':'출력 번호로 채점 · △는 정답에 포함';
   let mode='wrong';
   const companions='<button id="sheet-answer-table">정답표</button><button id="sheet-reading">문항 해설</button>';
@@ -476,6 +480,9 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
         attempt:{id:attempt,boardPicks:previous?.boardPicks,gradedSubject:subject,revision:previous?.revision,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
     });
   }
+  // The collapsed iPad result hides everything after the board actions.
+  // Keep saved review links outside the paper-only marking grid.
+  const actions=panel.querySelector('.sheet-board-actions')||panel.querySelector('.sheet-mode-bar');
   if(previous&&(previous.wrong.length||previous.uncertain?.length)){
     const explain=document.createElement('button');explain.dataset.sheetReview='';
     explain.textContent='오답·△ 해설 모아보기　'+(previous.wrong.length+(previous.uncertain?.length||0));
@@ -483,14 +490,24 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
       if(dirty()){notice('변경한 표시를 먼저 저장하세요.');return}
       const current=readingRequest();
       const {reviewSheet}=await import('./practice-review-ui.js');
-      if(current()&&!dirty())return reviewSheet(s,sheet,previous,()=>openSheet(id,refresh,attempt));
+      if(current()&&!dirty())return reviewSheet(s,sheet,previous,undefined,explain);
     });
     const group=document.createElement('div');group.className='grade-review-actions';
     group.append(explain);
     const marked=[...previous.wrong,...(previous.uncertain||[])].map(n=>sheet.refs[n-1]).filter(Boolean);
     addReviewList(group,s,marked.map(r=>guide(docs.get(r.doc),r.number)),{attempt:previous,sheet});
-    panel.querySelector('.sheet-save').before(group);
+    if(complete)actions.before(group);
+    else panel.querySelector('.sheet-save').before(group);
     if(dirty())group.querySelector('[data-review-guides]')?.setAttribute('disabled','');
+  }
+  if(complete){
+    const key=policyKey(attempt,true);
+    actions.before(roundAnalysis({id:key,policy:s.studyModes?.find(m=>m.id===key),subject,run:transition,
+      active:()=>active()&&!panel.hidden&&!dirty()&&$('#sheet-attempt',panel).value===attempt,
+      refresh:async()=>{
+        await refresh();
+        if(active())await openSheet(id,refresh,attempt,active,subject,!panel.classList.contains('paper-summary'));
+      }}));
   }
   if(previous?.wrong.length){
     const again=document.createElement('button');again.textContent='이 회차 오답만 다시 출력 ('+previous.wrong.length+'문항)';panel.append(again);

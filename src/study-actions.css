@@ -14,7 +14,9 @@
 .pace-breakdown summary{cursor:pointer;color:var(--muted);padding:8px 0}
 .pace-breakdown p{color:var(--muted)}
 .clock-chips{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));margin:8px 0}
-.clock-chips span{padding:8px 10px;border-radius:9px;background:color-mix(in srgb,currentColor 5%,transparent);font-variant-numeric:tabular-nums}
+.clock-chips :is(span,button){padding:8px 10px;border-radius:9px;background:color-mix(in srgb,currentColor 5%,transparent);font-variant-numeric:tabular-nums}
+.clock-chips button[data-pace-read]{display:block;font:inherit;font-variant-numeric:tabular-nums;text-align:inherit;min-height:44px;white-space:normal}
+.clock-chips button[data-pace-read] b{text-decoration:underline;text-underline-offset:3px}
 .clock-chips b{display:block}
 .practice-actions .quick-action{border-color:currentColor;font-weight:650}
 

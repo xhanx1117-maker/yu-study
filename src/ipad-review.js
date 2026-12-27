@@ -43,7 +43,7 @@ export function createPadReview(ticket){
     if(serial!==renderId)return false;
     const {archive,row,mark,manual}=info;
     if(!row?.doc?.id||!Number.isInteger(row.number))throw Error('해당 문항의 원본을 확인해 주세요.');
-    const item={serial:n,label:n+'번',mark:mark.wrong?'오답':mark.doubt?'△':''};
+    const item={serial:n,label:n+'번',mark:mark.wrong?'오답':mark.doubt?'△':'',gradedMark:manual?undefined:mark};
     dialog=document.createElement('dialog');
     dialog.className='pad-reading';
     dialog.dataset.serial=n;
@@ -131,6 +131,9 @@ export function createPadReview(ticket){
         const node=problem.querySelector('[data-pair][aria-pressed=true],[data-analyze][aria-pressed=true]');
         if(!node||node===selection.last)return;
         selection.last=node;
+        // An option proof already scrolled to the exact quotation, which can
+        // be far above the selected option in a shared passage.
+        if(solution.querySelector('[data-proof][aria-pressed=true]'))return;
         if(container.classList.contains('has-passage'))node.scrollIntoView({block:'nearest'});
       });
       selection.observe(problem,{attributes:true,subtree:true,attributeFilter:['aria-pressed']});

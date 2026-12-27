@@ -39,7 +39,13 @@ private final class LassoTrace:UIGestureRecognizer {
     private let finger=UIPanGestureRecognizer(target:nil,action:nil)
     private let canvas=UIView()
     private let edge=CAShapeLayer(),corners=CAShapeLayer()
-    private let ghost=UIImageView()
+    private var lifts=[LassoPreview]()
+    private var constraints:LassoMotion?
+    private var landingZoom:CGFloat?
+    #if SIM_CHECK
+    var movingPages:[Int] {lifts.filter{$0.attached && !$0.landed}.map(\.page).sorted()}
+    var landedPages:[Int] {lifts.filter{$0.attached && $0.landed}.map(\.page).sorted()}
+    #endif
     private let menu=LassoStrip(frame:.zero)
     private var detail:LassoPanel?
     private var outline=CGMutablePath()
@@ -84,16 +90,14 @@ private final class LassoTrace:UIGestureRecognizer {
         canvas.isUserInteractionEnabled=false
         canvas.clipsToBounds=true
         canvas.isHidden=true
-        ghost.contentMode = .scaleToFill
-        canvas.addSubview(ghost)
         let blue=UIColor(rgb:0x347ff4)
-        edge.lineWidth=1.55
-        edge.lineDashPattern=[6,5]
+        edge.lineWidth=1.2
+        edge.lineDashPattern=[4,4]
         edge.lineJoin = .round
         edge.lineCap = .round
-        edge.strokeColor=blue.cgColor
+        edge.strokeColor=blue.withAlphaComponent(0.9).cgColor
         edge.fillColor=nil
-        corners.lineWidth=1.65
+        corners.lineWidth=1.35
         corners.strokeColor=blue.cgColor
         corners.fillColor=UIColor.white.cgColor
         canvas.layer.addSublayer(edge)
@@ -157,7 +161,7 @@ private final class LassoTrace:UIGestureRecognizer {
     }
     func tapped(_ point:CGPoint) {
         guard inkTouchKind != .direct,live,startPoint==nil else {return}
-        if onSelection(point) {menu.isHidden=false;return}
+        if onSelection(point) {reposition();return}
         if hasSelection {clear();return}
         pick(at:point)
     }
@@ -188,7 +192,8 @@ private final class LassoTrace:UIGestureRecognizer {
             }
         }else {
             guard refresh,hypot(p.x-start.x,p.y-start.y)*zoom>2 || dragging else {return}
-            if !dragging {beginPreview()}
+            if !dragging && !beginPreview() {clear();return}
+            guard lifts.allSatisfy(\.attached) else {clear();return}
             preview=transform(from:start,to:p)
         }
         if refresh {reposition()}
@@ -197,6 +202,7 @@ private final class LassoTrace:UIGestureRecognizer {
         guard let owner,startPoint != nil else {return}
         guard live,scope==owner.paper?.scope else {clear();return}
         track(p)
+        guard startPoint != nil else {return}
         owner.penDidEnd()
         startPoint=nil
         if drawing {
@@ -274,6 +280,11 @@ private final class LassoTrace:UIGestureRecognizer {
     }
     func reposition(){
         guard let owner,drawing || hasSelection else {return}
+        // The accepted preview belongs to one selection, zoom and canvas.
+        // Never rescale a retired raster on zoom or leave it on a recycled tile.
+        if let landingZoom,landingZoom != zoom || !lifts.allSatisfy(\.attached) {
+            restorePreview()
+        }
         let stage=owner.stage
         func screen(_ rect:CGRect)->CGRect {owner.column.convert(rect,to:stage)}
         let frame=stage.bounds
@@ -288,16 +299,16 @@ private final class LassoTrace:UIGestureRecognizer {
             edge.path=nil;corners.path=nil
             area=screen(CGRect(origin:pastePoint,size:CGSize(width:1,height:1)))
         }else if resizing || dragging {
-            area=screen(box.applying(preview))
+            area=screen((fragment?.bounds ?? .null).applying(preview)).insetBy(dx:-6,dy:-6)
             let path=CGMutablePath()
             path.addRect(area)
             edge.path=path
             let dots=CGMutablePath()
             for x in [area.minX,area.maxX] {for y in [area.minY,area.maxY] {
-                dots.addEllipse(in:CGRect(x:x-5,y:y-5,width:10,height:10))
+                dots.addEllipse(in:CGRect(x:x-4,y:y-4,width:8,height:8))
             }}
             corners.path=dots
-            if dragging,let fragment {ghost.frame=screen(fragment.bounds.insetBy(dx:-1,dy:-1).applying(preview))}
+            if dragging {for lift in lifts {lift.move(preview)}}
         }else{
             let o=owner.column.convert(CGPoint.zero,to:stage)
             var transform=CGAffineTransform(a:zoom,b:0,c:0,d:zoom,tx:o.x,ty:o.y)
@@ -305,67 +316,75 @@ private final class LassoTrace:UIGestureRecognizer {
             corners.path=nil
             area=screen(outline.boundingBoxOfPath)
         }
-        let visible=area.intersection(frame)
-        if visible.isNull || startPoint != nil || owner.pinching || owner.paperArea.isDragging {
+        let room=frame.intersection(stage.safeAreaLayoutGuide.layoutFrame)
+        let visible=area.intersection(room)
+        if visible.isNull || startPoint != nil || dragging || owner.pinching || owner.paperArea.isDragging {
             menu.isHidden=true;return
         }
         if let detail {
             menu.isHidden=true
-            detail.place(in:owner.view,room:stage.convert(frame,to:owner.view),selection:stage.convert(visible,to:owner.view))
+            detail.place(in:owner.view,room:stage.convert(room,to:owner.view),selection:stage.convert(visible,to:owner.view))
             return
         }
-        menu.place(over:visible,in:frame)
-        menu.isHidden=false
+        menu.place(over:visible,in:room)
     }
-    private func beginPreview(){
-        guard let owner,let fragment else {return}
-        dragging=true
-        ghost.image=fragment.image(scale:min(3,max(1,zoom*2)))
-        for (page,slice) in pages {
-            let kept=PKDrawing(strokes:slice.rows.filter{!$0.picked}.map(\.stroke))
-            for tile in owner.tiles where tile.page==page && tile.live {tile.apply(kept)}
+    private func beginPreview()->Bool {
+        guard let owner,fragment != nil else {return false}
+        let tiles=owner.tiles.filter{tile in
+            guard tile.live,let page=pages[tile.page] else {return false}
+            let w=InkWindow(tile)
+            return page.rows.contains{$0.placement?.offset==w.offset && $0.placement?.region==w.region}
         }
+        guard !tiles.isEmpty else {return false}
+        let budget:CGFloat=2_000_000/CGFloat(tiles.count)
+        // Small selections can grow quickly under a corner drag. Sample at
+        // higher density once, within the same cap, not on every move.
+        let density=zoom*(pivot == nil ? 1:2)
+        var prepared=[LassoPreview]()
+        for tile in tiles {
+            guard let page=pages[tile.page],
+                  let lift=LassoPreview(tile:tile,page:page,scale:density,budget:budget) else {return false}
+            prepared.append(lift)
+        }
+        restorePreview()
+        lifts=prepared
+        constraints=LassoMotion(pages,pivot:pivot)
+        dragging=true
+        for lift in lifts {lift.mount()}
+        return true
     }
     private func restorePreview(){
-        guard dragging else {return}
+        for lift in lifts {lift.remove()}
+        lifts.removeAll()
+        landingZoom=nil
+        constraints=nil
         dragging=false
-        ghost.image=nil
         preview = .identity
-        guard let owner else {return}
-        for t in owner.tiles where t.live && pages[t.page] != nil {
-            t.apply(owner.drawings[t.page] ?? PKDrawing())
+    }
+    // Called after all live tiles have painted the new grading visibility.
+    // Keep the selection, in-flight transform and undo stack untouched.
+    func refreshCorrections(){
+        guard !lifts.isEmpty else {return}
+        UIView.performWithoutAnimation {
+            for lift in lifts {
+                if let page=pages[lift.page] {lift.refreshCorrections(page)}else{lift.remove()}
+            }
         }
     }
-    // Compute one allowed motion for the entire selection. This keeps every
-    // page in bounds and prevents clipped question ink entering another crop.
-    private func transform(from start:CGPoint,to end:CGPoint)->CGAffineTransform {
-        var dx=end.x-start.x,dy=end.y-start.y
-        var scale:CGFloat=1
-        if let pivot {
-            let x=start.x-pivot.x,y=start.y-pivot.y
-            scale=max(0.1,min(8,((end.x-pivot.x)*x+(end.y-pivot.y)*y)/max(0.01,x*x+y*y)))
-        }
-        for page in pages.values {for entry in page.rows {
-            guard let w=entry.placement else {continue}
-            let r=entry.stroke.lassoBounds.intersection(w.region).applying(w.shift)
-            let limit=w.frame
-            guard !r.isNull else {continue}
-            dx=max(limit.minX-r.minX,min(dx,limit.maxX-r.maxX))
-            dy=max(limit.minY-r.minY,min(dy,limit.maxY-r.maxY))
-            if let pivot {
-                for (pos,center,lo,hi) in [(r.minX,pivot.x,limit.minX,limit.maxX),
-                                           (r.maxX,pivot.x,limit.minX,limit.maxX),
-                                           (r.minY,pivot.y,limit.minY,limit.maxY),
-                                           (r.maxY,pivot.y,limit.minY,limit.maxY)] {
-                    let delta=pos-center
-                    if abs(delta)<0.001 {continue}
-                    let a=(lo-center)/delta,b=(hi-center)/delta
-                    scale=max(min(a,b),min(scale,max(a,b)))
-                }
+    private func landPreview(_ next:[Int:LassoPage]){
+        guard dragging else {restorePreview();return}
+        UIView.performWithoutAnimation {
+            for lift in lifts {
+                if let page=next[lift.page] {lift.land(page)}else{lift.remove()}
             }
-        }}
-        if let p=pivot {return CGAffineTransform(a:scale,b:0,c:0,d:scale,tx:p.x*(1-scale),ty:p.y*(1-scale))}
-        return CGAffineTransform(translationX:dx,y:dy)
+        }
+        landingZoom=zoom
+        constraints=nil
+        dragging=false
+        preview = .identity
+    }
+    private func transform(from start:CGPoint,to end:CGPoint)->CGAffineTransform {
+        (constraints ?? LassoMotion(pages,pivot:pivot)).transform(from:start,to:end)
     }
     func edit(_ command:LassoPage.Edit) {
         guard valid,fragment != nil,let owner else {clear();return}
@@ -379,7 +398,7 @@ private final class LassoTrace:UIGestureRecognizer {
             self.reposition()
         },accepted:{ [weak self] in
             guard let self,self.revision==stamp else {return}
-            self.restorePreview()
+            self.landPreview(next)
             self.pages=next
             self.updateSelection(handles:true)
         })

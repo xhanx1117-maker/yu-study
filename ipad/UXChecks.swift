@@ -21,10 +21,20 @@ extension StudyController {
         let free=InkCodec.stroke(arc,pen:.yellow,width:16,ink:marker)
         guard let band=StraightInk.finish(free,width:16,zoom:1,held:false,marker:true),
               let mask=band.mask else {throw StudyError("missing highlight band")}
-        try check(band.path.first?.location==arc.first && band.path.last?.location==arc.last &&
-                  band.path[2].location.y>105 && band.path[2].location.y<106 &&
-                  mask.contains(CGPoint(x:150,y:105)) && !mask.contains(CGPoint(x:150,y:115)),
-                  "soften a small wobble without moving endpoints or painting beyond the band")
+        // A shallow, one-row bow now levels on lift. Check the same mask
+        // coverage in page coordinates, including after the nib rotates.
+        let leveled=band.path.map{$0.location.applying(band.transform)}
+        let local=band.transform.inverted()
+        let y=leveled[0].y
+        try check(leveled.first?.x==arc.first?.x && leveled.last?.x==arc.last?.x &&
+                  y>103 && y<105 && leveled.allSatisfy{abs($0.y-y)<0.01} &&
+                  mask.contains(CGPoint(x:150,y:105).applying(local)) &&
+                  !mask.contains(CGPoint(x:150,y:115).applying(local)),
+                  "level a shallow highlight on its row without extending either end")
+        let curve=InkCodec.stroke([a,CGPoint(x:90,y:115),CGPoint(x:150,y:125),
+                                   CGPoint(x:210,y:115),CGPoint(x:270,y:100)],pen:.yellow,width:16,ink:marker)
+        try check(StraightInk.finish(curve,width:16,zoom:1,held:false,marker:true)==nil,
+                  "preserve an intentional curve even in straight mode")
         let copy=try PKDrawing(data:PKDrawing(strokes:[band]).dataRepresentation())
         let rows=InkCodec.lines(copy,size:size)
         try check(copy.strokes.first?.mask != nil && rows.count==1 && rows.first?.rgb==InkPalette.green &&
@@ -53,7 +63,167 @@ extension StudyController {
         }
     }
 
+    private func checkReviewEntry() throws {
+        let board=BoardController(connection:BoardConnection("review-entry",self))
+        let panel=board.panel
+        panel.owner=board
+        panel.frame=CGRect(x:0,y:0,width:238,height:600)
+        let blank=Pick(wrong:true,omitted:true)
+        let miss=Pick(choice:2,wrong:true)
+        func sheet(_ focus:Int)->Paper {
+            Paper(scope:"review-entry",hash:String(repeating:"b",count:64),title:"",subtitle:"",
+                  bytes:1,sourceCount:1,position:0,startPage:1,focus:focus,topic:false,single:false,
+                  sizes:[4,4],targets:[],pages:[],frames:[],marks:["1":blank,"2":miss],
+                  locked:true,graded:true,minutes:0,manual:[],recordedWrong:2)
+        }
+        board.paper=sheet(2)
+        panel.refresh(reload:true)
+        panel.layoutIfNeeded()
+        guard let button=panel.subviews.compactMap({$0 as? UIButton}).first(where:{$0.currentTitle=="오답+미응답 2"}),
+              let font=button.titleLabel?.font,let minimum=button.titleLabel?.minimumScaleFactor else {
+            throw StudyError("missing combined issue control")
+        }
+        let longest=("오답+미응답 20000" as NSString).size(withAttributes:[.font:font]).width
+        try check(!board.needsRoundChoice && button.isEnabled && button.bounds.width==101 &&
+                  longest*minimum<=button.bounds.width && button.accessibilityLabel=="오답과 미응답으로 이동" &&
+                  button.accessibilityValue=="오답 1문항, 미응답 1문항, 합계 2문항",
+                  "focused review keeps the round and names the combined issue total")
+        board.paper=sheet(0)
+        board.paper?.marks["2"]=blank
+        panel.refresh()
+        try check(board.needsRoundChoice && button.currentTitle=="미응답 2" && button.accessibilityValue=="2문항",
+                  "only explicit blanks count as omitted in a locked round")
+        board.paper?.marks=["1":miss,"2":Pick(wrong:true)]
+        board.paper?.workbook=true
+        panel.refresh()
+        try check(!board.needsRoundChoice && button.currentTitle=="오답 2" && button.accessibilityLabel=="오답으로 이동",
+                  "legacy wrong answers and workbook review keep their original meaning")
+        board.showResults=false
+        panel.refresh()
+        try check(button.isHidden && !button.isEnabled,"hidden results keep the issue total hidden")
+    }
+
+    private func checkRestoredViewport() throws {
+        let board=BoardController(connection:BoardConnection("viewport",self))
+        board.loadViewIfNeeded()
+        board.view.layoutIfNeeded()
+        let scroll=board.paperArea
+        scroll.frame=CGRect(x:0,y:0,width:250,height:300)
+        board.column.frame=CGRect(x:0,y:0,width:1000,height:1400)
+        scroll.contentSize=board.column.bounds.size
+        board.fitScale=0.25
+        scroll.minimumZoomScale=0.1
+        scroll.maximumZoomScale=4.5
+        let restored=board.restoreAnchor([500,600,12])
+        let (x,y,z)=board.anchor()
+        try check(restored && abs(x-500)<1 && abs(y-600)<1 && abs(z-12)<0.01 &&
+                  !board.restoreAnchor([0,0,.infinity]) && !board.restoreAnchor([0,0,40]),
+                  "narrow viewport restores a high relative zoom and rejects invalid anchors")
+    }
+
+    private func checkVisiblePages() throws {
+        let board=BoardController(connection:BoardConnection("visible-pages",self))
+        board.loadViewIfNeeded()
+        board.view.layoutIfNeeded()
+        let renderer=PaperRenderer(Data())
+        board.renderer=renderer
+        board.onExit={_,_ in}
+        let scroll=board.paperArea
+        scroll.delegate=nil
+        scroll.frame=CGRect(x:0,y:0,width:220,height:120)
+        board.column.frame=CGRect(x:0,y:0,width:220,height:316)
+        scroll.contentSize=board.column.bounds.size
+        scroll.contentOffset=CGPoint(x:0,y:130)
+        board.paper=Paper(scope:"visible-pages",hash:String(repeating:"c",count:64),title:"",subtitle:"",
+            bytes:1,sourceCount:3,position:0,startPage:2,focus:0,topic:false,single:false,sizes:[4],
+            targets:[],pages:[],frames:[],marks:[:],locked:false,graded:false,minutes:0,manual:[],recordedWrong:0)
+        var requests=[(page:Int,finish:(UIImage?)->Void)]()
+        renderer.intercept={page,_,finish in
+            requests.append((page,finish))
+            return DispatchWorkItem {}
+        }
+        defer {
+            board.sharpWork?.cancel()
+            renderer.intercept=nil
+            for tile in board.tiles {tile.detach()}
+        }
+        for n in 1...3 {
+            let tile=PaperTile(Cut(page:n,frame:.whole,crop:.whole),CGSize(width:220,height:100),[])
+            tile.frame.origin.y=CGFloat(n-1)*108
+            board.column.addSubview(tile)
+            board.tiles.append(tile)
+        }
+        board.setBusy(true)
+        board.entry = .rendering
+        board.showVisible()
+        guard requests.map({$0.page})==[2,3,1] else {throw StudyError("restored page request order")}
+        let image=UIGraphicsImageRenderer(size:CGSize(width:4,height:4)).image{_ in UIColor.black.setFill();UIRectFill(CGRect(x:0,y:0,width:4,height:4))}
+        requests[2].finish(nil)
+        requests[0].finish(image)
+        try check(board.entry == .rendering && board.busy && board.stage.alpha==0 &&
+                  !board.block.cancel.isHidden && board.tiles[0].imageFailed,
+                  "offscreen failure and largest page alone cannot reveal a blank neighbour")
+        requests[1].finish(image)
+        try check(board.entry == .visible && !board.busy && board.stage.alpha==1 &&
+                  board.block.isHidden && board.tiles[1].imageReady && board.tiles[2].imageReady &&
+                  board.stage.layer.animation(forKey:"opacity")==nil && !board.connection.pending,
+                  "both restored pages appear together without a paper opacity animation")
+    }
+
+    private func checkScrollingInk() throws {
+        let board=BoardController(connection:BoardConnection("scrolling-ink",self))
+        let renderer=PaperRenderer(Data())
+        board.renderer=renderer
+        var jobs=[(job:DispatchWorkItem,finish:(UIImage?)->Void)]()
+        renderer.intercept={_,_,finish in
+            let job=DispatchWorkItem {}
+            jobs.append((job,finish))
+            return job
+        }
+        let tile=PaperTile(Cut(page:1,frame:.whole,crop:.whole),CGSize(width:640,height:1000),[])
+        defer {
+            board.sharpWork?.cancel()
+            renderer.intercept=nil
+            tile.detach()
+        }
+        let ink=PKDrawing(strokes:[100,760].map { y in
+            InkCodec.stroke([CGPoint(x:60,y:CGFloat(y)),CGPoint(x:140,y:CGFloat(y))],pen:.yellow,width:15)
+        })
+        tile.attach(board,renderer:renderer,drawing:ink,scale:1)
+        let a=CGRect(x:40,y:100,width:120,height:20)
+        let b=CGRect(x:40,y:740,width:120,height:40)
+        tile.viewportChanged(a,zoom:1)
+        guard let pad=tile.canvas,let patch=tile.renderProbe.preview,let image=patch.image,
+              !patch.frame.intersects(b),jobs.count==1 else {throw StudyError("first strip of ink")}
+        let cover=tile.coverNumber
+        tile.viewportChanged(b,zoom:1)
+        try check(tile.renderProbe.preview === patch && patch.image !== image && patch.image != nil &&
+                  patch.frame.contains(CGPoint(x:100,y:760)) && !patch.isUserInteractionEnabled &&
+                  tile.coverNumber==cover && tile.completedCover==0 && tile.renderExpirations==0,
+                  "scrolling before first render protects newly exposed ink on the original deadline")
+        tile.sharpen(renderer,visible:b,zoom:1,displayScale:3)
+        guard jobs.count==1 else {throw StudyError("premature detail")}
+        jobs[0].finish(image)
+        guard board.sharpWork?.isCancelled==false else {throw StudyError("missing density recheck")}
+        tile.sharpen(renderer,visible:b,zoom:1,displayScale:3)
+        guard jobs.count==2 else {throw StudyError("missing detail after base")}
+        jobs[1].finish(image)
+        guard tile.renderProbe.masked else {throw StudyError("missing detail mask")}
+        tile.sharpen(renderer,visible:a,zoom:1,displayScale:3)
+        guard jobs.count==3 else {throw StudyError("missing replacement detail")}
+        tile.viewportChanged(.null,zoom:1)
+        jobs[2].finish(image)
+        try check(jobs[2].job.isCancelled && !tile.renderProbe.masked && tile.renderProbe.detail==nil &&
+                  tile.renderProbe.base === image && tile.canvas === pad && pad.drawing==ink &&
+                  !board.connection.pending && board.recentEdits.isEmpty,
+                  "an offscreen detail and its late result cannot displace the base or change saved ink")
+    }
+
     func checkOpeningRecovery() async throws {
+        try checkReviewEntry()
+        try checkRestoredViewport()
+        try checkVisiblePages()
+        try checkScrollingInk()
         for cancel in [true,false] {
             let probe=EntryProbe()
             let board=BoardController(connection:BoardConnection("probe",probe))

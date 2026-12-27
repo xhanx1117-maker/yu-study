@@ -14,7 +14,7 @@ function recentWindow(rows,since){
 // observation. A later confident answer settles that item. Keep the actual
 // exam scores intact and only change the order and allocation of new drills.
 export function trainingSignals(index,topics,scope={}){
-  const groups=new Map(topics.map(t=>[t.theme,{items:new Map(),clear:new Set(),wrong:0,flags:0}]));
+  const groups=new Map(topics.map(t=>[t.theme,{concept:t.concept,items:new Map(),clear:new Set(),wrong:0,flags:0}]));
   const holds=index.trainingHolds;
   // A second clean-looking copy cannot override a recorded hint on the first.
   const severity=q=>q.wrong?3:q.flag?2:holds?.has(q)?1:0;
@@ -25,7 +25,7 @@ export function trainingSignals(index,topics,scope={}){
     const outcomes=new Map();
     for(const q of a.entries){
       const g=groups.get(q.theme);
-      if(!g||holds?.get(q)==='omitted')continue;
+      if(!g||g.concept&&q.concept!==g.concept||holds?.get(q)==='omitted'||holds?.get(q)==='support')continue;
       if(!outcomes.has(g))outcomes.set(g,new Map());
       const sitting=outcomes.get(g),prev=sitting.get(q.key);
       if(!prev||severity(q)>severity(prev))sitting.set(q.key,q);
@@ -39,7 +39,7 @@ export function trainingSignals(index,topics,scope={}){
         const row=g.items.get(key)||{misses:0};
         if(q.wrong){g.wrong++;row.misses++}
         if(q.flag)g.flags++;
-        row.repeat=Boolean(row.repeat||q.repeatedWrong||row.misses>1);
+        row.repeat=Boolean(row.repeat||(index.priorMiss?.has(q)??q.repeatedWrong)||row.misses>1);
         row.wrong=q.wrong;row.flag=q.flag;row.order=order;row.day=a.day;
         g.last=a.day;
         g.items.set(key,row);

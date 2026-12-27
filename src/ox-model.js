@@ -1,3 +1,4 @@
+import {analysisArchive} from './analysis-policy.js';
 import {answerNumbers,answerWarnings,displayedAnswer,studyText} from './explanation-presentation.js';
 import {splitLocalChoices} from './library-question-duplicates.js';
 import {reviewInfo} from './source-review.js';
@@ -111,6 +112,7 @@ export function oxOptions(row){
 // Read only confirmed paper choices. Worksheet serials need translating back
 // to the source document and number. A wrong question with no choice is not a vote.
 export function oxSources(s,subject){
+  s=analysisArchive(s);
   const docs=new Map(s.documents.map(doc=>[doc.id,doc])),rows=new Map();
   const excluded=new Set((s.libraryCards||[]).filter(c=>c.excluded||c.deleted).map(c=>c.id));
   for(const p of s.officialPapers||[])if(!docs.has(p.id)&&!excluded.has(p.id)&&p.subject===subject){

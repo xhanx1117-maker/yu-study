@@ -6,7 +6,7 @@ import {revisionKey} from './study-store.js';
 const conflict=()=>Error('여러 쪽의 필기를 함께 저장하지 못했어요. 변경된 회차와 필기를 확인해 주세요.');
 const invalid=()=>Error('여러 쪽의 필기 구성이나 크기를 확인해 주세요.');
 // Order matters in arrays but not in dictionaries crossing WebKit.
-function same(a,b){
+export function same(a,b){
   if(a===b)return true;
   if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
   const keys=Object.keys(a);
@@ -40,6 +40,8 @@ export async function receiveBatch(s,data,wireChecked=false){
   if(replay){
     if(previous.store!==store||!same(previous.rows,rows))throw conflict();
   }else if((previous&&!previous.done)||data.sequence!==(previous?.sequence||0)+1)throw conflict();
+  // Reject an uneditable page before reserving the sequence or retrying a draft.
+  if(!replay)for(const row of rows)store.assertWritable(row.page);
   // Even a failed prerequisite must not let different data borrow this sequence.
   if(!replay)s.lastBatch={sequence:data.sequence,store,rows:structuredClone(rows),done:false};
   const batch=s.lastBatch;

@@ -3,6 +3,8 @@ import {addReviewList} from './guide-ui.js';
 import {markedRows} from './choice-index.js';
 import {latestPractice} from './practice-versions.js';
 import {selectedMarks} from './practice-learning.js';
+import {blankPositions,paperOmissions} from './analysis-policy.js';
+import {onPad} from './ipad-host.js';
 import {companionEntries} from './worksheet-ui.js';
 import {download} from './download.js';
 import {logOutput} from './output-log.js';
@@ -17,13 +19,44 @@ function markList(attempt,sheet){
   return selectedMarks(sheet,attempt).map(m=>sheet.reviewHeadings?{...m,heading:sheet.reviewHeadings[m.serial-1]}:m);
 }
 
-export async function reviewSheet(archive,sheet,attempt,back){
+// Keep the selected subject, attempt and scroll position alive under the reader.
+// On iPad the dialog close control also goes back one layer, as in openMockReading.
+function reviewPanel(opener){
+  if(!opener){
+    const panel=modal('');
+    return {panel,signal:lifetime(panel),leave:()=>panel.closest('dialog').close()};
+  }
+  const owner=opener.closest('.sheet-grading'),dialog=owner?.closest('dialog'),host=owner?.closest('.modal-panel');
+  if(!dialog?.open||!host||owner.hidden||owner.inert||host.querySelector('.mock-reading'))return;
+  const {scrollTop}=host,{presentation}=dialog.dataset,label=dialog.getAttribute('aria-labelledby');
+  const panel=document.createElement('div');
+  if(onPad)panel.dataset.readingLayer='';
+  owner.hidden=true;host.append(panel);host.scrollTop=0;
+  const controller=new AbortController(),{signal}=controller;
+  function leave(){
+    if(signal.aborted)return;
+    controller.abort();panel.remove();
+    if(!owner.isConnected||!dialog.open)return;
+    owner.hidden=false;dialog.dataset.presentation=presentation;
+    if(label)dialog.setAttribute('aria-labelledby',label);
+    else dialog.removeAttribute('aria-labelledby');
+    host.scrollTop=scrollTop;
+    opener.focus({preventScroll:true});
+  }
+  lifetime(owner,signal).addEventListener('abort',leave,{once:true,signal});
+  return {panel,signal,leave};
+}
+
+export async function reviewSheet(archive,sheet,attempt,back,opener){
   const marked=markList(attempt,sheet);
   const place=reviewPlace(sheet,attempt);
   if(!marked.length)throw Error('저장된 오답과 △가 없어요.');
   const docs=new Map(archive.documents.map(d=>[d.id,d])),latest=latestPractice(archive.documents);
   const count=marked.filter(m=>m.mark==='wrong').length;
-  const panel=modal(''),signal=lifetime(panel);
+  const view=reviewPanel(opener);
+  if(!view)return;
+  const {panel,signal,leave}=view;
+  const omissions=sheet.paperAttempt?paperOmissions(attempt,sheet.refs.length):blankPositions(sheet,attempt);
   panel.classList.add('review-split');
   const controls='<div class="review-filters" role="group" aria-label="해설 범위">'+
     [['both','전체',marked.length],['wrong','오답',count],['flag','△',marked.length-count]].map(([id,label,n])=>
@@ -31,6 +64,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
     '</div><span class="review-paging"><span role="status"></span></span>';
   const rows=new Map();
   const frame=readingFrame(panel,signal,{headingText:'오답·△ 해설',controls,rows,go,move,
+    title:opener?'채점':'돌아가기',
     actions:'<button data-review-pdf disabled>해설 PDF</button>',
     tabsHtml:'<select data-review-subject aria-label="복습 과목" hidden></select>'});
   const {find,problem,solution,key,page,next,select}=frame;
@@ -39,10 +73,12 @@ export async function reviewSheet(archive,sheet,attempt,back){
   let mode='both',index=0,printing=false,items=[],currentGroup;
   const selected=()=>marked.filter(m=>mode==='both'||m.mark===mode);
   const filtered=()=>[...panel.querySelectorAll('[data-review-filter]')];
-  const active=()=>!signal.aborted&&panel.isConnected;
+  const active=()=>!signal.aborted&&panel.isConnected&&panel.closest('dialog').open;
   function reviewRange(){
     const scope=selected();
     items=reviewItems(sheet,scope,rows);
+    // An omission is still wrong for grading, ordering, filters and bookmarks.
+    for(const item of items)if(omissions?.has(item.serial))item.markLabel='미응답';
     const subjects=[...new Set(items.map(v=>v.subject))];
     group.hidden=subjects.length<2;
     group.innerHTML=subjects.map(name=>'<option>'+esc(name)+'</option>').join('');
@@ -68,13 +104,14 @@ export async function reviewSheet(archive,sheet,attempt,back){
       frame.keyGrid({subject:item.subject,items:within});
       key.scrollTop=0;
       select.setAttribute('aria-label',[item.subject,'문항 선택'].filter(Boolean).join(' '));
-      select.innerHTML=within.map(v=>'<option value="'+v.serial+'">'+esc(v.label)+' · '+v.mark+'</option>').join('');
+      select.innerHTML=within.map(v=>'<option value="'+v.serial+'">'+esc(v.label)+' · '+(v.markLabel||v.mark)+'</option>').join('');
     }
     frame.mark(item,index,items.length);
     const pick=attempt.details?.[item.serial]?.choice;
     const ink=sheet.paperAttempt?{paper:sheet.paperAttempt}:practiceInkSource(sheet,attempt,item.serial);
-    showRow(problem,solution,row,latest,item,siblingQuestion(row,items,item.serial),prefs,archive,pick,ink);
-    finishButton(solution,place,next.disabled,()=>panel.closest('dialog').close());
+    const gradedMark=attempt.confirmed?ink?.mark:undefined;
+    showRow(problem,solution,row,latest,{...item,gradedMark},siblingQuestion(row,items,item.serial),prefs,archive,pick,ink);
+    finishButton(solution,place,next.disabled,leave);
     page.scrollTop=problem.scrollTop=solution.scrollTop=0;
     if(direction)changePage(page,direction);
   }
@@ -89,7 +126,7 @@ export async function reviewSheet(archive,sheet,attempt,back){
     go(items.find(v=>v.subject===group.value)?.serial);
     frame.heading.focus({preventScroll:true});
   };
-  frame.back.onclick=back?guard(back):()=>panel.closest('dialog').close();
+  frame.back.onclick=back?guard(back):leave;
   for(const b of filtered())b.onclick=()=>{
     if(!rows.size||mode===b.dataset.reviewFilter)return;
     const current=selected()[index];

@@ -55,8 +55,14 @@ final class BoardProgress:UIView {
 
 extension BoardController {
     func setPaperVisible(_ visible:Bool) {
-        view.backgroundColor=visible ? InkChrome.rail:.clear
-        for item in [bar,bar.strip,stage,shade,panel] as [UIView] {item.alpha=visible ? 1:0}
+        // Reveal the chrome and paper in the same transaction. Fading the
+        // opaque rail and a translucent page separately darkens the reader.
+        UIView.performWithoutAnimation {
+            let dark=presentingViewController?.traitCollection.userInterfaceStyle == .dark
+            stage.backgroundColor=dark ? InkChrome.raised:PaperStyle.area
+            view.backgroundColor=visible ? InkChrome.rail:.clear
+            for item in [bar,bar.strip,stage,shade,panel] as [UIView] {item.alpha=visible ? 1:0}
+        }
     }
 
     func cancelEntry() {
@@ -83,50 +89,48 @@ extension BoardController {
 
     func firstImageChanged(_ completed:PaperTile?=nil) {
         guard entry == .rendering,!disconnected,!layoutBusy,paper != nil,onExit != nil else {return}
-        // Ignore a prefetched neighbour and stale callbacks after a retry.
-        // The restored viewport can differ from the first page in the PDF.
-        if let completed {
-            guard tiles.contains(where:{$0 === completed}) else {return}
-            let id=ObjectIdentifier(completed)
-            if completed.imageReady {missingOnEntry.remove(id)}
-            else {missingOnEntry.insert(id)}
+        if let completed,completed.superview !== column {return}
+        var box=column.convert(paperArea.bounds,from:paperArea)
+        guard !box.isEmpty else {return}
+        // Only the restored viewport counts. A prefetch may fail, finish
+        // first or get detached and re-requested during a size change.
+        var visible=tiles[tileRange(box)].filter{!$0.frame.intersection(box).isEmpty}
+        if visible.isEmpty,!tiles.isEmpty {
+            // A very narrow restored window can land entirely in a gutter
+            // between crops. Centre the nearest crop, never await an empty set.
+            let near=tiles[min(tileRange(box).lowerBound,tiles.count-1)].frame
+            let size=paperArea.bounds.size
+            let y=min(near.maxY,max(near.minY,box.midY))
+            offset(CGPoint(x:near.midX*effectiveScale-size.width/2,y:y*effectiveScale-size.height/2),animated:false)
+            showVisible()
+            box=column.convert(paperArea.bounds,from:paperArea)
+            visible=tiles[tileRange(box)].filter{!$0.frame.intersection(box).isEmpty}
         }
-        let box=column.convert(paperArea.bounds,from:paperArea)
-        var area:CGFloat=0
-        var target:PaperTile?
-        for tile in tiles where tile.live {
-            let rect=tile.frame.intersection(box)
-            if !rect.isEmpty && rect.width*rect.height>area {
-                area=rect.width*rect.height
-                target=tile
-            }
-        }
-        guard let target else {return}
-        guard target.imageReady else {
-            // A window resize can make an earlier failed neighbour the target.
-            if missingOnEntry.contains(ObjectIdentifier(target)) {
-                entry = .failed
-                setBusy(false)
-                openingError("\(target.page)쪽을 표시할 수 없어요. 원본을 확인해 주세요.")
-            }
+        if let target=visible.first(where:{$0.imageFailed}) {
+            entry = .failed
+            setBusy(false)
+            openingError("\(target.page)쪽을 표시할 수 없어요. 원본을 확인해 주세요.")
             return
         }
-        missingOnEntry.removeAll()
+        guard !visible.isEmpty,visible.allSatisfy({$0.live && $0.imageReady}) else {return}
         entry = .visible
+        setPaperVisible(true)
         setBusy(false)
         tickExam()
         refresh(full:true,focus:activeN)
         setNeedsStatusBarAppearanceUpdate()
-        if PaperStyle.speed>0 {
-            UIView.animate(withDuration:0.16,delay:0,options:[.beginFromCurrentState,.allowUserInteraction,.curveEaseOut]){
-                self.setPaperVisible(true)
-            }
-        } else {setPaperVisible(true)}
+        if isUnmapped && paper?.locked==false {notify("일부 번호는 답안판에서 직접 표시해 주세요.")}
         offerInitialRound()
     }
 
+    var needsRoundChoice:Bool {
+        guard let paper,paper.locked,!paper.topic,paper.workbook != true else {return false}
+        // An explicit question points into the existing attempt. Other
+        // locked papers can have the same metadata on first open and review.
+        return !(paper.focus>0 && paper.focus<=paper.count)
+    }
     func offerInitialRound() {
-        guard let paper,paper.locked,paper.workbook != true else {return}
+        guard needsRoundChoice else {return}
         #if SIM_CHECK
         if skipChoice {return}
         #endif

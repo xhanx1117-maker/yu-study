@@ -1,4 +1,9 @@
 @media screen {
+  #app #next-results :is(button,summary,.practice-options label){min-height:44px}
+  #next-results .paper-recent button.primary{background:var(--accent);color:var(--on)}
+  #next-results .paper-recent button.primary:is(:active,[data-pressed]){background:var(--wash);color:var(--accent)}
+  #next-results [data-drill-drafts] .drill-resume>div{overflow-wrap:anywhere}
+  #next-results .paper-compare button span:nth-child(2){word-break:keep-all}
   #app .paper-recent{padding-block:5px;justify-content:flex-end}
   #app .paper-recent button[data-paper-do]{min-height:44px}
   .paper-recent>div{word-break:keep-all}

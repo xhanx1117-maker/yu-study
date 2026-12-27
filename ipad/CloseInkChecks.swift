@@ -4,17 +4,56 @@ import PencilKit
 
 @MainActor private final class CloseInkProbe:StudyBridge {
     let scope:String
-    init(_ scope:String) {self.scope=scope}
+    var current:String
+    init(_ scope:String) {self.scope=scope;current=scope}
     var log=[String]()
+    var requests=[String]()
     var onFlush:(@MainActor () async throws -> Void)?
+    var freshReply:(@MainActor () async throws -> String)?
+    var archived=[String:String]()
+    var permit:String?
+    var retakeReply:(id:String,json:String)?
     var reject:String?
     func call(_ ticket:String,_ operation:String,_ payload:[String:Any]) async throws ->String {
-        guard ticket=="close",payload["scope"] as? String == scope else {throw StudyError("foreign close request")}
+        requests.append(operation)
+        let tail=operation=="inkTail" || operation=="flushTail"
+        guard ticket=="close",payload["scope"] as? String == (tail ? scope:current) else {
+            if ticket=="close",operation=="readRetake",let retakeReply,
+               payload["scope"] as? String == scope,payload["retakeID"] as? String == retakeReply.id {
+                self.retakeReply=nil
+                return retakeReply.json
+            }
+            throw StudyError("foreign close request")
+        }
+        if tail || operation=="releaseTail" {
+            guard let permit,permit==(payload["permit"] as? String),current != scope else {
+                throw StudyError("invalid handoff")
+            }
+        }
         switch operation {
-        case "ink":
+        case "fresh":
+            guard let freshReply,current==scope,payload["protectInk"] as? Bool == true,
+                  let request=payload["retakeID"] as? String,request.count==36 else {
+                throw StudyError("unexpected fresh request")
+            }
+            let reply=try await freshReply()
+            let next=try JSONDecoder().decode(Paper.self,from:Data(reply.utf8))
+            current=next.scope;permit=next.inkPermit
+            if reject=="fresh" {
+                retakeReply=(request,reply)
+                throw StudyError("lost retake response")
+            }
+            return reply
+        case "releaseTail":
+            permit=nil
+        case "flushTail":
+            log.append(operation)
+        case "ink","inkTail":
             guard payload["page"] as? Int == 1,let lines=payload["strokes"] as? [[String:Any]],
                   let pk=payload["pencilKit"] as? String,pk.isEmpty==lines.isEmpty
             else {throw StudyError("invalid close ink")}
+            if operation=="inkTail" {archived[scope]=pk}
+            else {archived[current]=pk}
             log.append("ink\(lines.count)")
         case "mark":
             guard payload["n"] as? Int == 1,let mark=payload["mark"] as? [String:Any],
@@ -38,9 +77,257 @@ import PencilKit
 }
 
 extension StudyController {
+    private func checkRetakeLift(_ source:BoardController,afterReply:Bool) async throws {
+        guard var paper=source.paper,let pdf=source.renderer?.source,
+              let base=source.tiles.first(where:{$0.page==1}) else {throw StudyError("missing retake fixture")}
+        let probe=CloseInkProbe(paper.scope)
+        let queue=BoardConnection("close",probe)
+        let b=BoardController(connection:queue)
+        let tile=PaperTile(base.cut,base.size,[])
+        let renderer=PaperRenderer(pdf)
+        renderer.intercept={_,_,_ in DispatchWorkItem{}}
+        let session=b.inkSession,next="lift-"+UUID().uuidString
+        paper.locked=true;paper.pages=[]
+        b.layoutBusy=true;b.entry = .rendering
+        b.paper=paper;b.geometry=source.geometry;b.renderer=renderer;b.tiles=[tile]
+        queue.memo=(paper.hash,pdf)
+        tile.attach(b,renderer:renderer,drawing:PKDrawing(),scale:1)
+        guard let pad=tile.canvas else {throw StudyError("no retake canvas")}
+        defer {probe.onFlush=nil;probe.freshReply=nil}
+        @MainActor func lift(){
+            let motion=tile.observeInk(at:CGPoint(x:90,y:170))
+            tile.canvasViewDidBeginUsingTool(pad)
+            motion.observe(CGPoint(x:270,y:170))
+            tile.canvasViewDidEndUsingTool(pad)
+        }
+        @MainActor func publish(_ y:CGFloat) {
+            var drawing=pad.drawing
+            drawing.strokes.append(InkCodec.stroke([CGPoint(x:90,y:y),CGPoint(x:270,y:y)],pen:b.pens.tool,width:b.pens.width))
+            pad.drawing=drawing
+            tile.canvasViewDrawingDidChange(pad)
+        }
+        probe.onFlush={
+            probe.onFlush=nil
+            lift()
+            DispatchQueue.main.async {publish(130)}
+        }
+        var replacement=paper
+        replacement.locked=false;replacement.marks=[:];replacement.inkPermit=UUID().uuidString
+        guard var reply=try JSONSerialization.jsonObject(with:JSONEncoder().encode(replacement)) as? [String:Any]
+            else {throw StudyError("no replacement reply")}
+        reply["scope"]=next
+        let json=String(decoding:try JSONSerialization.data(withJSONObject:reply),as:UTF8.self)
+        probe.freshReply={
+            try self.check(probe.log==["flush","ink1","flush"],"retake sees fully acknowledged old stroke")
+            lift()
+            if afterReply {probe.reject="fresh"}
+            if !afterReply {
+                publish(170)
+                await b.encoding[1]?.value
+                try self.check(probe.requests.last=="fresh" && !b.paperArea.isUserInteractionEnabled,
+                               "FIFO parks ink and disables input while web changes owner")
+                probe.reject="inkTail" // committed but reply was lost
+            }
+            return json
+        }
+        b.load("fresh")
+        await b.acting?.value
+        try check(probe.current==next && b.paper?.scope==paper.scope && b.inkSession==session &&
+                  tile.canvas === pad && !b.busy && !b.paperArea.isUserInteractionEnabled &&
+                  queue.failure != nil && queue.inkHandoff != nil &&
+                  b.hasPendingInk==afterReply,"unresolved retake preserves the old canvas and recovery")
+        let before=probe.requests
+        b.load("fresh")
+        try check(probe.requests==before && !b.busy,"failed retake cannot make another round")
+        if afterReply {publish(170)}
+        probe.reject=nil
+        b.retrySave()
+        await b.acting?.value
+        try await queue.flush(next)
+        guard let pk=probe.archived[paper.scope],let bytes=Data(base64Encoded:pk) else {throw StudyError("no old ink")}
+        let old=try PKDrawing(data:bytes)
+        try check(old.strokes.count==2 && probe.archived[next]==nil && probe.permit==nil &&
+                  b.paper?.scope==next && b.paper?.inkPermit==nil && b.inkSession != session &&
+                  b.drawings.isEmpty && !tile.live && !b.busy && !queue.pending && b.paperArea.isUserInteractionEnabled &&
+                  probe.requests.filter{$0=="fresh"}.count==1 &&
+                  probe.requests.filter{$0=="readRetake"}.count==(afterReply ? 1:0) &&
+                  probe.requests.filter{$0=="inkTail"}.count==(afterReply ? 1:2) &&
+                  Array(probe.requests.suffix(3))==["flushTail","releaseTail","flush"],
+                  "retake retry saves only old page, retires permission and adopts once")
+        var refused=false
+        do {_=try await queue.invoke("ink",["scope":paper.scope])} catch {refused=true}
+        try check(refused && probe.archived[next]==nil,"new owner refuses ordinary old-scope ink")
+    }
+
+    // Real tile, undo history, codec, FIFO and transition guards. Substitute
+    // movement observations and delegate order, not a successful save.
+    private func checkLiftBarrier(_ source:BoardController) async throws {
+        guard let paper=source.paper,let pdf=source.renderer?.source,
+              let base=source.tiles.first(where:{$0.page==1}) else {throw StudyError("missing lift fixture")}
+        let page=try BoardPage(paper,pdf)
+        let probe=CloseInkProbe(paper.scope)
+        let b=BoardController(connection:BoardConnection("close",probe))
+        let tile=PaperTile(base.cut,base.size,[])
+        let renderer=PaperRenderer(pdf)
+        renderer.intercept={_,_,_ in DispatchWorkItem{}}
+        b.layoutBusy=true
+        b.entry = .rendering
+        b.paper=paper;b.geometry=page.geometry;b.renderer=renderer;b.tiles=[tile]
+        b.onExit={_,_ in}
+        let p=b.pens,tool=p.tool,marker=p.markerLine,hold=p.holdLine,back=p.returnAfterErasing
+        defer {
+            probe.onFlush=nil
+            probe.freshReply=nil
+            p.tool=tool;p.markerLine=marker;p.holdLine=hold;p.returnAfterErasing=back
+        }
+        p.tool = .yellow;p.markerLine=false;p.holdLine=false;p.returnAfterErasing=false
+        tile.attach(b,renderer:renderer,drawing:PKDrawing(),scale:1)
+        guard let pad=tile.canvas else {throw StudyError("missing lift canvas")}
+        let a=CGPoint(x:90,y:130),z=CGPoint(x:270,y:130)
+        let points=[a,CGPoint(x:180,y:136),z]
+        let raw=InkCodec.stroke(points,pen:.yellow,width:16)
+        let session=b.inkSession
+        @MainActor func lift(moved:Bool=true,cancel:Bool=false) {
+            let motion=tile.observeInk(at:a)
+            tile.canvasViewDidBeginUsingTool(pad)
+            if moved {motion.observe(z)}
+            if cancel {tile.cancelInk(motion)}
+            tile.canvasViewDidEndUsingTool(pad)
+        }
+        @MainActor func deliver(_ strokes:[PKStroke]) {
+            var drawing=pad.drawing
+            drawing.strokes.append(contentsOf:strokes)
+            pad.drawing=drawing
+            tile.canvasViewDrawingDidChange(pad)
+        }
+        lift()
+        tile.detach()
+        try check(b.hasPendingInk && tile.canvas === pad && !b.penActive,
+                  "both switches off: lift survives scroll before PencilKit publishes")
+        b.close()
+        await b.acting?.value
+        try check(probe.requests.isEmpty && b.onExit != nil && b.hasPendingInk && !b.busy &&
+                  b.toast.text?.contains("다시 시도")==true,"no close or stale flush before last stroke")
+        b.load("fresh")
+        await b.acting?.value
+        var blocked=false
+        do {try b.install(page,first:false)} catch {blocked=true}
+        try check(blocked && probe.requests.isEmpty && b.inkSession==session && tile.canvas === pad &&
+                  b.hasPendingInk && !b.busy,"fresh request and direct replacement preserve old canvas")
+        p.markerLine=true
+        deliver([raw])
+        try await b.flush(paper.scope)
+        try check(probe.log==["ink1","flush"] && !b.hasPendingInk && b.recentEdits.count==1 &&
+                  pad.drawing.strokes.first?.mask==nil,"late free marker saved once with original switch")
+
+        probe.log=[]
+        lift()
+        b.travel(redo:false)
+        try check(b.recentEdits.count==1 && b.futureEdits.isEmpty,"pending undo cannot consume the previous edit")
+        p.markerLine=false
+        lift()
+        deliver([raw,InkCodec.stroke(points.map{CGPoint(x:$0.x,y:$0.y+50)},pen:.yellow,width:16)])
+        try await b.flush(paper.scope)
+        let saved=b.sheetInk(1).drawing.strokes
+        try check(saved.count==3 && saved[1].mask != nil && saved[2].mask==nil &&
+                  b.recentEdits.count==3 && probe.log==["ink3","flush"],"two late lifts keep settings and undo boundaries")
+        b.travel(redo:false)
+        try check(pad.drawing.strokes.count==2 && pad.drawing.strokes.last?.mask != nil,"undo only the last free stroke")
+        b.travel(redo:true)
+        try await b.flush(paper.scope)
+        try check(pad.drawing.strokes.count==3 && !b.connection.pending,"redo saves all three strokes")
+
+        probe.log=[]
+        lift(moved:false)
+        try await b.flush(paper.scope)
+        lift(cancel:true)
+        let route=tile.observeInk(at:a) // a number route has no PK begin/end
+        route.observe(z)
+        try check(!b.hasPendingInk,"empty contact, cancellation and number routing do not owe a stroke")
+        p.tool = .eraser;tile.tune()
+        tile.canvasViewDidBeginUsingTool(pad)
+        tile.canvasViewDidEndUsingTool(pad)
+        try await b.flush(paper.scope)
+        try check(!b.hasPendingInk && probe.log==["flush","flush"],"empty eraser has no phantom save")
+        p.tool = .yellow;tile.tune()
+
+        lift()
+        deliver([InkCodec.stroke([a,z],pen:.yellow,width:16)])
+        try await b.flush(paper.scope)
+
+        p.tool=p.writers.pen;tile.tune()
+        probe.requests=[]
+        probe.onFlush={probe.onFlush=nil;lift()}
+        b.grade()
+        await b.acting?.value
+        try check(probe.requests==["flush"] && !b.busy && b.hasPendingInk && b.paper?.locked==false,
+                  "an ordinary pen arriving during flush blocks grade with both switches off")
+        let regular=InkCodec.stroke([a,z],pen:p.tool,width:3)
+        tile.addInk(InkCodec.stroke([a,CGPoint(x:140,y:170)],pen:p.tool,width:3))
+        p.tool = .eraser;tile.tune()
+        try check(!pad.isUserInteractionEnabled && b.sheetInk(1).drawing.strokes.count==4,
+                  "defer eraser and routed non-answer ink until the previous pen arrives")
+        deliver([regular])
+        try await b.flush(paper.scope)
+        try check(pad.isUserInteractionEnabled && b.sheetInk(1).drawing.strokes.count==6 &&
+                  b.recentEdits.count==6 && !b.hasPendingInk,"late ordinary pen and number fallback each commit once")
+        p.tool = .yellow;tile.tune()
+
+        // Two visible crops can edit one page. Also cover a stationary
+        // sample seen by the delegate, then missing from the lift snapshot.
+        let sibling=PaperTile(base.cut,base.size,[])
+        b.tiles.append(sibling)
+        let prefix=b.sheetInk(1).drawing
+        sibling.attach(b,renderer:renderer,drawing:prefix,scale:1)
+        let dot=InkCodec.stroke([CGPoint(x:318,y:210)],pen:.yellow,width:12)
+        _=tile.observeInk(at:CGPoint(x:318,y:210))
+        tile.canvasViewDidBeginUsingTool(pad)
+        deliver([dot])
+        pad.drawing=prefix
+        tile.canvasViewDidEndUsingTool(pad)
+        var refused=false
+        do {try await b.flush(paper.scope)} catch {refused=true}
+        var rejected=false
+        let applied=b.commitInk([1:InkStack()],rejected:{rejected=true})
+        try check(refused && b.hasPendingInk && rejected && !applied && b.connection.failure==nil,
+                  "an observed dot survives empty cleanup and rejects a competing replacement")
+        sibling.addInk(InkCodec.stroke([CGPoint(x:95,y:290),CGPoint(x:185,y:290)],pen:.black,width:2))
+        deliver([dot])
+        let merged=b.sheetInk(1).drawing.strokes
+        try check(merged.count==8 && merged[6].ink.inkType != .marker && merged[7].ink.inkType == .marker &&
+                  sibling.canvas?.drawing.strokes.count==8 && pad.drawing.strokes.count==8,
+                  "late dot appends to the latest sibling crop without losing ordinary ink")
+        b.travel(redo:false)
+        try check(b.sheetInk(1).drawing.strokes.count==7 && pad.drawing.strokes.last?.ink.inkType != .marker,
+                  "undo late dot keeps the other crop")
+        b.travel(redo:false)
+        try await b.flush(paper.scope)
+        try check(b.sheetInk(1).drawing.strokes.count==6 && b.recentEdits.count==6,
+                  "undo sibling restores the original six")
+        sibling.detach()
+        probe.log=[]
+        probe.onFlush={
+            probe.onFlush=nil
+            lift()
+            DispatchQueue.main.async {deliver([InkCodec.stroke([a,z],pen:.yellow,width:16)])}
+        }
+        b.close()
+        await b.acting?.value
+        try check(probe.log==["flush","ink7","flush"] && b.entry == .leaving && b.onExit==nil &&
+                  !b.hasPendingInk && b.encoding.isEmpty && !b.connection.pending,
+                  "lift during acknowledgement forces a current save before exit")
+        tile.detach()
+        try check(!tile.live,"resolved contact releases the tile")
+        note("trace","LIFT-BARRIER complete: close, fresh, delayed pair, undo, empty, cancel, erase and late acknowledgement")
+    }
+
     // Inject changes inside the reply, never by racing a timer. Exercise the
     // same save barrier used by close, grade and topic/attempt transitions.
     func verifyCloseInk(_ source:BoardController,_ bad:InkStack) async throws {
+        try await checkLiftBarrier(source)
+        try await checkRetakeLift(source,afterReply:false)
+        try await checkRetakeLift(source,afterReply:true)
+        note("trace","RETAKE-LIFT complete: old ink before, during, after move and lost reply")
         guard let paper=source.paper else {throw StudyError("missing paper")}
         let scope=paper.scope,good=source.sheetInk(1)
         let probe=CloseInkProbe(scope)

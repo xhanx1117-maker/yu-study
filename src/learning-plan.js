@@ -1,5 +1,6 @@
 // Each real question contributes at most one outstanding item, even if it was
 // graded, copied into a worksheet and reviewed in a different booklet.
+import {supportingSignals} from './recommendation-evidence.js';
 import {focusDrill} from './study-insights.js';
 const dayMs=86400000;
 const byUrgency=(a,b)=>b.score-a.score||b.last.localeCompare(a.last)||a.key.localeCompare(b.key);
@@ -14,31 +15,36 @@ export function learningPlan(result,events,start,stop,recentFrom){
     row.n+=weight;if(!e.correct)row.wrong+=weight;rates.set(key,row);
   }
   // Last result per original, including ties on repeated worksheet positions.
-  const lastSeen=new Map();
+  const lastSeen=new Map(),support=supportingSignals(result.pace);
   for(let i=start;i<stop;i++){
     const e=events[i];
     if(subject&&e.subject!==subject)continue;
     if(e.kind==='grade'){
+      support.observe(e);
       const prior=lastSeen.get(e.key);
       if(!graded.has(e.key)&&!e.sample?.assisted){
         graded.add(e.key);track(e.subject,e);for(const g of e.groups)track(g.key,e);
       }
-      if(e.correct&&!e.uncertain&&!e.sample?.assisted&&(e.weight??1)>=.75)priorGrades.set(e.key,e.day);
+      if(e.correct&&!e.uncertain&&!e.sample?.doubt&&!e.sample?.assisted&&(e.weight??1)>=.75)priorGrades.set(e.key,e.day);
       if(!prior||prior.time!==e.time||!e.correct||prior.correct&&e.uncertain)lastSeen.set(e.key,e);
     }
     if(e.kind==='wrong'){
-      const old=questions.get(e.key);
+      const old=questions.get(e.key),core=(e.weight??1)>=.75;
+      const distinct=!old||old.session!==e.session;
+      const repeats=core&&distinct&&Boolean(old?.coreMisses);
+      const coreMisses=(old?.coreMisses||0)+Number(core&&distinct);
       questions.set(e.key,{key:e.key,id:e.id,group:byGroup.get(e.groups.at(-1).key),last:e.day,
         time:e.time,reason:e.reason,choice:e.choice,session:e.session,
-        sameChoice:!!(e.choice&&old?.choice===e.choice&&e.id===old.id),relapse:priorGrades.get(e.key)<e.day,
-        weight:e.weight??1,sourceWeight:e.sourceWeight??1,mode:e.mode,sample:e.sample,pace:result.pace?.compare(e),misses:(old?.misses||0)+1,repeat:recentFrom?Boolean(old):e.repeat,recovered:false,retryMiss:false});
+        sameChoice:!!(core&&old?.weight>=.75&&e.choice&&old.choice===e.choice&&e.id===old.id),relapse:priorGrades.get(e.key)<e.day,
+        weight:e.weight??1,sourceWeight:e.sourceWeight??1,mode:e.mode,sample:e.sample,pace:result.pace?.compare(e),
+        misses:(old?.misses||0)+1,coreMisses,repeat:recentFrom?repeats:e.coreRepeat??e.repeat,recovered:false,retryMiss:false});
       continue;
     }
     const q=questions.get(e.key);
     // A simultaneous worksheet result is a second representation of the
     // same attempt, not evidence of a later independent success or failure.
     if(!q||e.time<=q.time)continue;
-    if(e.uncertain||e.sample?.assisted){q.recovered=false;q.confirmedToday=false;continue}
+    if(e.uncertain||e.sample?.doubt||e.sample?.assisted){q.recovered=false;q.confirmedToday=false;continue}
     if(e.kind==='partial')continue;
     if(e.correct||e.kind==='review'){
       q.confirmedToday=e.correct&&e.day===q.last;
@@ -50,7 +56,7 @@ export function learningPlan(result,events,start,stop,recentFrom){
   for(const [id,e] of lastSeen){
     if(!e.correct||e.kind!=='grade')continue;
     const pace=result.pace?.compare(e);
-    if(e.uncertain||pace?.slow||e.sample?.assisted)checks.set(id,{...e,pace,check:e.uncertain?'doubt':e.sample?.assisted?'assisted':'slow'});
+    if(e.uncertain||e.sample?.doubt||pace?.slow||e.sample?.assisted)checks.set(id,{...e,pace,check:e.uncertain||e.sample?.doubt?'doubt':e.sample?.assisted?'assisted':'slow'});
   }
   const active=new Map(),topics=new Map();
   let recovered=0,mastered=0;
@@ -62,8 +68,8 @@ export function learningPlan(result,events,start,stop,recentFrom){
     if(g.rows.get(q.id)?.question.status==='숙지 완료'&&!q.retryMiss){mastered++;continue}
     const age=Math.max(0,(Date.parse(to)-Date.parse(q.last))/dayMs);
     const retry=q.repeat||q.retryMiss;
-    const urgency=1+Number(retry)+(q.reason==='확신한 오답' ? .5 : 0)+.25*Math.min(2,q.misses-1);
-    const struggle=(q.sample?.doubt ? .12 : 0)+(q.pace?.slow ? .15 : 0)+(q.sameChoice ? .18 : 0)+(q.relapse ? .15 : 0);
+    const urgency=1+Number(retry)+(q.reason==='확신한 오답' ? .5 : 0)+.25*Math.min(2,Math.max(0,q.coreMisses-1));
+    const struggle=support.adjustment(q)+(q.sameChoice ? .18 : 0)+(q.relapse ? .15 : 0);
     q.score=urgency*(1+struggle)*q.weight*Math.pow(.5,age/30);
     active.set(q.id,q);
     if(!topics.has(u.key))topics.set(u.key,{key:u.key,group:g,subject:u.subject,theme:u.theme,

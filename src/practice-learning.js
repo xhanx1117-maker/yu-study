@@ -1,3 +1,4 @@
+import {analysisArchive,blankPositions,paperOmissions,evidenceSample} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {practiceDocuments,practiceName} from './practice-paper.js';
 import {uncertainNumbers} from './paper-grading.js';
@@ -75,6 +76,7 @@ export function practiceArea(subject,q){
 // the same type. A draft, notebook deletion or the clock of a later edit
 // cannot silently erase a confirmed result.
 export function practiceWeakness(s){
+  s=analysisArchive(s);
   const local=new Map((s.questions||[]).map(q=>[q.id,q]));
   const docs=new Map(practiceDocuments(s.documents).map(d=>[d.id,d]));
   const latest=new Map();
@@ -87,14 +89,17 @@ export function practiceWeakness(s){
     const g=session.grading;
     if(!g?.confirmed||g.total!==25||session.kind==='worksheet'||!docs.has(session.doc))continue;
     const wrong=new Set(g.wrong),flag=uncertainNumbers(session);
-    for(let n=1;n<=25;n++)remember(session.doc,n,session.solvedAt||g.updated,wrong.has(n)?2:flag.has(n)?1:0);
+    const blanks=paperOmissions(g,25);
+    for(let n=1;n<=25;n++)if(!blanks?.has(n)&&!evidenceSample(g,n)?.assisted)remember(session.doc,n,session.solvedAt||g.updated,wrong.has(n)?2:flag.has(n)?1:0);
   }
   for(const sheet of s.worksheets||[]){
     if(!sheet.refs.some(r=>docs.has(r.doc)))continue;
     for(const a of sheet.attempts){
       if(!a.confirmed)continue;
       const wrong=new Set(a.wrong),flag=new Set(a.uncertain);
-      for(const [i,r] of sheet.refs.entries())if(covers(sheet,a,i+1))remember(r.doc,r.number,a.confirmedAt||a.updated,wrong.has(i+1)?2:flag.has(i+1)?1:0);
+      const blanks=blankPositions(sheet,a);
+      for(const [i,r] of sheet.refs.entries())if(covers(sheet,a,i+1)&&!blanks.has(i+1)&&!evidenceSample(a,i+1)?.assisted)
+        remember(r.doc,r.number,a.confirmedAt||a.updated,wrong.has(i+1)?2:flag.has(i+1)?1:0);
     }
   }
   const groups=new Map();

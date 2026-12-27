@@ -1,3 +1,4 @@
+import {analysisArchive} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {searchKey} from './search.js';
 import {identity} from './exam-identity.js';
@@ -25,6 +26,7 @@ export function relatedEntries(source,entries,tags,limit=5){
 }
 
 export function recoveryEvidence(s,rows,resources,result){
+  s=analysisArchive(s);
   const sittings=new Map();
   function sittingFor(d){
     if(!sittings.has(d.id)){
@@ -97,7 +99,7 @@ function independentRecovery(s,rows,result,sittingFor,different){
     const state=latest.get(e.key)||{pass:0,blocked:0};
     if(clean){
       state.pass=Math.max(state.pass,time);
-      if(e.kind==='grade'&&e.fresh)state.first=e;
+      if(e.kind==='grade'&&e.fresh&&e.weight>=.75)state.first=e;
     }else state.blocked=Math.max(state.blocked,time);
     state.blocked=Math.max(state.blocked,doubts.get(e.id)||0);
     latest.set(e.key,state);

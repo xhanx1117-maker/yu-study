@@ -11,7 +11,7 @@ const key=(subject,theme,concept='')=>JSON.stringify([subject,theme,concept]);
 // A second form of a sitting is never a safe source of "new" exercises
 // without a reliable one-to-one mapping. Prefer a different sitting.
 export function exercisePool(archive,resources,files,now=new Date()){
-  const history=performanceIndex(analysisArchive(archive),resources);
+  const scoped=analysisArchive(archive),history=performanceIndex(scoped,resources);
   const docs=[...archive.documents,...(resources.virtual||[])],lookup=new Map(docs.map(d=>[d.id,d]));
   const sitting=archiveSittings(archive,resources,docs),past=experienced(archive,resources);
   const papers=docs.filter(d=>!d.deleted&&!d.generatedItem&&!d.practicePaper&&!d.libraryHidden&&
@@ -21,6 +21,9 @@ export function exercisePool(archive,resources,files,now=new Date()){
   const reserved=new Set(),protectedKeys=new Set(),holds=new Set(),seen=new Set(),usedTopic=new Set(),editions=new Map(),printed=new Set(),excluded=new Set();
   const snapshot=practiceHistory(archive,{includeBlankRuns:true});
   const seenIds=new Set([...snapshot.results.keys(),...archive.events.map(e=>e.q)]);
+  // An excluded item is still familiar, but it cannot close a topic gap.
+  const learned=scoped===archive?seenIds:new Set([...practiceHistory(scoped,{includeBlankRuns:true}).results.keys(),
+    ...scoped.events.map(e=>e.q)]);
   const manual=new Set((archive.nextPaperPreferences||[]).filter(r=>r.mode==='reserved').flatMap(r=>r.keys));
   for(const d of docs){
     if(d.deleted)continue;
@@ -31,13 +34,17 @@ export function exercisePool(archive,resources,files,now=new Date()){
     for(let n=1;n<=d.count&&n<=300;n++){
       const id=d.id+'#'+n,q=byId.get(id),tag=tags.get((p?.id||d.officialPaperId)+'-Q'+n);
       if(policySubject(d.subject)&&reviewInfo(q?.lawReview?q:tag,d).blocked)holds.add(id);
-      if(completed)seenIds.add(id);
+      if(completed){seenIds.add(id);learned.add(id)}
       if(reserved.has(d.id))protectedKeys.add(history.describe(d,n)?.key);
     }
   }
+  const included=new Set(scoped.sessions);
   for(const a of archive.sessions)if(a.solvedAt&&a.kind!=='worksheet'&&!a.grading){
     const d=lookup.get(a.doc);
-    if(d)for(let n=1;n<=d.count&&n<=300;n++)seenIds.add(a.doc+'#'+n);
+    if(d)for(let n=1;n<=d.count&&n<=300;n++){
+      const id=a.doc+'#'+n;
+      seenIds.add(id);if(included.has(a))learned.add(id);
+    }
   }
   const usedEdition=new Map();
   for(const id of seenIds){
@@ -45,8 +52,10 @@ export function exercisePool(archive,resources,files,now=new Date()){
     const r=doc&&history.describe(doc,n);
     if(!r)continue;
     seen.add(r.key);
-    if(r.theme)usedTopic.add(key(r.subject,r.theme));
-    if(r.concept)usedTopic.add(key(r.subject,r.theme,r.concept));
+    if(learned.has(id)){
+      if(r.theme)usedTopic.add(key(r.subject,r.theme));
+      if(r.concept)usedTopic.add(key(r.subject,r.theme,r.concept));
+    }
     const ed=editions.get(doc.id);
     if(!usedEdition.has(ed))usedEdition.set(ed,new Set());
     usedEdition.get(ed).add(doc.id);

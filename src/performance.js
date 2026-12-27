@@ -28,20 +28,20 @@ export function examKind(d,paper){
   return key.exam==='국가직'?'national':'local';
 }
 
-import {analysisArchive,blankPositions,paperOmissions,evidenceSample} from './analysis-policy.js';
+import {analysisArchive,blankPositions,paperOmissions,evidenceSample,gradeWeight,policyKey,modeFactor,localStudySource} from './analysis-policy.js';
 export function performanceIndex(s,resources){
   s=analysisArchive(s);
   const docs=new Map(s.documents.map(d=>[d.id,d])),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const catalog=new Map(themes({schemaVersion:1,books:s.books||[],guide:true}).filter(t=>t.enabled).map(t=>[t.id,t]));
   const tags=new Map((s.bankTags||[]).map(t=>[t.id,t])),local=new Map(s.questions.map(q=>[q.id,q]));
-  const linked=new Map(),items=new Map(),attempts=[];
+  const linked=new Map(),items=new Map(),attempts=[],localSource=localStudySource();
   function source(doc){
     if(!doc||doc.deleted)return;
     if(!linked.has(doc.id)){
       const paper=resources?.paperFor?.(doc)||papers.get(doc.officialPaperId);
       const p=doc.practicePaper;
-      const key=doc.generatedItem?.drill?doc.generatedItem.noteId:p?JSON.stringify(['practice',p.series,p.round,p.subject]):
-        paper?.id||doc.officialPaperId||exactLocalPaperKey(doc)||doc.id;
+      const key=doc.generatedItem?.drill?doc.generatedItem.noteId:paper?.id||doc.officialPaperId||
+        localSource(doc,p?JSON.stringify(['practice',p.series,p.round,p.subject]):exactLocalPaperKey(doc)||doc.id);
       linked.set(doc.id,isPsatVerbal(doc)||isPsatVerbal(paper)?null:{paper,key,kind:examKind(doc,paper)});
     }
     return linked.get(doc.id);
@@ -64,6 +64,7 @@ export function performanceIndex(s,resources){
   // Training evidence belongs to a single printed position, not the shared
   // source. Keep it off the grade entries exported by serializeAttempt.
   const trainingHolds=new WeakMap();
+  const modes=new Map((s.studyModes||[]).map(m=>[m.id,m.mode]));
   function item(doc,number,serial,wrong,flag,grade,blanks){
     const info=describe(doc,number);if(!info)return;
     const detail=grade.details?.[serial],sample=evidenceSample(grade,serial);
@@ -76,6 +77,12 @@ export function performanceIndex(s,resources){
   function add(a,date,kind,title,entries,minutes,sourceId,sheet=false){
     const day=studyDay(date);
     if(!day||!entries.length||entries.some(e=>!e))return;
+    const factor=modeFactor[modes.get(policyKey(a.id,sheet))]??1;
+    for(const entry of entries){
+      const doc=docs.get(entry.doc),src=source(doc);
+      src.weight??=gradeWeight(doc,src.paper);
+      if(src.weight*factor<.75&&!trainingHolds.has(entry))trainingHolds.set(entry,'support');
+    }
     const subject=entries[0].subject,total=entries.length;
     const wrong=entries.filter(e=>e.wrong).length,flags=entries.filter(e=>e.flag).length;
     const timed=Number.isInteger(minutes)&&minutes>=1&&minutes<=999;
@@ -86,7 +93,7 @@ export function performanceIndex(s,resources){
   for(const a of s.sessions){
     const d=docs.get(a.doc);
     if(a.kind==='worksheet'||!gradeSummary(a)||!source(d))continue;
-    const g=a.grading,wrong=new Set(g.wrong),doubt=uncertainNumbers(a),blanks=paperOmissions(g);
+    const g=a.grading,wrong=new Set(g.wrong),doubt=uncertainNumbers(a),blanks=paperOmissions(g,d.count);
     const rows=Array.from({length:g.total},(_,i)=>item(d,i+1,i+1,wrong.has(i+1),doubt.has(i+1),g,blanks));
     add(a,a.solvedAt||g.updated||a.date,source(d).kind,d.title,rows,g.minutes,d.id);
   }
@@ -113,12 +120,13 @@ export function performanceIndex(s,resources){
     }
   }
   attempts.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
-  const seen=new Map();
+  const seen=new Map(),missed=new Set(),priorMiss=new WeakSet();
   const prior=priorExposure(s,local,docs,(doc,n)=>describe(docs.get(doc),n),resources);
   for(const a of attempts){
     const fresh=new Set();
     for(const r of a.entries){
       const previous=seen.get(r.key);
+      if(missed.has(r.key))priorMiss.add(r);
       r.duplicate=fresh.has(r.key);
       r.first=!previous&&!r.duplicate&&!prior(r,a.date);
       r.repeatedWrong=Boolean(r.wrong&&previous?.misses);
@@ -133,11 +141,16 @@ export function performanceIndex(s,resources){
       const prev=strongest.get(r.key);
       if(!prev||(!prev.wrong&&(r.wrong||r.flag)))strongest.set(r.key,r);
     }
-    for(const [key,r] of strongest)seen.set(key,{wrong:r.wrong,flag:r.flag,misses:(seen.get(key)?.misses||0)+Number(r.wrong)});
+    for(const [key,r] of strongest){
+      // The printed score keeps every occurrence. A submitted blank or
+      // support-only exercise is not a prior concept failure.
+      if(r.wrong&&!trainingHolds.has(r))missed.add(key);
+      seen.set(key,{wrong:r.wrong,flag:r.flag,misses:(seen.get(key)?.misses||0)+Number(r.wrong)});
+    }
     a.firstCount=a.entries.filter(q=>q.first).length;
     a.exposure=!a.firstCount?'repeat':a.firstCount===a.total?'first':'mixed';
   }
-  return {attempts,docs,catalog,describe,seen,trainingHolds};
+  return {attempts,docs,catalog,describe,seen,trainingHolds,priorMiss};
 }
 export const inScope=(a,{subject,from,to,kind,exposure}={})=>(!subject||a.subject===subject)&&(!from||a.day>=from)&&
   (!to||a.day<=to)&&(!kind||a.kind===kind)&&(!exposure||a.exposure===exposure);
@@ -190,33 +203,49 @@ export function performanceGroups(attempts,scope={},size=5,targets=defaultTarget
 // The principal type owns the denominator. Additional labels remain searchable
 // but never multiply a question's weight. A scarce sample is not a low grade.
 export const minimumFresh=5;
-export function mastery(rows,catalog){
+export function mastery(rows,catalog,holds,priorMiss){
   const buckets=new Map();
-  for(const a of rows)for(const q of a.entries){
-    const key=JSON.stringify([q.subject,q.theme||'']);
-    if(!buckets.has(key))buckets.set(key,{subject:q.subject,theme:q.theme||'',items:[]});
-    buckets.get(key).items.push({...q,day:a.day});
+  for(const a of rows){
+    const representatives=new Map();
+    for(const q of a.entries){
+      const key=JSON.stringify([q.subject,q.theme||'']);
+      if(!buckets.has(key))buckets.set(key,{subject:q.subject,theme:q.theme||'',items:[]});
+      const item={...q,day:a.day,held:holds?.has(q),priorMiss:priorMiss?priorMiss.has(q):q.afterWrong};
+      buckets.get(key).items.push(item);
+      // Preserve each printed grade. Conflicting copies are not a
+      // reliable mastery sample, whichever one was printed first.
+      if(!q.duplicate)representatives.set(q.key,item);
+      else{
+        const first=representatives.get(q.key);
+        if(!first)continue;
+        if(item.held||item.wrong!==first.wrong||item.flag!==first.flag)first.held=true;
+      }
+    }
   }
   const rate=list=>percentage(list.filter(x=>!x.wrong).length,list.length);
   return [...buckets.values()].map(({subject,theme,items})=>{
     const t=catalog.get(theme),first=items.filter(q=>q.first),again=items.filter(q=>!q.first&&!q.duplicate);
-    const recovered=items.filter(q=>q.afterWrong&&!q.duplicate&&!q.wrong&&!q.flag);
+    const eligible=items.filter(q=>!q.held&&!q.duplicate),independent=eligible.filter(q=>q.first);
+    const recovered=eligible.filter(q=>q.priorMiss&&q.afterWrong&&!q.wrong&&!q.flag);
     const accuracy=rate(items),freshAccuracy=rate(first),recent=items.slice(-5);
     const failed=items.filter(q=>q.repeatedWrong&&!q.duplicate).length,flags=items.filter(q=>q.flag).length;
-    const firstRate=percentage(first.filter(q=>!q.wrong&&!q.flag).length,first.length);
-    const status=!t?'미분류':first.length<minimumFresh?'판단 보류':firstRate<50?'집중':firstRate<75?'취약':firstRate<90?'양호':'안정';
+    const firstRate=percentage(independent.filter(q=>!q.wrong&&!q.flag).length,independent.length);
+    // Low confidence is a reason to check, not evidence of several errors.
+    const sparse=independent.length<minimumFresh||firstRate<75&&independent.filter(q=>q.wrong).length<2;
+    const status=!t?'미분류':sparse?'판단 보류':firstRate<50?'집중':firstRate<75?'취약':firstRate<90?'양호':'안정';
     const previous=first.slice(-10,-5),latest=first.slice(-5);
-    const strength=items.reduce((x,q)=>x+(q.wrong?3:q.flag?1:0)+(q.repeatedWrong?2:0),0);
+    const strength=eligible.reduce((x,q)=>x+(q.wrong?3:q.flag?1:0)+(q.repeatedWrong&&q.priorMiss?2:0),0);
     return {subject,theme,title:topicLabel(t)||'미분류',...(t?.guide?{code:t.code,page:t.page}:{}),total:items.length,
       wrong:items.filter(q=>q.wrong).length,flags,accuracy,first:first.length,freshAccuracy,confidentFreshAccuracy:firstRate,
       repeats:again.length,duplicates:items.length-again.length-first.length,repeatAccuracy:rate(again),lastRetest:again.at(-1)?.day||null,
       last:items.at(-1).day,repeatedWrong:failed,recovered:recovered.length,recentAccuracy:rate(recent),recentCount:recent.length,
       previousFreshAccuracy:previous.length===5?rate(previous):null,recentFreshAccuracy:rate(latest),
       freshChange:previous.length===5?round1(rate(latest)-rate(previous)):null,status,
-      priority:strength?round1((strength/(items.length+3))*(1+recent.filter(q=>q.wrong||q.flag).length/5)):0};
+      priority:strength?round1((strength/(eligible.length+3))*(1+eligible.slice(-5).filter(q=>q.wrong||q.flag).length/5)):0};
   }).sort((a,b)=>b.priority-a.priority||b.total-a.total||a.title.localeCompare(b.title,'ko'));
 }
 export function lastRevisionByTheme(index,s,scope={}){
+  s=analysisArchive(s);
   const out=new Map(),questions=new Map(s.questions.map(q=>[q.id,q]));
   function visit(theme,day){
     if(theme&&day&&(!scope.to||day<=scope.to)&&(!scope.from||day>=scope.from)&&(!out.has(theme)||out.get(theme)<day))out.set(theme,day);
@@ -231,7 +260,7 @@ export function lastRevisionByTheme(index,s,scope={}){
 }
 export function scopedMastery(index,s,scope={}){
   const rows=index.attempts.filter(a=>inScope(a,scope)),d=lastRevisionByTheme(index,s,scope);
-  return mastery(rows,index.catalog).map(t=>({...t,lastReview:d.get(t.theme)||null}));
+  return mastery(rows,index.catalog,index.trainingHolds,index.priorMiss).map(t=>({...t,lastReview:d.get(t.theme)||null}));
 }
 export function targetMap(values={}){
   return Object.fromEntries(Object.entries(defaultTargets).map(([s,v])=>[s,Number.isInteger(values?.[s])&&values[s]>=1&&values[s]<=120?values[s]:v]));

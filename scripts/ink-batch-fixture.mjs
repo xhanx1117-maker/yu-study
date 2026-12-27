@@ -392,8 +392,131 @@ export async function twoPageInk(){
   return log
 }
 
-// Only the real-time single-page command is guarded. Legacy vectors have
-// an empty native field, and deleting the final stroke empties both fields.
+// A restored native drawing with no display lines must never become a blank
+// canvas write. The base64 markers here exercise JS, not PencilKit decoding.
+export async function legacyGuard(){
+  await local()
+  const {checkPencilBackup,restorePencil,snapshotPencil,packPencil}=await import('/src/ink-records.js')
+  const owned=await get('meta','archive')
+  const row={attempt:'fresh',hash,number:0,page:2,strokes:[],pencilKit:'Yg==',inkStack:[[0,7,1]],
+    revision:'seed',parents:[],projection:2,updated:'2026-01-01T00:00:00Z'}
+  const backup={rows:[{...row,...line(1,12)},row,{...row,page:3,pencilKit:'',inkStack:undefined}],drafts:[],resets:[]}
+  checkPencilBackup(backup)
+  await transaction(['meta'],'readwrite',({meta},read)=>restorePencil(meta,read,owned,backup,true))
+  const all=()=>pencilSaved('fresh',hash)
+  const before=await all(),stamp=await rev(),log=[]
+  const protectedPage=async result=>{
+    const message=await result
+    blocked(message,'protected')
+    assert(message.includes('2쪽')&&message.includes('원본')&&message.includes('표시할 선'),message)
+  }
+  let p=await paper('fresh')
+  eq(p.info.pages.map(r=>r.page),[1],'visible ink')
+  const write=()=>p.ink(42,{page:2})
+  await protectedPage(write())
+  await protectedPage(write())
+  await protectedPage(p.ink(42,{page:2,pencilKit:''}))
+  await protectedPage(p.send('ink',{page:2,strokes:[],pencilKit:''}))
+  const wire=data=>dispatch(p.t,'inkBatch',JSON.stringify({scope:p.info.scope,...data}))
+  for(const x of [21,21,0])await protectedPage(wire(msg(1,17,x)))
+  eq(await all(),before,'no answer initialization or partial edits')
+  eq(await rev(),stamp,'no revision on rejection')
+  log.push('backup restore, single, portable, clear, batch, retry and unchanged page zero')
+  ok(await p.send('mark',{n:1,mark:{choice:3}}),'answer')
+  ok(await p.ink(31,{page:3}),'blank page')
+  const pair={sequence:1,members:[1,3],pages:[line(1,18),line(3,39)]}
+  ok(await wire(pair),'unaffected pair')
+  const ack=await rev()
+  ok(await wire(pair),'valid replay')
+  eq(await rev(),ack,'replay revision')
+  ok(await p.send('leave'),'close')
+  p=await paper('fresh')
+  eq(p.info.pages.map(r=>r.page),[1,3],'visible pages after reopen')
+  eq(p.info.marks[1].choice,3,'answer retained')
+  await protectedPage(write())
+  const proto=IDBObjectStore.prototype,put=proto.put
+  proto.put=function(v,k){
+    if(v?.page===1)throw Error('temporary fault')
+    return put.call(this,v,k)
+  }
+  try{assert((await p.ink(62)).includes('temporary fault'),'inject')}finally{proto.put=put}
+  await protectedPage(write())
+  await protectedPage(wire(msg(1,17,18)))
+  blocked(await p.send('leave',{action:'close'}),'fault still pending')
+  ok(await p.send('flush'),'retry valid page')
+  eq((await all())[1].strokes,line(1,62).strokes,'valid retry landed')
+  ok(await p.send('leave'),'close after recovery')
+  const snapshot={}
+  await transaction(['meta'],'readonly',({meta},read)=>snapshotPencil(meta,read,snapshot))
+  const repacked=packPencil(owned,snapshot.pencil)
+  checkPencilBackup(repacked)
+  eq(repacked.rows.find(r=>r.page===2),row,'preserve every field on export')
+  log.push('valid pair, replay, answer, blank page, reopen, independent retry and export')
+  await legacyWeb(row)
+  log.push('web pen, answer tap, undo, mixed clear and normal pen')
+  const store=await openInk('fresh',hash)
+  const expectThrow=(fn,tag)=>{
+    let caught=false
+    try{fn()}catch{caught=true}
+    assert(caught,tag)
+  }
+  expectThrow(()=>store.set(2,{strokes:[]}), 'direct clear')
+  expectThrow(()=>store.set(3,{strokes:[],pencilKit:'YQ=='}),'no new native-only row')
+  expectThrow(()=>store.planBatch([line(1,20),line(2,21)]),'direct batch')
+  const sameRevision={...row,page:1,revision:store.get(1).revision}
+  delete sameRevision.projection
+  delete sameRevision.inkStack
+  const plan=store.planBatch([line(1,32),line(3,42)])
+  const replacement={...repacked,rows:[sameRevision,...repacked.rows.filter(r=>r.page!==1)]}
+  checkPencilBackup(replacement)
+  await transaction(['meta'],'readwrite',({meta},read)=>restorePencil(meta,read,owned,replacement,false))
+  const snapshotBefore=await all()
+  eq(snapshotBefore.find(r=>r.page===1),sameRevision,'old untagged row restored')
+  for(const attempt of [()=>store.commitBatch(plan,()=>true),()=>{store.set(1,line(1,52));return store.flush()},()=>store.retry()]){
+    let failed=false
+    try{await attempt()}catch{failed=true}
+    assert(failed,'same revision replacement')
+    eq(await all(),snapshotBefore,'same revision intact')
+  }
+  log.push('store guards, live same-revision replacement and retry')
+  return log
+}
+
+async function legacyWeb(row){
+  const {inkWorkspace}=await import('/src/ink-workspace.js')
+  const life=new AbortController(),store=await openInk(row.attempt,hash)
+  const host=document.createElement('section')
+  host.innerHTML='<div id="notice"></div><div><article><div></div><div></div></article></div>'
+  document.body.append(host)
+  const view=host.lastElementChild,content=view.firstElementChild,notice=host.firstElementChild
+  const pen=name=>host.querySelector('[data-pen="'+name+'"]')
+  let choice,edits=0
+  const workspace=inkWorkspace(view,content,life.signal,{store,hit:p=>choice=p.choice,
+    marks:()=>({}),graded:()=>false,locked:()=>false,edited:()=>edits++})
+  const tiles=[1,2].map((page,i)=>({page,fullAspect:1.414,host:content.children[i],
+    targets:[{n:1,choice:2,x:.5,y:.5,w:.05,h:.05}]}))
+  workspace.show(tiles)
+  const draw=(i,tap=false)=>{
+    const svg=tiles[i].host.querySelector('svg'),r=svg.getBoundingClientRect()
+    const point={pointerId:1,pointerType:'pen',clientX:r.x+r.width/2,clientY:r.y+r.height/2}
+    svg.dispatchEvent(new PointerEvent('pointerdown',point))
+    svg.dispatchEvent(new PointerEvent('pointerup',{...point,clientX:point.clientX+(tap?0:32)}))
+  }
+  draw(1)
+  assert(notice.textContent.includes('2쪽')&&pen('undo').disabled,'web warning, no undo')
+  draw(1,true)
+  eq(choice,2,'answer tap')
+  const before=store.get(1)
+  pen('wipe').click()
+  assert(!edits&&pen('undo').disabled&&store.get(1)===before,'mixed clear rejected')
+  draw(0)
+  await store.flush()
+  assert(edits===1&&store.get(1).strokes.length===before.strokes.length+1,'normal pen')
+  eq(await get('meta',keyOf(row)),row,'legacy original')
+  life.abort();host.remove()
+}
+
+// Legacy vectors have an empty native field. Deleting the last stroke empties both.
 export async function singleGuard(){
   await local()
   const log=[]

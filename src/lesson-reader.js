@@ -6,6 +6,7 @@ import {changePage} from './practice-dialog.js';
 import {stepEvidence} from './step-evidence.js';
 import {reviewLocation} from './b5-types.js';
 import {startCue} from './lesson-starts.js';
+import {showKoreanRoute} from './korean-lesson.js';
 import {guideSteps} from './guide-focus.js';
 
 const digits='①②③④';
@@ -156,7 +157,7 @@ export function lessonPanels(solution,label,content,prefs,format,intro=''){
   return {keys,initial,tabs,area,select};
 }
 
-export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',onStep,{topic,subject,pick}={}){
+export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',onStep,{topic,subject,pick,reviewed}={}){
   const original=problem.querySelector('.review-original'),body=original.querySelector('p');
   const label={core:'핵심 풀이',choices:'선지 분석',syntax:'구문·어휘',translation:'전체 해석',detail:'자세히'};
   const cue=openerLine(topic,subject);
@@ -173,7 +174,10 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',on
     steps=guide.spans;
     const start=area.querySelector('.lesson-start span');
     if(start)import('./lesson-start-index.js').then(({default:index})=>{
-      if(solution.contains(start))start.textContent=startCue(topic,subject,index[guide.key]);
+      if(!solution.contains(start))return;
+      const edition=index[guide.key];
+      start.textContent=startCue(topic,subject,edition);
+      if(reviewed&&!prefs.signal?.aborted)showKoreanRoute(start,topic,guide,edition,table);
     }).catch(()=>{});
     manual=guideSteps(guide.key,steps.length,table);
     area.querySelectorAll('.lesson-steps li').forEach((item,i)=>{
@@ -292,8 +296,11 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',on
   original.onclick=e=>{
     const b=e.target.closest('[data-analyze]');
     if(!b)return;
-    if(current==='choices'&&b.dataset.analyze===selected){selected=undefined;indicate()}
-    else activate('choices',b.dataset.analyze);
+    if(current==='choices'&&b.dataset.analyze===selected){
+      selected=undefined;
+      if(activeProof)reveal();
+      else indicate();
+    }else activate('choices',b.dataset.analyze);
   };
   area.onclick=e=>{
     const b=e.target.closest('button');
@@ -326,7 +333,11 @@ export function mountLesson(problem,solution,q,card,prefs,warning='',extra='',on
     if(card&&b.hasAttribute('data-proof')){
       const i=Number(b.dataset.proof),anchor=i?card.links[i-1]:card.focus;
       if(activeProof===b)reveal();
-      else reveal(b,[[0,anchor.at,anchor.at+anchor.quote.length]]);
+      else{
+        // A proof tap can move directly between options without a header tap.
+        if(i)selected=b.dataset.proof;
+        reveal(b,[[0,anchor.at,anchor.at+anchor.quote.length]]);
+      }
     }
   };
 }

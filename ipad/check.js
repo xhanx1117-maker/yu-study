@@ -53,6 +53,123 @@ export async function seed(){
  await window.probeWait('#pencil-toggle');
  return 'prepared';
 }
+// Disposable simulator only. Observe the product reader, modal and real IDB.
+// Do not call seed() when relaunching to verify a completed deletion.
+export async function recordedRounds(reenter){
+ const {initial,validate}=await import('./proof-src/model.js');
+ const {state,change,entries,transaction,hash,get}=await import('./proof-src/db.js');
+ const {saveGrade}=await import('./proof-src/paper-grading.js');
+ const {markAnswers}=await import('./proof-src/ink-grade.js');
+ const {openInk}=await import('./proof-src/ink-store.js');
+ const receipt='check-recorded-rounds',id='sample-rounds';
+ const expect=(ok,what)=>{if(!ok)throw Error('round checks: '+what)};
+ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ async function waitFor(read){
+   const end=performance.now()+15000;
+   do{
+     const value=read();if(value)return value;
+     await new Promise(requestAnimationFrame);
+   }while(performance.now()<end);
+   throw Error('round checks: stage timed out');
+ }
+ async function snapshot(){
+   const s=validate(await state()),d=s.documents.find(x=>x.id===id);
+   expect(d?.count===20&&d.hash===await hash(await get('files',d.hash)),'paper checksum');
+   const log=await transaction(['studyLog'],'readonly',({studyLog},read,done)=>read(studyLog.getAll(),done));
+   return {hash:d.hash,current:d.session,ids:s.sessions.map(a=>a.id),
+     grades:s.sessions.map(a=>a.grading),events:s.events.map(e=>[e.session,e.id]),
+     ink:(await entries('pencil:1:')).map(r=>[r.attempt,r.page,r.revision,r.marks||r.strokes]),
+     log:log.filter(r=>!r.removed&&r.doc===id).map(r=>[r.session,r.kind,r.id]),
+     removed:(s.removedPaperRounds||[]).map(r=>[r.id,r.hash]),memo:s.questions[0].memo};
+ }
+ if(!reenter){
+   const [{items,digest},blob]=await Promise.all([fetch('./rounds.json').then(r=>r.json()),fetch('./rounds.pdf').then(r=>r.blob())]);
+   expect(items.length===20&&await hash(blob)===digest,'fixture');
+   const ids=Array.from({length:3},()=>crypto.randomUUID()),created=new Date().toISOString();
+   const d={id,title:'영어 합성 시험',filename:'rounds.pdf',subject:'영어',type:'기출문제지',year:'2026',exam:'국가직',grade:'9급',
+     count:20,countKnown:true,form:'A',created,tags:'',size:blob.size,hash:digest,page:4,scanned:true,session:ids[2],detected:{}};
+   const s=initial(),keys={},sizes={};
+   s.documents.push(d);
+   items.forEach(({text,regions,answer},i)=>{
+     const number=i+1;
+     keys[number]=[Number(answer)];sizes[number]=number===19?5:4;
+     d.detected[number]={text,regions};
+     s.questions.push({id:id+'#'+number,doc:id,number,text,regions,theme:null,secondary:[],solution:{answer}});
+   });
+   s.questions[0].memo='sample note';
+   s.sessions=ids.map(session=>({id:session,doc:id,date:created}));
+   await change(()=>s,[[digest,blob]],true);
+   const writes=[];
+   // The study log belongs to the live archive passed into change().
+   await change(live=>ids.forEach((session,i)=>{
+     const n=18+i,marks={[n]:{choice:keys[n][0]%4+1,pencil:true}};
+     const {ready,wrong,edits}=markAnswers(20,sizes,marks,keys,{scoreBlanks:true});
+     expect(ready&&wrong.length===20&&Object.values(edits).filter(e=>e.note==='미응답').length===19,'one wrong and nineteen blanks');
+     const grade=saveGrade(live,live.documents[0],session,wrong,{finish:true,edits,minutes:10+i}).revision;
+     writes.push({session,grade,marks});
+   }));
+   for(const [i,{session,marks,grade}] of writes.entries()){
+     const pen=await openInk(session,digest);
+     pen.set(0,{count:20,grade,marks,keys});
+     pen.set(4,{strokes:[{tool:'black',width:2+i,points:[6900,8500,8000,8720]}]});
+     await pen.flush();
+   }
+   const before=await snapshot();
+   expect(equal(before.ids,ids)&&before.current===ids[2]&&before.ink.length===6&&before.grades.every(g=>g.confirmed&&g.wrong.length===20)&&
+     ids.every(key=>before.log.some(([session,kind])=>session===key&&kind==='solved')),'stored rounds');
+   localStorage.setItem(receipt,JSON.stringify(before));
+ }
+ const before=JSON.parse(localStorage.getItem(receipt)),target=before?.ids?.[2];
+ expect(target&&new Set(before.ids).size===3,'prior receipt');
+ const after={...before,current:before.ids[1],ids:before.ids.slice(0,2),grades:before.grades.slice(0,2),removed:[[target,before.hash]]};
+ for(const key of ['events','ink','log'])after[key]=before[key].filter(row=>row[0]!==target);
+ const verify=async (name,expected)=>{
+   const opener=await waitFor(()=>document.querySelector('#sessions')?.value===expected.current&&
+     !document.querySelector('#modal[open]')&&document.querySelector('#grading:not([inert]) #round-trigger'));
+   expect(equal(await snapshot(),expected),name+' persistence');
+   expect(document.querySelector('#sessions').options.length===expected.ids.length,'wrong round count');
+   const timing=window.roundTapTimings?.length?' tap-ms '+window.roundTapTimings.join(','):'';
+   opener.setAttribute('aria-label',opener.getAttribute('aria-label').split(' [check-')[0]+' [check-'+name+']'+timing);
+ };
+ expect(equal(await snapshot(),reenter?after:before),'relaunch identity');
+ document.querySelector('[data-menu="1"]').click();
+ (await waitFor(()=>document.querySelector('[data-card] .material-title[data-doc="'+id+'"]'))).click();
+ await waitFor(()=>document.querySelector('#pg')?.max==='4'&&document.querySelector('#pg').value==='4'&&
+   /(?:^|\D)0점/.test(document.querySelector('#paper-score')?.textContent)&&
+   document.querySelector('#pencil-toggle small')?.textContent==='1/20'&&
+   document.querySelector('#pencil-toggle')?.getAttribute('aria-label')==='필기 보기 · 저장한 필기 답안 20문항 중 1개');
+ await verify(reenter?'reopened':'ready',reenter?after:before);
+ if(reenter){localStorage.removeItem(receipt);return 'reopened'}
+ const timings=[];
+ let swipe,down,actions=0,choices=0;
+ // Capture only. The real delete control must receive a separate physical tap.
+ document.addEventListener('pointerup',e=>{
+   if(e.isTrusted&&e.target.closest('.round-row[data-index="2"] .round-pick'))swipe=e.timeStamp;
+ },true);
+ document.addEventListener('pointerdown',e=>{
+   if(e.isTrusted&&e.target.closest('.round-row[data-index="2"][data-revealed] .round-remove'))down=e.timeStamp;
+ },true);
+ document.addEventListener('click',e=>{
+   if(e.target.closest('.round-row[data-index="2"] .round-remove')){
+     actions++;
+     if(Number.isFinite(down-swipe)&&down>=swipe)timings.push(Math.round(down-swipe));
+     down=swipe=undefined;
+   }
+   if(!e.target.closest('#modal [data-delete-round],#modal [data-cancel-round]'))return;
+   const confirming=!!e.target.closest('[data-delete-round]');
+   choices++;
+   const valid=actions===choices&&timings.length===choices&&choices===(confirming?2:1)&&
+     document.querySelector('#modal[open] h2')?.textContent.includes('3회');
+   if(!valid)return;
+   // Wait for the product's dialog close handler and asynchronous transaction.
+   document.querySelector('#modal').addEventListener('close',()=>{
+     requestAnimationFrame(()=>verify(confirming?'deleted':'cancelled',confirming?after:before)
+       .catch(err=>console.error(err.message)));
+   },{once:true});
+ },true);
+ window.roundTapTimings=timings;
+ return 'ready';
+}
 export async function reopen(){
  const {state,entries,get,hash}=await import('./proof-src/db.js');
  const db=await state(),doc=db.documents.find(d=>d.id==='sample-paper');

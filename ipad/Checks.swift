@@ -30,6 +30,7 @@ extension StudyController {
                     return
                 }
                 if ProcessInfo.processInfo.arguments.contains("-FingerTests") {
+                    if try await runInputScenario(movingPages: { $0.lasso.movingPages }) {return}
                     _=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
                     if ProcessInfo.processInfo.arguments.contains("-RoundTests") { return }
                     let board=try await begin()
@@ -80,6 +81,7 @@ extension StudyController {
                 try check(!bundleVersion.isEmpty && release==appVersion+"/"+bundleVersion,"iPad version and build "+release)
                 try clockProof()
                 try checkMarkerFinish()
+                try checkMarkerLines()
                 try await projectionProof()
                 let host=view.window,web=simWeb,location=web.url
                 let children=view.subviews.map{ObjectIdentifier($0)}
@@ -383,6 +385,7 @@ extension StudyController {
         let q=canvas.convert(p,from:tile)
         try check(hypot(q.x/canvas.zoomScale-p.x,q.y/canvas.zoomScale-p.y)<0.5,"ink coordinates at zoom")
         try await markerProof(b,tile,zoom:true)
+        try checkMarkerCapture(b,tile,canvas)
         let line=InkCodec.stroke([CGPoint(x:290,y:153),CGPoint(x:318,y:152),CGPoint(x:387,y:151)],pen:.yellow,width:15)
         tile.addInk(line)
         tile.addInk(InkCodec.stroke([CGPoint(x:58,y:189),CGPoint(x:77,y:207),CGPoint(x:97,y:169)],pen:.sky,width:2.1))
@@ -455,6 +458,7 @@ extension StudyController {
         try check(b.dock.shown && b.dock.current==1 && !b.panelVisible && b.dock.group==0 && b.stage.bounds.width>300,"inline answer includes all questions")
         b.dock.configure(1,filter:1)
         try check(b.dock.group==1,"optional incorrect answers filter")
+        try await verifyReadingDockResume(b)
         b.dock.configure(1,filter:0)
         let stageSize=b.stage.bounds.size
         try check(simWeb.isDescendant(of:b.dock) && b.dock.container.frame.height>130,"active web reader inside the same board")
@@ -1077,6 +1081,7 @@ extension StudyController {
         guard let pad=tile.canvas,let original=b.drawings[tile.page] else {throw StudyError("no ink")}
         b.useMode(.lasso)
         try check(pad.tool is PKLassoTool && !pad.isUserInteractionEnabled,"one lasso gesture owner")
+        guard let second=b.tiles.dropFirst().first,second.page != tile.page else {throw StudyError("two-page lasso fixture missing")}
         try await exerciseLasso(b,tile)
         b.useMode(.pan)
         try check(!pad.isUserInteractionEnabled && b.paperArea.panGestureRecognizer.allowedTouchTypes.contains(NSNumber(value:UITouch.TouchType.pencil.rawValue)),"pencil pan")

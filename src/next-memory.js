@@ -1,5 +1,5 @@
 import {examList} from './exam-list.js';
-import {baseAttempt} from './analysis-policy.js';
+import {analysisArchive,baseAttempt} from './analysis-policy.js';
 import {validDay} from './study-events.js';
 import {usableTime} from './pace-model.js';
 
@@ -29,7 +29,7 @@ export function practiceTurns(events,today){
     }
     r.count++;
     if(e.fresh)r.newCount++;
-    if(!e.correct||e.uncertain||e.sample?.assisted)r.misses++;
+    if(!e.correct||e.uncertain||e.sample?.doubt||e.sample?.assisted)r.misses++;
   }
   return [...map.values()].sort((a,b)=>timeOrder(b,a));
 }
@@ -50,7 +50,7 @@ export function subjectRotation(available,events,plan,today){
     if(!old||timeOrder(e,old)>0||e.day===old.day&&!e.correct)answered.set(key,e);
   }
   for(const e of answered.values()){
-    if(e.day>=today||e.correct&&!e.uncertain&&!e.sample?.assisted)continue;
+    if(e.day>=today||e.correct&&!e.uncertain&&!e.sample?.doubt&&!e.sample?.assisted)continue;
     due.set(e.subject,(due.get(e.subject)||0)+1);
     if(days(today,e.day)>7&&!e.correct)waiting.set(e.subject,(waiting.get(e.subject)||0)+(e.weight??1));
   }
@@ -88,8 +88,13 @@ export function memorySchedule(events,{today,lib,pace,goalDay='',keyOf=identity}
     if(!old||rating<old.rating||rating===old.rating&&quality>=old.quality)byDay.set(e.day,{e,rating,quality});
   }
   for(const [key,byDay] of histories){
+    // A later miss, hint or doubt invalidates this peer as evidence of
+    // independent mastery. A retry does not make it a first try again.
+    let blocked='';
+    for(const {e,rating} of byDay.values())if(rating!==3&&e.day>blocked)blocked=e.day;
     for(const {e,rating} of byDay.values()){
       const unit=concept(e);
+      if(rating===3&&e.day<=blocked)continue;
       if(!unit||!e.fresh||e.kind!=='grade'||e.weight<.75||e.sample?.assisted)continue;
       if(!peers.has(unit))peers.set(unit,[]);
       peers.get(unit).push({key,day:e.day,rating});
@@ -152,9 +157,11 @@ export function memorySchedule(events,{today,lib,pace,goalDay='',keyOf=identity}
 export const nextGoalDay=(s,today)=>examList(s.targetExam).map(t=>t?.day)
   .filter(day=>validDay(day)&&day>=today).sort()[0]||'';
 export function gradeStamp(s){
+  s=analysisArchive(s);
   let n=0,last='';
   const record=t=>{n++;if(t>last)last=t};
   for(const a of s.sessions||[])if(a.kind!=='worksheet'&&(a.solvedAt||a.grading?.confirmed))record(a.solvedAt||a.grading?.updated||a.date);
   for(const w of s.worksheets||[])for(const a of w.attempts||[])if(a.confirmed)record(a.confirmedAt||a.updated);
-  return n+'|'+last;
+  const off=(s.studyModes||[]).filter(m=>m.mode==='off').map(m=>m.id).sort();
+  return n+'|'+last+(off.length?'|'+JSON.stringify(off):'');
 }

@@ -63,11 +63,75 @@ export function analysisArchive(s){
   if(s[originalArchive])return s;
   if(!s.studyModes?.some(m=>m.mode==='off'))return s;
   const off=new Set(s.studyModes.filter(m=>m.mode==='off').map(m=>m.id));
-  const hidden=new Set(s.sessions.filter(a=>off.has(a.kind==='worksheet'?
-    policyKey(baseAttempt(a.id),true):policyKey(a.id))).map(a=>a.id));
-  return {...s,[originalArchive]:s,sessions:s.sessions.filter(a=>!hidden.has(a.id)),events:s.events.filter(e=>!hidden.has(e.session)),
-    reviews:(s.reviews||[]).filter(r=>!off.has(policyKey(r.worksheetAttempt,true))&&!hidden.has(r.session)),
-    worksheets:(s.worksheets||[]).map(w=>({...w,attempts:w.attempts.filter(a=>!off.has(policyKey(a.id,true)))}))};
+  const owners=new Map(),transitions=new Map();
+  function remember(id,grade){
+    for(const [q,status] of grade?.priorStatus||[]){
+      if(!['숙지 완료','이해 완료','부분 이해'].includes(status))continue;
+      if(!transitions.has(id))transitions.set(id,new Map());
+      transitions.get(id).set(q,status);
+    }
+  }
+  const sessions=(s.sessions||[]).filter(a=>{
+    const id=a.kind==='worksheet'?policyKey(baseAttempt(a.id),true):policyKey(a.id);
+    owners.set(a.id,id);
+    if(!off.has(id))return true;
+    remember(id,a.grading);
+    return false;
+  });
+  const worksheets=(s.worksheets||[]).map(w=>({...w,attempts:(w.attempts||[]).filter(a=>{
+    const id=policyKey(a.id,true);
+    if(!off.has(id))return true;
+    remember(id,a);
+    return false;
+  })}));
+  const owner=id=>id&&(owners.get(id)||(/\/source-\d+$/u.test(id)?policyKey(baseAttempt(id),true):policyKey(id)));
+  const prior=new Map(),hiddenAt=new Map();
+  const events=(s.events||[]).filter(e=>{
+    const id=owner(e.session);
+    if(!off.has(id))return true;
+    const status=transitions.get(id)?.get(e.q);
+    const time=Date.parse(e.date);
+    if(Number.isFinite(time)){
+      hiddenAt.set(e.q,Math.max(hiddenAt.get(e.q)??-Infinity,time));
+      if(status&&(!prior.has(e.q)||prior.get(e.q).time<time))prior.set(e.q,{status,time});
+    }
+    return false;
+  });
+  const reviews=(s.reviews||[]).filter(r=>!(r.worksheetAttempt&&off.has(policyKey(r.worksheetAttempt,true)))&&!off.has(owner(r.session)));
+  // Paper grading may have no transition snapshot. Fall back only to an
+  // explicit notebook status that is the last unambiguous visible action
+  // before the excluded error. A tie, missing date or later review vetoes it.
+  const latest=new Map();
+  if(hiddenAt.size)for(const rows of [events,reviews])for(const r of rows){
+    if(!hiddenAt.has(r.q))continue;
+    const time=Date.parse(r.date),old=latest.get(r.q);
+    if(!Number.isFinite(time)){latest.set(r.q,{time:Infinity});continue}
+    if(old&&old.time>time)continue;
+    const manual=rows===reviews&&!r.worksheetAttempt&&!r.session&&!r.outcome&&old?.time!==time;
+    latest.set(r.q,{time,status:manual?r.status:undefined});
+  }
+  for(const [id,{time,status}] of latest){
+    const snapshot=prior.get(id);
+    if(snapshot&&snapshot.time>time)continue;
+    if(time<hiddenAt.get(id)&&['숙지 완료','이해 완료','부분 이해'].includes(status))prior.set(id,{time,status});
+    else prior.delete(id);
+  }
+  const questions=prior.size?s.questions?.map(q=>q.status==='복습 필요'&&prior.has(q.id)?
+    {...q,status:prior.get(q.id).status}:q):s.questions;
+  return {...s,[originalArchive]:s,sessions,events,reviews,worksheets,questions};
+}
+// Local imports and corrected practice editions may give the same PDF
+// multiple document IDs. Only share the evidence key, never the grade ID.
+// A combined PDF can represent distinct linked exams, so callers always
+// give an official source or a canonical question group precedence.
+export function localStudySource(){
+  const owners=new Map();
+  return (doc,fallback=doc.id)=>{
+    if(!doc.subject||doc.generatedItem||!/^[a-f0-9]{64}$/.test(doc.hash))return fallback;
+    const key=doc.subject+'|'+doc.hash;
+    if(!owners.has(key))owners.set(key,fallback);
+    return owners.get(key);
+  };
 }
 export function gradeWeight(doc,paper){
   if(!doc)return 1;
@@ -80,9 +144,23 @@ export function gradeWeight(doc,paper){
   return grade&&grade!=='9급' ? .4 : 1;
 }
 
-// The paper grid accepts free text and zero as a missing choice. Require
-// the full snapshot written by markAnswers, including a real selection.
-export function paperOmissions(g){
+// Some restored rounds predate the empty-submit guard. No selection by
+// itself is not proof of an omission on a hand-graded paper.
+export function fullyOmitted(g,count){
+  if(!g?.confirmed||!count||g.total!==count||g.wrong?.length!==count||
+    !g.details||Object.keys(g.details).length!==count)return false;
+  const wrong=new Set(g.wrong);
+  for(let n=1;n<=count;n++){
+    const mark=g.details[n];
+    if(!wrong.has(n)||mark?.state!=='오답'||mark.choice!==0||mark.note!=='미응답'||mark.reason!=='')return false;
+  }
+  return true;
+}
+
+// Only analytics supplies the original count for legacy all-blank rounds.
+// The live grading path still requires an actual selection for mixed sheets.
+export function paperOmissions(g,count){
+  if(count&&fullyOmitted(g,count))return new Set(g.wrong);
   if(!g?.confirmed||!g.wrong?.length||!g.details)return;
   const blanks=g.wrong.filter(n=>{
     const m=g.details[n];
@@ -102,7 +180,7 @@ export function paperOmissions(g){
 export function blankPositions(w,a){
   const positions=new Set();
   if(!a?.confirmed||!a.wrong?.length)return positions;
-  const rows=w.topicPicks?.attempt===a.id?w.topicPicks.rows:null;
+  const rows=a.id&&w.topicPicks?.attempt===a.id?w.topicPicks.rows:null;
   if(!a.boardPicks&&!rows)return positions;
   for(const n of a.wrong){
     const m=a.boardPicks?a.boardPicks[n]:rows[n-1];
@@ -114,9 +192,9 @@ export function blankPositions(w,a){
 // A worksheet emits one grade per serial but only one error per source.
 // Keep the error whenever another occurrence was actually answered wrong.
 export function omissionCheck(s){
-  const papers=new Map(),sheets=new Map();
+  const papers=new Map(),sheets=new Map(),counts=new Map((s.documents||[]).map(d=>[d.id,d.count]));
   for(const a of s.sessions||[]){
-    const omitted=paperOmissions(a.grading);
+    const omitted=paperOmissions(a.grading,counts.get(a.doc));
     if(omitted)papers.set(a.id,omitted);
   }
   for(const w of s.worksheets||[])for(const a of w.attempts||[]){

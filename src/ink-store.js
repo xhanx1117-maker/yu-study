@@ -11,12 +11,19 @@ export function prunePencil(meta,attempt){
 }
 
 const changed=()=>Error('다른 창에서 이 회차의 필기가 바뀌었어요. 다시 열어 최신 기록을 확인해 주세요.');
+// Older backups may contain an opaque drawing omitted from both editors.
+// A matching revision alone cannot show that the editor saw that drawing.
+const nativeOnly=r=>r?.page&&r.pencilKit&&!r.strokes?.length;
+function assertWritable(record){
+  if(nativeOnly(record))throw Error(record.page+'쪽에 기존 필기 원본이 있지만 표시할 선이 없어요. 원본을 보호하기 위해 변경을 저장하지 않았어요.');
+}
 function update(record,data){
+  assertWritable(record);
   const previous=record.revision;
   const next={...data,attempt:record.attempt,hash:record.hash,number:record.number,page:record.page,
     revision:crypto.randomUUID(),updated:new Date().toISOString(),
     parents:previous?[...(record.parents||[]),previous].slice(-128):[]};
-  if(!validRecord(next))throw Error('저장할 필기나 답안의 범위를 확인해 주세요.');
+  if(nativeOnly(next)||!validRecord(next))throw Error('저장할 필기나 답안의 범위를 확인해 주세요.');
   return next;
 }
 
@@ -51,6 +58,7 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
       read(meta.get(key),live=>{
         if(waiting.get(page)===batch)waiting.delete(page);
         if(live?.revision!==old.revision)throw changed();
+        assertWritable(live);
         meta.put(batch.next,key);
         meta.put(crypto.randomUUID(),revisionKey);
       });
@@ -61,6 +69,7 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
     saving=Promise.all([saving,writing]).then(()=>{});
   }
   return {
+    assertWritable:page=>assertWritable(row(page)),
     planBatch(rows,initialAnswer){
       if(pending||failure)throw changed();
       const entries=rows.map(data=>({base:committed.get(data.page),target:update(row(data.page),data)}));

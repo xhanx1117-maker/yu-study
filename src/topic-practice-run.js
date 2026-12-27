@@ -171,9 +171,10 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original,resu
     side.innerHTML='<div class="tp-navigation"><button data-prev aria-label="이전 문제" '+(!i?'disabled':'')+'>'+icon('back',18)+'</button>'+
       '<label><select data-serial aria-label="문항 선택">'+items.map((_,k)=>'<option value="'+k+'" '+(i===k?'selected':'')+'>'+(k+1)+'번</option>').join('')+
       '</select> / '+items.length+'</label><button data-next aria-label="다음 문제" '+(i===items.length-1?'disabled':'')+'>'+icon('chevron',18)+'</button></div>'+
-      jumps()+'<div class="tp-marks"><div data-bar></div><button data-doubt>△ 헷갈림</button></div>'+
-      '<p class="tp-hint">숫자로 답 선택 · ← → 이동</p>';
-    const picks=()=>{q('[data-bar]').innerHTML=Array.from({length:r.size},(_,k)=>'<button data-pick="'+(k+1)+'" aria-label="'+(k+1)+'번 선지">'+(k+1)+'</button>').join('')};
+      jumps()+'<div class="tp-marks" inert><div data-bar></div><button data-doubt disabled>△ 헷갈림</button></div>'+
+      '<p class="tp-hint">← → 이동</p>';
+    const controls=side.querySelector('.tp-marks');
+    const picks=()=>{controls.querySelector('[data-bar]').innerHTML=Array.from({length:r.size},(_,k)=>'<button disabled data-pick="'+(k+1)+'" aria-label="'+(k+1)+'번 선지">'+(k+1)+'</button>').join('')};
     picks();badges();
     const timer=setTimeout(()=>{if(problem.isConnected&&!problem.childNodes.length)problem.textContent='문제 불러오는 중…'},160);
     try{
@@ -208,7 +209,13 @@ export function practiceRun(host,archive,items,draft,{leave,commit,original,resu
       if(numbers===5&&r.size===4){r.size=5;draft.refs[i].size=5;picks()}
       if(r.textOnly)side.insertAdjacentHTML('beforeend','<p class="tp-hint">문제지가 연결되면 채점·인쇄할 수 있어요. 지금은 연습만 가능해요.</p>');
       else if(!r.answers.length)side.insertAdjacentHTML('beforeend','<p class="tp-hint">정답 확인이 필요해 자동 채점에서 제외돼요.</p>');
-      loaded=true;badges();resume();
+      // Only the current question can unlock its controls. A press that began
+      // on the inert group while loading must not become a later answer.
+      loaded=true;
+      for(const b of controls.querySelectorAll('button'))b.disabled=false;
+      controls.inert=false;
+      side.querySelector('.tp-hint').textContent='숫자로 답 선택 · ← → 이동';
+      badges();resume();
       if(autoPencil){autoPencil=false;q('[data-pencil]')?.click()}
       if(i+1<items.length)void read(i+1);
     }catch(error){

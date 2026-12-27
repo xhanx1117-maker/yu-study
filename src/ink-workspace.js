@@ -3,6 +3,7 @@ import {paperTouch} from './ink-touch.js';
 import {inkSurface} from './ink-surface.js';
 import {inkPalette} from './ink-palette.js';
 import {insideFrame} from './ink-targets.js';
+import {notice} from './ui.js';
 
 // The library and cropped question runner share the same brush, targets,
 // undo and navigation code. A tile can be a full page or a crop of it.
@@ -10,6 +11,10 @@ export function inkWorkspace(view,content,signal,{store,hit,marks,graded,locked,
   const memory=new Map();
   let surfaces=[],tiles=[],controller,controls,touch,current,timer;
   const get=page=>store.get(page).strokes||[];
+  function canWrite(page){
+    try{store.assertWritable(page);return true}
+    catch(error){notice(error.message,'error');return false}
+  }
   const redraw=()=>{
     for(const surface of surfaces)surface.refresh();
     controls?.updateHistory();
@@ -25,6 +30,7 @@ export function inkWorkspace(view,content,signal,{store,hit,marks,graded,locked,
   function clear(){
     if(busy())return;
     const pages=[...new Set(tiles.map(t=>t.page))];
+    if(!pages.every(canWrite))return;
     const before=pages.map(get);
     const change=sets=>pages.forEach((p,i)=>set(p,sets[i]));
     const empty=pages.map(()=>[]);
@@ -49,7 +55,7 @@ export function inkWorkspace(view,content,signal,{store,hit,marks,graded,locked,
     if(memory.size>8)memory.delete(memory.keys().next().value);
     surfaces=tiles.map(({host,targets=[],frame,page,fullAspect})=>inkSurface(host,{
       signal:controller.signal,gesture:touch,controls,frame,fullAspect,page,
-      read:()=>get(page),write:strokes=>set(page,strokes),hit,marks,graded,locked,
+      read:()=>get(page),canWrite:()=>canWrite(page),write:strokes=>set(page,strokes),hit,marks,graded,locked,
       targets:frame?targets.filter(p=>insideFrame(p,frame)):targets,history:current
     }));
     controls.home();controls.updateHistory();

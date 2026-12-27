@@ -1,4 +1,4 @@
-import {renderRecent,statusLine,recentPapers} from './workbook-ui.js';
+import {addResultReview,renderRecent,statusLine,recentPapers} from './workbook-ui.js';
 import {entries,hash} from './db.js';
 import {esc,guard,notice} from './ui.js';
 import {drillPrefix} from './ink-records.js';
@@ -116,9 +116,10 @@ export async function startDrill({refs,preview,draft,archive,opener,title,refres
     host.innerHTML='<div class="tp-run-bar"><button data-return>‹ 돌아가기</button><h2>'+esc(appTitle)+'</h2></div>'+
       '<div class="tp-finish"><h2>'+ (n-attempt.wrong.length)+' / '+n+' 정답</h2>'+
       '<p>'+statusLine(sheet,attempt)+'</p>'+
-      paceBreakdown(attempt.pace)+'<div class="tp-actions"><button data-drill-read>문항 해설'+
+      paceBreakdown(attempt.pace,{sheet,result:attempt})+'<div class="tp-actions"><button data-drill-read>문항 해설'+
       '</button><button '+(offerNext?'':'class="primary" ')+'data-drill-next>'+(origin==='next'?'다음 추천 보기':'진단 다시 보기')+'</button>'+
       (offerNext?'<button class="primary" data-continue-plan>다음 순서 풀기</button>':'')+'</div></div>';
+    addResultReview(host,sheet,attempt);
     if(offerNext)host.querySelector('[data-continue-plan]').onclick=()=>leave(true);
     host.querySelector('[data-drill-read]').onclick=e=>openMockReading(updated,sheet,
       {opener:e.currentTarget,attempt,start:1});

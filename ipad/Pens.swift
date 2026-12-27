@@ -280,6 +280,11 @@ enum InkCodec {
             let w=paperWidth(path[path.count/2].size.width,kind:s.ink.inkType)*ratio
             let width=min(pen.limits.upperBound,max(pen.limits.lowerBound,(w*100).rounded()/100))
             if let pieces=rulerPieces(s,radius:width/(2*max(0.01,ratio))) {
+                // A centre-line segment at one end does not prove that an
+                // isolated side strip at the other end was represented.
+                if pieces.count != 1 || pieces[0].0.x>0.35 || pieces[0].1.x<path[path.count-1].location.x-0.35 {
+                    out.append(contentsOf:remainingMarkerBands(s,size:size,diameter:w,centre:pieces,width:width))
+                }
                 for (first,last) in pieces {
                     let points=[first,last].flatMap { dot -> [Int] in
                         let p=dot.applying(s.transform)

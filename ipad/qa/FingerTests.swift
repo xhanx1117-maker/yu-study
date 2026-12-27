@@ -306,7 +306,7 @@ import XCTest
         // WebKit exposes aria-pressed buttons as switches on some iPadOS
         // versions. Find the exact visible control by its accessible name.
         let launch=app.webViews.firstMatch.descendants(matching:.any)
-            .matching(NSPredicate(format:"label == %@","필기 풀이")).firstMatch
+            .matching(NSPredicate(format:"label == %@","필기 이어 풀기 · 저장한 필기 답안 20문항 중 1개")).firstMatch
         XCTAssertTrue(launch.waitForExistence(timeout:12))
         settle(0.75)
         shot("paper-return")
@@ -355,6 +355,126 @@ import XCTest
         XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertFalse(round(3).exists)
         shot("round-after")
+    }
+    private func requireInput(_ value:String) {
+        let sheet=app.scrollViews["paper"]
+        let signal=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",value),object:sheet)
+        XCTAssertEqual(XCTWaiter.wait(for:[signal],timeout:18),.completed,"missing "+value)
+    }
+    private func launchInput(_ flag:String) {
+        continueAfterFailure=false
+        app.launchArguments=["-FingerTests","-RouteProbe",flag,"-AppleLanguages","(ko)","-AppleLocale","ko_KR"]
+        XCUIDevice.shared.orientation = .landscapeRight
+        app.launch()
+    }
+    func testAutomaticSaveWarningAndRetry()throws{
+        launchInput("-SaveAlertProbe")
+        defer {app.terminate()}
+        let warning=app.alerts["자동 저장이 멈췄어요"]
+        XCTAssertTrue(warning.waitForExistence(timeout:45))
+        shot("save-warning")
+        warning.buttons["돌아가기"].tap()
+        requireInput("save-dismissed-once")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        shot("save-preserved")
+        app.buttons["input-more"].tap()
+        let recovery=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","저장 문제 및 복구")).firstMatch
+        XCTAssertTrue(recovery.waitForExistence(timeout:6))
+        recovery.tap()
+        XCTAssertTrue(warning.waitForExistence(timeout:6))
+        shot("save-explicit")
+        warning.buttons["저장 다시 시도"].tap()
+        requireInput("save-retry-persisted")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        shot("save-persisted")
+    }
+    func testMoveSelectedInkByTouch()throws{
+        launchInput("-MovingInkProbe")
+        defer {app.terminate()}
+        let sheet=app.scrollViews["paper"]
+        XCTAssertTrue(sheet.waitForExistence(timeout:45))
+        requireInput("lift-stored-start")
+        let w=sheet.frame.width,h=sheet.frame.height,z=(w-4)/1000
+        func point(_ x:CGFloat,_ y:CGFloat)->XCUICoordinate {
+            sheet.coordinate(withNormalizedOffset:CGVector(dx:(2+x*z)/w,dy:(2+y*z)/h))
+        }
+        app.buttons["올가미"].tap()
+        point(205,190).press(forDuration:0.1,thenDragTo:point(332,291))
+        requireInput("lift-selected")
+        shot("lift-direct-selected")
+        point(270,238).press(forDuration:0.1,thenDragTo:point(400,238),withVelocity:.slow,thenHoldForDuration:0)
+        requireInput("lift-stored-end")
+        shot("lift-direct-released")
+    }
+    private func removeRecordedRound(portrait:Bool){
+        continueAfterFailure=false
+        let suffix=portrait ? "portrait":"landscape"
+        XCUIDevice.shared.orientation = portrait ? .portrait:.landscapeRight
+        app.launchArguments=["-FingerTests","-RecordedRounds","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]
+        app.launch()
+        defer {app.terminate()}
+        let web=app.webViews.firstMatch
+        func active(_ number:Int,_ stage:String)->XCUIElement {
+            let item=web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@ AND label CONTAINS %@",
+                "풀이 회차 "+String(number)+"회","[check-"+stage+"]")).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout:45),stage)
+            XCTAssertEqual(web.frame.height>web.frame.width,portrait)
+            print("recorded-round",suffix,stage,item.label)
+            return item
+        }
+        let confirm=web.buttons["영구 삭제"]
+        func prompt(_ trigger:XCUIElement){
+            trigger.tap()
+            let row=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@", "3회 ·")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout:6))
+            let from=row.coordinate(withNormalizedOffset:CGVector(dx:0.8,dy:0.5))
+            let to=row.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.5))
+            let remove=web.buttons["3회 삭제"]
+            from.press(forDuration:0.08,thenDragTo:to)
+            remove.tap()
+            XCTAssertTrue(confirm.waitForExistence(timeout:8))
+        }
+        let initial=active(3,"ready")
+        shot("round-"+suffix+"-ready")
+        prompt(initial)
+        shot("round-"+suffix+"-prompt")
+        web.buttons["취소"].firstMatch.tap()
+        let retained=active(3,"cancelled")
+        XCTAssertFalse(confirm.exists)
+        shot("round-"+suffix+"-cancelled")
+        prompt(retained)
+        confirm.tap()
+        _=active(2,"deleted")
+        XCTAssertFalse(confirm.exists)
+        shot("round-"+suffix+"-deleted")
+        app.terminate()
+        app.launchArguments=app.launchArguments+["-RecordedResume"]
+        app.launch()
+        _=active(2,"reopened")
+        shot("round-"+suffix+"-reopened")
+        // A fresh, empty round still needs only one tap after the swipe.
+        web.buttons["새 회차"].tap()
+        let added=web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","풀이 회차 3회")).firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout:8))
+        added.tap()
+        let row=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@", "3회 ·")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout:6))
+        let remove=web.buttons["3회 삭제"]
+        let from=row.coordinate(withNormalizedOffset:CGVector(dx:0.8,dy:0.5))
+        let to=row.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.5))
+        from.press(forDuration:0.08,thenDragTo:to)
+        remove.tap()
+        let previous=web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","풀이 회차 2회")).firstMatch
+        XCTAssertTrue(previous.waitForExistence(timeout:8))
+        XCTAssertFalse(confirm.exists)
+        XCTAssertFalse(added.exists)
+        shot("round-"+suffix+"-blank")
+    }
+    func testRecordedRoundLandscape()throws{
+        removeRecordedRound(portrait:false)
+    }
+    func testRecordedRoundPortrait()throws{
+        removeRecordedRound(portrait:true)
     }
     func testTimerControls()throws{
         continueAfterFailure=false

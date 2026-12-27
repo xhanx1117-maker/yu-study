@@ -1,5 +1,5 @@
 import {esc,guard,notice,modal} from './ui.js';
-import {statusLine,renderRecent} from './workbook-ui.js';
+import {addResultReview,statusLine,renderRecent} from './workbook-ui.js';
 import {icon} from './interface.js';
 import {extraCategories} from './extra-topic-keys.js';
 import {themes} from './model.js';
@@ -174,15 +174,10 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
     runner.innerHTML='<div class="tp-run-bar"><button data-return>'+icon('back',17)+'목록</button><h2>'+esc(sheet.title)+'</h2></div>'+
       '<div class="tp-finish"><h2>'+correct+' / '+sheet.refs.length+' 정답</h2><p>'+statusLine(sheet,attempt)+'</p>'+
       '<div class="tp-actions">'+
-      (attempt.wrong.length||attempt.uncertain?.length?'<button data-summary-missed>오답·△ 모아보기</button>':'')+
       '<button class="primary" data-summary-read>문항 해설</button></div></div>';
     runner.removeAttribute('aria-busy');
     runner.querySelector('[data-return]').onclick=guard(async()=>{run?.teardown();run=null;await graded()});
-    const missed=runner.querySelector('[data-summary-missed]');
-    if(missed)missed.onclick=guard(async()=>{
-      const {reviewSheet}=await import('./practice-review-ui.js');
-      if(alive()&&missed.isConnected&&!document.querySelector('dialog[open]'))return reviewSheet(await state(),sheet,attempt);
-    });
+    addResultReview(runner,sheet,attempt,signal);
     runner.querySelector('[data-summary-read]').onclick=e=>openMockReading(archive,sheet,{opener:e.currentTarget,attempt,start:1});
   }
   function statuses(reset=index.reset){

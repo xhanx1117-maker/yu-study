@@ -4,7 +4,7 @@ import {inkLayer,inkPainter,markShapes,paintStroke,paintMarks,svgPart} from './i
 
 // One layer per source page or crop. Coordinates never depend on scroll
 // offsets or the resolution at which PDF.js happened to render the page.
-export function inkSurface(host,{signal,frame=pageFrame,fullAspect,controls,gesture,read,write,
+export function inkSurface(host,{signal,frame=pageFrame,fullAspect,controls,gesture,read,canWrite,write,
     hit,targets=[],marks,graded,history,page,locked=()=>false}){
   const aspect=fullAspect||(host.querySelector('canvas').height/host.querySelector('canvas').width)*frame.w/frame.h;
   const {svg,ink,live,answers}=inkLayer(host,aspect,frame);
@@ -18,7 +18,7 @@ export function inkSurface(host,{signal,frame=pageFrame,fullAspect,controls,gest
     if(!inkOnly)paintMarks(answers,markShapes(targets,marks(),aspect,{frame,graded:graded()}));
   }
   function commit(before,after){
-    if(before===after)return;
+    if(before===after||!canWrite())return;
     history.push(page,before,after,write);
     write(after);
   }

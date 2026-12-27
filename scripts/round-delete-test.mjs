@@ -106,6 +106,7 @@ try{
   assert.equal(await el('[data-revealed]').count(),1);
   assert.equal(await el(row(1)+'[data-revealed]').count(),1);
   await tap(row(1)+' .round-remove');
+  await tap('#modal[open] [data-delete-round]');
   await page.waitForFunction(()=>document.querySelector('#sessions').options.length===2);
   await active('active');
   const expected={active:'active',ids:['first','active'],wrong:['first#1','first#4','active#1','active#5'],
@@ -138,11 +139,14 @@ try{
   await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});
   await el(trigger).scrollIntoViewIfNeeded();
   await menu();await swipe(1);await el(row(1)+'[data-revealed]').waitFor();await proof('swipe-dark');
-  await tap(row(1)+' .round-remove');await active('first');
+  await tap(row(1)+' .round-remove');await tap('#modal[open] [data-delete-round]');await active('first');
   assert.deepEqual((await snapshot()).wrong,['first#1','first#4']);
   await menu();await el(row(0)+' .round-pick').press('Delete');
   assert.equal(await el('[data-revealed]').count(),1);
   await page.keyboard.press('Enter');
+  await el('#modal[open] [data-delete-round]').waitFor();
+  assert.match(await el('#modal section').textContent(),/빈 1회/);
+  await el('#modal [data-delete-round]').press('Enter');
   await page.waitForFunction(()=>document.querySelector('#sessions').value!=='first'&&!document.querySelector('#grading').inert);
   const empty=await snapshot();
   assert.equal(empty.ids.length,1);assert.equal(empty.active,empty.ids[0]);assert.ok(empty.original);
@@ -150,5 +154,5 @@ try{
   assert.ok(await el('#finish-grade').isVisible());
   await tap('#newSession');await page.waitForFunction(()=>document.querySelector('#sessions').options.length===2);
   assert.deepEqual(errors,[]);
-  console.log(engine.name()+': round swipe, cancellation, selection, no dialog, exact deletion, PDF, ink, history, late writes, both merge orders, new blank and restart passed.');
+  console.log(engine.name()+': round swipe, cancellation, selection, in-app confirmation, exact deletion, PDF, ink, history, late writes, both merge orders, new blank and restart passed.');
 }finally{await browser?.close();server.close()}

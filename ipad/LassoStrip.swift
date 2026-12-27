@@ -76,7 +76,9 @@ final class LassoStrip:UIView {
         }
     }
     func place(over selection:CGRect,in room:CGRect) {
-        let available=max(1,room.width-14)
+        let area=room.insetBy(dx:7,dy:6)
+        guard area.height>=44,area.width>=(tools.count>1 ? 99:102) else {isHidden=true;return}
+        let available=area.width
         var width=tools.reduce(CGFloat.zero){$0+$1.1}
         for (button,_) in tools {button.isHidden=false}
         if tools.count>1 {
@@ -87,10 +89,22 @@ final class LassoStrip:UIView {
             }
         }
         width=min(available,width)
-        let x=max(7,min(room.width-width-7,selection.midX-width/2))
-        let above=selection.minY-56,below=selection.maxY+12
-        let y=above>=6 ? above:below+50<=room.height ? below:6
-        frame=CGRect(x:floor(x),y:floor(max(0,min(y,room.height-46))),width:width,height:44)
+        // Prefer above, then below. A tall, narrow selection may still have
+        // free space at its side. For a full sheet choose the least overlap.
+        let x=selection.midX-width/2,y=selection.midY-22
+        let gap:CGFloat=12
+        let positions=[CGPoint(x:x,y:selection.minY-gap-44),CGPoint(x:x,y:selection.maxY+gap),
+                       CGPoint(x:selection.maxX+gap,y:y),CGPoint(x:selection.minX-gap-width,y:y)]
+        var best=CGRect.zero,least=CGFloat.infinity
+        for pos in positions {
+            let box=CGRect(x:max(area.minX,min(area.maxX-width,pos.x)),
+                           y:max(area.minY,min(area.maxY-44,pos.y)),width:width,height:44)
+            let overlap=box.intersection(selection.insetBy(dx:-gap,dy:-gap))
+            let cost=overlap.isNull ? 0:overlap.width*overlap.height
+            if cost<least {best=box;least=cost}
+            if cost==0 {break}
+        }
+        frame=best
         plate.frame=bounds
         var left:CGFloat=0
         for (i,pair) in tools.enumerated() {
@@ -101,5 +115,20 @@ final class LassoStrip:UIView {
             b.frame=CGRect(x:left,y:0,width:w,height:44)
             left+=w
         }
+        guard isHidden else {return}
+        isHidden=false
+        layer.removeAnimation(forKey:"lasso.reveal")
+        guard !UIAccessibility.isReduceMotionEnabled else {return}
+        // Animate only appearance. The model frame, hit targets and lifted
+        // strokes never interpolate between two selection positions.
+        let show=CABasicAnimation(keyPath:"opacity")
+        show.fromValue=0;show.toValue=1;show.duration=0.15
+        let scale=CABasicAnimation(keyPath:"transform.scale")
+        scale.fromValue=0.97;scale.toValue=1;scale.duration=0.15
+        let group=CAAnimationGroup()
+        group.animations=[show,scale]
+        group.duration=0.15
+        group.timingFunction=CAMediaTimingFunction(name:.easeOut)
+        layer.add(group,forKey:"lasso.reveal")
     }
 }

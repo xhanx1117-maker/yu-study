@@ -7,7 +7,7 @@ const age=(at,date)=>Math.round((Date.parse(at)-Date.parse(date))/day);
 const fraction=()=>({n:0,correct:0});
 const count=(r,ok)=>{r.n++;if(ok)r.correct++};
 const core=e=>e.kind==='grade'&&e.weight>=.75&&!e.sample?.assisted;
-const clean=(e,pace)=>e.correct&&!e.uncertain&&!e.sample?.assisted&&!pace.compare(e)?.slow;
+const clean=(e,pace)=>e.correct&&!e.uncertain&&!e.sample?.doubt&&!e.sample?.assisted&&!pace.compare(e)?.slow;
 
 // The next independent first try after the topic was missed is counted once.
 // Correcting the original or another copy of it is not a transfer test.
@@ -38,7 +38,7 @@ export function achievement(result,all,history,actions=[]){
     const row=get(e.subject);
     count(e.fresh?row.first:row.retry,e.correct);
     if(!e.fresh)continue;
-    count(row.clean,e.correct&&!e.uncertain);
+    count(row.clean,e.correct&&!e.uncertain&&!e.sample?.doubt);
     if(apply&&age(e.day,prior.day)<=60)count(row.transfer,clean(e,result.pace));
     const pace=result.pace.base.get(e.subject);
     if(usableTime(e.sample)){

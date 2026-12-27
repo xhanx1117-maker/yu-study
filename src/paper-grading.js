@@ -91,12 +91,23 @@ export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expecte
   const errors=ordered.filter(n=>activeWrong.has(n)||
     !blanks?.has(n)&&(!priorWrong.has(n)||priorBlanks?.has(n)&&details[n]?.choice>0));
   record(s,doc,sessionId,errors,attempt.solvedAt||undefined);
-  if(same && pace===old.pace && duration===old.minutes && old.confirmed===Boolean(complete) && JSON.stringify(details)===JSON.stringify(old.details||{})){
+  const sameAnswers=same&&pace===old.pace&&old.confirmed===Boolean(complete)&&
+    JSON.stringify(details)===JSON.stringify(old.details||{});
+  if(sameAnswers&&duration===old.minutes){
     if(finish)completeSession(s,attempt,old.updated||new Date().toISOString());
     return old;
   }
   attempt.grading={total:doc.count,wrong:ordered,details,...(pace?{pace}:{}),...(duration?{minutes:duration}:{}),confirmed:Boolean(complete),revision:crypto.randomUUID(),
     parents:old.revision?[...new Set([...(old.parents||[]),old.revision])]:[],updated:new Date().toISOString()};
+  // A duration, note or reason edit does not create an independent answer.
+  // Require the same confirmed grid, choices, flags and measured clock.
+  if(old.answerExposure&&old.confirmed&&complete&&same&&pace===old.pace&&
+     Object.entries(details).every(([n,m])=>{
+       const prior=old.details?.[n];
+       return (prior?.state??(wrong.has(+n)?'오답':'정답'))===m.state&&
+         (prior?.choice??0)===m.choice&&Boolean(prior?.uncertain)===Boolean(m.uncertain);
+     }))attempt.grading.answerExposure=old.answerExposure;
+  if(sameAnswers&&old.confirmed&&old.priorStatus)attempt.grading.priorStatus=old.priorStatus;
   if(finish)completeSession(s,attempt,attempt.grading.updated);
   return attempt.grading;
 }

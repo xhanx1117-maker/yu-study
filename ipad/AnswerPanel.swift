@@ -189,11 +189,18 @@ final class AnswerPanel:UIView, UITableViewDataSource, UITableViewDelegate {
         note.text="상단 메뉴에서 채점 표시를 켤 수 있어요."
         missing.isHidden=hidden;flag.isHidden=hidden
         let n=s.count-s.picked
-        missing.setTitle(s.locked ? "오답 \(s.recordedWrong)":"미응답 \(n)",for:.normal)
+        // The grade includes blanks. Only explicit omitted wrong answers
+        // belong to this group, never unrecorded choices from a paper round.
+        let total=s.locked ? s.recordedWrong:n
+        let blanks=grade && total>0 ? s.marks.values.filter{$0.wrong && $0.omitted==true}.count:0
+        let mixed=blanks>0 && blanks<total
+        let title=mixed ? "오답+미응답":(!s.locked || (blanks>0 && blanks==total) ? "미응답":"오답")
+        missing.setTitle("\(title) \(total)",for:.normal)
         missing.isEnabled=s.locked ? grade && s.recordedWrong>0:n>0
         flag.setTitle("△  \(s.flagged)",for:.normal)
         flag.isEnabled=s.flagged>0
-        missing.accessibilityLabel=s.locked ? "오답으로 이동":"미응답으로 이동"
+        missing.accessibilityLabel=mixed ? "오답과 미응답으로 이동":title+"으로 이동"
+        missing.accessibilityValue=mixed ? "오답 \(total-blanks)문항, 미응답 \(blanks)문항, 합계 \(total)문항":"\(total)문항"
         if reload || rows != s.count {
             rows=s.count
             list.reloadData()

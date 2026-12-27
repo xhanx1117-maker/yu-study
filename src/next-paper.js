@@ -1,5 +1,5 @@
 import {effectiveQuestion,guideSubject} from './b5-types.js';
-import {analysisArchive,gradeWeight} from './analysis-policy.js';
+import {analysisArchive,gradeWeight,paperOmissions,evidenceSample} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {challengeSignal,structuralChallenge,themeSimilarity} from './challenge.js';
 import {recommendationSource} from './recommendation-outcomes.js';
@@ -200,12 +200,13 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
       if(scope.grade==='9급'&&['국가직','지방직'].includes(scope.exam))practiceHistory.set(k,{age,exam:scope.exam});
     }
     const misses=new Set(a.grading?.wrong||marks?.keys()||[]),details=a.grading?.details||{};
+    const omissions=paperOmissions(a.grading,d.count);
     const answered=complete&&a.kind!=='worksheet'?Array.from({length:d.count},(_,i)=>i+1)
       :new Set([...misses,...Object.keys(details).filter(n=>details[n]?.state==='정답').map(Number)]);
     for(const n of answered){
       const row=mapping(d).get(n),wrong=misses.has(n),keys=questionKeys(d,n,row);
       expose(keys,age===0);
-      if(!sessions.has(a.id)||!row?.concepts.length||row.unclassified||row.hold||focusKey)continue;
+      if(!sessions.has(a.id)||omissions?.has(n)||!row?.concepts.length||row.unclassified||row.hold||focusKey)continue;
       // Full archives use the same dated, unresolved evidence as diagnosis.
       // Keep stem matches as a fallback for questions with no classification.
       if(plan){
@@ -217,6 +218,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
         }
         continue;
       }
+      if(!wrong&&(details[n]?.uncertain||evidenceSample(a.grading,n)?.assisted))continue;
       const missTime=marks?.get(n)?.date,observedAge=wrong&&missTime?day-dayNumber(missTime):age;
       if(!(observedAge>=0&&observedAge<90))continue;
       for(const concept of new Set(row.concepts.map(comparable))){
@@ -293,7 +295,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(k===scopeKey||completed.has(k)||keys.some(key=>excluded.has(key)))continue;
     const priority=candidate(d,scope,expanded);
     if(!priority)continue;
-    let matches=0,strength=0,repeated=0,previouslySeen=0,printed=0,held=0,overlapToday=false;
+    let matches=0,strength=0,supplement=0,repeated=0,previouslySeen=0,printed=0,held=0,overlapToday=false;
     const opportunities=[],policy=policySubject(d.subject);
     const saved=downloaded.has(JSON.stringify([d.hash,recommendationSource(d)]));
     const labels=new Set(),candidateKeys=new Set(),links=[],challenges=[],direct=new Set();
@@ -317,7 +319,11 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
         hit=linked||{kind:'발문 단서',label:relevant[0],strength:.5*Math.min(2,Math.max(...relevant.map(t=>weak.get(comparable(t))))),
           repeated:relevant.some(t=>(wrongCounts.get(comparable(t))||0)>1)};
         // A second question on the same theme adds practice but no new coverage.
-        matches++;strength+=hit.strength*(hit.direct&&direct.has(hit.key) ? .32 : 1);
+        matches++;
+        // Several incidental mentions are still just supporting material.
+        // Keep them available to solve, without adding a full vote each.
+        if(hit.kind==='보조 테마')supplement=Math.max(supplement,Math.min(.12,hit.strength));
+        else strength+=hit.strength*(hit.direct&&direct.has(hit.key) ? .32 : 1);
         if(hit.direct)direct.add(hit.key);
         if(hit.repeated)repeated++;
         labels.add(hit.label);
@@ -337,7 +343,9 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const fit=similarity(d);
     const strongest=challenges.reduce((a,b)=>!a||a.tier<b.tier?b:a,null);
     const challengeTier=strongest?.tier||0,challengeReason=strongest?.reason||'';
-    const evidence=challenge?challenges.reduce((n,q)=>n+[0,.45,1,1.6][q.tier],0):strength;
+    const supportOnly=!challenge&&!focusKey&&links.length&&links.every(t=>t.kind==='보조 테마'||t.core===false);
+    const evidence=challenge?challenges.reduce((n,q)=>n+[0,.45,1,1.6][q.tier],0):
+      supportOnly?Math.min(.12,strength+supplement):strength+supplement;
     const balance=Boolean(concentrated&&scope.exam!==concentrated&&priority.basic&&['국가직','지방직'].includes(scope.exam));
     const task=coachPapers.get(coachPaperRef(d,index.paperFor(d)));
     const priorityHits=urgent.filter(t=>direct.has(t.key));
@@ -345,7 +353,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     const recentBonus=Math.max(0,6-.6*age);
     const reviewBonus=challenge?0:Math.min(8,direct.size)+
       priorityHits.reduce((sum,t)=>sum+Math.min(6,t.score*2),0);
-    const score=recentBonus+reviewBonus+(evidence?100:0)+60*evidence/(evidence+Math.max(1,d.count*.2))+
+    const score=recentBonus+reviewBonus+(evidence&&!supportOnly?100:0)+60*evidence/(evidence+Math.max(1,d.count*.2))+
       (partial.has(k)?0:6)+priority.bonus+(challenge?0:Math.min(6,2*repeated))-10*previouslySeen/d.count+
       (balance?2:0)+(task?5:0)+(fit?fit.percent*.04:0);
     const status=partial.has(k)?'부분 풀이':'완료 기록 없음';

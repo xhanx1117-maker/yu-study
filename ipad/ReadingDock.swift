@@ -27,6 +27,7 @@ final class ReadingDock:UIView {
     private(set) var group=0
     private(set) var current=0
     private var choices=[Int]()
+    private var closedFilter:(session:UUID,hash:String,scope:String,graded:Bool,number:Int,group:Int)?
     private(set) var guide=false
     private(set) var ready=false
     private var picked:Int {scope.selectedSegmentIndex}
@@ -140,6 +141,7 @@ final class ReadingDock:UIView {
     }
     private func ids(_ group:Int,_ s:Paper)->[Int]{
         guard group>0 else {return Array(1...s.count)}
+        if group==1 && (!s.graded || s.recordedWrong<=0) {return []}
         return (1...s.count).filter{group==1 ? s[$0].wrong:s[$0].doubt}
     }
     @objc private func filterChanged(){
@@ -150,8 +152,12 @@ final class ReadingDock:UIView {
         owner.reviewNumber(items.contains(current) ? current:n)
     }
     func configure(_ n:Int,filter:Int?=nil){
-        guard let s=owner?.paper else {return}
-        group=filter ?? group
+        guard let owner,let s=owner.paper else {return}
+        // Consume a closed filter once. Never redirect a tap to the old number.
+        if let filter {group=filter}
+        else if let last=closedFilter,last.session==owner.inkSession,last.hash==s.hash,
+                last.scope==s.scope,last.graded==s.graded,last.number==n {group=last.group}
+        closedFilter=nil
         choices=ids(group,s)
         if !choices.contains(n){group=0;choices=ids(0,s)}
         current=n
@@ -209,6 +215,9 @@ final class ReadingDock:UIView {
     }
     func end(){
         serial+=1
+        if group>0,let owner,let s=owner.paper {
+            closedFilter=(owner.inkSession,s.hash,s.scope,s.graded,current,group)
+        }
         guide=false;ready=false;current=0;group=0
         loading.stopAnimating()
         isHidden=true
@@ -233,7 +242,7 @@ extension BoardController {
         panelVisible=false
         dock.isHidden=false
         let n=initial
-        dock.configure(n,filter:0)
+        dock.configure(n)
         view.setNeedsLayout();view.layoutIfNeeded()
         mountReader?(dock.container)
         dock.alpha=0

@@ -109,7 +109,8 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
         const current=gradeFor(item.subject);
         const ink=sheet.inkSources?.[item.serial-1]||practiceInkSource(sheet,current,item.serial);
         const pick=current?.details?.[item.serial]?.choice||ink?.mark?.choice;
-        showRow(problem,solution,row,latest,item,sibling,prefs,archive,pick,ink);
+        const gradedMark=current?.confirmed&&covers(sheet,current,item.serial)?ink?.mark:undefined;
+        showRow(problem,solution,row,latest,{...item,gradedMark},sibling,prefs,archive,pick,ink);
         onRead?.(item.serial);
       }
       catch{problem.textContent=item.label;solution.textContent='이 문항의 해설을 표시하지 못했어요.'}

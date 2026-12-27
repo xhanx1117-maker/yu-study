@@ -1,28 +1,15 @@
-import {analysisArchive,baseAttempt,gradeWeight,paperOmissions} from './analysis-policy.js';
+import {analysisArchive,baseAttempt,gradeWeight,paperOmissions,fullyOmitted} from './analysis-policy.js';
 import {dimensions} from './exam-sittings.js';
 import {filenameDate} from './exam-identity.js';
 import {classifyExam} from './exam-catalog.js';
 import {recommendationMapping,recommendationScope} from './next-paper.js';
-import {comparable,matchTopics} from './recommendation-focus.js';
+import {comparable,matchTopics,skillKey} from './recommendation-focus.js';
 import {policySubject,reviewInfo} from './source-review.js';
 import {studyDay} from './study-events.js';
 import {memorySchedule,nextGoalDay,practiceTurns} from './next-memory.js';
 
 const days=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
 const itemId=(d,n)=>d.id+'#'+n;
-
-// Some restored rounds predate the empty-submit guard. No selection by
-// itself is not proof of an omission on a hand-graded paper.
-function fullyOmitted(g,count){
-  if(!g?.confirmed||!count||g.total!==count||g.wrong?.length!==count||
-    !g.details||Object.keys(g.details).length!==count)return false;
-  const wrong=new Set(g.wrong);
-  for(let n=1;n<=count;n++){
-    const mark=g.details[n];
-    if(!wrong.has(n)||mark?.state!=='오답'||mark.choice!==0||mark.note!=='미응답'||mark.reason!=='')return false;
-  }
-  return true;
-}
 
 // A restored file can have lost its import date. Only trust an original
 // prefix that the normal importer recognizes for the same exam.
@@ -45,7 +32,7 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
   const {byDoc,originals,sitting,knownFiles,years,excluded,candidate}=recommendationScope(s,{subject},papers,index,now,'auto',reviewOnly);
   const docs=new Map(originals.filter(d=>!d.deleted&&!d.libraryHidden).map(d=>[d.id,d]));
   const banned=new Set();
-  const questions=new Map((s.questions||[]).map(q=>[q.id,q]));
+  const questions=new Map((scoped.questions||[]).map(q=>[q.id,q]));
   const tags=new Map((s.bankTags||[]).filter(t=>!t.subject||t.subject===subject).map(t=>[t.id,t]));
   const catalog=new Map(),groups=new Map(),skipped=new Set();
   for(const d of originals){
@@ -123,10 +110,14 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
     }
     return allowed.get(d.id);
   }
-  function keyFor(d,n){
+  function profile(d,n){
     const {bank}=catalog.get(d.id);
     if(!groups.has(bank))groups.set(bank,new Map((profiles.get(bank)||[]).map(r=>[r.number,r])));
-    const row=groups.get(bank).get(n),group=tags.get(bank+'-Q'+n)?.group||row?.group;
+    return groups.get(bank).get(n);
+  }
+  function keyFor(d,n){
+    const {bank}=catalog.get(d.id);
+    const row=profile(d,n),group=tags.get(bank+'-Q'+n)?.group||row?.group;
     if(group)return 'group:'+group;
     if(row?.content)return 'content:'+row.content;
     return (d.hash&&!(knownFiles.get(d.hash)?.size>1)?d.hash:bank)+'#'+n;
@@ -135,7 +126,17 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
     const q=questions.get(itemId(d,n)),t=tags.get(catalog.get(d.id).bank+'-Q'+n);
     return policySubject(subject)&&reviewInfo(q?.lawReview?q:t,d).blocked;
   }
-  const events=observations.slice();
+  // Chronological grades. An alternate edition can have another group
+  // but the same complete question. A shared reading is not a new context
+  // either. Preserve both actual grades and their separate retry schedules.
+  const readings=new Set(),bodies=new Set();
+  const events=observations.map(e=>{
+    const passage=plan.passage?.(e.doc,e.number),body=profile(docs.get(e.doc),e.number)?.content;
+    const known=passage&&readings.has(passage)||body&&bodies.has(body);
+    if(passage)readings.add(passage);
+    if(body)bodies.add(body);
+    return known&&e.fresh&&e.correct?{...e,fresh:false}:e;
+  });
   for(const r of scoped.reviews||[]){
     if(r.outcome!=='△'||r.worksheetAttempt||!exemplar.has(r.q))continue;
     const ref=exemplar.get(r.q);
@@ -154,7 +155,7 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
   });
   const due=eligible.filter(r=>r.overdue>=0&&r.last<today);
   const future=eligible.filter(r=>r.due>today).map(r=>r.due).sort()[0];
-  const attempts=new Map(),latest=new Map(),pending=new Set(),turns=practiceTurns(events,today);
+  const attempts=new Map(),latest=new Map(),pending=new Set(),turns=practiceTurns(observations,today);
   const included=new Set(scoped.sessions.map(a=>a.id));
   const countTurns=new Map(turns.map(t=>[t.id,t]));
   // A re-test starts a clean attempt on the original. Never turn a
@@ -215,7 +216,26 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
       previous:a.grading?.confirmed?Math.round(100*(d.count-a.grading.wrong.length)/d.count):null});
   }
   retakes.sort((a,b)=>b.score-a.score||b.age-a.age||a.id.localeCompare(b.id));
-  return {today,turns,goalDay,due,future,history,retakes,docs,keyFor,available};
+  const resume=refs=>resumeOrder(scoped.worksheets,refs);
+  const passageOf=(d,n)=>plan.passage?.(d.id,n);
+  const bodyOf=(d,n)=>profile(d,n)?.content;
+  return {today,turns,goalDay,due,future,history,retakes,docs,keyFor,available,passageOf,bodyOf,readings,resume};
+}
+
+// A change in overdue order alone must not start another board. Only
+// reorder the current pool, never restore a reference from an old sheet.
+function resumeOrder(sheets,refs){
+  const byId=new Map(refs.map(r=>[r.doc+'#'+r.number,r]));
+  let active;
+  for(const sheet of sheets||[]){
+    if(sheet.practiceOrigin!=='next'||!sheet.practiceRunId||sheet.refs?.length!==refs.length)continue;
+    if(!sheet.attempts?.some(a=>a.board&&!a.confirmed&&!a.gradedSubject&&a.wrong?.length===0&&!a.uncertain?.length))continue;
+    const order=sheet.refs.map(r=>byId.get(r.doc+'#'+r.number));
+    if(order.includes(undefined)||new Set(order).size!==refs.length)continue;
+    if(active&&order.some((r,i)=>r!==active[i]))return refs;
+    active=order;
+  }
+  return active||refs;
 }
 
 // Keep one small round heterogeneous. Repeated misses get first pick;
@@ -223,11 +243,14 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
 function reviewSet(schedule,rows){
   const {due,docs,keyFor}=schedule;
   if(!due.length)return;
-  const chosen=[],used=new Set(),perTopic=new Map();
+  const chosen=[],used=new Set(),perTopic=new Map(),bodies=new Set(),readings=new Set(schedule.readings);
   const add=r=>{
-    if(used.has(r.key))return;
+    const body=schedule.bodyOf?.(docs.get(r.latest.doc),r.latest.number);
+    if(used.has(r.key)||body&&bodies.has(body))return false;
+    if(body)bodies.add(body);
     chosen.push(r);used.add(r.key);
     if(r.topic)perTopic.set(r.topic,1+(perTopic.get(r.topic)||0));
+    return true;
   };
   // Leave space for long-waiting errors. A handful of repeatedly missed
   // items must never occupy every seat in every short review.
@@ -241,37 +264,57 @@ function reviewSet(schedule,rows){
   }
   for(const r of due){if(chosen.length>=6)break;add(r)}
   const refs=chosen.map(r=>({doc:r.latest.doc,number:r.latest.number}));
-  const targetKeys=new Set();
+  const targets=new Map();
   for(const r of chosen){
     if(!r.priorRisk)continue;
     const u=r.latest.groups?.at(-1);
-    if(u?.theme||u?.concept)targetKeys.add(u.theme||u.key);
+    if(!u?.theme&&!u?.concept)continue;
+    const key=u.theme||u.key;
+    if(!targets.has(key))targets.set(key,new Set());
+    if(u.concept)targets.get(key).add(skillKey(u.theme,u.concept));
+  }
+  // A direct chapter hit may still be a different skill. A doubtful
+  // correct answer has a check, often without a wrong-note link.
+  function transferTarget(q,topic){
+    if(topic?.kind==='발문 단서'||!q.direct&&(!q.check||q.clue))return;
+    for(const [key,skills] of targets){
+      if(q.direct&&q.key!==key)continue;
+      if(skills.size){
+        if(skills.has(topic?.specific||topic?.key))return key;
+      }else if(q.direct||topic?.key==='theme:'+key)return key;
+    }
   }
   let transfer=0;
   // Keep intact test papers for the final weeks. A matched *other*
   // question can check transfer without rehearsing the original again.
-  if(!schedule.goalDay||days(schedule.goalDay,schedule.today)>14){
+  if(targets.size&&(!schedule.goalDay||days(schedule.goalDay,schedule.today)>14)){
     // Borrow only from the supplied fresh ranking (strict administration years).
-    const sources=rows.filter(r=>!r.held&&r.core&&r.links?.length&&docs.has(r.d.id)&&schedule.available(r.d))
-      .sort((a,b)=>Number(b.previouslySeen>0)-Number(a.previouslySeen>0)||a.heldYear-b.heldYear);
+    // Prefer an already split paper, otherwise keep the supplied ranking.
+    const sources=rows.filter(r=>!r.held&&r.core&&(r.links?.length||r.checks?.length)&&docs.has(r.d.id)&&schedule.available(r.d))
+      .sort((a,b)=>Number(b.previouslySeen>0)-Number(a.previouslySeen>0));
     for(const row of sources){
-      for(const q of row.links){
-        if(!q.direct||!targetKeys.has(q.key)||transfer>=2)continue;
+      const topics=new Map(row.opportunities?.map(q=>[q.number,q.topic]));
+      for(const q of [...(row.links||[]),...(row.checks||[])]){
+        const target=transferTarget(q,topics.get(q.number));
+        if(!target)continue;
         const k=keyFor(row.d,q.number);
-        if(used.has(k))continue;
-        used.add(k);targetKeys.delete(q.key);
+        const passage=schedule.passageOf?.(row.d,q.number),body=schedule.bodyOf?.(row.d,q.number);
+        if(used.has(k)||passage&&readings.has(passage)||body&&bodies.has(body))continue;
+        if(passage)readings.add(passage);
+        if(body)bodies.add(body);
+        used.add(k);targets.delete(target);
         refs.push({doc:row.d.id,number:q.number});transfer++;
+        if(transfer>=2||!targets.size)break;
       }
-      if(transfer>=2)break;
+      if(transfer>=2||!targets.size)break;
     }
   }
   if(oldest.length>6)for(const r of oldest){
     if(refs.length>=8)break;
-    if(used.has(r.key))continue;
-    add(r);refs.push({doc:r.latest.doc,number:r.latest.number});
+    if(add(r))refs.push({doc:r.latest.doc,number:r.latest.number});
   }
   const misses=chosen.filter(r=>r.miss).length;
-  return {type:'review',id:'review:'+schedule.today+':'+chosen[0].latest.subject,refs,misses,transfer,
+  return {type:'review',id:'review:'+schedule.today+':'+chosen[0].latest.subject,refs:schedule.resume?.(refs)||refs,misses,transfer,
     topics:[...new Set(chosen.filter(r=>r.priorRisk&&r.topic).map(r=>{
       const u=r.latest.groups.at(-1);
       return (u.concept||u.themeTitle||'').replace(/^\d+[. ]+/, '').trim();

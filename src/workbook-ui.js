@@ -15,6 +15,38 @@ export function statusLine(sheet,a){
   const {missed,wrong,flags}=paperResult(sheet,a);
   return ['오답 '+wrong,missed?'미응답 '+missed:'',flags?'△ '+flags:''].filter(Boolean).join(' · ');
 }
+
+// Both short drills and themed practice finish on the exact submitted attempt.
+export function addResultReview(host,sheet,attempt,signal){
+  if(!attempt.confirmed)return;
+  if(attempt.wrong.length||attempt.uncertain?.length){
+    const button=document.createElement('button');
+    button.dataset.summaryMissed='';
+    button.textContent='오답·△ 모아보기';
+    host.querySelector('.tp-finish .tp-actions').prepend(button);
+  }
+  let loading=false;
+  const open=guard(async({currentTarget:button})=>{
+    const active=()=>!signal?.aborted&&button.isConnected&&!button.closest('[hidden]')&&!document.querySelector('dialog[open]');
+    if(loading||!active())return;
+    loading=true;
+    try{
+      const start=Number(button.dataset.paceRead||0);
+      const [reader,{state},{currentSheet}]=await Promise.all([
+        start?import('./mock-reading.js'):import('./practice-review-ui.js'),import('./db.js'),import('./workbook-pdf.js')
+      ]);
+      if(!active())return;
+      const current=await state();
+      if(!active())return;
+      const paper=currentSheet(current,sheet),saved=paper.attempts.find(a=>a.id===attempt.id);
+      if(!saved?.confirmed||saved.revision!==attempt.revision)return notice('채점 기록이 바뀌었어요. 결과를 다시 열어 주세요.');
+      if(start)return reader.openMockReading(current,paper,{opener:button,attempt:saved,start});
+      return reader.reviewSheet(current,paper,saved);
+    }finally{loading=false}
+  });
+  for(const button of host.querySelectorAll('[data-summary-missed],[data-pace-read]'))button.onclick=open;
+}
+
 // Reuse a small status label while a PDF is being prepared. The owning
 // view can disappear when a user switches sections during a long export.
 export async function withStatus(button,work){

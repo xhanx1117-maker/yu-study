@@ -44,7 +44,7 @@ export function trackOutcomes(list,now){
     const time=Date.parse(e.time);
     if(!Number.isFinite(time)||time>+now||e.sample?.assisted||e.fresh===false)return;
     const day=e.day||studyDay(e.time);
-    const reliable=e.correct&&!e.uncertain&&!slow;
+    const reliable=e.correct&&!e.uncertain&&!e.sample?.doubt&&!slow;
     const prior=topic&&pending.get(topic);
     if(prior&&day>prior.day&&time>prior.time&&prior.key!==(e.key||d.id+'#'+n)){
       pending.delete(topic);

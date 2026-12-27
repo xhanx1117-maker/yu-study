@@ -6,10 +6,11 @@ extension BoardController {
         guard let s=paper,!s.topic,s.locked,presentedViewController==nil else {return}
         let a=UIAlertController(title:s.graded ? "채점이 끝난 회차예요":"종이 채점 기록이 있어요",
             message:"기존 답안과 필기는 그대로 두고 새 회차로 풀 수 있어요.",preferredStyle:.alert)
-        a.addAction(UIAlertAction(title:"기존 기록 보기",style:.default))
+        let review=UIAlertAction(title:"기존 기록 보기",style:.default)
+        a.addAction(review)
         let next=UIAlertAction(title:"새 회차로 풀기",style:.default){ [weak self] _ in self?.load("fresh") }
-        a.addAction(next);a.preferredAction=next
-        present(a,animated:true)
+        a.addAction(next);a.preferredAction=review
+        present(a,animated:PaperStyle.speed>0)
     }
     func askNew(){
         guard !busy,!penActive else {return}
@@ -44,11 +45,13 @@ extension BoardController {
     }
     func grade(_ confirmed:[String:[Int]]=[:]){
         guard !busy,!penActive,let s=paper,!s.locked else {return}
+        let session=inkSession
         setBusy(true,"정답표 대조 중")
         acting=Task { [weak self] in
             guard let self else {return}
             do {
                 try await flush(s.scope)
+                try requireSettledInk(session,scope:s.scope)
                 let answers=(1...s.count).map{s[$0].choice}
                 let response=try await connection.invoke("grade",["scope":s.scope,"answers":answers,"confirmations":confirmed,"minutes":s.minutes])
                 let outcome=try JSONDecoder().decode(Grading.self,from:Data(response.utf8))
@@ -87,12 +90,14 @@ extension BoardController {
         if disconnected {preserveAndExit();return}
         if dock.shown {hideReading(animated:false)}
         guard let s=paper else {exit(action);return}
+        let session=inkSession
         remember()
         setBusy(true,"기록 저장 중")
         acting=Task { [weak self] in
             guard let self else {return}
             do {
                 try await flush(s.scope)
+                try requireSettledInk(session,scope:s.scope)
                 exit(action)
             }catch{
                 setBusy(false)
@@ -117,7 +122,7 @@ extension BoardController {
         (presenter ?? self).dismiss(animated:animate) {onExit(action,discardScope)}
     }
     @objc func hostLost(){
-        let queued=connection.pending || !encoding.isEmpty
+        let queued=connection.pending || !encoding.isEmpty || hasPendingInk
         disconnected=true
         acting?.cancel()
         for t in encoding.values { t.cancel() }
@@ -138,7 +143,7 @@ extension BoardController {
     func shareRecovery(){
         guard !busy,!penActive,let s=paper,let geometry else {return}
         for tile in tiles where tile.live {tile.capture()}
-        let snapshots=drawings.map{($0.key,$0.value,geometry.pages[$0.key],sheetInk($0.key).rows)}
+        let snapshots=drawings.keys.sorted().map{($0,sheetInk($0),geometry.pages[$0])}
         let name="Yu-study-pen-"+UUID().uuidString.prefix(8)+".json"
         do {
             let url=try OutgoingFile.destination(String(name))
@@ -148,11 +153,8 @@ extension BoardController {
                 do {
                     try await Task.detached(priority:.userInitiated){
                         var copy=source
-                        copy.pages=snapshots.map { page,drawing,size,tags in
-                            let encoded=InkCodec.encode(drawing,size:size)
-                            let pk=encoded.0.isEmpty && !drawing.strokes.isEmpty
-                                ? drawing.dataRepresentation().base64EncodedString():encoded.0
-                            return InkPage(page:page,strokes:encoded.1,pencilKit:pk,projection:2,inkStack:tags)
+                        copy.pages=try snapshots.map { page,state,size in
+                            try autoreleasepool {try InkCodec.recoveryPage(state,page:page,size:size)}
                         }
                         try JSONEncoder().encode(copy).write(to:url,options:[.atomic,.completeFileProtection])
                     }.value

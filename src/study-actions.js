@@ -1,3 +1,4 @@
+import {covers} from './subject-grading.js';
 import {examList} from './exam-list.js';
 import {median,usableTime} from './pace-model.js';
 import {reviewQueue,reviewEvidence} from './review-plan.js';
@@ -13,7 +14,7 @@ const tally=()=>({n:0,correct:0});
 function add(row,e){row.n++;if(e.correct)row.correct++}
 const actionOrder=(a,b)=>b.priority-a.priority||b.last.localeCompare(a.last)||a.subject.localeCompare(b.subject,'ko')||a.label.localeCompare(b.label,'ko');
 const tracked=e=>e.kind==='grade'&&e.weight>=.75&&!e.sample?.assisted;
-const strong=(e,pace)=>e.correct&&!e.uncertain&&!e.sample?.assisted&&!pace.compare(e)?.slow;
+const strong=(e,pace)=>e.correct&&!e.uncertain&&!e.sample?.doubt&&!e.sample?.assisted&&!pace.compare(e)?.slow;
 
 // A strong retake is useful, but it cannot establish mastery by itself.
 // Require independent problems, separated study days and no open misses.
@@ -30,7 +31,7 @@ export function skillEvidence(group,pace,to,from=''){
     if(!old||old.time!==e.time||!strong(e,pace))latest.set(e.key,e);
     if(e.fresh){
       fresh.set(e.key,e);dates.add(e.day);
-      if(usableTime(e.sample))times.push(e.sample.seconds);
+      if(e.sample?.quality==='focus'&&usableTime(e.sample))times.push(e.sample.seconds);
     }
   }
   let secure=0,uncertain=0,slow=0;
@@ -68,7 +69,7 @@ export function subjectSignals(result,all){
     const row=rows.get(q.group.unit.subject);
     if(!row)continue;
     row.active++;
-    if(!q.repeat&&!q.retryMiss&&days(result.to,q.last)<7)row.newWeak++;
+    if(q.weight>=.75&&!q.repeat&&!q.retryMiss&&days(result.to,q.last)<7)row.newWeak++;
   }
   for(const q of result.plan.checks.values()){
     const r=rows.get(q.subject);if(r)r.checks++;
@@ -99,17 +100,23 @@ function topicLabel(u){
 // Consume only the submitted portion of today's diagnosis drills. Ignore
 // unfinished work, skipped answers, excluded rounds and future timestamps.
 export function planProgress(archive,at,pace,subject){
+  archive=analysisArchive(archive);
   const done=new Set();
   const docs=new Map(archive.documents.map(d=>[d.id,d]));
   let count=0,elapsed=0,missed=0;
   for(const w of archive.worksheets||[]){
     if(w.practiceOrigin!=='diagnosis')continue;
-    const a=w.attempts.findLast(v=>v.confirmed&&(v.board||v.id===w.topicPicks?.attempt));
-    if(!a?.confirmed||studyDay(a.confirmedAt||a.updated)!==at)continue;
-    const misses=new Set(a.wrong);
+    const bySubject=new Map();
     for(const [i,r] of w.refs.entries()){
       const d=docs.get(r.doc);
       if(!d||d.deleted||subject&&d.subject!==subject)continue;
+      if(!bySubject.has(d.subject)){
+        const a=w.attempts.findLast(v=>v.confirmed&&(v.board||v.id===w.topicPicks?.attempt)&&covers(w,v,i+1));
+        bySubject.set(d.subject,a&&studyDay(a.confirmedAt||a.updated)===at?{a,misses:new Set(a.wrong)}:null);
+      }
+      const row=bySubject.get(d.subject);
+      if(!row||!covers(w,row.a,i+1))continue;
+      const {a,misses}=row;
       if(a.boardPicks?.[i+1]?.omitted||a.id===w.topicPicks?.attempt&&w.topicPicks?.rows?.[i]?.omitted)continue;
       const sample=a.pace?.items?.[i+1];
       const seconds=usableTime(sample)?sample.seconds:pace.base.get(d.subject)?.seconds||60;
