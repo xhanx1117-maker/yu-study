@@ -1,6 +1,7 @@
 import {showRow} from './reading-page.js';
 import {latestPractice} from './practice-versions.js';
 import {sendPad} from './ipad-host.js';
+import {showPadChange} from './answer-review-ui.js';
 
 // Use the existing reader, guide, practice and card handlers in the SAME
 // web view and IndexedDB session as the library. The native paper remains
@@ -35,7 +36,7 @@ export function createPadReview(ticket){
     if(top){top.close();return true}
     return false;
   }
-  async function open(n,source){
+  async function open(n,source,scope){
     const serial=++renderId;
     release();
     const info=await source(n);
@@ -87,6 +88,7 @@ export function createPadReview(ticket){
     try{
       if(manual&&mark.keys?.length)row.answer={answer:mark.keys.join(','),status:'직접 확인'};
       const ready=showRow(problem,solution,row,latestPractice(archive.documents),item,null,prefs,archive,mark.choice||undefined);
+      showPadChange(solution,n,info,scope);
       const links=problem.querySelector('.read-guide');
       // Retain the original guide nodes and their listeners. The top bar
       // forwards a tap without changing the active option's exact page.

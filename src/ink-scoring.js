@@ -15,7 +15,7 @@ export function sourceStamp(s,doc){
     (s.studyNotes||[]).map(n=>[n.id,n.answer,n.status,n.revision]),
     s.questions.filter(q=>q.solution?.answer).map(q=>[q.id,q.solution.answer])]);
 }
-export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,baseDoc,confirmations,scoreBlanks=false}){
+export async function gradePencil({doc,attempt,store,capture=data=>data,sizes,marks,signal,minutes,baseDoc,confirmations,scoreBlanks=false}){
   await store.flush();
   signal.throwIfAborted();
   const s=await state();
@@ -54,7 +54,9 @@ export async function gradePencil({doc,attempt,store,sizes,marks,signal,minutes,
     for(const q of archive.questions.filter(q=>q.doc===doc.id)){
       const crop=regionRecord(baseDoc(current),q);if(crop!==q)Object.assign(q,crop);
     }
-    record=store.confirm({count:doc.count,marks,keys,grade:saved.revision,...(pace?{pace}:{}),...(manual.length?{manual}:{})});
+    const page=capture({count:doc.count,marks,keys,grade:saved.revision,...(pace?{pace}:{}),...(manual.length?{manual}:{})});
+    if(page.answerExposure)saved.answerExposure=page.answerExposure;
+    record=store.confirm(page);
   },[],false,(meta,read)=>record.save(meta,read));
   record.accept();
   return result;

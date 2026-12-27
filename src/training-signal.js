@@ -15,6 +15,9 @@ function recentWindow(rows,since){
 // exam scores intact and only change the order and allocation of new drills.
 export function trainingSignals(index,topics,scope={}){
   const groups=new Map(topics.map(t=>[t.theme,{items:new Map(),clear:new Set(),wrong:0,flags:0}]));
+  const holds=index.trainingHolds;
+  // A second clean-looking copy cannot override a recorded hint on the first.
+  const severity=q=>q.wrong?3:q.flag?2:holds?.has(q)?1:0;
   let order=0,last='';
   for(const a of index.attempts){
     if(!inScope(a,scope))continue;
@@ -22,14 +25,17 @@ export function trainingSignals(index,topics,scope={}){
     const outcomes=new Map();
     for(const q of a.entries){
       const g=groups.get(q.theme);
-      if(!g)continue;
+      if(!g||holds?.get(q)==='omitted')continue;
       if(!outcomes.has(g))outcomes.set(g,new Map());
       const sitting=outcomes.get(g),prev=sitting.get(q.key);
-      if(!prev||q.wrong||q.flag&&!prev.wrong)sitting.set(q.key,q);
+      if(!prev||severity(q)>severity(prev))sitting.set(q.key,q);
     }
     for(const [g,sitting] of outcomes){
-      let missed=false;
+      let interrupted=false;
       for(const [key,q] of sitting){
+        // Help breaks this theme's streak without recording a new error,
+        // inventing a flag or resolving a previous miss on the same item.
+        if(holds?.has(q)){interrupted=true;continue}
         const row=g.items.get(key)||{misses:0};
         if(q.wrong){g.wrong++;row.misses++}
         if(q.flag)g.flags++;
@@ -37,11 +43,11 @@ export function trainingSignals(index,topics,scope={}){
         row.wrong=q.wrong;row.flag=q.flag;row.order=order;row.day=a.day;
         g.last=a.day;
         g.items.set(key,row);
-        if(q.wrong||q.flag)missed=true;
+        if(q.wrong||q.flag)interrupted=true;
         else if(q.first)g.clear.add(key);
       }
       // Position on one sheet does not establish a recovery after a miss.
-      if(missed)g.clear.clear();
+      if(interrupted)g.clear.clear();
     }
   }
   const to=scope.to||last,since=to?rangeFor('30일',to)[0]:'';

@@ -4,6 +4,7 @@ import {markWorksheet} from './worksheet-model.js';
 import {practiceAnswer} from './topic-practice.js';
 import {mergeClock} from './pace-model.js';
 import {openInk} from './ink-store.js';
+import {captureAnswers,answerReview} from './answer-review.js';
 import {markAnswers,confirmedKeys} from './ink-grade.js';
 import {sheetReadings} from './sheet-readings.js';
 import {beforeGrade,undoGrade} from './undo-grade.js';
@@ -103,6 +104,7 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
       attempt=current;
       this.scope=attempt.id;
       this.store=await openInk(this.scope,hash);
+      this.answers=captureAnswers(this.store,{sheet,attempt});
       record=this.store.get(0);
       if(record.count&&record.count!==count)throw stale();
       locked=attempt.confirmed;pending=[];
@@ -126,19 +128,20 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
       if(!ok(entry(w,this.scope),attempt))throw stale();
       const [row]=await sheetReadings(archive,{refs:[refs[n-1]]},{signal});
       if(!valid()||row.doc.id!==refs[n-1].doc||row.number!==refs[n-1].number)throw stale();
-      return {archive,row,mark:marks[n]||{},manual:record.manual?.includes(n)};
+      const answerChange=locked?answerReview({sheet,attempt,archive,record}).rows.find(r=>r.local===n):undefined;
+      return {archive,row,mark:marks[n]||{},manual:record.manual?.includes(n),answerChange};
     },
-    initialAnswer:()=>locked?undefined:{marks,count},
-    inkChanged(){if(!locked&&!this.store.get(0).count)this.store.set(0,{marks,count})},
+    initialAnswer(){return locked?undefined:this.answers({marks,count})},
+    inkChanged(){if(!locked&&!this.store.get(0).count)this.store.set(0,this.initialAnswer())},
     clock(data){
       if(locked)throw stale();
-      this.store.set(0,{marks,count,pace:mergeClock(this.store.get(0).pace,data,count,marks)});
+      this.store.set(0,this.answers({marks,count,pace:mergeClock(this.store.get(0).pace,data,count,marks)}));
     },
     mark({n,mark,pace}){
       if(locked||!Number.isInteger(n)||!sizes[n])throw missing();
       const next=update(marks,n,plainMark(mark,sizes[n])),old=this.store.get(0).pace;
       const time=pace?mergeClock(old,pace,count,next):old;
-      this.store.set(0,{marks:next,count,...(time?{pace:time}:{})});
+      this.store.set(0,this.answers({marks:next,count,...(time?{pace:time}:{})},n));
       marks=next;
     },
     flush(){return this.store?.flush()},
@@ -191,7 +194,9 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
         if(duration)saved.boardMinutes=duration;else delete saved.boardMinutes;
         if(pace)saved.pace={...pace,items:Object.fromEntries(Object.entries(pace.items).map(([n,m])=>[serial(+n),m]))};
         remember(saved);
-        update=this.store.confirm({count,marks,keys,grade:saved.revision,...(pace?{pace}:{}),...(manual.length?{manual}:{})});
+        const page=this.answers({count,marks,keys,grade:saved.revision,...(pace?{pace}:{}),...(manual.length?{manual}:{})});
+        if(page.answerExposure)saved.answerExposure=Object.fromEntries(Object.entries(page.answerExposure).map(([n,v])=>[serial(+n),v]));
+        update=this.store.confirm(page);
       },[],false,(meta,read)=>update.save(meta,read));
       update.accept();
       sheet=committed;attempt=saved;record=this.store.get(0);

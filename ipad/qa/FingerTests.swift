@@ -168,6 +168,42 @@ import XCTest
         XCTAssertFalse(number.exists)
         XCTAssertTrue(sheet.exists)
     }
+    func testTwoPageLassoOnCanvas()throws{
+        continueAfterFailure=false
+        app.launchArguments=["-FingerTests","-RouteProbe","-PairProbe","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]
+        XCUIDevice.shared.orientation = .landscapeRight
+        app.launch()
+        defer {app.terminate()}
+        let sheet=app.scrollViews["paper"]
+        XCTAssertTrue(sheet.waitForExistence(timeout:45))
+        func requireStage(_ value:String) {
+            let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",value),object:sheet)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:18),.completed,"missing "+value)
+        }
+        requireStage("pair-ready")
+        XCTAssertEqual(percent(),76)
+        let w=sheet.frame.width,h=sheet.frame.height,z=(w-4)*0.76/1000
+        func point(_ x:CGFloat,_ y:CGFloat)->XCUICoordinate {
+            sheet.coordinate(withNormalizedOffset:CGVector(dx:0.5+x*z/w,dy:0.5+y*z/h))
+        }
+        point(-70,-36).press(forDuration:0.12,thenDragTo:point(48,-98))
+        point(-70,39).press(forDuration:0.12,thenDragTo:point(48,94))
+        requireStage("pair-saved-0")
+        let lasso=app.buttons["올가미"]
+        lasso.tap()
+        XCTAssertTrue(lasso.isSelected)
+        point(-158,-155).press(forDuration:0.11,thenDragTo:point(145,155))
+        let remove=app.buttons["lasso.delete"]
+        XCTAssertTrue(remove.waitForExistence(timeout:5))
+        XCTAssertTrue(remove.isHittable)
+        shot("two-page-selected")
+        remove.tap()
+        requireStage("pair-saved-1")
+        shot("two-page-deleted")
+        app.buttons["undo"].tap()
+        requireStage("pair-saved-2")
+        shot("two-page-restored")
+    }
     func testLassoEditing()throws{
         continueAfterFailure=false
         app.launchArguments=["-FingerTests","-RouteProbe","-LassoProbe","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]

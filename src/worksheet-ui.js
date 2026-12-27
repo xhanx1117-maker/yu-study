@@ -5,6 +5,7 @@ import {topicResolver} from './guide-catalog.js';
 import {themes} from './model.js';
 import {quickMarks} from './quick-marks.js';
 import {addReviewList} from './guide-ui.js';
+import {answerChanges} from './answer-review-ui.js';
 import {revisionNotice} from './practice-shelf.js';
 import {practiceQuestion} from './practice-paper.js';
 import {sheetPosition,readingPosition,checkSessionOrder,keyRows,gradeCheck,sessionFormats} from './session-format.js';
@@ -238,6 +239,32 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
     set:(n,v)=>{edits.details[n]=v;edits.remember();update()}
   });
   const active=()=>panel.isConnected&&$('#modal').open;
+  let reading=0;
+  function readingRequest(){
+    const request=++reading;
+    return ()=>request===reading&&active()&&!panel.hidden&&!panel.inert;
+  }
+  // The old panel is still connected while the next grade or board loads.
+  async function transition(load){
+    if(!active()||panel.inert)return;
+    reading++;
+    panel.inert=true;
+    try{
+      if(showAnswers)displayKey(false);
+      await load();
+    }finally{
+      panel.inert=false;
+      if(active())$('#sheet-attempt',panel).value=previous?.id||'new';
+    }
+  }
+  const switchGrade=(next,group,manual)=>transition(()=>openSheet(id,refresh,next,active,group,manual));
+  const showChanges=complete&&previous.board?answerChanges($('#sheet-score',panel),
+    {archive:s,sheet,attempt:previous,subject},async(serial,opener)=>{
+      const current=readingRequest();
+      const {openMockReading}=await import('./mock-reading.js');
+      if(current()&&!dirty()&&$('#sheet-attempt',panel).value===attempt)
+        openMockReading(s,sheet,{owner:panel,opener,start:serial,attempt:previous});
+    }):null;
   if(canWrite){
     const start=$('#sheet-pencil',panel);
     const paperActions=document.createElement('div');
@@ -261,20 +288,20 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
     // into correct answers via the paper-only wrong-answer grid.
     if(previous?.board&&!dirty()){
       expand.textContent='종이 시험지 새 회차 채점';
-      expand.onclick=guard(()=>openSheet(id,refresh,'new',active,subject,true));
+      expand.onclick=guard(()=>switchGrade('new',subject,true));
     }else expand.onclick=()=>manual(dirty()||panel.classList.contains('paper-summary'));
     async function launch(b,mode){
       if(!active()||panel.inert)return;
       if(dirty())return notice('종이 시험지에 표시한 내용을 먼저 저장해 주세요.');
       if(mode==='omissions'){
-        return openSubset(b,sheet,previous,omitted.map(n=>sheet.refs[n-1]),refresh);
+        return transition(()=>openSubset(b,sheet,previous,omitted.map(n=>sheet.refs[n-1]),refresh));
       }
       const which=mode==='new'||!previous?'new':attempt;
-      await launchSheet(b,{id,attemptId:which,subject,undo:mode==='undo',leave:async result=>{
+      await transition(()=>launchSheet(b,{id,attemptId:which,subject,undo:mode==='undo',leave:async result=>{
         if(!active())return;
         await refresh();
         if(active())await openSheet(id,refresh,result.attempt?.id,active,subject);
-      }});
+      }}));
     }
     start.onclick=guard(()=>launch(start));
     for(const [selector,mode] of [['[data-again]','new'],['[data-omit]','omissions'],['[data-ungrade]','undo']]){
@@ -338,6 +365,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
     if(remove)remove.disabled=edited;
     if(release)release.hidden=edited;
     const done=complete&&!edited;
+    showChanges?.(done&&!showAnswers);
     for(const group of groups.values())groupSummary(group,done);
     finishButton.disabled=done;
     partialButton.disabled=!edited;
@@ -357,12 +385,11 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
   if(dirty())notice('이 탭에서 저장 전 표시를 복구했어요. 확인한 뒤 저장하세요.');
   for(const b of panel.querySelectorAll('[data-grade-subject]'))b.onclick=guard(async()=>{
     if(b.dataset.gradeSubject===subject||!mayLeaveModal())return;
-    await openSheet(id,refresh,undefined,active,b.dataset.gradeSubject);
+    await switchGrade(undefined,b.dataset.gradeSubject);
   });
   $('#sheet-attempt',panel).onchange=guard(async e=>{
     if(!mayLeaveModal()){e.target.value=previous?.id||'new';return}
-    const requested=e.target.value;
-    await openSheet(id,refresh,requested,()=>active()&&e.target.value===requested,subject);
+    await switchGrade(e.target.value,subject);
   });
   panel.querySelectorAll('[data-grade-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.gradeMode;update()});
   panel.querySelectorAll('[data-serial]').forEach(b=>{
@@ -401,22 +428,26 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
   });
   update();
   if(answerToggle)answerToggle.onclick=guard(async()=>{
+    const current=readingRequest();
     if(!answerRows){
       answerToggle.disabled=true;answerToggle.textContent='확인 중…';
       try{
         const entries=await companionEntries(s,sheet,docs,'정답표');
-        if(!active())return;
+        if(!current())return;
         answerRows=sheet.training?entries.map(entry=>gradingKey({entry,answer:/^[1-5]$/.test(entry.digit)?String(entry.digit):'*'})):
           keyRows(sheet,entries).map(gradingKey);
       }finally{answerToggle.disabled=false;answerToggle.textContent='정답 보기'}
     }
-    showAnswers=!showAnswers;
+    displayKey(!showAnswers);
+  });
+  function displayKey(show){
+    showAnswers=show;
     answerToggle.setAttribute('aria-pressed',String(showAnswers));
     answerToggle.textContent=showAnswers?'정답 숨기기':'정답 보기';
     panel.classList.toggle('show-sheet-key',showAnswers);
     for(const paint of painters)paint();
     update();
-  });
+  }
   const exportButton=$('#sheet-pdf',panel);
   let exportSignal;
   priorPrint(exportButton,printKey(sheet));
@@ -439,8 +470,9 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
   for(const id of ['sheet-answer-table','sheet-reading']){
     const opener=$('#'+id,panel);
     opener.onclick=guard(async()=>{
+      const current=readingRequest();
       const {openMockReading}=await import('./mock-reading.js');
-      if(active()&&!panel.hidden)openMockReading(s,sheet,{owner:panel,opener,start:canWrite?1:undefined,answersOnly:id==='sheet-answer-table',
+      if(current())openMockReading(s,sheet,{owner:panel,opener,start:canWrite?1:undefined,answersOnly:id==='sheet-answer-table',
         attempt:{id:attempt,boardPicks:previous?.boardPicks,gradedSubject:subject,revision:previous?.revision,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
     });
   }
@@ -449,8 +481,9 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
     explain.textContent='오답·△ 해설 모아보기　'+(previous.wrong.length+(previous.uncertain?.length||0));
     explain.onclick=guard(async()=>{
       if(dirty()){notice('변경한 표시를 먼저 저장하세요.');return}
+      const current=readingRequest();
       const {reviewSheet}=await import('./practice-review-ui.js');
-      if(active()&&!dirty())return reviewSheet(s,sheet,previous,()=>openSheet(id,refresh,attempt));
+      if(current()&&!dirty())return reviewSheet(s,sheet,previous,()=>openSheet(id,refresh,attempt));
     });
     const group=document.createElement('div');group.className='grade-review-actions';
     group.append(explain);

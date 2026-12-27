@@ -4,7 +4,27 @@ import {contextEdits} from './recall-context-data.js';
 import {cueKey,reviewKey} from './recall-review.js';
 export {cueKey};
 
-const compact=s=>s.normalize('NFC').replace(/[\s｢｣「」『』‘’]/gu,'');
+const unquote=s=>s.normalize('NFC').replace(/[｢｣「」『』‘’“”]/gu,'').trim();
+// Allow wrapping inside the heading, but keep the boundary after its particle.
+// Neither 결산서 nor 결산이월 explicitly names 결산 as the subject.
+function repeatsSubject(text,heading){
+  const topic=unquote(heading).replace(/\s+/gu,'');
+  if(!topic)return false;
+  let lead='';
+  for(const word of unquote(text).split(/\s+/u)){
+    lead+=word;
+    if(lead.length<=topic.length)continue;
+    if(!lead.startsWith(topic))return false;
+    const tail=lead.slice(topic.length);
+    // After a final consonant, 란 in 결산란 cannot be the particle 이란.
+    if(/[가-힣]$/u.test(topic)){
+      const finalConsonant=(topic.charCodeAt(topic.length-1)-0xAC00)%28;
+      return (finalConsonant?/^(?:은|이|이란)$/u:/^(?:는|가|란)$/u).test(tail);
+    }
+    return /^(?:은|는|이|가|이란|란)$/u.test(tail);
+  }
+  return lead===topic;
+}
 function basePrompt(item){
   const text=item.front??item.statement??'';
   if(item.kind!=='ox')return {text};
@@ -19,7 +39,7 @@ function basePrompt(item){
   }
   if(cue?.label)return {text,context:context||heading,label:cue.label};
   const title=cue?.title||shortTitle||(!heading||heading==='사례'||heading===item.subject||
-    compact(text).includes(compact(heading))?'':heading);
+    repeatsSubject(text,heading)?'':heading);
   return {text,title,context,framing:!!cue?.title||title.length>42};
 }
 

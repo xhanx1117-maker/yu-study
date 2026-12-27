@@ -1,0 +1,135 @@
+import UIKit
+
+enum BoardEntry {case loading,rendering,cancelling,failed,visible,leaving}
+
+// The shield receives touches immediately. Only its small status label fades,
+// never an opaque sheet between the library and the first rendered page.
+final class BoardProgress:UIView {
+    private let label=uiLabel(14,.medium,InkChrome.label)
+    private let spinner=UIActivityIndicatorView(style:.medium)
+    private let strip=UIView()
+    let cancel=uiButton("취소",label:"시험지 열기 취소")
+
+    override init(frame:CGRect) {
+        super.init(frame:frame)
+        backgroundColor = .clear
+        strip.backgroundColor=InkChrome.shell
+        strip.layer.cornerRadius=16
+        strip.layer.cornerCurve = .continuous
+        label.adjustsFontSizeToFitWidth=true
+        label.minimumScaleFactor=0.8
+        spinner.color=InkChrome.label
+        cancel.setTitleColor(InkChrome.label,for:.normal)
+        addSubview(strip)
+        for item in [spinner,label,cancel] as [UIView] {strip.addSubview(item)}
+    }
+    required init?(coder:NSCoder){fatalError()}
+
+    func update(_ message:String?,canCancel:Bool) {
+        strip.layer.removeAllAnimations()
+        guard let message else {isHidden=true;spinner.stopAnimating();return}
+        let wasHidden=isHidden
+        isHidden=false
+        cancel.isHidden = !canCancel
+        label.text=message
+        spinner.startAnimating()
+        setNeedsLayout()
+        strip.alpha=1
+        if wasHidden && PaperStyle.speed>0 {
+            strip.alpha=0
+            UIView.animate(withDuration:0.12,delay:0,options:[.allowUserInteraction,.beginFromCurrentState]){
+                self.strip.alpha=1
+            }
+        }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let action:CGFloat=cancel.isHidden ? 0:54
+        let w=min(max(0,bounds.width-24),ceil(label.intrinsicContentSize.width)+62+action)
+        strip.frame=CGRect(x:bounds.midX-w/2,y:bounds.midY-24,width:w,height:48)
+        spinner.center=CGPoint(x:24,y:24)
+        label.frame=CGRect(x:44,y:0,width:max(0,w-54-action),height:48)
+        cancel.frame=CGRect(x:w-action-4,y:0,width:action,height:48)
+    }
+}
+
+extension BoardController {
+    func setPaperVisible(_ visible:Bool) {
+        view.backgroundColor=visible ? InkChrome.rail:.clear
+        for item in [bar,bar.strip,stage,shade,panel] as [UIView] {item.alpha=visible ? 1:0}
+    }
+
+    func cancelEntry() {
+        guard !disconnected,onExit != nil else {return}
+        switch entry {
+        case .loading:
+            // Let the current bridge call unwind before asking JS to leave.
+            // A leave sent while the session is moving would be rejected.
+            entry = .cancelling
+            block.update("열기 취소 중",canCancel:false)
+            acting?.cancel()
+        case .rendering:
+            exit("close")
+        default:break
+        }
+    }
+
+    func openingError(_ message:String,method:String="open",index:Int=0) {
+        let dialog=UIAlertController(title:"시험지를 열 수 없어요",message:message,preferredStyle:.alert)
+        dialog.addAction(UIAlertAction(title:"돌아가기",style:.default){ [weak self] _ in self?.exit("close") })
+        dialog.addAction(UIAlertAction(title:"다시 열기",style:.cancel){ [weak self] _ in self?.load(method=="page" ? "page":"open",index:index) })
+        present(dialog,animated:PaperStyle.speed>0)
+    }
+
+    func firstImageChanged(_ completed:PaperTile?=nil) {
+        guard entry == .rendering,!disconnected,!layoutBusy,paper != nil,onExit != nil else {return}
+        // Ignore a prefetched neighbour and stale callbacks after a retry.
+        // The restored viewport can differ from the first page in the PDF.
+        if let completed {
+            guard tiles.contains(where:{$0 === completed}) else {return}
+            let id=ObjectIdentifier(completed)
+            if completed.imageReady {missingOnEntry.remove(id)}
+            else {missingOnEntry.insert(id)}
+        }
+        let box=column.convert(paperArea.bounds,from:paperArea)
+        var area:CGFloat=0
+        var target:PaperTile?
+        for tile in tiles where tile.live {
+            let rect=tile.frame.intersection(box)
+            if !rect.isEmpty && rect.width*rect.height>area {
+                area=rect.width*rect.height
+                target=tile
+            }
+        }
+        guard let target else {return}
+        guard target.imageReady else {
+            // A window resize can make an earlier failed neighbour the target.
+            if missingOnEntry.contains(ObjectIdentifier(target)) {
+                entry = .failed
+                setBusy(false)
+                openingError("\(target.page)쪽을 표시할 수 없어요. 원본을 확인해 주세요.")
+            }
+            return
+        }
+        missingOnEntry.removeAll()
+        entry = .visible
+        setBusy(false)
+        tickExam()
+        refresh(full:true,focus:activeN)
+        setNeedsStatusBarAppearanceUpdate()
+        if PaperStyle.speed>0 {
+            UIView.animate(withDuration:0.16,delay:0,options:[.beginFromCurrentState,.allowUserInteraction,.curveEaseOut]){
+                self.setPaperVisible(true)
+            }
+        } else {setPaperVisible(true)}
+        offerInitialRound()
+    }
+
+    func offerInitialRound() {
+        guard let paper,paper.locked,paper.workbook != true else {return}
+        #if SIM_CHECK
+        if skipChoice {return}
+        #endif
+        offerRound()
+    }
+}

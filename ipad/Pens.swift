@@ -72,7 +72,8 @@ final class PenSettings {
     var pressure=false {didSet{defaults.set(pressure,forKey:Self.base+"pressure")}}
     var holdLine=true {didSet{defaults.set(holdLine,forKey:Self.base+"holdLine")}}
     var markerLine=true {didSet{defaults.set(markerLine,forKey:Self.base+"markerLine")}}
-    var opacity:CGFloat=0.42 {didSet{defaults.set(Double(opacity),forKey:Self.base+"opacity")}}
+    static let defaultMarkerOpacity:CGFloat=0.32
+    var opacity:CGFloat=PenSettings.defaultMarkerOpacity {didSet{defaults.set(Double(opacity),forKey:Self.base+"opacity")}}
     var markerOnly=false {didSet{defaults.set(markerOnly,forKey:Self.base+"markerOnly")}}
     var returnAfterErasing=false {didSet{defaults.set(returnAfterErasing,forKey:Self.base+"return")}}
     var isolateMarker:Bool {mode == .write && tool == .eraser && markerOnly}
@@ -137,7 +138,9 @@ final class PenSettings {
         // held lines, and portable representation all specify the diameter.
         return PKInkingTool(kind,color:color,width:kind == .monoline ? width/2:width)
     }
-    func toggleEraser() { tool = tool == .eraser ? .black : .eraser }
+    // The eraser is temporary. Selecting a tool restores its own palette
+    // and width, without treating it as a tap on a specific colour.
+    func toggleEraser() { tool = tool == .eraser ? previous : .eraser }
 }
 
 enum InkCodec {

@@ -102,6 +102,11 @@ extension BoardController {
     }
     func exit(_ action:String,discardScope:String?=nil){
         guard let onExit else {return}
+        let animate=entry == .visible && PaperStyle.speed>0
+        // On a failed opening, dismiss the board and its alert together.
+        let presenter=entry == .failed ? presentingViewController:nil
+        entry = .leaving
+        block.update(nil,canCancel:false)
         if dock.shown {hideReading(animated:false)}
         self.onExit=nil
         stopExamTicks()
@@ -109,7 +114,7 @@ extension BoardController {
         toastWork?.cancel()
         connection.changed=nil
         if let owner=safeSave?.owner {finishBackground(owner)}
-        dismiss(animated:PaperStyle.speed>0) {onExit(action,discardScope)}
+        (presenter ?? self).dismiss(animated:animate) {onExit(action,discardScope)}
     }
     @objc func hostLost(){
         let queued=connection.pending || !encoding.isEmpty
@@ -178,7 +183,8 @@ extension BoardController {
         }
     }
     @objc func closeFromKeys(){
-        if let wheel {wheel.hide()}
+        if entry == .loading || entry == .rendering {cancelEntry()}
+        else if let wheel {wheel.hide()}
         else if lasso.hasSelection {if !lasso.dismissDetails() {lasso.clear()}}
         else if dock.guide,let scope=paper?.scope {Task { _ = try? await connection.invoke("review-back",["scope":scope]) }}
         else if dock.shown {hideReading()}

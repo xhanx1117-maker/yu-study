@@ -7,22 +7,18 @@ private struct InkBatchRequest:Encodable {
     let members:[Int]
     let pages:[InkPage]
 
-    static func encodePages(_ snapshots:[(Int,InkStack,CGSize)],scope:String,sequence:Int) throws ->Data {
+    static func encodePages(_ snapshots:[(Int,InkStack,CGSize)],scope:String,sequence:Int,reverse:Bool) throws ->Data {
         // Either direction may be replayed later with a longer JSON integer.
         guard (1...9_007_199_254_740_991).contains(sequence) else {throw StudyError("저장 순서를 확인해 주세요.")}
         let limit=16*1024*1024-(16-String(sequence).utf8.count)
         var rows=[InkPage]()
         var remaining=limit
         for (page,state,size) in snapshots {
-            let drawing=state.drawing
-            let (pk,lines)=InkCodec.encode(drawing,size:size)
-            guard drawing.strokes.isEmpty==lines.isEmpty,pk.isEmpty==lines.isEmpty,
-                  lines.count<=30000,drawing.strokes.count<=30000 else {
-                throw StudyError("필기 원본을 변환하지 못해 이번 편집을 적용하지 않았어요.")
+            let row=try autoreleasepool {
+                try InkCodec.batchPage(state,page:page,size:size,reverse:reverse,remaining:remaining)
             }
-            remaining -= pk.utf8.count
-            guard remaining>=0 else {throw StudyError("용량이 커서 이번 편집을 적용하지 않았어요. 선택 범위를 줄여 주세요.")}
-            rows.append(InkPage(page:page,strokes:lines,pencilKit:pk,inkStack:pk.isEmpty ? nil:state.rows))
+            remaining -= row.pencilKit?.utf8.count ?? 0
+            rows.append(row)
         }
         let request=InkBatchRequest(scope:scope,sequence:sequence,members:rows.map(\.page),pages:rows)
         let encoder=JSONEncoder()
@@ -186,7 +182,7 @@ extension BoardController {
     }
     func help(){
         questionClock.pause()
-        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 선택한 도구를 다시 누르면 굵기를, 선택한 색을 다시 누르면 색상과 스타일을 바꿀 수 있어요. 그은 선의 끝에서 잠깐 멈추면 직선이 돼요. 펜을 떼기 전에 끝을 움직여 길이와 각도를 맞춰요. 올가미를 다시 누르면 선택 모양과 대상을 바꿔요. 필기를 감싸면 편집 메뉴가 열려요. 선택을 끌어 옮기고, 복사한 필기는 빈 곳을 눌러 붙여넣어요. 한 손가락으로 시험지를 옮겨요. 두 손가락으로 왼쪽이나 오른쪽으로 밀면 쪽이 넘어가고, 벌리거나 오므리면 확대·축소해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬 두 번 탭은 지우개와 검정 펜 전환, 펜슬 쥐기는 도구 팔레트예요."
+        let text="선지 연동에서는 검정·하늘색 펜으로 선지 번호를 누르거나 짧게 체크해요. 선택한 번호를 다시 누르면 해제돼요. 문항 번호는 채점 전에는 △, 채점 후에는 해설을 열어요. 채점할 때 비워 둔 답은 오답으로 기록돼요.\n\n선지 연동을 끄면 OMR에서만 마킹해요. 선택한 도구를 다시 누르면 굵기를, 선택한 색을 다시 누르면 색상과 스타일을 바꿀 수 있어요. 그은 선의 끝에서 잠깐 멈추면 직선이 돼요. 펜을 떼기 전에 끝을 움직여 길이와 각도를 맞춰요. 올가미를 다시 누르면 선택 모양과 대상을 바꿔요. 필기를 감싸면 편집 메뉴가 열려요. 선택을 끌어 옮기고, 복사한 필기는 빈 곳을 눌러 붙여넣어요. 한 손가락으로 시험지를 옮겨요. 두 손가락으로 왼쪽이나 오른쪽으로 밀면 쪽이 넘어가고, 벌리거나 오므리면 확대·축소해요. 손가락으로 두 번 탭하면 한 단을 크게 보거나 원래 크기로 돌아와요.\n\n펜슬을 두 번 탭하면 지우개와 직전 도구 사이를 오가요. 펜슬을 쥐면 도구 팔레트가 열려요."
         let a=UIAlertController(title:"필기 풀이",message:text,preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"확인",style:.default){ [weak self] _ in self?.resumeClock() })
         present(a,animated:true)
@@ -211,8 +207,7 @@ extension BoardController {
     func select(_ pen:Pen){
         guard !busy,!penActive else {return}
         if !showInk {showInk=true;bar.refresh()}
-        if pen == .yellow && wheel != nil {pens.pick(InkPalette.yellow,marker:true)}
-        else {pens.tool=pen}
+        pens.tool=pen
         applyPen()
     }
     func selectTint(_ rgb:Int,marker:Bool){
@@ -315,6 +310,7 @@ extension BoardController {
     }
     func penDidEnd(){
         penActive=false
+        resumeRenderingAfterPen()
         if connection.failure != nil {saveState()}
     }
     private func push(_ value:BoardEdit) {
@@ -330,14 +326,14 @@ extension BoardController {
         if case .pick=handle,!canMark {return}
         switch handle {
         case let .pen(changes):
-            applyEdit(changes,forward:redo){ [weak self] in
+            applyEdit(changes,forward:redo,accepted:{ [weak self] in
                 guard let self else {return}
                 self.lasso.clear()
                 self.moveHistory(handle,redo:redo)
                 if !self.showInk {self.toggleInk()}
                 let pages=Set(changes.map(\.page))
                 if let p=changes.first?.page,!self.tiles.contains(where:{pages.contains($0.page) && $0.live}) {self.scrollToPage(p)}
-            }
+            })
         case let .pick(n,before,after):
             lasso.clear()
             moveHistory(handle,redo:redo)
@@ -384,7 +380,7 @@ extension BoardController {
         commitInk([page:old.replacing(value)])
     }
     // A lasso crossing a page boundary is one undoable user action.
-    @discardableResult func commitInk(_ states:[Int:InkStack],accepted:(()->Void)?=nil)->Bool {
+    @discardableResult func commitInk(_ states:[Int:InkStack],rejected:(()->Void)?=nil,accepted:(()->Void)?=nil)->Bool {
         guard !disconnected,let geometry,!states.isEmpty,
               states.keys.allSatisfy({$0>0 && $0<geometry.pages.count}) else {return false}
         let edits=states.keys.sorted().compactMap { p -> InkChange? in
@@ -394,7 +390,7 @@ extension BoardController {
         }
         guard !edits.isEmpty else {return false}
         if edits.count>1 && (busy || penActive || connection.failure != nil) {return false}
-        applyEdit(edits,forward:true){ [weak self] in
+        applyEdit(edits,forward:true,rejected:rejected){ [weak self] in
             self?.push(.pen(edits))
             accepted?()
         }
@@ -406,12 +402,12 @@ extension BoardController {
         let used=keys.filter{drawings[$0]?.strokes.isEmpty==false}
         guard !used.isEmpty else {notify("지울 필기가 없어요.");return}
         guard connection.failure==nil else {saveState();return}
-        commitInk(Dictionary(uniqueKeysWithValues:used.map{($0,InkStack())})){ [weak self] in
+        commitInk(Dictionary(uniqueKeysWithValues:used.map{($0,InkStack())}),accepted:{ [weak self] in
             self?.lasso.clear()
             self?.notify("필기만 지웠어요. 실행 취소로 되돌릴 수 있어요.")
-        }
+        })
     }
-    private func applyEdit(_ changes:[InkChange],forward:Bool,accepted:@escaping ()->Void) {
+    private func applyEdit(_ changes:[InkChange],forward:Bool,rejected:(()->Void)?=nil,accepted:@escaping ()->Void) {
         guard let scope=paper?.scope,let geometry,!changes.isEmpty else {return}
         let edits=changes.sorted{$0.page<$1.page}
         if edits.count==1 {
@@ -431,17 +427,22 @@ extension BoardController {
             guard let self else {return}
             defer {self.batchPreparation=nil}
             do {
+                // Do not serialize the same live PencilKit revision on two workers.
+                // Its single-page save must enter the FIFO before the edit.
+                for task in Array(self.encoding.values) {await task.value}
+                try Task.checkCancellation()
+                guard !self.disconnected,self.paper?.scope==scope,self.versions==startVersions,
+                      self.encoding.isEmpty else {throw StudyError("필기가 바뀌어 이번 편집을 적용하지 않았어요.")}
                 let json=try await Task.detached(priority:.userInitiated){
                     // Drain temporary PK and JSON storage before encoding the outgoing request.
                     try autoreleasepool {
-                        _ = try InkBatchRequest.encodePages(inverse,scope:scope,sequence:sequence)
+                        _ = try InkBatchRequest.encodePages(inverse,scope:scope,sequence:sequence,reverse:true)
                     }
                     return try autoreleasepool {
-                        let bytes=try InkBatchRequest.encodePages(snapshots,scope:scope,sequence:sequence)
+                        let bytes=try InkBatchRequest.encodePages(snapshots,scope:scope,sequence:sequence,reverse:false)
                         return String(decoding:bytes,as:UTF8.self)
                     }
                 }.value
-                for task in Array(self.encoding.values) {await task.value}
                 try Task.checkCancellation()
                 guard !self.disconnected,self.paper?.scope==scope,self.versions==startVersions,
                       self.encoding.isEmpty else {throw StudyError("필기가 바뀌어 이번 편집을 적용하지 않았어요.")}
@@ -451,6 +452,7 @@ extension BoardController {
                 accepted()
             } catch {
                 self.setBusy(false)
+                rejected?()
                 if !self.disconnected {self.showError(error)}
             }
         }
@@ -470,38 +472,86 @@ extension BoardController {
         let stamp=(versions[page] ?? 0)+1
         versions[page]=stamp
         if displayOnly {return}
-        let size=geometry.pages[page]
+        let size=geometry.pages[page],scope=s.scope,session=inkSession
         encoding[page]?.cancel()
         encoding[page]=Task { [weak self] in
             // Coalesce the multiple PencilKit changes from a single stroke;
             // navigation and backgrounding explicitly wait for the last one.
             try? await Task.sleep(nanoseconds:95_000_000)
             guard !Task.isCancelled else {return}
-            let (pk,lines)=await Task.detached(priority:.userInitiated){ InkCodec.encode(value,size:size) }.value
-            guard !Task.isCancelled,let self,self.versions[page]==stamp,self.paper?.scope==s.scope else {return}
-            var args:[String:Any]=["scope":s.scope,"page":page,"strokes":lines.map(\.dictionary),"pencilKit":pk]
-            if !pk.isEmpty,let rows=state.rows {args["inkStack"]=rows}
-            self.connection.send("ink",args,replace:"i\(page)")
+            let args=await Self.singleInk(state,page:page,size:size,scope:scope)
+            // Replacement cancels the previous task before taking its slot.
+            // Only the owner clears it, including a stale result after install.
+            guard !Task.isCancelled,let self else {return}
+            let current=self.versions[page]==stamp && self.paper?.scope==scope && self.inkSession==session
             self.encoding[page]=nil
+            guard current,!self.disconnected else {return}
+            if let args {
+                self.connection.send("ink",args,replace:"i\(page)")
+                return
+            }
+            let error=StudyError("\(page)쪽 필기를 변환하지 못해 저장을 멈췄어요.")
+            self.connection.holdInk(error){ [weak self] in
+                guard let self,!self.disconnected,self.paper?.scope==scope,self.inkSession==session else {throw error}
+                guard self.versions[page]==stamp else {return nil}
+                let retry=await Self.singleInk(state,page:page,size:size,scope:scope)
+                guard !self.disconnected,self.paper?.scope==scope,self.inkSession==session else {throw error}
+                guard self.versions[page]==stamp else {return nil}
+                guard let retry else {throw error}
+                return retry
+            }
         }
     }
+    private static func singleInk(_ state:InkStack,page:Int,size:CGSize,scope:String) async ->[String:Any]? {
+        let encoded=await Task.detached(priority:.userInitiated){ () -> (String,[StrokeLine])? in
+            let drawing=state.drawing
+            let (pk,lines)=InkCodec.encode(drawing,size:size)
+            // encode also returns ("",[]) for an unprojectable nonempty page.
+            if lines.isEmpty {
+                guard pk.isEmpty,drawing.strokes.isEmpty else {return nil}
+            } else if pk.isEmpty {return nil}
+            return (pk,lines)
+        }.value
+        guard let (pk,lines)=encoded else {return nil}
+        var args:[String:Any]=["scope":scope,"page":page,"strokes":lines.map(\.dictionary),"pencilKit":pk]
+        if !pk.isEmpty,let rows=state.rows {args["inkStack"]=rows}
+        return args
+    }
     func flush(_ scope:String) async throws {
+        guard paper?.scope==scope,!disconnected else {throw StudyError("현재 시험지를 다시 확인해 주세요.")}
         captureForSave(scope)
-        try await drainSave(scope,batchPreparation:batchPreparation)
+        try await drainSave(scope,session:inkSession,batchPreparation:batchPreparation)
     }
     private func captureForSave(_ scope:String) {
         if paper?.scope==scope {queueClock()}
         for tile in tiles where tile.live {tile.capture()}
     }
-    private func drainSave(_ scope:String,batchPreparation:Task<Void,Never>?,owner:UUID?=nil) async throws {
-        await batchPreparation?.value
-        while !encoding.isEmpty {
-            if let owner,safeSave?.owner != owner {return}
-            let tasks=Array(encoding.values)
-            for task in tasks {await task.value}
+    private func drainSave(_ scope:String,session:UUID,batchPreparation:Task<Void,Never>?,owner:UUID?=nil) async throws {
+        let retry=StudyError("저장 중 필기가 바뀌었어요. 입력을 마친 뒤 다시 시도해 주세요.")
+        let current: @MainActor ()->Bool = {
+            self.inkSession==session && self.paper?.scope==scope && !self.disconnected &&
+            (owner==nil || self.safeSave?.owner==owner)
         }
-        if let owner,safeSave?.owner != owner {return}
-        try await connection.flush(scope)
+        await batchPreparation?.value
+        // One stable acknowledgement is required. Never spin until input
+        // stops, or count an older acknowledgement as covering a later edit.
+        for _ in 0..<3 {
+            try Task.checkCancellation()
+            guard current(),self.batchPreparation==nil else {throw retry}
+            for task in Array(encoding.values) {await task.value}
+            try Task.checkCancellation()
+            guard current(),self.batchPreparation==nil else {throw retry}
+            guard encoding.isEmpty else {continue}
+            let snapshot=versions
+            let stamp=try await connection.flush(scope,current:current)
+            try Task.checkCancellation()
+            guard current(),self.batchPreparation==nil,!penActive else {throw retry}
+            if let failure=connection.failure {throw failure}
+            for tile in tiles where tile.live {tile.capture()}
+            if let stamp,stamp==connection.acknowledged,!connection.pending,
+               encoding.isEmpty,versions==snapshot {return}
+        }
+        throw retry
     }
 
     @objc func suspended(){
@@ -513,7 +563,7 @@ extension BoardController {
         guard let id=paper?.scope,(safeSave?.token ?? .invalid) == .invalid,!disconnected else {return}
         // UIKit may reuse identifiers. A delayed callback belongs to this
         // suspension only, and may cancel only its original preparation.
-        let owner=UUID(),preparation=batchPreparation
+        let owner=UUID(),preparation=batchPreparation,session=inkSession
         let token=UIApplication.shared.beginBackgroundTask(withName:"YuStudy.save") { [weak self] in
             Task { @MainActor in
                 guard let self,self.safeSave?.owner==owner else {return}
@@ -525,7 +575,7 @@ extension BoardController {
         captureForSave(id)
         Task { [weak self] in
             guard let self,self.safeSave?.owner==owner else {return}
-            do {try await self.drainSave(id,batchPreparation:preparation,owner:owner)}
+            do {try await self.drainSave(id,session:session,batchPreparation:preparation,owner:owner)}
             catch {if self.safeSave?.owner==owner {self.saveState()}}
             self.finishBackground(owner)
         }
@@ -555,16 +605,30 @@ extension BoardController {
         a.addAction(UIAlertAction(title:"필기 PDF 저장",style:.default){[weak self] _ in self?.issueVisible=false;self?.exportPDF()})
         a.addAction(UIAlertAction(title:"복구용 데이터 보관",style:.default){[weak self] _ in self?.issueVisible=false;self?.shareRecovery()})
         a.addAction(UIAlertAction(title:"저장 다시 시도",style:.default){[weak self] _ in self?.issueVisible=false;self?.connection.retry()})
+        let discardScope=paper?.scope
         a.addAction(UIAlertAction(title:"마지막 저장 상태로 나가기",style:.destructive){[weak self] _ in
             guard let self else {return}
             self.issueVisible=false
             let confirm=UIAlertController(title:"저장하지 못한 변경을 포기할까요?",message:"아직 저장되지 않은 필기와 답은 사라져요. 이미 저장된 변경은 유지돼요. PDF와 복구 JSON은 편집 가능한 백업이 아니에요.",preferredStyle:.alert)
             confirm.addAction(UIAlertAction(title:"취소",style:.cancel))
             confirm.addAction(UIAlertAction(title:"나가기",style:.destructive){[weak self] _ in
-                guard let self,self.connection.failure != nil else {return}
-                for t in self.encoding.values {t.cancel()}
-                self.encoding.removeAll()
-                self.exit("close",discardScope:self.paper?.scope)
+                guard let self,let scope=discardScope,!scope.isEmpty,self.paper?.scope==scope,
+                      !self.busy,!self.penActive,!self.disconnected,self.onExit != nil,
+                      self.connection.failure != nil,!self.connection.discarding,self.connection.ownsBoard(self) else {return}
+                self.setBusy(true,"진행 중인 저장 확인 중",keepSelection:true)
+                self.connection.settleForDiscard { [weak self] settled in
+                    guard let self,!self.disconnected,self.onExit != nil else {return false}
+                    guard settled,self.connection.ownsBoard(self),self.paper?.scope==scope,
+                          !self.penActive,self.connection.failure != nil else {
+                        self.setBusy(false)
+                        self.notify("저장 상태를 확인하지 못해 화면을 유지했어요.")
+                        return false
+                    }
+                    for t in self.encoding.values {t.cancel()}
+                    self.encoding.removeAll()
+                    self.exit("close",discardScope:scope)
+                    return true
+                }
             })
             self.present(confirm,animated:true)
         })

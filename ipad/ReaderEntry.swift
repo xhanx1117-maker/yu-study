@@ -9,7 +9,8 @@ extension StudyController {
         board.onExit={ [weak self] action,discardScope in self?.leaveBoard(ticket, action:action,discardScope:discardScope) }
         board.modalPresentationStyle = .overFullScreen
         board.modalTransitionStyle = .crossDissolve
-        present(board, animated:!UIAccessibility.isReduceMotionEnabled)
+        // Keep the live reader in place until the restored page can be seen.
+        present(board,animated:false)
     }
 }
 
@@ -48,9 +49,9 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     let column=UIView()
     let stage=PaperStage()
     let pageBadge=uiButton("",nil,label:"페이지와 확대 비율")
-    let spinner=UIActivityIndicatorView(style:.medium)
-    let block=UIView()
-    let status=uiLabel(14,.medium)
+    let block=BoardProgress()
+    var entry=BoardEntry.loading
+    var missingOnEntry=Set<ObjectIdentifier>()
     let toast=uiLabel(14,.medium,.white)
     let marker=UIPencilInteraction()
     var wheel:SqueezePalette?
@@ -65,6 +66,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var geometry:PaperGeometry?
     var renderer:PaperRenderer?
     var tiles=[PaperTile]()
+    private var mounted=[PaperTile]()
+    private var sharpenAfterPen=false
     var drawings=[Int:PKDrawing]()
     var inkTags=[Int:[Int:InkTag]]()
     var renderReported=false
@@ -94,6 +97,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var sharpWork:DispatchWorkItem?
     var toastWork:DispatchWorkItem?
     var safeSave:(owner:UUID,token:UIBackgroundTaskIdentifier)?
+    var inkSession=UUID()
     var encoding=[Int:Task<Void,Never>]()
     var versions=[Int:Int]()
     var canMark:Bool { !busy && !disconnected && connection.failure==nil && paper?.locked==false }
@@ -112,13 +116,16 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         modalPresentationCapturesStatusBarAppearance=true
     }
     required init?(coder:NSCoder){fatalError()}
-    override var preferredStatusBarStyle:UIStatusBarStyle { .lightContent }
+    override var preferredStatusBarStyle:UIStatusBarStyle {
+        entry == .visible || presentingViewController?.traitCollection.userInterfaceStyle == .dark ? .lightContent:.darkContent
+    }
     override var prefersHomeIndicatorAutoHidden:Bool { true }
     override var canBecomeFirstResponder:Bool {true}
     override func viewDidLoad(){
         super.viewDidLoad()
         overrideUserInterfaceStyle = .light
-        view.backgroundColor=InkChrome.rail
+        view.isOpaque=false
+        view.backgroundColor = .clear
         view.tintColor=PaperStyle.ink
         bar.owner=self;panel.owner=self;dock.owner=self
         stage.backgroundColor=PaperStyle.area
@@ -190,12 +197,10 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         toast.backgroundColor=PaperStyle.ink.withAlphaComponent(0.94)
         toast.numberOfLines=3
         toast.lineBreakMode = .byWordWrapping
-        status.textAlignment = .center
-        status.textColor=PaperStyle.dim
-        block.backgroundColor=UIColor.white.withAlphaComponent(0.84)
-        block.addSubview(spinner);block.addSubview(status)
+        block.cancel.addAction(UIAction { [weak self] _ in self?.cancelEntry() },for:.touchUpInside)
         block.isHidden=true
         bar.isHidden=true
+        setPaperVisible(false)
         connection.changed={ [weak self] in self?.saveState() }
         let nc=NotificationCenter.default
         nc.addObserver(self,selector:#selector(suspended),name:UIApplication.willResignActiveNotification,object:nil)
@@ -229,30 +234,31 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         }
         if keepSelection || !value {paperArea.isUserInteractionEnabled = !value && connection.failure==nil}
         busy=value
-        if !value {resumeClock()}
-        block.isHidden = !value
-        if value {
-            status.text=message
-            block.alpha=0
-            spinner.startAnimating()
-            UIView.animate(withDuration:0.12,delay:0.16,options:[.beginFromCurrentState,.allowUserInteraction],animations:{self.block.alpha=1})
-        } else {
-            block.layer.removeAllAnimations()
-            spinner.stopAnimating()
-        }
+        if !value && entry == .visible {resumeClock()}
+        block.update(value ? message:nil,canCancel:entry == .loading)
         if paper != nil { bar.strip.update() }
     }
     func load(_ method:String,index:Int=0,readAfter:Bool=false,filterAfter:Bool=false) {
-        guard !busy,!penActive,!disconnected else {return}
+        guard !busy,!penActive,!disconnected,entry != .leaving else {return}
+        if entry == .failed {entry = .loading}
         if method=="fresh" || method=="ungrade" {hideReading(animated:false)}
         setBusy(true,method=="fresh" ? "새 회차 준비 중":"시험지 여는 중")
         acting=Task { [weak self] in
             guard let self else {return}
+            var startedMove=false
             do {
                 if let old=paper {try await flush(old.scope); remember()}
+                try Task.checkCancellation()
+                startedMove=true
                 let page=try await connection.load(method,index:index,scope:paper?.scope)
                 try Task.checkCancellation()
                 install(page,first:method=="open")
+                if entry == .loading {
+                    missingOnEntry.removeAll()
+                    entry = .rendering
+                    firstImageChanged()
+                    return
+                }
                 setBusy(false)
                 tickExam()
                 refresh(full:true,focus:activeN)
@@ -264,23 +270,18 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
                     dock.configure(activeN)
                     dock.render()
                 }else if readAfter {openReading(filterAfter ? nil:activeN)}
-                if method=="open" && page.info.locked && page.info.workbook != true {
-                    #if SIM_CHECK
-                    if !skipChoice { offerRound() }
-                    #else
-                    offerRound()
-                    #endif
-                }
+                if method=="open" {offerInitialRound()}
             } catch {
+                guard !disconnected,entry != .leaving else {return}
+                if entry == .cancelling {exit("close");return}
+                if entry == .loading {entry = .failed}
                 setBusy(false)
                 if connection.failure != nil {saveState();return}
+                if !startedMove && entry != .failed {showError(error);return}
                 // If a topic failed part-way through switching, never let
                 // stale on-screen ink be saved into the new scope.
-                if method=="page" || method=="fresh" || method=="ungrade" || paper==nil {
-                    let dialog=UIAlertController(title:"시험지를 열 수 없어요",message:reason(error),preferredStyle:.alert)
-                    dialog.addAction(UIAlertAction(title:"서재로",style:.default){ [weak self] _ in self?.exit("close") })
-                    dialog.addAction(UIAlertAction(title:"다시 열기",style:.cancel){ [weak self] _ in self?.load(method=="page" ? "page":"open",index:index) })
-                    present(dialog,animated:true)
+                if method=="page" || method=="fresh" || method=="ungrade" || paper==nil || entry == .failed {
+                    openingError(reason(error),method:method,index:index)
                 } else {showError(error)}
             }
         }
@@ -291,9 +292,12 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     func install(_ page:BoardPage, first:Bool) {
         let info=page.info
         sharpWork?.cancel()
+        sharpenAfterPen=false
+        mounted.removeAll()
         layoutBusy=true
         for tile in tiles {tile.detach();tile.removeFromSuperview()}
         lasso.clear()
+        inkSession=UUID()
         tiles.removeAll();drawings.removeAll();inkTags.removeAll();versions.removeAll()
         renderer=PaperRenderer(page.source)
         geometry=page.geometry
@@ -375,8 +379,6 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         panel.frame=CGRect(x:safe.maxX-panelWidth,y:y,width:panelWidth,height:space)
         stage.frame=newStage
         block.frame=view.bounds
-        spinner.center=CGPoint(x:view.bounds.midX,y:view.bounds.midY-21)
-        status.frame=CGRect(x:20,y:view.bounds.midY+1,width:view.bounds.width-40,height:32)
         if !toast.isHidden {positionToast()}
         guard paper != nil,newStage.width>1,newStage.height>1 else {return}
         if lastBounds != newStage {
@@ -397,6 +399,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
             else {paperArea.contentOffset=CGPoint(x:-paperArea.contentInset.left,y:-paperArea.contentInset.top)}
             layoutBusy=false
             showVisible();sharpenSoon()
+            firstImageChanged()
         }
     }
     private func updatePadding(){
@@ -538,43 +541,74 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
             self.updatePadding();self.place(self.column.bounds.midX,y)
         },completion:{_ in self.showVisible();self.sharpenSoon();self.remember()})
     }
+    // install stacks even split question crops in strictly increasing y order.
+    // Long jumps should visit the old live tiles and the new window only.
+    func tileRange(_ rect:CGRect)->Range<Int> {
+        var lo=0,hi=tiles.count
+        while lo<hi {
+            let mid=lo+(hi-lo)/2
+            if tiles[mid].frame.maxY<rect.minY {lo=mid+1} else {hi=mid}
+        }
+        var end=lo
+        while end<tiles.count && tiles[end].frame.minY<=rect.maxY {end+=1}
+        return lo..<end
+    }
     func showVisible() {
         guard !layoutBusy,let renderer,let info=paper, paperArea.bounds.width>1 else {return}
         let rect=column.convert(paperArea.bounds,from:paperArea)
         let extra=rect.insetBy(dx:-35,dy:-min(340,rect.height*0.42))
         let far=rect.insetBy(dx:-100,dy:-max(610,rect.height*0.76))
+        mounted.removeAll { tile in
+            if !tile.frame.intersects(far) {tile.detach()}
+            return !tile.live
+        }
         var best=CGFloat.infinity, number=activePage
-        for tile in tiles {
+        var nearest:Int?
+        for i in tileRange(extra) {
+            let tile=tiles[i]
             let frame=tile.frame
             if frame.intersects(extra){
                 if !tile.live {
                     tile.attach(self,renderer:renderer,drawing:drawings[tile.page] ?? PKDrawing(),scale:effectiveScale)
+                    mounted.append(tile)
                 }
                 let d=abs(frame.midY-rect.midY)
-                if d<best {number=tile.page;best=d}
-            } else if tile.live && !frame.intersects(far) { tile.detach() }
-        }
-        if number != activePage && !info.topic { activePage=number }
-        updateBadge()
-        lasso.reposition()
-    }
-    func sharpenSoon(){
-        sharpWork?.cancel()
-        let item=DispatchWorkItem { [weak self] in
-            guard let self, let renderer=self.renderer,!self.pinching,!self.paperArea.isZooming else {return}
-            for tile in self.tiles where tile.live {
-                let visible=tile.convert(self.paperArea.bounds,from:self.paperArea).intersection(tile.bounds)
-                if !visible.isEmpty {
-                    tile.sharpen(renderer,visible:visible,zoom:self.effectiveScale,displayScale:self.traitCollection.displayScale)
-                }
+                if d<best {number=tile.page;best=d;nearest=i}
             }
         }
-        sharpWork=item;DispatchQueue.main.asyncAfter(deadline:.now()+0.08,execute:item)
+        for tile in mounted {
+            let visible=tile.convert(paperArea.bounds,from:paperArea).intersection(tile.bounds)
+            tile.viewportChanged(visible,zoom:effectiveScale)
+        }
+        if number != activePage && !info.topic { activePage=number }
+        updateBadge(pageIndex:nearest)
+        lasso.reposition()
     }
-    func updateBadge(){
+    func resumeRenderingAfterPen(){
+        if sharpenAfterPen {sharpenSoon(resuming:true)}
+    }
+    func sharpenSoon(resuming:Bool=false){
+        sharpWork?.cancel()
+        sharpenAfterPen=false
+        let item=DispatchWorkItem { [weak self] in self?.sharpenVisible() }
+        sharpWork=item
+        if resuming {DispatchQueue.main.async(execute:item)}
+        else {DispatchQueue.main.asyncAfter(deadline:.now()+0.08,execute:item)}
+    }
+    func sharpenVisible(){
+        guard let renderer,!pinching,!paperArea.isZooming,!disconnected else {return}
+        if penActive {sharpenAfterPen=true;return}
+        for tile in mounted {
+            let visible=tile.convert(paperArea.bounds,from:paperArea).intersection(tile.bounds)
+            if !visible.isEmpty {
+                tile.sharpen(renderer,visible:visible,zoom:effectiveScale,displayScale:traitCollection.displayScale)
+            }
+        }
+    }
+    func updateBadge(pageIndex:Int?=nil){
         guard let s=paper else {return}
         let size=Int((100*effectiveScale/max(0.01,fitScale)).rounded())
-        let current=(tiles.firstIndex(where:{$0.page==activePage}) ?? 0)+1
+        let current=(pageIndex ?? tiles.firstIndex(where:{$0.page==activePage}) ?? 0)+1
         let badge=s.topic ? "\(size)%" : "\(current) / \(tiles.count)   ·   \(size)%"
         guard badge != lastBadge else {return}
         pageBadge.setTitle(badge,for:.normal)
@@ -616,8 +650,14 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         else {turnPage(delta)}
     }
     @objc func memoryPressure(){
+        sharpWork?.cancel()
+        sharpenAfterPen=false
         let rect=column.convert(paperArea.bounds,from:paperArea)
-        for tile in tiles where tile.live && !rect.intersects(tile.frame) { tile.detach() }
+        mounted.removeAll { tile in
+            if !rect.intersects(tile.frame) && !tile.writing {tile.detach()}
+            else {tile.trimRendering()}
+            return !tile.live
+        }
         connection.memo=nil
     }
 }

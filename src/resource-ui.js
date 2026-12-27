@@ -57,8 +57,9 @@ function lastGradeText(attempt,number){
   return ['내 최근 기록 · '+result,mark?.choice?'내가 고른 '+mark.choice+'번':'선택 선지 미기록',mark?.reason].filter(Boolean).join(' · ');
 }
 
-export async function showResource(d,mode,open,initial=0,round){
+export async function showResource(d,mode,open,initial=0,round,isCurrent=()=>true){
   const s=await state(),index=await resourcesFor(s),p=index.paperFor(d),notes=index.notesFor(d);
+  if(!isCurrent())return;
   if(mode==='copies'){
     const files=index.members.get(p?.id)||[];
     const panel=modal('<h2>관련 원본</h2>'+files.map((f,i)=>'<button class="bank-row" data-copy="'+i+'"><strong>'+esc(f.title)+'</strong><small>'+esc(index.local.get(f.id)?.reason)+'</small></button>').join(''));
@@ -107,6 +108,8 @@ export async function showResource(d,mode,open,initial=0,round){
     return {number,q,items,local,crop,labels,answer,topics};
   });
   const caption=[p?.date,d.schedule,p?.section,p?.agency,bookletLabel(form)].filter(Boolean).join(' · ');
+  // Loading the key and solution can outlive the reader or its selected round.
+  if(!isCurrent())return;
   const panel=modal('',{swipeClose:true}),signal=lifetime(panel);
   panel.id='res-body';panel.classList.add('library-reading');
   const keyDetails=questionRows.flatMap(({number,answer})=>{

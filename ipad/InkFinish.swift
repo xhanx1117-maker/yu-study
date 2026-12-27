@@ -8,21 +8,25 @@ struct HeldLine {
     private(set) var tip:CGPoint
     private let lockedAt:CGPoint
     private let threshold:CGFloat
+    private let jitter:CGFloat
     private var adjusting=false
 
-    init(_ start:CGPoint,_ end:CGPoint,zoom:CGFloat) {
+    init(_ start:CGPoint,_ end:CGPoint,zoom:CGFloat,marker:Bool=false) {
         self.start=start
         lockedAt=end
         threshold=3.4/zoom
+        jitter=marker ? 0.65/zoom:0
+        let snap:CGFloat=(marker ? 1.25:9)/zoom
         let dx=abs(end.x-start.x),dy=abs(end.y-start.y)
-        if dy<min(9/zoom,dx*0.062) {tip=CGPoint(x:end.x,y:start.y)}
-        else if dx<min(9/zoom,dy*0.062) {tip=CGPoint(x:start.x,y:end.y)}
+        if dy<min(snap,dx*0.062) {tip=CGPoint(x:end.x,y:start.y)}
+        else if dx<min(snap,dy*0.062) {tip=CGPoint(x:start.x,y:end.y)}
         else {tip=end}
     }
     mutating func drag(_ p:CGPoint) {
         // Resting pressure jitters slightly. Once intentionally dragged there
         // is no angle magnet, even when passing the start or crossing 0°.
         if !adjusting && hypot(p.x-lockedAt.x,p.y-lockedAt.y)<threshold {return}
+        if adjusting && jitter>0 && hypot(p.x-tip.x,p.y-tip.y)<jitter {return}
         adjusting=true
         tip=p
     }
@@ -46,12 +50,13 @@ struct HeldLine {
 
 enum StraightInk {
     static let delay=0.36
-    static func fit(_ points:[CGPoint],width:CGFloat,zoom:CGFloat,held:Bool)->HeldLine? {
+    static func fit(_ points:[CGPoint],width:CGFloat,zoom:CGFloat,held:Bool,marker:Bool=false)->HeldLine? {
         guard zoom.isFinite,zoom>0,points.count>=2,let start=points.first,let end=points.last else {return nil}
         let dx=end.x-start.x,dy=end.y-start.y
         let distance=hypot(dx,dy)
         guard distance*zoom>=30,distance>max(width*1.25,6) else {return nil}
-        let limit=held ? min(22/zoom,max(6/zoom,0.085*distance)):min(14/zoom,max(4/zoom,0.059*distance))
+        let penLimit=held ? min(22/zoom,max(6/zoom,0.085*distance)):min(14/zoom,max(4/zoom,0.059*distance))
+        let limit=marker ? min(penLimit,min((held ? 6:2.5)/zoom,width*(held ? 0.45:0.2))):penLimit
         var last=start,length:CGFloat=0,along:CGFloat=0
         for p in points {
             let x=p.x-start.x,y=p.y-start.y
@@ -62,12 +67,52 @@ enum StraightInk {
             last=p
         }
         guard length<=distance*1.33 else {return nil}
-        return HeldLine(start,end,zoom:zoom)
+        return HeldLine(start,end,zoom:zoom,marker:marker)
     }
     static func finish(_ stroke:PKStroke,width:CGFloat,zoom:CGFloat,held:Bool,marker:Bool)->PKStroke? {
-        guard held || marker,stroke.mask==nil,stroke.transform.isIdentity,stroke.path.count>2 else {return nil}
-        guard let line=fit(stroke.path.map{$0.location},width:width,zoom:zoom,held:held) else {return nil}
-        return line.stroke(width,ink:stroke.ink)
+        let highlight=marker && stroke.ink.inkType == .marker
+        guard held || highlight,stroke.mask==nil,stroke.transform.isIdentity,
+              stroke.path.count>2 || (highlight && stroke.path.count==2) else {return nil}
+        let points=stroke.path.map{$0.location}
+        if let line=fit(points,width:width,zoom:zoom,held:held,marker:highlight) {
+            return line.stroke(width,ink:stroke.ink)
+        }
+        guard highlight else {return nil}
+        return markerBand(points,ink:stroke.ink,width:width,zoom:zoom)
+    }
+
+    // A gently uneven underline should not jump to the chord on lift.
+    // Keep the endpoints and direction, damping only small transverse noise.
+    // Do not reconstruct handwriting, loops, sharp corners or long paths.
+    private static func markerBand(_ points:[CGPoint],ink:PKInk,width:CGFloat,zoom:CGFloat)->PKStroke? {
+        guard zoom.isFinite,zoom>0,width.isFinite,width>0,(5...512).contains(points.count),
+              let start=points.first,let end=points.last else {return nil}
+        let dx=end.x-start.x,dy=end.y-start.y,distance=hypot(dx,dy)
+        guard distance*zoom>=30,distance>width*1.25 else {return nil}
+        let c=dx/distance,s=dy/distance
+        let bound=min(width*0.08,0.8/zoom)
+        var band=points
+        for i in 1..<points.count {
+            let a=points[i-1],p=points[i]
+            let step=(p.x-a.x)*c+(p.y-a.y)*s
+            let across=(p.y-a.y)*c-(p.x-a.x)*s
+            let offset=(p.y-start.y)*c-(p.x-start.x)*s
+            guard step>=0,abs(across)<=max(1.5/zoom,step*0.65),
+                  abs(offset)<=min(14/zoom,width) else {return nil}
+            guard i+1<points.count else {continue}
+            let next=points[i+1]
+            let span=(next.x-a.x)*c+(next.y-a.y)*s
+            guard span>0 else {continue}
+            let chord=((next.y-a.y)*c-(next.x-a.x)*s)*step/span
+            let correction=max(-bound,min(bound,(chord-across)*0.5))
+            band[i]=CGPoint(x:p.x-s*correction,y:p.y+c*correction)
+        }
+        let stroke=InkCodec.stroke(band,pen:.yellow,width:width,ink:ink)
+        if stroke.mask != nil {return stroke}
+        let center=CGMutablePath()
+        center.addLines(between:band)
+        let outline=center.copy(strokingWithWidth:width,lineCap:.round,lineJoin:.round,miterLimit:2,transform:.identity)
+        return PKStroke(ink:ink,path:stroke.path,transform:.identity,mask:UIBezierPath(cgPath:outline))
     }
 }
 
@@ -108,7 +153,8 @@ final class StrokeClock:UIGestureRecognizer {
             let remaining=StraightInk.delay-(ProcessInfo.processInfo.systemUptime-self.changed)
             if remaining>0.005 {self.arm(min(StraightInk.delay,remaining));return}
             self.armed=false
-            guard tile.writing,let line=StraightInk.fit(self.points,width:owner.pens.width,zoom:self.scale,held:true) else {return}
+            guard tile.writing,let line=StraightInk.fit(self.points,width:owner.pens.width,zoom:self.scale,
+                held:true,marker:owner.pens.isMarker) else {return}
             self.stopped=tile.lockLine(line,points:self.points)
         }
     }
@@ -229,5 +275,15 @@ final class RulerPreview {
         redraw()
     }
     var committed:PKStroke {line.stroke(width,ink:ink)}
+    func handOff()->PKStroke {
+        // After pivoting, the final line can be outside the raw pencil trail.
+        // Keep the translucent guide from stacking on the new native stroke.
+        if ink.inkType == .marker && corridor.path != nil {
+            trace.move(to:local(line.start))
+            trace.addLine(to:local(line.tip))
+            corridor.path=trace
+        }
+        return committed
+    }
     func hide(){overlay.removeFromSuperview()}
 }

@@ -140,6 +140,15 @@ export function omissionCheck(s){
   };
 }
 
+// This is a learning view only. Leave the measured pace and the scored
+// answers intact, including when no time sample was recorded.
+export function evidenceSample(grade,n){
+  const sample=grade?.pace?.items?.[n],seen=grade?.answerExposure?.[n];
+  if(!grade?.confirmed||sample?.assisted||seen!=='reader'&&seen!=='key')return sample;
+  if(grade.wrong?.includes(n)||grade.uncertain?.includes(n)||grade.details?.[n]?.uncertain)return sample;
+  return {...sample,assisted:true};
+}
+
 // Never infer confidence from an unchecked triangle. Time and doubt are
 // secondary evidence only when tied to the exact source answer.
 export function evidenceFor(s,docs,resources){
@@ -157,10 +166,10 @@ export function evidenceFor(s,docs,resources){
     const mode=effectiveMode(policies.get(policyKey(attempt,sheet)));
     const sourceWeight=weights.get(doc);
     const weight=sourceWeight*modeFactor[mode];
-    const pace=work?work.a.pace:session?.grading?.pace;
+    const grade=work?work.a:session?.grading;
     const position=!work?number:serial||1+work.w.refs.findIndex(r=>r.doc===doc&&r.number===number);
-    const sample=pace?.items?.[position];
-    const detail=(work?work.a:session?.grading)?.details?.[position];
+    const sample=evidenceSample(grade,position);
+    const detail=grade?.details?.[position];
     const choice=detail&&Object.hasOwn(detail,'choice')?detail.choice:sample?.choice;
     return {mode,weight,sourceWeight,...(sample?{sample}:{}),...(choice?{choice}:{})};
   };

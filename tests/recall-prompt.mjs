@@ -65,6 +65,32 @@ test('corrections require the exact reviewed lead. An unfamiliar heading is neve
   assert.equal(masked({kind:'cloze',front:'[[두 명]]이 [[서울]]에서 만났다.'}),'(　　)이 (　　)에서 만났다.');
 });
 
+test('a compound, an object or a later reference does not supply the OX subject',async()=>{
+  for(const text of ['결산서와 함께 표시되었다.','중간결산 옆에 표시되었다.','결산이월 옆에 표시되었다.',
+    '결산을 가리키는 표식이다.','왼쪽에는 결산이 표시되었다.','결산 이월 옆에 표시되었다.',
+    '결산란 옆에 표시되었다.','결산가 옆에 표시되었다.']){
+    const item=await fixture('결산',text);
+    const shown=promptParts(item);
+    assert.equal(shown.title,'결산',text);
+    assert.equal(shown.text,text);
+    assert.deepEqual(promptParts({...item,verdict:'O',answer:2,reason:'other'}),shown);
+    assert.equal(await fingerprint(item),item.id);
+  }
+});
+
+test('a complete leading subject stays single across quotes and wrapped spacing',async()=>{
+  for(const [heading,text] of [['결산','결산은 표시되었다.'],['결산','「결산」이 표시되었다.'],
+    ['회의 일정','회의일정은 표시되었다.'],['회의 일정','회의\n일정은 표시되었다.'],
+    ['결산','결산이란 표식이다.'],['표시','표시란 표식이다.'],
+    ['표시','표시가 남아 있다.'],['표시','표시는 남아 있다.']]){
+    const item=await fixture(heading,text,'본문');
+    const p=promptParts(item);
+    assert.equal(p.title,'',text);
+    assert.equal(p.context,'본문');
+    assert.equal(p.text,text);
+  }
+});
+
 test('review data contains only presentation fields and well formed references',()=>{
   assert.ok(reviewedCues.size);
   for(const [key,cue] of reviewedCues){

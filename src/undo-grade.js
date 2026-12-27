@@ -46,7 +46,17 @@ export async function undoGrade({store,doc,sheet,attempt,signal}){
   const marks=legacy?Object.fromEntries(legacy.flatMap((v,i)=>v.choice||v.doubt?
     [[i+1,{choice:v.choice||0,doubt:!!v.doubt,...(v.blue?{blue:true}:{})}]]:[])):row.marks;
   const pace=row.pace||expected.pace;
-  const record=store.confirm({count,marks,...(pace?{pace}:{})});
+  // Only this board's confirmed result disclosed these local keys. Carry
+  // that fact through a retry without manufacturing clock time or a hint tap.
+  const answerExposure={};
+  if(!legacy&&row.grade&&row.grade===expected.revision){
+    for(let n=1;n<=count;n++){
+      const keys=row.keys?.[n];
+      if(Array.isArray(keys)&&keys.length&&keys.every(k=>Number.isInteger(k)&&k>0&&k<=5))
+        answerExposure[n]='key';
+    }
+  }
+  const record=store.confirm({count,marks,...(pace?{pace}:{}),...(Object.keys(answerExposure).length?{answerExposure}:{})});
   let archive,retired,next;
   await change(s=>{
     signal?.throwIfAborted();

@@ -1,4 +1,5 @@
 import {onPad} from './ipad-host.js';
+import {paperReturn} from './paper-return.js';
 import {guard,notice} from './ui.js';
 import {icon} from './interface.js';
 import {openInk,pencilPage,pencilSaved} from './ink-store.js';
@@ -227,6 +228,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
   }
   async function launchPad(){
     if(starting||signal.aborted)return;
+    const restore=paperReturn(view,painted,signal);
     stopEditor();starting=true;paintButton();
     try{
       const {nativePaper}=await import('./ipad-board.js');
@@ -236,6 +238,7 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
         isLocked:a=>!!(a?.grading?.confirmed||a?.grading?.wrong?.length||Object.keys(a?.grading?.details||{}).length||events()||manualDraft(doc,a)),
         leave:async (action,omitted)=>{
           if(signal.aborted)return;
+          restore(action,pad.recommended);
           await reload();
           if(signal.aborted)return;
           // The top right × only dismisses the native sheet. The reader already
@@ -252,6 +255,9 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
           }
           if(action==='explain'||action==='review')await pad.explain();
         }});
+    }catch(error){
+      restore('paper');
+      throw error;
     }finally{starting=false;paintButton()}
   }
   async function begin(){

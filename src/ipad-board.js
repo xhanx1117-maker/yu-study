@@ -2,6 +2,7 @@ import {paceWindow,mergeClock} from './pace-model.js';
 import {encoded,sendPad,paperBoard} from './ipad-host.js';
 import {receiveBatch,decodeBatch} from './ink-batch.js';
 import {openInk} from './ink-store.js';
+import {captureAnswers,answerReview} from './answer-review.js';
 import {validPicks,validInkStack} from './ink-records.js';
 import {usableStroke} from './ink-model.js';
 import {insideFrame,safeFrame,writingFrame,targetIndex,knownTargets,locateTargets} from './ink-targets.js';
@@ -56,7 +57,9 @@ export async function dispatch(ticket,op,data={}){
       if(op==='review'){
         if(!Number.isSafeInteger(data.n)||!s.reviewSource)throw issue();
         s.reader??=createPadReview(s.ticket);
-        const loaded=await s.reader.open(data.n,n=>s.reviewSource(n));
+        const capture=s.answers;
+        const loaded=await s.reader.open(data.n,n=>s.reviewSource(n),s.scope);
+        if(loaded===true&&check(s)&&s.scope===data.scope&&capture===s.answers)capture?.expose(data.n);
         return loaded?'ok':'cancelled';
       }
     }
@@ -99,6 +102,9 @@ export async function dispatch(ticket,op,data={}){
       }finally{s.writingBatch=false}
     }
     if(!['ink','mark','pace','grade','flush'].includes(op))throw stale();
+    // A native-only row would disappear from pageData. Reject before retrying any write.
+    if(op==='ink'&&data.pencilKit&&data.strokes?.length===0)
+      throw Error('필기 원본과 표시할 선이 일치하지 않아 저장을 멈췄어요.');
     if(s.store.error)await s.store.retry();
     if(s.retryDraft)await s.retryDraft();
     if(op==='ink'){
@@ -151,6 +157,7 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       sizes={};
       for(let n=1;n<=doc.count;n++)sizes[n]=targets.size(n)||(doc.practicePaper||doc.generatedItem?.drill?4:5);
       record=this.store.get(0);
+      this.answers=captureAnswers(this.store,{doc,attempt});
       original=attempt.grading;complete=original;
       locked=released===attempt.id?!!(original?.confirmed||manual(attempt)):isLocked(attempt);
       graded=!!original?.confirmed;
@@ -177,24 +184,25 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       if(active?.hash!==doc.hash||active.subject!==doc.subject||active.count!==doc.count)throw stale();
       const [row]=await sheetReadings(archive,{refs:[{doc:doc.id,number:n}]},{signal});
       if(!valid()||row.number!==n||row.doc.hash!==doc.hash)throw stale();
-      return {row,archive,mark:marks[n]||{},manual:record.manual?.includes(n)};
+      const answerChange=graded&&!manual(attempt)?answerReview({doc,attempt,archive,record}).rows.find(r=>r.local===n):undefined;
+      return {row,archive,mark:marks[n]||{},manual:record.manual?.includes(n),answerChange};
     },
-    initialAnswer:()=>locked?undefined:{marks,count:doc.count},
+    initialAnswer(){return locked?undefined:this.answers({marks,count:doc.count})},
     inkChanged(){
-      if(!locked&&!this.store.get(0).count)this.store.set(0,{marks,count:doc.count});
+      if(!locked&&!this.store.get(0).count)this.store.set(0,this.initialAnswer());
     },
     clock(data){
       if(locked)throw issue();
       const pace=mergeClock(this.store.get(0).pace,data,doc.count,marks);
-      this.store.set(0,{marks,count:doc.count,pace});
+      this.store.set(0,this.answers({marks,count:doc.count,pace}));
     },
     mark({n,mark,pace}){
       if(locked||!Number.isInteger(n)||!sizes[n])throw issue();
       const pick=plainMark(mark,sizes[n]);
       const next=update(marks,n,pick),old=this.store.get(0).pace;
       const time=pace?mergeClock(old,pace,doc.count,next):old;
+      this.store.set(0,this.answers({marks:next,count:doc.count,...(time?{pace:time}:{})},n));
       marks=next;
-      this.store.set(0,{marks,count:doc.count,...(time?{pace:time}:{})});
     },
     flush(){return this.store?.flush()},
     async grade({answers,confirmations,minutes:duration}){
@@ -203,7 +211,7 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
         const m=marks[n]||{};
         if(answers[n-1] !== (m.choice??0))throw issue();
       }
-      const result=await gradePencil({doc,attempt,store:this.store,marks,sizes,signal,baseDoc,scoreBlanks:true,
+      const result=await gradePencil({doc,attempt,store:this.store,capture:this.answers,marks,sizes,signal,baseDoc,scoreBlanks:true,
         minutes:Number.isInteger(duration)?duration||undefined:getMinutes(),
         confirmations:pending.length&&Object.keys(confirmations||{}).length?confirmations:undefined});
       if(!result.ready){

@@ -8,8 +8,15 @@ final class PaperRenderer {
     private let queue=DispatchQueue(label:"yu.paper.pages",qos:.userInitiated)
     let source: Data
     private var document: CGPDFDocument?
+    #if SIM_CHECK
+    // Synthetic jobs can deliver in any order, including after cancellation.
+    var intercept: ((Int,CGRect,@escaping (UIImage?)->Void)->DispatchWorkItem)?
+    #endif
     init(_ source:Data) { self.source=source }
     func render(page:Int, size:CGSize, rect:CGRect, crop:CGRect, scale:CGFloat, foreground:Bool=false, deliver:@escaping (UIImage?)->Void) -> DispatchWorkItem {
+        #if SIM_CHECK
+        if let intercept {return intercept(page,rect,deliver)}
+        #endif
         let job=DispatchWorkItem { [weak self] in
             guard let self else {return}
             autoreleasepool {
@@ -150,10 +157,17 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var highJob:DispatchWorkItem?
     private var serial=0, detailSerial=0
     private(set) var canvas:PKCanvasView?
-    fileprivate var active=false
+    fileprivate var active=false {
+        didSet {if active {releaseInkPreview()}}
+    }
     private var lastScale:CGFloat=1
     private var highRegion=CGRect.null
     private var highScale:CGFloat=0
+    private var requestedRegion=CGRect.null
+    private var requestedScale:CGFloat=0
+    private var inkPreview:UIImageView?
+    private var firstInk=CGRect.null
+    private var resizeAfterInk=false, resizing=false
     private var committed=PKDrawing()
     private var displayed=PKDrawing()
     private var frozen:UIImageView?
@@ -170,6 +184,11 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     var writing:Bool { active }
     var imageReady:Bool { base.image != nil }
     var live:Bool { canvas != nil }
+    #if SIM_CHECK
+    var renderProbe:(base:UIImage?,detail:UIImage?,masked:Bool,preview:UIImageView?) {
+        (base.image,detail.image,base.layer.mask != nil,inkPreview)
+    }
+    #endif
     init(_ cut:Cut, _ size:CGSize, _ anchors:[OptionAnchor]) {
         self.cut=cut;self.size=size;self.anchors=anchors
         self.region=cut.frame.rect(size);self.crop=cut.crop.rect(size)
@@ -242,7 +261,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.09) { [weak self,weak held] in
             if self?.ending === held {self?.retireGuide()}
         }
-        let stroke=held.committed
+        let stroke=held.handOff()
         #if SIM_CHECK
         if inkTouchKind == .direct {
             let a=held.line.start,b=held.line.tip
@@ -257,25 +276,29 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         return stroke
     }
     func canvasViewDidFinishRendering(_ canvasView:PKCanvasView) {
-        if canvasView === canvas,!active {retireGuide()}
+        guard canvasView === canvas,!active,!resizing else {return}
+        retireGuide()
+        guard abs(canvasView.zoomScale-lastScale)<0.01 else {return}
+        releaseInkPreview()
     }
     func pagePoint(_ touch:UITouch) -> CGPoint {
         let p=touch.location(in:self)
         return CGPoint(x:p.x+region.minX,y:p.y+region.minY)
     }
     func attach(_ owner:BoardController, renderer:PaperRenderer, drawing:PKDrawing, scale:CGFloat) {
+        guard owner.renderer === renderer,!live else {return}
         self.owner=owner
         if base.image==nil && lowJob==nil {
             let now=serial
             let initial=min(3.5,max(2.25,scale*2.15))
-            lowJob=renderer.render(page:page,size:size,rect:region,crop:crop,scale:initial,foreground:true) { [weak self] image in
-                guard let self,self.serial==now else { return }
+            lowJob=renderer.render(page:page,size:size,rect:region,crop:crop,scale:initial,foreground:true) { [weak self,weak renderer] image in
+                guard let self,self.serial==now,let renderer,self.owner?.renderer === renderer else { return }
                 self.base.image=image
                 self.lowJob=nil
+                self.owner?.firstImageChanged(self)
                 if image==nil {self.owner?.renderError(self.page)}
             }
         }
-        if canvas != nil { return }
         let pad=PKCanvasView(frame:CGRect(origin:CGPoint(x:-region.minX,y:-region.minY),size:size))
         pad.overrideUserInterfaceStyle = .light
         pad.contentInsetAdjustmentBehavior = .never
@@ -321,10 +344,14 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         tune()
         updateResolution(scale)
         paint()
+        if !pad.isHidden,!displayed.strokes.isEmpty {
+            firstInk=displayed.bounds.intersection(region).offsetBy(dx:-region.minX,dy:-region.minY)
+        }
     }
     func tune() {
         guard let owner, let pad=canvas else {return}
         pad.isHidden = !owner.showInk
+        if pad.isHidden {releaseInkPreview()}
         // The board's lasso spans tiles and filters handwriting and marker
         // strokes. Keep PencilKit rendering, with one gesture owner.
         pad.isUserInteractionEnabled=owner.showInk && owner.pens.mode == .write
@@ -336,12 +363,58 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         }
         frozen?.isHidden = !owner.showInk
     }
-    func updateResolution(_ scale:CGFloat) {
+    // A single opaque patch above the live canvas prevents transparent markers
+    // from doubling. Corrections are below the canvas, PDF type and marks above.
+    private func keepInkVisible(_ visible:CGRect,scale:CGFloat) {
+        guard let pad=canvas,!pad.isHidden,!active,!showingGuide,inkPreview==nil,
+              !visible.isEmpty,!displayed.strokes.isEmpty,pad.drawing==displayed else {return}
+        let area=visible.offsetBy(dx:region.minX,dy:region.minY).intersection(region)
+            .intersection(displayed.bounds.insetBy(dx:-2,dy:-2))
+        guard !area.isEmpty else {return}
+        let pixels=min(4,scale*max(1,traitCollection.displayScale),
+                       sqrt(1_000_000/max(1,area.width*area.height)),2048/max(area.width,area.height))
+        guard pixels>0,let image=restingInk(displayed,area:area,scale:pixels) else {return}
+        let patch=UIImageView(image:image)
+        patch.frame=area.offsetBy(dx:-region.minX,dy:-region.minY)
+        patch.backgroundColor = .white
+        patch.isUserInteractionEnabled=false
+        insertSubview(patch,aboveSubview:pad)
+        inkPreview=patch
+    }
+    private func releaseInkPreview() {
+        firstInk = .null
+        inkPreview?.removeFromSuperview()
+        inkPreview=nil
+        if resizeAfterInk {
+            resizeAfterInk=false
+            owner?.sharpenSoon()
+        }
+    }
+    func viewportChanged(_ visible:CGRect,zoom:CGFloat) {
+        // A page often enters the viewport by a blank strip before the first
+        // stroke. A completed canvas needs no placeholder at all.
+        if !visible.isEmpty && firstInk.intersects(visible) {
+            firstInk = .null
+            keepInkVisible(visible,scale:zoom)
+        }
+        if highJob != nil && (visible.isEmpty ||
+            !requestedRegion.contains(visible.offsetBy(dx:region.minX,dy:region.minY).intersection(region)) ||
+            abs(requestedScale-min(9,zoom*traitCollection.displayScale*1.1))>=0.17) {
+            cancelDetail()
+        }
+    }
+    private func updateResolution(_ scale:CGFloat,visible:CGRect = .null) {
         guard let pad=canvas,!active else {return}
         // Maintain 1:1 view resolution without changing the drawing coordinates.
         // No resizing while fingers are pinching or a tip is touching the glass.
         let z=min(3,max(1,(scale*4).rounded()/4))
-        if abs(z-lastScale)<0.01 {return}
+        if abs(z-lastScale)<0.01 {resizeAfterInk=false;return}
+        // PencilKit's completion identifies a canvas, not a zoom request.
+        // Serialize covered resizes and re-read the latest viewport on completion.
+        if inkPreview != nil {resizeAfterInk=true;return}
+        keepInkVisible(visible,scale:scale)
+        resizing=true
+        defer {resizing=false}
         lastScale=z
         UIView.performWithoutAnimation {
             pad.transform = .identity
@@ -360,22 +433,35 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         }
     }
     func sharpen(_ renderer:PaperRenderer, visible:CGRect, zoom:CGFloat, displayScale:CGFloat) {
-        guard canvas != nil,!visible.isEmpty,!active else {return}
-        updateResolution(zoom)
+        guard canvas != nil,!visible.isEmpty,!active,owner?.renderer === renderer else {return}
+        updateResolution(zoom,visible:visible)
         let scale=min(9,zoom*displayScale*1.1)
         let visible=visible.offsetBy(dx:region.minX,dy:region.minY).intersection(region)
-        if scale<=2.25 {
-            highJob?.cancel(); highJob=nil;detailSerial+=1
-            detail.image=nil;base.layer.mask=nil;highRegion = .null;highScale=0;return
+        if let cg=base.image?.cgImage {
+            let density=min(CGFloat(cg.width)/region.width,CGFloat(cg.height)/region.height)
+            if scale<=density*1.03 {
+                dropDetail()
+                return
+            }
+        } else if scale<=2.25 {
+            cancelDetail()
+            return
         }
-        if highRegion.contains(visible) && abs(highScale-scale)<0.17 {return}
+        if highRegion.contains(visible) && abs(highScale-scale)<0.17 {
+            cancelDetail()
+            return
+        }
+        if highJob != nil && requestedRegion.contains(visible) && abs(requestedScale-scale)<0.17 {return}
         let rect=visible.insetBy(dx:-86/zoom,dy:-86/zoom).intersection(region)
         guard !rect.isEmpty else {return}
-        highJob?.cancel()
+        cancelDetail()
+        requestedRegion=rect;requestedScale=scale
         detailSerial+=1
         let now=detailSerial
-        highJob=renderer.render(page:page,size:size,rect:rect,crop:crop,scale:scale,foreground:true) { [weak self] image in
-            guard let self,self.detailSerial==now,let image else {return}
+        highJob=renderer.render(page:page,size:size,rect:rect,crop:crop,scale:scale,foreground:true) { [weak self,weak renderer] image in
+            guard let self,self.detailSerial==now,let renderer,self.owner?.renderer === renderer else {return}
+            self.highJob=nil
+            guard let image else {return}
             self.highRegion=rect;self.highScale=scale
             // Two translucent copies of a glyph would darken its outline.
             // Swap the detail and its cutout together, without a crossfade.
@@ -394,16 +480,39 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             self.detail.frame=local
             self.detail.image=image
             CATransaction.commit()
-            self.highJob=nil
         }
+    }
+    private func cancelDetail() {
+        guard let highJob else {return}
+        detailSerial+=1
+        highJob.cancel()
+        self.highJob=nil
+    }
+    private func dropDetail() {
+        cancelDetail()
+        guard detail.image != nil else {return}
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        base.layer.mask=nil
+        detail.image=nil
+        highRegion = .null;highScale=0
+        CATransaction.commit()
+    }
+    func trimRendering(detaching:Bool=false) {
+        resizeAfterInk=false
+        releaseInkPreview()
+        if detaching || imageReady {dropDetail()} else {cancelDetail()}
     }
     func detach() {
         guard !active else {return}
-        serial+=1;detailSerial+=1
-        lowJob?.cancel();highJob?.cancel();lowJob=nil;highJob=nil
-        base.image=nil;detail.image=nil;base.layer.mask=nil;highRegion = .null;highScale=0
+        serial+=1
+        lowJob?.cancel();lowJob=nil
+        trimRendering(detaching:true)
+        base.image=nil
         abortLine()
+        clock?.tile=nil;routed?.tile=nil
         canvas?.delegate=nil;canvas?.removeFromSuperview();canvas=nil
+        owner=nil
         lastScale=1
         committed=PKDrawing();displayed=PKDrawing();isolated=false
         frozen?.removeFromSuperview();frozen=nil
@@ -427,6 +536,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     // mark. Keep original pen strokes, masks, pressure and transforms intact.
     private func display(_ drawing:PKDrawing){
         guard let canvas else {return}
+        releaseInkPreview()
         if isolated {
             let locked=PKDrawing(strokes:drawing.strokes.filter{$0.ink.inkType != .marker})
             let layer=frozen ?? UIImageView(frame:bounds)
@@ -450,6 +560,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         }
     }
     func canvasViewDidBeginUsingTool(_ canvasView:PKCanvasView) {
+        guard canvasView === canvas else {return}
         abortLine()
         active=true
         lastErase=owner?.pens.mode == .write && owner?.pens.tool == .eraser
@@ -457,15 +568,17 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         owner?.penDidBegin(page)
     }
     func canvasViewDrawingDidChange(_ canvasView:PKCanvasView) {
-        if !active { capture() }
+        if canvasView === canvas,!active { capture() }
     }
     func canvasViewDidEndUsingTool(_ canvasView:PKCanvasView) {
+        guard canvasView === canvas else {return}
         active=false
         capture()
         owner?.penDidEnd()
         if lastErase,let owner,owner.pens.returnAfterErasing {
-            DispatchQueue.main.async { [weak owner,weak self] in
-                guard let owner,let self,!self.active,!owner.penActive,owner.pens.tool == .eraser,owner.pens.mode == .write else {return}
+            DispatchQueue.main.async { [weak owner,weak self,weak canvasView] in
+                guard let owner,let self,let canvasView,self.canvas === canvasView,
+                      !self.active,!owner.penActive,owner.pens.tool == .eraser,owner.pens.mode == .write else {return}
                 self.capture()
                 owner.select(owner.pens.previous)
             }
@@ -473,6 +586,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     }
     func capture() {
         guard let canvas,let owner,(!active || !pendingLine),displayed != canvas.drawing else {return}
+        releaseInkPreview()
         var result=canvas.drawing
         var snapped=false
         if pendingLine && !active && result.strokes.count>displayed.strokes.count,
@@ -521,6 +635,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         let results=paper.graded&&owner.showResults
         let hide=paper.graded && !owner.showResults
         if lastMark==selected && renderedResults==results && hiddenMarks==hide {return}
+        releaseInkPreview()
         lastMark=selected;renderedResults=results;hiddenMarks=hide
         CATransaction.begin();CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }

@@ -21,6 +21,6 @@ try{
     return p
   }
   const page=await tab()
-  const results=await page.evaluate(guard=>guard?api.topicGuard():api.test(),process.argv[3]==='topic-guard')
+  const results=await page.evaluate(suite=>suite==='single-guard'?api.singleGuard():suite==='two-page'?api.twoPageInk():suite==='topic-guard'?api.topicGuard():api.test(),process.argv[3])
   console.log(JSON.stringify({engine:browser.browser()?.version(),results},null,2))
 }finally{await browser.close()}

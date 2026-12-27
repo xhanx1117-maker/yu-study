@@ -6,6 +6,7 @@ import {pencilReader} from './paper-pencil.js';
 import {priorPrint} from './printed-ui.js';
 import {originalKey,editionHint} from './printed-state.js';
 import {paperReview} from './review-place.js';
+import {answerChanges} from './answer-review-ui.js';
 import {quickMarks} from './quick-marks.js';
 import {paperEdits} from './mark-details.js';
 import {topicResolver} from './guide-catalog.js';
@@ -120,12 +121,21 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    (sheet.querySelector('.rect')||sheet).scrollIntoView({block:'center'});
    if(!found)notice(n+'번의 원본 페이지 위치는 아직 확인되지 않았습니다.');
  }
+ // Invalidate on intent, before a slow save can update the session id.
+ let reading=0;
+ function readingRequest(){
+   const request=++reading,round=session;
+   return ()=>request===reading&&session===round&&alive()&&!lifetime.signal.aborted;
+ }
+ function resource(doc,mode,n=0){
+   return showResource(doc,mode,switchTo,n,isPaper?session:undefined,readingRequest());
+ }
  app.querySelector('.workspace-tabs').onclick=guard(e=>{
-   const b=e.target.closest('button');if(b?.dataset.resource)return showResource(owner,b.dataset.resource,switchTo,0,isPaper?session:undefined);
+   const b=e.target.closest('button');if(b?.dataset.resource)return resource(owner,b.dataset.resource);
    if(b?.dataset.variants)return chooseVariant(group[b.dataset.variants],switchTo);
    if(b?.dataset.openMaterial)return switchTo(b.dataset.openMaterial);
  });
- on('view-back',context.back||(()=>{}));
+ on('view-back',e=>{reading++;return context.back?.(e)});
  if(isPaper){
    function jump(target,control){
      control.focus({preventScroll:true});
@@ -151,6 +161,8 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    });
  }
  const lifetime=new AbortController();
+ window.addEventListener('yu-dialog-open',()=>{reading++},{signal:lifetime.signal});
+ if(isPaper)$('#pencil-toggle').addEventListener('click',()=>{reading++},{signal:lifetime.signal});
  if(isPaper)priorPrint($('#print-original'),originalKey(d),'',lifetime.signal);
  const workspace=app.querySelector('.workspace'),wideButton=$('#reader-wide',app);
  const column=workspace.lastElementChild;
@@ -203,8 +215,9 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }
  async function saveDoc(fn){await change(v=>{fn(v.documents.find(x=>x.id===id),v)})}
  let shownAttempt,recommendationKey,summary,mode='wrong',flagBaseline=new Set(),uncertain=new Set();
- let annotations={},duration,drawDetails;
+ let annotations={},duration,drawDetails,showChanges;
  function rememberPaper(){
+   reading++;
    const extra={};
    if(duration!==(shownAttempt?.grading?.minutes??null))extra.duration=duration;
    if(Object.keys(annotations).length)extra.details=annotations;
@@ -231,6 +244,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
        (selected.size||uncertain.size||Object.keys(shownAttempt?.grading?.details||{}).length?'부분 풀이'+tag+' · ':'')+'전체 채점을 완료하면 점수가 표시됩니다.';
    }
    $('#wrong-explanations').hidden=dirty;$('#next-after-grade').hidden=dirty;
+   showChanges?.(completed);
    pencil?.updateControls();
  }
  function paintNumber(b){
@@ -263,6 +277,13 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    const stamp=session+'|'+(shownAttempt?.grading?.revision||'')+'|'+(policy?.revision||'');
    if(recommendationKey!==stamp){
      recommendationKey=stamp;
+     showChanges?.(false);
+     const attempt=shownAttempt;
+     showChanges=summary&&summary.total===d.count?answerChanges($('.grade-status',column),
+       {archive:v,doc:d,attempt},n=>{
+         if(alive()&&session===attempt.id&&!paperDrafts.read(d,attempt))
+           return resource(d,'notes',n);
+       }):null;
      const links=$('#wrong-explanations');
      links.replaceChildren();
      function explain(title,numbers,attribute){
@@ -283,8 +304,9 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
          const {sheet,attempt:saved}=paperReview(d,shownAttempt);
          const {refs}=sheet;
          review.onclick=guard(async()=>{
+           const current=readingRequest();
            const {reviewSheet}=await import('./practice-review-ui.js');
-           if(!review.isConnected||!alive()||links.hidden)return;
+           if(!review.isConnected||!current()||links.hidden)return;
            return reviewSheet(v,sheet,saved);
          });
          const guide=topicResolver(v,resources,themes({schemaVersion:1,books:v.books}));
@@ -494,6 +516,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  const gradingPanel=$('#finish-grade')?.closest('details');
  async function gradeAction(run){
    if(gradingPanel.inert)return;
+   reading++;
    gradingPanel.inert=true;
    try{return await run()}finally{gradingPanel.inert=false}
  }
@@ -511,7 +534,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  }
  on('wrong-explanations',e=>{
    const button=e.target.closest('[data-wrong-explanation],[data-uncertain-explanation]');
-   if(button)return showResource(owner,'notes',switchTo,Number(button.dataset.wrongExplanation||button.dataset.uncertainExplanation),session);
+   if(button)return resource(owner,'notes',Number(button.dataset.wrongExplanation||button.dataset.uncertainExplanation));
  });
  on('cancel-marks',()=>gradeAction(async()=>{
    if(!paperDrafts.read(d,shownAttempt)||!confirm('이번 회차에서 저장하지 않은 표시만 취소할까요?'))return;
@@ -548,6 +571,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    session=next;context.onSelectRound?.();await panel();
  }),'change');
  async function newRound(){
+   reading++;
    await pencil?.flush();const next=crypto.randomUUID();
    await saveDoc((x,v)=>{v.sessions.push({id:next,doc:id,date:new Date().toISOString()});x.session=next});
    session=next;context.onSelectRound?.();await panel();return shownAttempt;
@@ -609,7 +633,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
      app,work:workspace,pdf,doc:d,paper,view:sheet,signal:lifetime.signal,baseDoc,
      pad:{file:blob,newRound,recommended:context.recommended,page:()=>page,initial:questionNumber||0,title:paperDisplayTitle(d),
        roundName:()=>$('#sessions').selectedOptions[0]?.textContent||'',
-       explain:()=>showResource(owner,'notes',switchTo,questionNumber||1,session)},
+       explain:()=>resource(owner,'notes',questionNumber||1)},
      detected:()=>detected,painted:()=>painted,go,reload:panel,events:()=>baseline.size>0,
      release:()=>{$('.paper-duration',column).hidden=false;gradingPanel.classList.remove('ink-complete');refreshGrades()},
      stopEditor:()=>{if(edit)drawing(false);regionTools.open=false;showMark=false;overlay()},

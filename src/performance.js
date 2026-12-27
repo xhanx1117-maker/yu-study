@@ -28,7 +28,7 @@ export function examKind(d,paper){
   return key.exam==='국가직'?'national':'local';
 }
 
-import {analysisArchive} from './analysis-policy.js';
+import {analysisArchive,blankPositions,paperOmissions,evidenceSample} from './analysis-policy.js';
 export function performanceIndex(s,resources){
   s=analysisArchive(s);
   const docs=new Map(s.documents.map(d=>[d.id,d])),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
@@ -61,10 +61,17 @@ export function performanceIndex(s,resources){
     const data={id,doc:doc.id,number,subject:doc.subject,key,theme,secondary,concept};
     items.set(id,data);return data;
   }
-  function item(doc,number,serial,wrong,flag,detail){
+  // Training evidence belongs to a single printed position, not the shared
+  // source. Keep it off the grade entries exported by serializeAttempt.
+  const trainingHolds=new WeakMap();
+  function item(doc,number,serial,wrong,flag,grade,blanks){
     const info=describe(doc,number);if(!info)return;
-    return {...info,serial,wrong,flag:!wrong&&flag,choice:detail?.choice||null,
+    const detail=grade.details?.[serial],sample=evidenceSample(grade,serial);
+    const entry={...info,serial,wrong,flag:!wrong&&flag,choice:detail?.choice||null,
       reason:(wrong||flag)&&detail?.reason||''};
+    if(blanks?.has(serial))trainingHolds.set(entry,'omitted');
+    else if(!wrong&&!flag&&(sample?.assisted===true||sample?.doubt===true))trainingHolds.set(entry,'unconfirmed');
+    return entry;
   }
   function add(a,date,kind,title,entries,minutes,sourceId,sheet=false){
     const day=studyDay(date);
@@ -79,20 +86,20 @@ export function performanceIndex(s,resources){
   for(const a of s.sessions){
     const d=docs.get(a.doc);
     if(a.kind==='worksheet'||!gradeSummary(a)||!source(d))continue;
-    const g=a.grading,wrong=new Set(g.wrong),doubt=uncertainNumbers(a);
-    const rows=Array.from({length:g.total},(_,i)=>item(d,i+1,i+1,wrong.has(i+1),doubt.has(i+1),g.details?.[i+1]));
+    const g=a.grading,wrong=new Set(g.wrong),doubt=uncertainNumbers(a),blanks=paperOmissions(g);
+    const rows=Array.from({length:g.total},(_,i)=>item(d,i+1,i+1,wrong.has(i+1),doubt.has(i+1),g,blanks));
     add(a,a.solvedAt||g.updated||a.date,source(d).kind,d.title,rows,g.minutes,d.id);
   }
   const plans=new Map((s.collectionPlans||[]).map(p=>[p.id,p.mode]));
   for(const w of s.worksheets||[]){
     for(const a of w.attempts||[]){
       if(!a.confirmed)continue;
-      const wrong=new Set(a.wrong),flag=new Set(a.uncertain),buckets=new Map();
+      const wrong=new Set(a.wrong),flag=new Set(a.uncertain),buckets=new Map(),blanks=blankPositions(w,a);
       for(const [i,r] of w.refs.entries()){
         if(!covers(w,a,i+1))continue;
         const d=docs.get(r.doc),n=i+1,subject=sheetPosition(w,n)?.subject||d?.subject;
         if(!buckets.has(subject))buckets.set(subject,[]);
-        const entry=subject===d?.subject?item(d,r.number,n,wrong.has(n),flag.has(n),a.details?.[n]):null;
+        const entry=subject===d?.subject?item(d,r.number,n,wrong.has(n),flag.has(n),a,blanks):null;
         buckets.get(subject).push(entry);
       }
       for(const [subject,rows] of buckets){
@@ -130,7 +137,7 @@ export function performanceIndex(s,resources){
     a.firstCount=a.entries.filter(q=>q.first).length;
     a.exposure=!a.firstCount?'repeat':a.firstCount===a.total?'first':'mixed';
   }
-  return {attempts,docs,catalog,describe,seen};
+  return {attempts,docs,catalog,describe,seen,trainingHolds};
 }
 export const inScope=(a,{subject,from,to,kind,exposure}={})=>(!subject||a.subject===subject)&&(!from||a.day>=from)&&
   (!to||a.day<=to)&&(!kind||a.kind===kind)&&(!exposure||a.exposure===exposure);

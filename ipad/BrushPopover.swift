@@ -190,7 +190,7 @@ final class BrushPopover:UIViewController {
         guard let p=owner?.pens else {return}
         p.width=p.tool.normal
         if erasing {p.part=true;p.markerOnly=false;p.returnAfterErasing=false}
-        else if highlighting {p.opacity=0.42;p.markerLine=true}
+        else if highlighting {p.opacity=PenSettings.defaultMarkerOpacity;p.markerLine=true}
         else {p.holdLine=true;p.pressure=false}
         owner?.applyPen()
     }
@@ -226,9 +226,9 @@ final class BrushPopover:UIViewController {
         options[1].isHidden=highlighting;options[2].isHidden=highlighting || erasing
         if erasing {
             options[0].set("형광펜만 지우기",p.markerOnly){[weak owner] in owner?.pens.markerOnly=$0;owner?.applyPen()}
-            options[1].set("이전 도구로 자동 복귀",p.returnAfterErasing){[weak owner] in owner?.pens.returnAfterErasing=$0}
+            options[1].set("지우면 직전 도구로 복귀",p.returnAfterErasing){[weak owner] in owner?.pens.returnAfterErasing=$0}
         } else if highlighting {
-            options[0].set("직선 그리기",p.markerLine){[weak owner] in owner?.pens.markerLine=$0}
+            options[0].set("직선 보정",p.markerLine){[weak owner] in owner?.pens.markerLine=$0}
         } else {
             options[0].set("필압 반영",p.pressure){[weak owner] in owner?.pens.pressure=$0;owner?.applyPen()}
             options[1].set("멈추면 직선으로",p.holdLine){[weak owner] in owner?.pens.holdLine=$0}

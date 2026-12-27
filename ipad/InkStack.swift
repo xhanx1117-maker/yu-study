@@ -53,6 +53,8 @@ struct InkStack:Equatable {
     // Preserve layer order even after using the marker-only eraser. Swift's
     // stable sort keeps the order *within* each layer unchanged.
     static func assembled(_ values:[Entry])->InkStack {
+        // The last selected stroke was removed. Carry no historical drawing or tags.
+        guard !values.isEmpty else {return InkStack()}
         let ordered=values.sorted{ $0.tag.layer<$1.tag.layer }
         var info=[Int:InkTag]()
         for (i,row) in ordered.enumerated() {

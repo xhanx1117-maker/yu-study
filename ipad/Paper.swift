@@ -150,10 +150,16 @@ final class BoardConnection {
         let method: String
         let args: [String:Any]
         let replace: String?
+        var retryInk:(@MainActor () async throws -> [String:Any]?)?=nil
     }
     private var batchSequence=0
     private var actions: [Action] = []
     private var task: Task<Void,Never>?
+    private var drainLimit:Int?
+    private(set) var acknowledged:UInt64=0
+    private var sending=false
+    private(set) var discarding=false
+    private var discardWait:(id:UUID,deadline:DispatchTime,finish:(Bool)->Bool)?
     private(set) var failure: Error?
     var pending: Bool { task != nil || !actions.isEmpty }
     var changed: (() -> Void)?
@@ -184,9 +190,17 @@ final class BoardConnection {
     }
     func send(_ method:String, _ args:[String:Any], replace:String?=nil) {
         let action=Action(method:method,args:args,replace:replace)
-        if let key=replace, actions.count>1, actions.last?.replace==key { actions[actions.count-1]=action }
+        // Preserve the first explicit pick even when another write is in flight.
+        if method != "mark", let key=replace, actions.count>1, actions.last?.replace==key { actions[actions.count-1]=action }
         else { actions.append(action) }
         pump()
+    }
+    // Keep a failed conversion at its FIFO position. Never send a fabricated
+    // empty drawing. Only an explicit retry can start this conversion again.
+    func holdInk(_ error:StudyError,retry:@escaping @MainActor () async throws -> [String:Any]?) {
+        actions.append(Action(method:"ink",args:[:],replace:nil,retryInk:retry))
+        if failure==nil {failure=error}
+        changed?()
     }
     var nextBatchSequence:Int {batchSequence+1}
     func enqueueBatch(_ json:String,sequence:Int) throws {
@@ -194,29 +208,98 @@ final class BoardConnection {
         batchSequence=sequence
         send("inkBatch",["batchJSON":json])
     }
+    func ownsBoard(_ board:BoardController)->Bool {
+        guard let host=bridge as? StudyController else {return false}
+        return host.activeTicket==ticket && host.presentedViewController === board
+    }
+    // Only after the destructive confirmation. The caller returns true only
+    // when the original board is actually leaving. Never drain or replay the tail.
+    func settleForDiscard(deadline:DispatchTime = .now()+6,_ finish:@escaping (Bool)->Bool) {
+        guard failure != nil,!discarding else {return}
+        discarding=true
+        let id=UUID()
+        discardWait=(id,deadline,finish)
+        guard sending else {finishDiscardWait(true);return}
+        DispatchQueue.main.asyncAfter(deadline:deadline) { [weak self] in
+            guard let self,self.discardWait?.id==id else {return}
+            self.finishDiscardWait(false)
+        }
+    }
+    private func finishDiscardWait(_ settled:Bool) {
+        guard let wait=discardWait else {return}
+        discardWait=nil
+        // The main queue may resume after the deadline with the reply first.
+        let ready=settled && DispatchTime.now()<wait.deadline
+        let leaving=wait.finish(ready)
+        if !ready || !leaving {discarding=false}
+    }
     private func pump() {
-        guard task==nil, failure==nil, !actions.isEmpty else { return }
+        guard task==nil, failure==nil, !discarding, !actions.isEmpty else { return }
         task=Task { [weak self] in
             guard let self else { return }
-            while let next=self.actions.first {
+            var settled=true
+            while !self.discarding,self.failure==nil,self.drainLimit != 0,let next=self.actions.first {
                 do {
+                    if let prepare=next.retryInk {
+                        if let args=try await prepare() {
+                            // Pin the exact payload before invoking the bridge.
+                            self.actions[0]=Action(method:"ink",args:args,replace:nil)
+                        } else {
+                            // Superseded by a newer local version of the same page.
+                            self.actions.removeFirst()
+                            if let left=self.drainLimit {self.drainLimit=left-1}
+                        }
+                        continue
+                    }
+                    self.sending=true
+                    defer {self.sending=false}
                     let reply=try await self.invoke(next.method,next.args)
                     if next.method=="inkBatch" && reply != "ok" {
                         throw StudyError("필기 묶음의 저장을 확인하지 못했어요.")
                     }
+                    if next.method=="ink" && reply != "ok" {
+                        throw StudyError("필기 저장을 확인하지 못했어요.")
+                    }
+                    self.acknowledged &+= 1
                     self.actions.removeFirst()
-                } catch { self.failure=error;break }
+                    if let left=self.drainLimit {self.drainLimit=left-1}
+                } catch {
+                    self.failure=error
+                    // JS rejections arrive as StudyError. A WebKit exception
+                    // cannot confirm that the writer ran its finally block.
+                    settled=error is StudyError
+                    break
+                }
             }
+            self.drainLimit=nil
             self.task=nil
-            self.changed?()
+            self.finishDiscardWait(settled)
+            if self.failure==nil && !self.actions.isEmpty {self.pump()}
+            else {self.changed?()}
         }
         changed?()
     }
-    func retry() { failure=nil;pump() }
-    func flush(_ scope:String) async throws {
-        while let task { await task.value }
+    func retry() {
+        guard !discarding else {return}
+        failure=nil;pump()
+    }
+    @discardableResult func flush(_ scope:String,current: @MainActor ()->Bool = {true}) async throws ->UInt64? {
+        while let task {
+            // Only a waiting save splits the pump. Later arrivals stay in
+            // FIFO order but cannot extend this wait indefinitely.
+            if drainLimit==nil {drainLimit=actions.count}
+            await task.value
+            if self.task != nil {return nil}
+        }
         if let failure { throw failure }
-        _ = try await invoke("flush",["scope":scope])
+        try Task.checkCancellation()
+        guard current() else {return nil}
+        let stamp=acknowledged
+        guard try await invoke("flush",["scope":scope])=="ok" else {
+            throw StudyError("저장을 확인하지 못했어요. 다시 시도해 주세요.")
+        }
+        if let failure {throw failure}
+        return stamp
     }
 }
 

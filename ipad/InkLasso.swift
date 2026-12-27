@@ -207,9 +207,10 @@ private final class LassoTrace:UIGestureRecognizer {
             else {pick(outline,tap:false)}
         }else if dragging {
             let t=preview
-            restorePreview()
+            // Leave the ink at the release point during multi-page preflight.
+            // A rejected move restores the old coordinates, never the PDF.
             if !t.isIdentity {edit(.move(t))}
-            else {reposition()}
+            if dragging && owner.batchPreparation==nil {restorePreview();reposition()}
         }else {reposition()}
     }
     private func pick(at pt:CGPoint){
@@ -372,11 +373,16 @@ private final class LassoTrace:UIGestureRecognizer {
         for page in pages.keys {next[page]?.apply(command)}
         guard next.values.allSatisfy({$0.rows.count<=30000}) else {owner.notify("한 페이지에 담을 수 있는 필기 수를 넘었어요.");return}
         let stamp=revision
-        owner.commitInk(next.mapValues(\.base)){ [weak self] in
+        owner.commitInk(next.mapValues(\.base),rejected:{ [weak self] in
+            guard let self,self.revision==stamp,self.dragging else {return}
+            self.restorePreview()
+            self.reposition()
+        },accepted:{ [weak self] in
             guard let self,self.revision==stamp else {return}
+            self.restorePreview()
             self.pages=next
             self.updateSelection(handles:true)
-        }
+        })
     }
     func duplicate(){
         pivot=nil

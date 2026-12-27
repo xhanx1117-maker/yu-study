@@ -147,8 +147,13 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
   const at=id=>app.querySelector('#'+id),results=at('library-results'),pages=at('library-pages'),tools=at('library-batch');
   let current=[],page=f.page,editing=false,selected=new Set(),drawId=0,expandCopies=false,copyCount=0;
   let questionHits=null,displayHits=null,request=0,searchPending=false,searchError='',missingText=0;
+  let reading=0;
+  function readResource(doc,mode,n){
+    const key=++reading,scope=request;
+    return showResource(doc,mode,open,n,undefined,()=>mounted&&scope===request&&key===reading);
+  }
   const questions=searchView({controls:at('question-search-tools'),dock:app.querySelector('.search-print-dock'),results,pages,count:at('library-result-count'),filters:f,open,
-    detail:(doc,n)=>showResource(doc,'notes',open,n),redraw:(reset=false)=>draw(reset),pageTo:value=>{page=value;paint()}});
+    detail:(doc,n)=>readResource(doc,'notes',n),redraw:(reset=false)=>draw(reset),pageTo:value=>{page=value;paint()}});
   let searchKeys;
   const matchesScope=({d,year,grade,category,psat,exam})=>yearMatches(f.year,year,f.files||f.trash)&&
     (!f.category||f.category===category)&&(!f.exam||f.exam===exam)&&(!f.grade||f.grade===grade)&&
@@ -433,7 +438,7 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
   results.onclick=guard(async e=>{
     const b=e.target.closest('button'),card=e.target.closest('[data-card]');
     if(b?.dataset.searchDetail||b?.dataset.searchOriginal||b?.dataset.searchCrop)return questions.click(b);
-    if(b?.dataset.hitDoc){const n=Number(b.dataset.hitNumber),hit=displayHits?.hits.get(b.dataset.hitDoc)?.find(h=>h.number===n);if(hit)return showResource(hit.detailDoc,'notes',open,n)}
+    if(b?.dataset.hitDoc){const n=Number(b.dataset.hitNumber),hit=displayHits?.hits.get(b.dataset.hitDoc)?.find(h=>h.number===n);if(hit)return readResource(hit.detailDoc,'notes',n)}
     if(!card||e.target.closest('input,a'))return;
     const id=card.dataset.card,d=byId.get(id),g=groupFor(id);
     function openLinked(target,owner=g?.paper?.id){
@@ -457,10 +462,10 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
         const {registerBankPaper}=await import('./official-bank.js');
         return open(await registerBankPaper(resources.paperFor(doc)));
       },
-      open:openLinked,edit:()=>edit(s,d),read:()=>showResource(d,'notes',open),review:()=>coverage(linkIndex(),f.subject,refresh,d.id),
+      open:openLinked,edit:()=>edit(s,d),read:()=>readResource(d,'notes'),review:()=>coverage(linkIndex(),f.subject,refresh,d.id),
       save:async(hash,name)=>{const blob=await get('files',hash);if(!blob)throw Error('이 기기에 원본 PDF가 없습니다.');download(blob,name)}
     });
-    if(b?.dataset.resource)return showResource(d,b.dataset.resource,open);
+    if(b?.dataset.resource)return readResource(d,b.dataset.resource);
     if(d.bankOnly&&!f.trash&&(!b&&!editing||b?.dataset.doc||b?.dataset.openMaterial===id)){
       const paper=resources.paperFor(d);
       if(!paper.pdfHash)return openBank(paper);

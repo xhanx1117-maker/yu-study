@@ -39,6 +39,7 @@ extension StudyController {
                     board.bar.strip.undo.accessibilityIdentifier="undo"
                     board.pageBadge.accessibilityIdentifier="zoom"
                     board.paperArea.accessibilityIdentifier="paper"
+                    if ProcessInfo.processInfo.arguments.contains("-PairProbe") {try await observePairInput(board)}
                     return
                 }
                 let assets = StudyAssets()
@@ -66,11 +67,15 @@ extension StudyController {
                 let appVersion=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
                 try check(!bundleVersion.isEmpty && release==appVersion+"/"+bundleVersion,"iPad version and build "+release)
                 try clockProof()
+                try checkMarkerFinish()
                 try await projectionProof()
+                try await tileRenderingProof()
                 await snap("00-home")
                 let status=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
                 note("trace","seed "+status)
                 await snap("01-library")
+                try await proveTwoPageInk()
+                try await checkOpeningRecovery()
                 let b=try await begin()
                 try await exercise(b)
                 try await reopen()
@@ -191,12 +196,13 @@ extension StudyController {
         }
         try? image.pngData()?.write(to:reportFolder.appendingPathComponent(name+".png"))
     }
-    private func begin() async throws->BoardController {
+    func begin() async throws->BoardController {
         _=try await script("return await window.probeOpen()")
         try await wait("present paper") {self.presentedViewController is BoardController}
         let b=presentedViewController as! BoardController
         b.skipChoice=true
         try await wait("PDF image or initial data") { b.tiles.first?.imageReady==true && !b.busy }
+        try check(b.entry == .visible && b.stage.alpha==1 && b.block.isHidden,"first page ready before editing")
         return b
     }
     private func clockLayout(_ b:BoardController) throws {
@@ -300,8 +306,12 @@ extension StudyController {
         try matchAll(tile)
         try await exerciseToolbar(b)
         try await exerciseColors(b)
+        try await checkEraserReturn(b,tile,canvas)
         b.select(.sky)
         b.eraserShortcut();try check(b.pens.tool == .eraser,"eraser")
+        b.eraserShortcut();try check(b.pens.tool == .sky && b.pens.tool.canAnswer,"sky pen returns")
+        b.select(.black)
+        b.eraserShortcut();try check(b.pens.tool == .eraser,"erase after black")
         b.eraserShortcut();try check(b.pens.tool == .black,"black")
         b.pens.part=true;b.pens.width=2.4;b.applyPen()
         b.bar.strip.thickness.sendActions(for:.touchUpInside)

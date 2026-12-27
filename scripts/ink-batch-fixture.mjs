@@ -37,7 +37,7 @@ const topic=draft=>wrap(opts=>nativeTopics({...opts,items:[item],draft,archive,t
   save(){throw Error('unexpected draft write')},flushed:async()=>{},retryDraft:async()=>{},leave:async()=>{},
   commit:async()=>{await savePractice(draft,draft.revision,true);return {sheet:{topicPicks:{rows:[{choice:1,keys:[2]}]}}}}
 }))
-const paper=(attemptId='paper',leave=async()=>{})=>wrap(opts=>nativePaper({...opts,doc,file,pdf:{numPages:3},attempt:{id:attemptId,grading:{confirmed:true,wrong:[1],total:1,details:{1:{choice:1}}}},positions:async()=>({pages:new Map(),numbers:new Map(),size:()=>4}),getMinutes:()=>0,newRound:async()=>({id:"fresh"}),isLocked:a=>a.id!=="fresh",leave,title:'mock',page:()=>1,roundName:()=>'round',manual:()=>false}))
+const paper=(attemptId='paper',leave=async()=>{})=>wrap(opts=>nativePaper({...opts,doc,file,pdf:{numPages:3},attempt:{id:attemptId,grading:attemptId==='fresh'?undefined:{confirmed:true,wrong:[1],total:1,details:{1:{choice:1}}}},positions:async()=>({pages:new Map(),numbers:new Map(),size:()=>4}),getMinutes:()=>0,newRound:async()=>({id:"fresh"}),isLocked:a=>a.id!=="fresh",leave,title:'mock',page:()=>1,roundName:()=>'round',manual:()=>false}))
 const workbook=(leave=()=>{})=>wrap(opts=>openWorkbook({...opts,leave,id:'sheet',attemptId:'completed'}))
 const discard=d=>savePractice(d,d.revision,'discard')
 
@@ -309,5 +309,136 @@ export async function topicGuard(){
     }
     log.push(mode)
   }
+  return log
+}
+
+// Native snapshots are opaque stand-ins here. The simulator exercises PencilKit.
+export async function twoPageInk(){
+  await local()
+  const log=[]
+  let p=await paper('fresh')
+  const rows=()=>pencilSaved('fresh',hash)
+  const wire=(sequence,pages)=>dispatch(p.t,'inkBatch',JSON.stringify({scope:p.info.scope,sequence,members:[1,2],pages}))
+  const pair=msg(1,4250,4260).pages
+  pair[0].strokes[0].points=[4250,9840,4800,9620,5430,9370]
+  pair[1].strokes[0].points=[4260,180,4910,390,5440,570]
+  pair[1].pencilKit='Yg=='
+  const blank=msg(1,0,0).pages
+  const mixed=[blank[0],{...pair[1],pencilKit:'Y2Q=',inkStack:[[0,4,-1],[1,4,1]],
+    strokes:[{tool:'yellow',width:12,points:[50,135,205,135]},...pair[1].strokes]}]
+  ok(await p.send('mark',{n:1,mark:{choice:3}}),'answer')
+  const answer=(await rows())[0]
+  const verify=async(expected,depth)=>{
+    const all=await rows()
+    eq(all.length,3,'exact page set')
+    eq(all[0],answer,'answer unchanged')
+    for(const page of expected){
+      const stored=all[page.page]
+      eq(stored.page,page.page,'page')
+      eq(stored.parents.length,depth,'revision depth')
+      eq(stored.strokes,page.strokes,'points')
+      eq(stored.pencilKit??'',page.pencilKit,'native')
+      eq(stored.inkStack,page.inkStack,'stack')
+      eq(stored.projection,2,'projection')
+    }
+  }
+  const reopen=async expected=>{
+    const old=p
+    ok(await old.send('leave',{action:'close'}),'close')
+    p=await paper('fresh')
+    blocked(await old.ink(13),'late ink')
+    eq(p.info.marks[1].choice,3,'answer after reopen')
+    eq(p.info.pages.map(x=>[x.page,x.strokes,x.pencilKit,x.inkStack]),
+       expected.filter(x=>x.strokes.length).map(x=>[x.page,x.strokes,x.pencilKit,x.inkStack]),'reopened')
+  }
+  const first=p.send('ink',pair[0]),second=p.send('ink',pair[1])
+  const clear=wire(1,blank)
+  ok(await first,'single 1');ok(await second,'single 2');ok(await clear,'menu delete')
+  await verify(blank,1)
+  ok(await wire(2,pair),'undo');await verify(pair,2)
+  ok(await wire(3,blank),'redo');await verify(blank,3)
+  ok(await wire(4,pair),'restore');await verify(pair,4)
+  await reopen(pair)
+  log.push('pending 1+1 then 0+0, undo redo undo, reopen, choice 3')
+  const before=await rows()
+  for(const bad of [[blank[0],{...pair[1],pencilKit:''}],[{...blank[0],inkStack:[[0,4,1]]},blank[1]],
+                    [pair[0],{...blank[1],pencilKit:'YQ=='}]]){
+    blocked(await wire(1,bad),'bad projection')
+    eq(await rows(),before,'failed pair')
+  }
+  const proto=IDBObjectStore.prototype,put=proto.put
+  proto.put=function(v,k){
+    if(v?.page===2)throw Error('pair write failed')
+    return put.call(this,v,k)
+  }
+  try{assert((await wire(1,mixed)).includes('pair write failed'),'fault')}finally{proto.put=put}
+  eq(await rows(),before,'second put rollback')
+  blocked(await wire(1,blank),'changed retry')
+  ok(await wire(1,mixed),'retry');await verify(mixed,5)
+  ok(await wire(1,mixed),'replay');await verify(mixed,5)
+  await reopen(mixed)
+  log.push('invalid native/portable combinations, rollback, retry, replay, reopen 0+2 with layers')
+  for(const [i,state] of [[pair[0],blank[1]],[blank[0],pair[1]],blank].entries()){
+    ok(await wire(i+1,state),'mixed direction')
+    await verify(state,i+6)
+  }
+  await reopen(blank)
+  ok(await p.ink(88),'single after empty reopen')
+  const after=await rows()
+  eq(after[1].strokes[0].points[0],88,'single saved')
+  eq(after[2].strokes,[],'blank neighbor')
+  ok(await p.send('leave'),'close')
+  log.push('1+0, 0+1, 0+0, reopen blank and write one page')
+  return log
+}
+
+// Only the real-time single-page command is guarded. Legacy vectors have
+// an empty native field, and deleting the final stroke empties both fields.
+export async function singleGuard(){
+  await local()
+  const log=[]
+  let p=await paper('fresh')
+  const rows=()=>pencilSaved('fresh',hash)
+  const bad=()=>p.send('ink',{page:1,strokes:[],pencilKit:'YQ=='})
+  async function unchanged(label){
+    const before=await rows(),stamp=await rev()
+    blocked(await bad(),label)
+    eq(await rows(),before,label+' rows')
+    eq(await rev(),stamp,label+' revision')
+  }
+  await unchanged('no page zero or ink created')
+  ok(await p.send('mark',{n:1,mark:{choice:3}}),'mark')
+  const answer=(await rows())[0]
+  ok(await p.ink(31),'normal')
+  ok(await p.ink(32,{page:2}),'neighbor')
+  await unchanged('native only')
+  ok(await p.send('leave'),'close valid baseline')
+  p=await paper('fresh')
+  eq(p.info.pages.map(r=>r.strokes[0].points[0]),[31,32],'both reopened')
+  log.push('no phantom write, rejected native-only payload preserves both pages')
+  ok(await p.ink(33,{pencilKit:''}),'portable only')
+  await unchanged('keep portable')
+  ok(await p.send('leave'),'close portable')
+  p=await paper('fresh')
+  eq(p.info.pages[0].strokes,line(1,33).strokes,'reopened portable')
+  assert(!p.info.pages[0].pencilKit,'no invented native')
+  ok(await p.send('ink',{page:1,strokes:[],pencilKit:''}),'intentional blank')
+  ok(await p.send('leave'),'close empty')
+  p=await paper('fresh')
+  eq(p.info.pages.map(r=>r.page),[2],'blank stayed blank')
+  log.push('portable-only and empty pair still accepted and reopened')
+  const proto=IDBObjectStore.prototype,put=proto.put
+  proto.put=function(v,k){
+    if(v?.page===1)throw Error('single write fault')
+    return put.call(this,v,k)
+  }
+  try{assert((await p.ink(34)).includes('single write fault'),'injected failure')}finally{proto.put=put}
+  await unchanged('bad payload cannot retry prior failure')
+  blocked(await p.send('leave',{action:'close'}),'still failed')
+  ok(await p.send('flush'),'explicit retry')
+  eq(await saved('fresh',0),[[1,34],[2,32]],'retry saved intended page')
+  eq((await rows())[0],answer,'answer untouched')
+  ok(await p.send('leave'),'close recovered')
+  log.push('no implicit retry, failed close blocked, explicit retry keeps answer')
   return log
 }

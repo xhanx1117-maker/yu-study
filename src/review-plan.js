@@ -1,6 +1,6 @@
 import {examList} from './exam-list.js';
 import {performanceIndex} from './performance.js';
-import {analysisArchive,evidenceFor} from './analysis-policy.js';
+import {analysisArchive,evidenceFor,evidenceSample} from './analysis-policy.js';
 import {studyDay} from './study-events.js';
 import {gradeSummary,uncertainNumbers} from './paper-grading.js';
 
@@ -22,7 +22,7 @@ export function reviewEvidence(s,rows){
     for(const row of lookup.get(a.doc)){
       const n=row.question.number;
       if(n>a.grading.total||Date.parse(date)<=Date.parse(row.latest)||wrong.has(n))continue;
-      const sample=a.grading.pace?.items?.[n];
+      const sample=evidenceSample(a.grading,n);
       reviews.push({q:row.id,date,outcome:flags.has(n)||sample?.assisted?'△':'정답',sample});
     }
   }
@@ -33,8 +33,8 @@ export function reviewEvidence(s,rows){
   }
   // Manual and worksheet grades already have a review entry. Preserve one outcome per day.
   const assisted=new Set();
-  for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed&&a.pace){
-    w.refs.forEach((r,i)=>{if(a.pace.items[i+1]?.assisted)assisted.add(a.id+'|'+r.doc+'#'+r.number)});
+  for(const w of s.worksheets||[])for(const a of w.attempts)if(a.confirmed&&(a.pace||a.answerExposure)){
+    w.refs.forEach((r,i)=>{if(evidenceSample(a,i+1)?.assisted)assisted.add(a.id+'|'+r.doc+'#'+r.number)});
   }
   return assisted.size?reviews.map(r=>r.outcome==='정답'&&assisted.has(r.worksheetAttempt+'|'+r.q)?{...r,outcome:'△'}:r):reviews;
 }

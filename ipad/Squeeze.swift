@@ -111,7 +111,13 @@ struct PaletteLayout {
             dot.layer.borderColor=UIColor.white.withAlphaComponent(0.28).cgColor
             button.addSubview(dot)
             button.layer.cornerRadius=23
-            button.addAction(UIAction{[weak self] _ in self?.choose(pen)},for:.touchUpInside)
+            button.addAction(UIAction{[weak self] _ in
+                guard let self else {return}
+                if pen == .yellow {
+                    self.owner?.selectTint(InkPalette.yellow,marker:true)
+                    self.hide()
+                }else{self.choose(pen)}
+            },for:.touchUpInside)
             addSubview(button);swatches.append(button);dots.append(dot)
         }
         update()
@@ -143,7 +149,7 @@ struct PaletteLayout {
             button.accessibilityTraits=chosen ? [.button,.selected]:[.button]
         }
         for (i,dot) in dots.enumerated(){
-            let chosen=pen==colors[i]
+            let chosen=pen==colors[i] && (pen != .yellow || owner.pens.markers.selected==InkPalette.yellow)
             dot.layer.borderWidth=chosen ? 2:1
             dot.layer.borderColor=UIColor.white.withAlphaComponent(chosen ? 1:0.3).cgColor
             dot.transform=chosen ? CGAffineTransform(scaleX:1.14,y:1.14):.identity
