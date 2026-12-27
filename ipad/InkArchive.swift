@@ -51,7 +51,13 @@ enum InkArchive {
 
     // A caller-supplied replacement never acquires the right to change a
     // brush. Compare the actual editable result after the bound PK read.
-    static func verify(_ source:[PKStroke],_ restored:[PKStroke]) throws {
+    enum Step {
+        case next
+        #if SIM_CHECK
+        case inverse,fromStart(Int)
+        #endif
+    }
+    static func verify(_ source:[PKStroke],_ restored:[PKStroke],step:Step = .next) throws {
         guard restored.count==source.count else {throw Fault.count}
         for i in source.indices {
             if i.isMultiple(of:64) {try Task.checkCancellation()}
@@ -60,7 +66,7 @@ enum InkArchive {
             let a=input.ink.inkType,b=output.ink.inkType
             guard a==b else {throw Fault.kind(a,b)}
             if input.mask != nil || output.mask != nil {
-                guard compareMask(input,output).accepted else {throw Fault.mask}
+                guard compareMask(input,output,step:step).accepted else {throw Fault.mask}
             }
             guard equivalentLine(input,output,kind:a) else {throw Fault.geometry}
         }
@@ -77,11 +83,16 @@ enum InkArchive {
         }
     }
 
-    static func compareMask(_ a:PKStroke,_ b:PKStroke)->MaskCheck {
+    static func compareMask(_ a:PKStroke,_ b:PKStroke,step:Step = .next)->MaskCheck {
         guard let original=a.mask else {
             return b.mask==nil ? MaskCheck("none",true,0):MaskCheck("unexpected")
         }
         guard let copy=b.mask else {return MaskCheck("missing")}
+        return boundaries(a,b,original,copy,step)
+    }
+
+    static func boundaries(_ a:PKStroke,_ b:PKStroke,_ original:UIBezierPath,
+                           _ copy:UIBezierPath,_ step:Step)->MaskCheck {
         let x=original.cgPath,y=copy.cgPath
         guard !x.isEmpty,!y.isEmpty else {return MaskCheck("empty")}
         let rule=original.usesEvenOddFillRule,other=copy.usesEvenOddFillRule
@@ -112,10 +123,148 @@ enum InkArchive {
         // near match on raw commands alone could join two touching islands.
         let box=left.boundingBoxOfPath
         let budget=min(CGFloat(0.0005),CGFloat(Float(max(1,box.width,box.height)).ulp)*4)
-        guard let delta=MaskEdge.deviation(left,right,a.transform,b.transform,limit:budget) else {
-            return MaskCheck("contour")
+        let delta=MaskEdge.deviation(left,right,a.transform,b.transform,limit:budget)
+        if let delta,delta<=budget {return MaskCheck("normalized",true,delta)}
+        if let proof=Capsule.proof(a,b,step) {return MaskCheck("capsule",true,proof.d)}
+        if let delta {return MaskCheck("boundary",false,delta)}
+        return MaskCheck("contour")
+    }
+
+    // Only for a two-point ruler marker whose ordinary comparison failed.
+    // Never use either mask to construct the reference or write it to the page.
+    enum Capsule {
+        typealias Ring=[CGPoint]
+        struct Delta {
+            var x:CGFloat=0,y:CGFloat=0,d:CGFloat=0
+            init(_ a:Ring,_ b:Ring,_ u:CGAffineTransform,_ v:CGAffineTransform) {
+                guard !a.isEmpty,a.count==b.count else {d = .infinity;return}
+                // Linear interpolation on each corresponding edge bounds its
+                // entire displacement by the larger endpoint displacement.
+                for (p,q) in zip(a,b) {
+                    let l=p.applying(u),r=q.applying(v)
+                    let dx=abs(l.x-r.x),dy=abs(l.y-r.y)
+                    guard dx.isFinite,dy.isFinite else {d = .infinity;return}
+                    x=max(x,dx);y=max(y,dy);d=max(d,hypot(dx,dy))
+                }
+            }
         }
-        return delta<=budget ? MaskCheck("normalized",true,delta):MaskCheck("boundary",false,delta)
+
+        // One strictly convex, simple polygon. Every other vertex has to lie
+        // strictly on the same side of each edge, including the closing edge.
+        static func ring(_ s:PKStroke)->Ring? {
+            guard let mask=s.mask,!mask.usesEvenOddFillRule else {return nil}
+            var points=Ring(),closed=false,ok=true
+            mask.cgPath.applyWithBlock { entry in
+                guard ok,!closed,points.count<=34 else {ok=false;return}
+                let e=entry.pointee
+                switch e.type {
+                case .moveToPoint where points.isEmpty,.addLineToPoint where !points.isEmpty:
+                    let p=e.points[0]
+                    guard p.x.isFinite,p.y.isFinite else {ok=false;return}
+                    points.append(p)
+                case .closeSubpath:closed=true
+                default:ok=false
+                }
+            }
+            let n=points.count
+            guard ok,closed,n==18 || n==34 else {return nil}
+            var sign:Bool?=nil
+            for i in points.indices {
+                let p=points[i],j=(i+1)%n,q=points[j]
+                for k in points.indices where k != i && k != j {
+                    let r=points[k]
+                    let cross=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)
+                    guard cross.isFinite,cross != 0 else {return nil}
+                    if let sign,sign != (cross>0) {return nil}
+                    sign=cross>0
+                }
+            }
+            if sign==false {points.reverse()}
+            guard let start=points.indices.min(by:{ i,j in
+                points[i].x==points[j].x ? points[i].y<points[j].y:points[i].x<points[j].x
+            }) else {return nil}
+            return Array(points[start...])+Array(points[..<start])
+        }
+
+        private static func dimensions(_ s:PKStroke)->(CGFloat,CGFloat)? {
+            guard s.ink.inkType == .marker,s.path.count==2 else {return nil}
+            let t=s.transform,p=s.path[0],q=s.path[1]
+            guard abs(hypot(t.a,t.b)-1)<0.00001,abs(t.c+1.55*t.b)<0.00001,
+                  abs(t.d-1.55*t.a)<0.00001,hypot(p.location.x,p.location.y)<=0.0005,
+                  abs(q.location.y)<=0.0005,p.size==q.size,p.size.width==p.size.height else {return nil}
+            let length=q.location.x,width=InkCodec.paperWidth(p.size.width,kind:.marker)
+            guard length>1,length<10000,width>=4.99999,width<=32.00001 else {return nil}
+            // Undo at most the native Float rounding near integral settings.
+            func integral(_ x:CGFloat)->CGFloat {
+                abs(x-x.rounded())<=min(0.0005,CGFloat(Float(x).ulp)*2) ? x.rounded():x
+            }
+            return (integral(length),integral(width))
+        }
+
+        // Only synthetic reference polygons, keyed by their two dimensions.
+        // A long-lived page may keep its original markers across many saves.
+        private final class Series:NSObject {
+            let rings:[Ring]
+            init(_ rings:[Ring]) {self.rings=rings}
+        }
+        private static let cache:NSCache<NSString,Series> = {
+            let cache=NSCache<NSString,Series>()
+            cache.countLimit=128
+            return cache
+        }()
+
+        private static func standard(_ length:CGFloat,_ width:CGFloat)->[Ring]? {
+            let key="\(Double(length).bitPattern)/\(Double(width).bitPattern)" as NSString
+            if let hit=cache.object(forKey:key) {return hit.rings}
+            var s=InkCodec.stroke([.zero,CGPoint(x:length,y:0)],pen:.yellow,width:width)
+            guard let start=ring(s) else {return nil}
+            var rings=[start]
+            let t=s.transform
+            for _ in 1...4 {
+                guard !Task.isCancelled,let last=rings.last else {return nil}
+                let bytes=PKDrawing(strokes:[s]).dataRepresentation()
+                guard let copy=try? PKDrawing(data:bytes),copy.strokes.count==1,
+                      let read=copy.strokes.first,read.ink.inkType == .marker,let next=ring(read),
+                      Delta(last,next,t,t).d<=0.0105,Delta(start,next,t,t).d<=0.0205 else {return nil}
+                if next==last {
+                    cache.setObject(Series(rings),forKey:key)
+                    return rings
+                }
+                guard !rings.contains(next) else {return nil}
+                rings.append(next)
+                s=read
+            }
+            return nil // no fixed point within four reads
+        }
+
+        static func proof(_ a:PKStroke,_ b:PKStroke,_ step:Step)->Delta? {
+            guard let (l,w)=dimensions(a),let (m,z)=dimensions(b),
+                  abs(l-m)<=0.0005,abs(w-z)<=0.0005,
+                  let x=ring(a),let y=ring(b),x.count==y.count else {return nil}
+            let seed:(CGFloat,CGFloat)
+            #if SIM_CHECK
+            // In the reverse diagnostic the untouched original is on the right.
+            if case .inverse = step {seed=(m,z)} else {seed=(l,w)}
+            #else
+            seed=(l,w)
+            #endif
+            guard let series=standard(seed.0,seed.1),
+                  let i=series.firstIndex(of:x),let j=series.firstIndex(of:y) else {return nil}
+            let delta=Delta(x,y,a.transform,b.transform)
+            guard delta.d.isFinite else {return nil}
+            switch step {
+            case .next:
+                guard j==min(i+1,series.count-1),delta.d<=0.0105 else {return nil}
+            #if SIM_CHECK
+            case .inverse:
+                guard i==min(j+1,series.count-1),delta.d<=0.0105 else {return nil}
+            case .fromStart(let n):
+                guard (1...4).contains(n),i==0,j==min(n,series.count-1),
+                      delta.d<=(n==1 ? 0.0105:0.0205) else {return nil}
+            #endif
+            }
+            return delta
+        }
     }
 
     // Express lines and quadratics in the cubic Bernstein basis. The maximum

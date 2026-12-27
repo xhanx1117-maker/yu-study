@@ -181,7 +181,7 @@ extension StudyController {
 
 extension InkArchive {
     // Only counts and scalar differences for a fixed synthetic fixture.
-    static func maskDetails(_ a:PKStroke,_ b:PKStroke)->String {
+    static func maskDetails(_ a:PKStroke,_ b:PKStroke,empty:UIBezierPath?=nil)->String {
         func commands(_ mask:UIBezierPath?)->String {
             guard let mask else {return "nil"}
             if mask.cgPath.isEmpty {return "empty"}
@@ -193,9 +193,12 @@ extension InkArchive {
             return (mask.usesEvenOddFillRule ? "e":"w")+counts.map{String($0)}.joined(separator:",")
         }
         func decimal(_ x:CGFloat)->String {String(format:"%.8f",Double(x))}
-        let test=compareMask(a,b)
+        let target=empty ?? b.mask
+        let test:MaskCheck
+        if let empty,let original=a.mask {test=boundaries(a,b,original,empty,.next)}
+        else {test=compareMask(a,b)}
         var delta="na"
-        if let p=a.mask,let q=b.mask {
+        if let p=a.mask,let q=target {
             let l=p.cgPath.normalized(using:p.usesEvenOddFillRule ? .evenOdd:.winding)
             let r=q.cgPath.normalized(using:q.usesEvenOddFillRule ? .evenOdd:.winding)
             let loss=l.subtracting(r,using:.winding).isEmpty ? 0:1
@@ -207,7 +210,7 @@ extension InkArchive {
         let drift=test.drift.map{decimal($0)} ?? "na"
         var sample="na"
         if !test.accepted,let pair=sampleGap(a,b) {sample=decimal(pair.0)+","+decimal(pair.1)}
-        return "s=\(commands(a.mask)) b=\(commands(b.mask)) check=\(test.reason) diff=\(delta) matrix=\(decimal(matrix)) dev=\(drift) samples=\(sample)"
+        return "s=\(commands(a.mask)) b=\(commands(target)) check=\(test.reason) diff=\(delta) matrix=\(decimal(matrix)) dev=\(drift) samples=\(sample)"
     }
 }
 
@@ -309,14 +312,14 @@ extension StudyController {
         // A visually close image is an extra assertion, never permission to
         // bypass any geometry, mask, brush or actual byte-readback test.
         try InkArchive.verify(input,read.drawing.strokes)
-        try InkArchive.verify(original.drawing.strokes,restored.drawing.strokes)
+        try InkArchive.verify(original.drawing.strokes,restored.drawing.strokes,step:.fromStart(stage=="resave" ? 2:1))
         guard InkArchive.compareMask(marker,rawMarker).accepted,first<=0.01,second<=0.01 else {
             throw StudyError("marker output changed")
         }
         if stage=="inverse" {
             // Verify the same prior page as the rollback target, including
             // the reverse boundary comparison. The live pair alone owns the FIFO.
-            try InkArchive.verify(restored.drawing.strokes,original.drawing.strokes)
+            try InkArchive.verify(restored.drawing.strokes,original.drawing.strokes,step:.inverse)
         }
     }
 
@@ -377,6 +380,123 @@ extension StudyController {
                 ("winding",stroke(path),stroke(closed),false),("shift",rect,shifted,false)]
     }
 
+    // Disjoint from the live two-page FIFO. Read all four physical PK
+    // generations and compare both the preceding and original boundaries.
+    private func capsuleRound(_ root:InkStack,_ state:InkStack,_ generation:Int,
+                              _ log:inout String) throws ->InkStack {
+        let size=CGSize(width:1000,height:1414)
+        let projection=InkCodec.project(state,size:size)
+        let bytes=PKDrawing(strokes:state.drawing.strokes).dataRepresentation()
+        let (brush,bound)=try InkBrush.bind(state,parts:projection.parts,bytes:bytes)
+        let page=InkPage(page:2,strokes:projection.lines,pencilKit:bytes.base64EncodedString(),
+                         inkStack:state.rows,inkBrush:brush)
+        let encoded=try JSONEncoder().encode(page)
+        let opened=try InkCodec.openPage(JSONDecoder().decode(InkPage.self,from:encoded),size:size)
+        guard let a=state.drawing.strokes.first,let first=root.drawing.strokes.first,
+              let b=opened.drawing.strokes.first,let x=InkArchive.Capsule.ring(a),
+              let y=InkArchive.Capsule.ring(b),let z=InkArchive.Capsule.ring(first)
+        else {throw InkArchive.Fault.mask}
+        let step=InkArchive.Step.fromStart(generation)
+        let link=InkArchive.compareMask(a,b),origin=InkArchive.compareMask(first,b,step:step)
+        let d=InkArchive.Capsule.Delta(x,y,a.transform,b.transform)
+        let start=InkArchive.Capsule.Delta(z,y,first.transform,b.transform)
+        log+=" n=\(y.count) link=\(link.reason) root=\(origin.reason)"
+        func decimal(_ v:CGFloat)->String {String(format:"%.8f",Double(v))}
+        log+=" dx=\(decimal(d.x)) dy=\(decimal(d.y)) d=\(decimal(d.d))"
+        log+=" x=\(decimal(start.x)) y=\(decimal(start.y)) start=\(decimal(start.d))"
+        let reference=PKDrawing(strokes:[first]),current=PKDrawing(strokes:[b])
+        let box=reference.bounds.insetBy(dx:-8,dy:-8).integral
+        let base=try maskAlpha(reference,box),restored=try maskAlpha(current,box)
+        guard base.count==restored.count else {throw StudyError("capsule render size")}
+        var total=0,difference=0
+        for i in base.indices {
+            total+=Int(base[i])
+            difference+=abs(Int(base[i])-Int(restored[i]))
+        }
+        guard total>0 else {throw StudyError("capsule empty")}
+        let alpha=CGFloat(difference)/CGFloat(total)
+        log+=" alpha="+decimal(alpha)
+        try InkArchive.verify(state.drawing.strokes,bound.drawing.strokes)
+        try InkArchive.verify(state.drawing.strokes,opened.drawing.strokes)
+        try InkArchive.verify(root.drawing.strokes,opened.drawing.strokes,step:step)
+        guard link.accepted,origin.accepted,alpha<=0.01,opened.rows==root.rows,
+              ["identical","capsule"].contains(link.reason),["identical","capsule"].contains(origin.reason),
+              brush.rows.first?.first==3,projection.parts.first==1,
+              InkCodec.project(opened,size:size).parts==projection.parts,
+              InkArchive.Capsule.proof(a,b,.next) != nil,InkArchive.Capsule.proof(first,b,step) != nil,
+              generation<4 || (link.reason=="identical" && x==y)
+        else {throw InkArchive.Fault.mask}
+        return opened
+    }
+
+    private func rejectCapsuleChange(_ name:String,_ source:PKStroke) throws {
+        guard var ring=InkArchive.Capsule.ring(source) else {throw StudyError("missing control ring")}
+        // Keep a simple convex polygon with exactly the same number of
+        // vertices. Accumulate challenges the already stabilized fourth read.
+        if name=="translate" {
+            for i in ring.indices {ring[i].x+=0.011}
+        } else if name=="accumulate" {
+            let i=ring.count/2
+            ring[i].x+=0.011
+        } else {
+            ring[0].x-=0.011
+        }
+        let path=UIBezierPath()
+        path.move(to:ring[0])
+        for p in ring.dropFirst() {path.addLine(to:p)}
+        path.close()
+        var altered=source
+        altered.mask=path
+        guard let copy=InkArchive.Capsule.ring(altered),copy.count==ring.count,
+              InkArchive.Capsule.proof(source,altered,.next)==nil else {throw StudyError("invalid capsule control")}
+        do {
+            try InkArchive.verify([source],[altered])
+            throw StudyError("accepted capsule deformation")
+        } catch InkArchive.Fault.mask {}
+    }
+
+    private func verifyCapsuleSuite(preserving prior:Error?) throws {
+        var failure=prior
+        var lines=["CAPSULE-V1"]
+        var first:PKStroke?,stable:PKStroke?
+        for (name,source) in maskFixtures() where ["mixed","single","pressure","wide","workbook"].contains(name) {
+            var current=source
+            var complete=true
+            if name=="mixed" {first=source.drawing.strokes.first}
+            for n in 1...4 {
+                var log="ROUND \(name) \(n)"
+                do {
+                    guard complete else {throw StudyError("previous capsule rejected")}
+                    current=try autoreleasepool {try capsuleRound(source,current,n,&log)}
+                    log+=" PASS"
+                } catch {
+                    complete=false
+                    if failure==nil {failure=error}
+                    log+=" FAIL"
+                }
+                lines.append(log)
+            }
+            if name=="mixed",complete {stable=current.drawing.strokes.first}
+        }
+        for name in ["convex","translate","accumulate"] {
+            var log="CONTROL "+name+" reject"
+            do {
+                guard let source=(name=="accumulate" ? stable:first) else {throw StudyError("missing capsule")}
+                try rejectCapsuleChange(name,source)
+                log+=" PASS"
+            } catch {
+                if failure==nil {failure=error}
+                log+=" FAIL"
+            }
+            lines.append(log)
+        }
+        lines.append(failure==nil ? "CAPSULE-SUITE PASS":"CAPSULE-SUITE FAIL")
+        let url=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("ink-capsule.txt")
+        try (lines.joined(separator:"\n")+"\n").write(to:url,atomically:true,encoding:.utf8)
+        if let failure {throw failure}
+    }
+
     func verifyMaskSuite(preserving primary:Error?) throws {
         var failure=primary
         var lines=[String]()
@@ -415,11 +535,23 @@ extension StudyController {
             } catch InkArchive.Fault.mask {
                 passed = !expected
             } catch {if failure==nil {failure=error}}
+            // PencilKit may collapse an empty UIBezierPath to nil. Require
+            // both the actual PK rejection above and the non-nil empty input
+            // at the very same boundary comparator, independently of nil.
+            let empty=name=="empty" ? UIBezierPath():nil
+            if let empty {
+                if let original=a.mask {
+                    let check=InkArchive.boundaries(a,b,original,empty,.next)
+                    passed=passed && !check.accepted && check.reason=="empty"
+                } else {passed=false}
+            }
             if !passed,failure==nil {failure=StudyError("mask control "+name)}
             let mode=expected ? "equivalent":"reject"
             let end=passed ? " PASS":" FAIL"
-            lines.append("CONTROL "+name+" "+mode+" "+InkArchive.maskDetails(a,b)+end)
+            lines.append("CONTROL "+name+" "+mode+" "+InkArchive.maskDetails(a,b,empty:empty)+end)
         }
+        do {try verifyCapsuleSuite(preserving:failure)}
+        catch {if failure==nil {failure=error}}
         lines.append(failure==nil ? "MASK-SUITE PASS":"MASK-SUITE FAIL")
         do {try InkArchive.maskLog(lines.joined(separator:"\n"))}
         catch {if failure==nil {failure=error}}
