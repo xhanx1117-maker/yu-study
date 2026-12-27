@@ -167,6 +167,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var requestedScale:CGFloat=0
     private var inkPreview:UIImageView?
     private var firstInk=CGRect.null
+    // PencilKit can still be presenting an earlier drawing after assignment.
+    // Keep only its footprint in page coordinates, never its pixels or strokes.
+    private var replacedInk=CGRect.null
     private var inkRevision=0
     private var resizeAfterInk=false, resizing=false
     private var committed=PKDrawing()
@@ -193,6 +196,16 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private(set) var coverNumber=0, completedCover=0
     var renderLog:((String)->Void)?
     private(set) var expiryProbe:(()->Void)?
+    var replacementPending:Bool {!replacedInk.isNull}
+    func protectsReplacement(_ patch:UIImageView)->Bool {
+        guard let canvas,inkPreview === patch,replacementPending,
+              let index=subviews.firstIndex(of:patch),index>0,subviews[index-1] === canvas,
+              let cg=patch.image?.cgImage else {return false}
+        let above=subviews.dropFirst(index+1)
+        return above.contains(base) && above.contains(detail) && above.contains(marks) &&
+            patch.backgroundColor==backgroundColor && patch.alpha==1 && !patch.isHidden &&
+            !patch.isUserInteractionEnabled && max(cg.width,cg.height)<=2048 && cg.width*cg.height<=1_000_000
+    }
     func hasDetailRequest(_ job:DispatchWorkItem,scale:CGFloat)->Bool {
         highJob === job && !job.isCancelled && abs(requestedScale-scale)<0.01
     }
@@ -315,6 +328,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         guard abs(pad.zoomScale-lastScale)<0.01 else {return}
         let matches = !displayed.strokes.isEmpty && pad.drawing==displayed
         if inkPreview != nil || !firstInk.isNull {guard matches else {return}}
+        if matches || (displayed.strokes.isEmpty && pad.drawing.strokes.isEmpty) {
+            replacedInk = .null
+        }
         if matches,!pad.isHidden,pad.window != nil {
             renderedInk=ObjectIdentifier(pad)
         }
@@ -416,15 +432,26 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private func keepInkVisible(_ visible:CGRect,scale:CGFloat) {
         guard let pad=canvas,!pad.isHidden,!active,!showingGuide,inkPreview==nil,
               !visible.isEmpty,!displayed.strokes.isEmpty,pad.drawing==displayed else {return}
-        let area=visible.offsetBy(dx:region.minX,dy:region.minY).intersection(region)
-            .intersection(displayed.bounds.insetBy(dx:-2,dy:-2))
+        let viewport=visible.offsetBy(dx:region.minX,dy:region.minY).intersection(region)
+        let current=displayed.bounds.insetBy(dx:-2,dy:-2).intersection(region)
+        guard !viewport.isEmpty,!current.isEmpty else {return}
+        // A moved or removed stroke may lie outside the new ink. During a
+        // replacement keep both footprints protected even if the page scrolls.
+        // Render only current ink and corrections, still below both PDF layers.
+        let area: CGRect
+        if replacedInk.isEmpty {
+            area=viewport.intersection(current)
+        } else {
+            guard viewport.intersects(current) || viewport.intersects(replacedInk) else {return}
+            area=current.union(replacedInk)
+        }
         guard !area.isEmpty else {return}
         let pixels=min(4,scale*max(1,traitCollection.displayScale),
                        sqrt(1_000_000/max(1,area.width*area.height)),2048/max(area.width,area.height))
         guard pixels>0,let image=restingInk(displayed,area:area,scale:pixels) else {return}
         let patch=UIImageView(image:image)
         patch.frame=area.offsetBy(dx:-region.minX,dy:-region.minY)
-        patch.backgroundColor = .white
+        patch.backgroundColor=backgroundColor
         patch.isUserInteractionEnabled=false
         insertSubview(patch,aboveSubview:pad)
         inkPreview=patch
@@ -596,6 +623,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         canvas?.delegate=nil;canvas?.removeFromSuperview();canvas=nil
         owner=nil
         lastScale=1
+        replacedInk = .null
         committed=PKDrawing();displayed=PKDrawing();isolated=false
         frozen?.removeFromSuperview();frozen=nil
         pendingLine=false
@@ -643,8 +671,18 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             var current=canvas.drawing
             current.strokes=displayed.strokes
             displayed=current
-            canvas.drawing=current
+            replaceDrawing(current,on:canvas)
         }
+    }
+    private func replaceDrawing(_ value:PKDrawing,on pad:PKCanvasView) {
+        // Several edits can precede one render. A cancelled preview, an
+        // expiry or memory pressure does not confirm that earlier ink is gone.
+        let old=pad.drawing
+        if !old.strokes.isEmpty {
+            let prior=old.bounds.insetBy(dx:-2,dy:-2).intersection(region)
+            if !prior.isEmpty {replacedInk=replacedInk.union(prior)}
+        }
+        pad.drawing=value
     }
     func canvasViewDidBeginUsingTool(_ canvasView:PKCanvasView) {
         guard canvasView === canvas else {return}
@@ -710,7 +748,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             let original=committed.strokes.filter{$0.ink.inkType != .marker}
             committed=PKDrawing(strokes:result.strokes+original)
         }else{committed=result}
-        if snapped {canvas.drawing=result;canvas.setNeedsDisplay()}
+        if snapped {replaceDrawing(result,on:canvas);canvas.setNeedsDisplay()}
         owner.didDraw(page:page,value:committed,origin:self)
     }
     func paint(animated changed:Int?=nil) {

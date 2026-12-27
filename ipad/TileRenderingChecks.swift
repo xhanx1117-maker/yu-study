@@ -55,7 +55,7 @@ import PencilKit
 }
 
 // The actual scroll viewport contains a blue registration square at (0,0)
-// and one yellow stroke from x=28 to 114 at y=40 (y=60 after recovery).
+// and one yellow stroke from x=28 to 114 at y=40, then 20 and finally 60.
 // Compare actual viewports. Never substitute the drawing's export bitmap.
 @MainActor private struct TileSample {
     let image:UIImage
@@ -63,6 +63,7 @@ import PencilKit
     var blue=0,white=0,spill=0,columns=0,left=0,middle=0,right=0,depth=0
     private var mask=[Bool](repeating:false,count:144*80)
     private var pigment=0,missing=0,residue=0
+    private var firstRow=80,lastRow = -1
     private var registration=[Int](),edge=0,background=0
     private var tones=[Int]()
     private var profile=[Int](repeating:0,count:20)
@@ -99,9 +100,9 @@ import PencilKit
               let data=ctx.data else {return}
         ctx.draw(cg,in:rect)
         let pixels=data.assumingMemoryBound(to:UInt8.self)
-        // Locate the row containing the blue origin, so the opposite
-        // corner remains subject to exactly the same checks as the paper.
-        let topFirst=pixels[0]<90 && pixels[1]<130 && pixels[2]>180
+        // The canvas alone has no blue origin. Preserve the CGImage row
+        // order there, and keep the viewport registration check independent.
+        let topFirst=canvas != nil || (pixels[0]<90 && pixels[1]<130 && pixels[2]>180)
         registration.append(topFirst ? 1:0)
         for x in 0..<144 {
             var hits=0
@@ -117,6 +118,7 @@ import PencilKit
                 let distance=dx*dx+dy*dy
                 let yellow=r>170 && g>130 && r-b>18 && g-b>10
                 if yellow {
+                    firstRow=min(firstRow,y);lastRow=max(lastRow,y)
                     if (0..<80).contains(row) {mask[row*144+x]=true}
                     pigment+=1
                     if distance>18*18 {spill+=1}
@@ -178,7 +180,8 @@ import PencilKit
         return tones.indices.allSatisfy {tones[$0]>18 && abs(tones[$0]-other.tones[$0])<=16}
     }
     var description:String {
-        "capture=\(captured) blue=\(blue) white=\(white) spill=\(spill) columns=\(columns) L/M/R=\(left)/\(middle)/\(right) depth=\(depth) pigment=\(pigment) missing=\(missing) residue=\(residue) edge=\(edge) background=\(background) tones=\(tones) y=\(center) profile=\(profile)"
+        let rows=lastRow<0 ? "none":"\(firstRow)...\(lastRow)"
+        return "capture=\(captured) blue=\(blue) white=\(white) spill=\(spill) columns=\(columns) L/M/R=\(left)/\(middle)/\(right) depth=\(depth) pigment=\(pigment) missing=\(missing) residue=\(residue) edge=\(edge) background=\(background) tones=\(tones) y=\(center) observedRows=\(rows) profile=\(profile)"
     }
 }
 
@@ -293,11 +296,12 @@ extension StudyController {
         // different attachment cannot stand in for an actual delegate reply.
         @discardableResult
         @MainActor func observe(_ title:String,_ pad:PKCanvasView,_ number:Int,_ zoom:CGFloat,
-                                _ before:TileSample,priorFailures:Int=0,_ done:()->Bool) async throws ->TileSample {
+                                _ before:TileSample,priorFailures:Int=0,continuous:Bool=false,
+                                _ done:()->Bool) async throws ->TileSample {
             report("waiting \(title) wanted=\(number) "+status(pad))
             let expected=pad.drawing
             var firstMiss:Int?
-            var seen=tile.renderCalls
+            var seen=tile.renderCalls,coveredFrames=0
             while true {
                 try await frames.next()
                 if seen != tile.renderCalls {seen=tile.renderCalls;report(status(pad))}
@@ -306,13 +310,27 @@ extension StudyController {
                 guard !expected.strokes.isEmpty,pad.drawing==expected else {throw StudyError(title+" drawing changed")}
                 guard tile.renderExpirations==priorFailures else {throw StudyError(title+" cover expired without completion")}
                 guard tile.coverNumber<=number else {throw StudyError(title+" cover replaced")}
-                guard tile.completedCover==number,tile.coverNumber==number,pad.zoomScale==zoom,done() else {continue}
-                // A registered image with no line differs from a failed capture.
-                // Permit the compositor to catch up within the original budget.
+                guard tile.completedCover==number,tile.coverNumber==number,pad.zoomScale==zoom,done() else {
+                    if continuous {
+                        guard let patch=tile.renderProbe.preview,tile.protectsReplacement(patch) else {
+                            throw StudyError(title+" unguarded replacement")
+                        }
+                        let frame=TileSample(board.paperArea,center:markerY)
+                        coveredFrames+=1
+                        if !frame.sameStroke(as:before) {rejectImage(frame);throw StudyError(title+" covered frame")}
+                    }
+                    continue
+                }
+                // The replacement must be correct on the first exposed frame.
+                // Initial mount and zoom retain their original catch-up checks.
+                if continuous {report("additional covered frames=\(coveredFrames)")}
                 if firstMiss==nil || frames.count-(firstMiss ?? 0)>=3 {
                     let live=TileSample(board.paperArea,center:markerY)
                     guard visible(tile,pad),pad.drawing==expected,done(),frames.inTime else {throw StudyError(title+" unstable capture")}
                     if firstMiss==nil {report("first live changed=\(live.difference(before)) "+live.description)}
+                    if continuous && !live.sameStroke(as:before) {
+                        rejectImage(live);throw StudyError(title+" first exposed frame")
+                    }
                     if live.matches(before) {
                         save(live,stage+"-live")
                         return live
@@ -602,12 +620,16 @@ extension StudyController {
         let freshCover=tile.coverNumber
         let restoredImage=TileSample(board.paperArea,center:markerY)
         save(restoredImage,"fresh-covered")
-        guard restoredImage.sameStroke(as:initial),freshInk != expectedInk,tile.renderProbe.preview === recovery else {
+        report("replacement rect=\(recovery.frame) "+status(pad))
+        guard restoredImage.sameStroke(as:initial),freshInk != expectedInk,freshInk != waitingInk,
+              tile.renderProbe.preview === recovery,tile.protectsReplacement(recovery),
+              recovery.frame.contains(CGRect(x:20,y:12,width:102,height:56)) else {
             throw StudyError("fresh recovery coverage")
         }
-        let recovered=try await observe("PencilKit recovered after cover expiry",pad,freshCover,1,restoredImage,priorFailures:1) {
+        let recovered=try await observe("PencilKit recovered after cover expiry",pad,freshCover,1,restoredImage,
+                                        priorFailures:1,continuous:true) {
             tile.renderCalls>calls && recovery.superview==nil && tile.renderProbe.preview==nil && !board.connection.pending &&
-                board.recentEdits.isEmpty && board.drawings[1]==ink
+                board.recentEdits.isEmpty && board.drawings[1]==ink && !tile.replacementPending
         }
         beginStep("resume")
         guard !queued.isCancelled else {throw StudyError("queued resume cancelled")}
@@ -630,7 +652,7 @@ extension StudyController {
         tile.detach()
         tile.attach(board,renderer:replacement,drawing:PKDrawing(),scale:1)
         tile.viewportChanged(a,zoom:1)
-        try check(tile.renderProbe.base==nil && tile.renderProbe.preview==nil &&
+        try check(tile.renderProbe.base==nil && tile.renderProbe.preview==nil && !tile.replacementPending &&
                   tile.canvas?.drawing.strokes.isEmpty==true,"no pixels or handwriting cross the document boundary")
         guard frames.inTime else {throw StudyError("tile proof deadline")}
         guard rejected.isEmpty else {throw StudyError("tile image failure "+rejected.joined(separator:","))}
