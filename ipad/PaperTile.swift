@@ -167,6 +167,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var requestedScale:CGFloat=0
     private var inkPreview:UIImageView?
     private var firstInk=CGRect.null
+    private var inkRevision=0
     private var resizeAfterInk=false, resizing=false
     private var committed=PKDrawing()
     private var displayed=PKDrawing()
@@ -185,8 +186,13 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     var imageReady:Bool { base.image != nil }
     var live:Bool { canvas != nil }
     #if SIM_CHECK
-    var renderProbe:(base:UIImage?,detail:UIImage?,masked:Bool,preview:UIImageView?) {
-        (base.image,detail.image,base.layer.mask != nil,inkPreview)
+    private(set) var renderCalls=0, renderExpirations=0
+    private(set) var coverNumber=0, completedCover=0
+    var renderLog:((String)->Void)?
+    private(set) var expiryProbe:(()->Void)?
+    var renderProbe:(base:UIImage?,detail:UIImage?,masked:Bool,preview:UIImageView?,marked:Bool,graded:Bool) {
+        (base.image,detail.image,base.layer.mask != nil,inkPreview,
+         marks.layer.sublayers?.isEmpty==false,corrections.layer.sublayers?.isEmpty==false)
     }
     #endif
     init(_ cut:Cut, _ size:CGSize, _ anchors:[OptionAnchor]) {
@@ -276,9 +282,40 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         return stroke
     }
     func canvasViewDidFinishRendering(_ canvasView:PKCanvasView) {
-        guard canvasView === canvas,!active,!resizing else {return}
+        #if SIM_CHECK
+        renderCalls+=1
+        renderLog?("delegate \(renderCalls) attachment=\(serial) current=\(canvasView === canvas) z=\(canvasView.zoomScale)/\(lastScale) resizing=\(resizing) active=\(active) strokes=\(canvasView.drawing.strokes.count) matching=\(canvasView.drawing==displayed) cover=\(inkPreview != nil) first=\(!firstInk.isNull) revision=\(inkRevision)")
+        #endif
+        guard canvasView === canvas,!active else {return}
+        if inkPreview != nil || !firstInk.isNull {
+            // A real reply can arrive inside drawing assignment, before the
+            // viewport has installed the first cover. Finish the same handoff
+            // after layout, never a replacement even at the same zoom.
+            guard abs(canvasView.zoomScale-lastScale)<0.01,
+                  !displayed.strokes.isEmpty,canvasView.drawing==displayed else {return}
+            let revision=inkRevision,scale=lastScale
+            DispatchQueue.main.async { [weak self,weak canvasView] in
+                guard let self,let canvasView,self.canvas === canvasView,
+                      self.inkRevision==revision,self.lastScale==scale else {return}
+                self.finishRendering(canvasView)
+            }
+            return
+        }
+        finishRendering(canvasView)
+    }
+    private func finishRendering(_ pad:PKCanvasView) {
+        guard pad === canvas,!active,!resizing else {return}
         retireGuide()
-        guard abs(canvasView.zoomScale-lastScale)<0.01 else {return}
+        guard abs(pad.zoomScale-lastScale)<0.01 else {return}
+        if inkPreview != nil || !firstInk.isNull {
+            guard !displayed.strokes.isEmpty,pad.drawing==displayed else {return}
+        }
+        #if SIM_CHECK
+        if inkPreview != nil {
+            completedCover=coverNumber
+            renderLog?("accepted cover=\(coverNumber)")
+        }
+        #endif
         releaseInkPreview()
     }
     func pagePoint(_ touch:UITouch) -> CGPoint {
@@ -324,9 +361,6 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         timer.delaysTouchesBegan=false;timer.delaysTouchesEnded=false
         timer.tile=self
         pad.addGestureRecognizer(timer);clock=timer
-        committed=drawing;displayed=drawing
-        pad.drawing=drawing
-        pad.delegate=self
         if !anchors.isEmpty {
             let route=NumberGesture(target:nil,action:nil)
             route.tile=self;routed=route
@@ -341,12 +375,18 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         // Keep live ink, the straightedge and restored ink on the same
         // side of the type. Answer disks stay above both layers.
         insertSubview(pad,belowSubview:base)
-        tune()
+        pad.delegate=self
         updateResolution(scale)
-        paint()
-        if !pad.isHidden,!displayed.strokes.isEmpty {
-            firstInk=displayed.bounds.intersection(region).offsetBy(dx:-region.minX,dy:-region.minY)
+        if !drawing.strokes.isEmpty {pad.layoutIfNeeded()}
+        // Register before submitting the first nonempty drawing on a mounted,
+        // sized canvas. Do not miss a synchronous completion during assignment.
+        committed=drawing;displayed=drawing
+        if owner.showInk,!drawing.strokes.isEmpty {
+            firstInk=drawing.bounds.intersection(region).offsetBy(dx:-region.minX,dy:-region.minY)
         }
+        pad.drawing=drawing
+        tune()
+        paint()
     }
     func tune() {
         guard let owner, let pad=canvas else {return}
@@ -380,8 +420,31 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         patch.isUserInteractionEnabled=false
         insertSubview(patch,aboveSubview:pad)
         inkPreview=patch
+        #if SIM_CHECK
+        coverNumber+=1
+        renderLog?("installed cover=\(coverNumber) attachment=\(serial) revision=\(inkRevision) rect=\(patch.frame)")
+        #endif
+        // Failure ceiling only. Never keep a stale opaque patch or block the
+        // next resize indefinitely if no completion arrives. Retain no bitmap.
+        let expire:()->Void={ [weak self,weak patch] in
+            guard let self,let patch,self.inkPreview === patch else {return}
+            #if SIM_CHECK
+            self.renderExpirations+=1
+            self.renderLog?("expired cover=\(self.coverNumber) deferred=\(self.resizeAfterInk)")
+            #endif
+            self.releaseInkPreview()
+        }
+        #if SIM_CHECK
+        expiryProbe=expire
+        #endif
+        DispatchQueue.main.asyncAfter(deadline:.now()+2,execute:expire)
     }
     private func releaseInkPreview() {
+        inkRevision &+= 1
+        #if SIM_CHECK
+        if inkPreview != nil {renderLog?("removed cover=\(coverNumber) deferred=\(resizeAfterInk)")}
+        expiryProbe=nil
+        #endif
         firstInk = .null
         inkPreview?.removeFromSuperview()
         inkPreview=nil
@@ -430,6 +493,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             pad.pinchGestureRecognizer?.isEnabled=false
             pad.contentOffset = .zero
             pad.transform=CGAffineTransform(scaleX:1/z,y:1/z)
+            if inkPreview != nil {pad.layoutIfNeeded()}
         }
     }
     func sharpen(_ renderer:PaperRenderer, visible:CGRect, zoom:CGFloat, displayScale:CGFloat) {
@@ -536,7 +600,8 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     // mark. Keep original pen strokes, masks, pressure and transforms intact.
     private func display(_ drawing:PKDrawing){
         guard let canvas else {return}
-        releaseInkPreview()
+        let filteringFirst=isolated && !firstInk.isNull && inkPreview==nil
+        if !filteringFirst {releaseInkPreview()}
         if isolated {
             let locked=PKDrawing(strokes:drawing.strokes.filter{$0.ink.inkType != .marker})
             let layer=frozen ?? UIImageView(frame:bounds)
@@ -546,6 +611,10 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             layer.image=locked.strokes.isEmpty ? nil:locked.image(from:region,scale:scale)
             layer.isHidden=canvas.isHidden
             displayed=PKDrawing(strokes:drawing.strokes.filter{$0.ink.inkType == .marker})
+            if filteringFirst {
+                if displayed != canvas.drawing {inkRevision &+= 1}
+                firstInk=displayed.strokes.isEmpty ? .null:displayed.bounds.intersection(region).offsetBy(dx:-region.minX,dy:-region.minY)
+            }
         }else{
             frozen?.removeFromSuperview();frozen=nil
             displayed=drawing
@@ -635,7 +704,8 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         let results=paper.graded&&owner.showResults
         let hide=paper.graded && !owner.showResults
         if lastMark==selected && renderedResults==results && hiddenMarks==hide {return}
-        releaseInkPreview()
+        // A pending first cover has not sampled the corrections yet.
+        if inkPreview != nil {releaseInkPreview()}
         lastMark=selected;renderedResults=results;hiddenMarks=hide
         CATransaction.begin();CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
