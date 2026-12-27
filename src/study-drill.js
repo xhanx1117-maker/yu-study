@@ -8,6 +8,7 @@ import {savePractice} from './topic-practice-store.js';
 import {practiceRun} from './topic-practice-run.js';
 import {openMockReading} from './mock-reading.js';
 import {paceBreakdown} from './analysis-controls.js';
+import {analysisArchive} from './analysis-policy.js';
 import {registerBankPaper} from './official-bank.js';
 
 function originals(items){
@@ -79,7 +80,9 @@ export async function startDrill({refs,preview,draft,archive,opener,title,refres
     if(!restored||restored.length!==items.length)throw Error('열었던 문항이나 정답표가 바뀌었어요. 이전 답안은 보관했어요.');
   }else{
     draft=seed;
-    const same=recentPapers(displayed,subject,origin).find(({sheet,attempt})=>!attempt.confirmed&&sheet.practiceRunId&&
+    // Match the recommendation's visible rounds. Explicit resume buttons still use the full archive.
+    const candidates=origin==='next'?analysisArchive(displayed):displayed;
+    const same=recentPapers(candidates,subject,origin).find(({sheet,attempt})=>!attempt.confirmed&&sheet.practiceRunId&&
       (origin!=='next'||attempt.board&&!attempt.gradedSubject&&!attempt.wrong.length&&!attempt.uncertain?.length)&&
       sheet.refs.length===items.length&&sheet.refs.every((r,i)=>r.number===items[i].number&&r.doc===items[i].doc.id));
     if(origin==='next')resumePaper=same;

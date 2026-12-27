@@ -117,6 +117,24 @@ export async function mountNextPage(app,s,restoredSubject,open,back,restore={},r
   for(const sub of order){if(!active()||await pick(sub))break}
 }
 
+// The grade history alone cannot identify an ungraded round. Keep the
+// displayed identity across logging, reader preparation and the retake write.
+function originalSelection(archive,{id,hash,subject,count,session}){
+  function stamp(s){
+    const docs=s.documents.filter(d=>d.id===id),d=docs[0];
+    if(docs.length!==1||d.deleted||d.libraryHidden||d.hash!==hash||d.subject!==subject||
+       d.count!==count||d.session!==session||materialKind(d)!=='문제지')return;
+    if(!session)return s.sessions.some(a=>a.doc===id&&a.kind!=='worksheet')?undefined:'unassigned';
+    const rows=s.sessions.filter(a=>a.id===session),a=rows[0];
+    if(rows.length!==1||a.doc!==id||a.kind==='worksheet')return;
+    const g=a.grading;
+    return JSON.stringify([a.date,a.solvedAt,!!g,g?.confirmed,g?.revision,g?.updated,g?.total]);
+  }
+  const shown=stamp(archive);
+  const stale=Error('시험지나 풀이 회차가 바뀌었어요. 추천에서 다시 선택해 주세요.');
+  return {attempt:session,stale,matches:s=>shown!==undefined&&stamp(s)===shown};
+}
+
 const nextVisits=new WeakMap();
 export async function mountNext(box,s,source,open,archive=null,restore={},remember,analysis,onGrade,cycle){
   const visitToken={};
@@ -132,7 +150,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
   const booklets=bookletGroups(papers.map(d=>({d})),s,index,new Map(),automatic);
   if(!activeVisit())return;
   const now=new Date(),range=restore.focus?.range;
-  const base=(analysis||recommendationData(s,index))(source.subject,now,range);
+  const base=(analysis||recommendationData(s,index))(source.subject,now,range,profiles);
   const stamp=gradeStamp(s);
   const plan=current!==s&&gradeStamp(current)!==stamp?base:
     await withDecisionEvidence(s,base,source.subject,{active:activeVisit});
@@ -145,14 +163,14 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
   const snapshot=()=>({stamp,focus:{topic,range},mode,more,rotated:[...rotated],includeReserved,reservedId,
     opened:cardState(box,cardKeys)});
   remember?.(snapshot);
-  async function refresh(){
+  async function refresh({keepSubject=false}={}){
     // A closed drill exposes the previous recommendation while its new
     // grade is loading. Do not let a fast second tap reopen that old set.
     box.inert=true;box.setAttribute('aria-busy','true');
     try{
       const updated=await state();
       if(!box.isConnected)return;
-      if(cycle&&mode==='auto'&&gradeStamp(updated)!==stamp){
+      if(!keepSubject&&cycle&&mode==='auto'&&gradeStamp(updated)!==stamp){
         window.scrollTo(0,0);return await cycle.restart(updated);
       }
       onGrade?.(updated);
@@ -236,6 +254,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     }
     const visit=order[0]?.type?order[0]:null;
     const visible=visit?[visit]:ranked.slice(0,more?3:1);
+    const selections=cycle?visible.map(({d})=>d&&!d.bankOnly?originalSelection(current,d):null):[];
     const actions=cycle?await Promise.all(visible.map(item=>originalAction(current,item.d))):[];
     if(signal.aborted||!activeVisit())return;
     const previous=comparing?cardState(box,cardKeys):undefined;
@@ -295,6 +314,30 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       if(!e.target.matches('[data-scope]'))return;
       expanded=e.target.checked;localStorage.setItem(preference,expanded?'1':'0');more=false;rotated.clear();await draw();
     });
+    async function launchOriginal(button,item,i,revisit=false){
+      busy=true;
+      const active=()=>activeVisit()&&!signal.aborted&&button.isConnected;
+      try{
+        const d=item.d,id=d.bankOnly?await registerBankPaper(index.paperFor(d)):d.id;
+        if(!active())return;
+        let selection=selections[i];
+        if(cycle){
+          const live=await state();
+          if(!active())return;
+          if(d.bankOnly){
+            const registered=live.documents.find(x=>x.id===id);
+            selection=originalSelection(live,{...d,id,session:registered?.session});
+          }
+          if(!selection.matches(live)){
+            notice(selection.stale.message);
+            return await refresh({keepSubject:true});
+          }
+        }
+        if(!revisit)await record(item,'open');
+        if(!active())return;
+        return cycle?cycle.launch(id,revisit&&!!actions[i]?.retry,selection):open(id);
+      }finally{busy=false}
+    }
     box.onclick=guard(async e=>{
       const b=e.target.closest('button');if(!b||busy||signal.aborted)return;
       if(b.id==='next-bring')return cycle.bring();
@@ -310,7 +353,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         await clearFeedback(source.subject);records.length=0;rankings.clear();await draw();return;
       }
       if(b.hasAttribute('data-start-revisit')&&visit){
-        if(visit.type==='retake')return cycle.launch(visit.d.id,!!actions[0]?.retry);
+        if(visit.type==='retake')return launchOriginal(b,visit,0,true);
         const progress=b.closest('article').querySelector('.next-progress');
         busy=true;b.disabled=true;progress.textContent='문항과 정답표 확인 중…';
         try{
@@ -374,16 +417,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       }
       const item=ranked[Number(b.dataset.open??b.dataset.pdf??b.dataset.printPaper)];
       if(!item)return;
-      if(b.hasAttribute('data-open')){
-        busy=true;
-        try{
-          const id=item.d.bankOnly?await registerBankPaper(index.paperFor(item.d)):item.d.id;
-          if(!b.isConnected)return;
-          await record(item,'open');
-          if(!b.isConnected)return;
-          return cycle?cycle.launch(id,false):open(id);
-        }finally{busy=false}
-      }
+      if(b.hasAttribute('data-open'))return launchOriginal(b,item,Number(b.dataset.open));
       if(b.hasAttribute('data-print-paper')){
         busy=true;b.disabled=true;
         try{

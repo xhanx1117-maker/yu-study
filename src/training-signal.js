@@ -15,7 +15,7 @@ function recentWindow(rows,since){
 // exam scores intact and only change the order and allocation of new drills.
 export function trainingSignals(index,topics,scope={}){
   const groups=new Map(topics.map(t=>[t.theme,{concept:t.concept,items:new Map(),clear:new Set(),wrong:0,flags:0}]));
-  const holds=index.trainingHolds;
+  const holds=index.trainingHolds,independent=index.independent?.(scope.to,scope.profiles,scope.pace)??(q=>q.first);
   // A second clean-looking copy cannot override a recorded hint on the first.
   const severity=q=>q.wrong?3:q.flag?2:holds?.has(q)?1:0;
   let order=0,last='';
@@ -44,7 +44,7 @@ export function trainingSignals(index,topics,scope={}){
         g.last=a.day;
         g.items.set(key,row);
         if(q.wrong||q.flag)interrupted=true;
-        else if(q.first)g.clear.add(key);
+        else if(independent(q))g.clear.add(key);
       }
       // Position on one sheet does not establish a recovery after a miss.
       if(interrupted)g.clear.clear();

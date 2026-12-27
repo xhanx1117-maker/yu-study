@@ -69,6 +69,8 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  });}
  if(!alive())return;if(!blob)throw Error('이 기기에서 원본 PDF를 찾을 수 없습니다.');
  const requested=context.round?.doc===id?context.round.attempt:undefined;
+ // Pin the current round without applying a historical round's scroll reset.
+ const historical=requested&&!context.selection;
  if(requested&&!s.sessions.some(a=>a.doc===id&&a.id===requested&&a.kind!=='worksheet'))throw Error('선택한 풀이 회차를 찾을 수 없습니다.');
  const files=context.files||readerSession();
  const linked=Boolean(context.files&&(group?.answers?.length||group?.solutions?.length));
@@ -78,7 +80,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  let page=Math.min(context.page||focus?.regions?.[0]?.page||position.page||1,pdf.numPages),regionN=questionNumber||1,edit=false,busy=false,session=requested||d.session,detected=isPaper?savedRegions(baseDoc(d),s):{},sharedRange=null,selected=new Set(),rev=0;
  // Paint off-screen first. Swap the heading and its PDF in the same frame.
  const tablet=matchMedia('(min-width:760px)');
- if(!context.resume&&(requested||focus||questionNumber))files.wide=false;
+ if(!context.resume&&(historical||focus||questionNumber))files.wide=false;
  let pencil;
  const renderWidth=()=>pencil?.zoom>1.08?Math.min(2250,Math.ceil(1100*pencil.zoom)):files.wide&&tablet.matches?Math.min(1660,Math.max(1100,Math.ceil((innerWidth-32)*devicePixelRatio))):1100;
  const displayPage=(n,canvas,signal)=>paint(pdf,n,canvas,renderWidth(),null,signal,'display',4000000);
@@ -434,14 +436,14 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    $('#prev').disabled=drawPage<=1;$('#next').disabled=drawPage>=pdf.numPages;overlay();
    if(restoreScroll){
      restoreScroll=false;
-     const same=!context.page&&!focus&&(!requested||context.resume);
+     const same=!context.page&&!focus&&(!historical||context.resume);
      const previousScale=[1.5,2].includes(position.zoom)?position.zoom:1;
      const ratio=position.pageWidth>0?sheet.clientWidth/position.pageWidth:1/previousScale;
      if(same&&Number.isFinite(position.inkZoom))pencil?.restoreZoom(position.inkZoom);
      const scale=same?ratio*(pencil?.zoom||1):0;
      sheet.scrollTo((position.x||0)*scale,(position.y||0)*scale);
      window.scrollTo(0,same?position.windowY||0:0);
-     if(requested&&!context.resume&&gradingPanel&&matchMedia('(max-width:759px)').matches)gradingPanel.scrollIntoView({block:'start'});
+     if(historical&&!context.resume&&gradingPanel&&matchMedia('(max-width:759px)').matches)gradingPanel.scrollIntoView({block:'start'});
    }
    moved();
  }
@@ -610,10 +612,14 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
    if(!alive())return;
    session=next;context.onSelectRound?.();await panel();
  }),'change');
- async function newRound(){
+ async function newRound(selection){
    reading++;
    await pencil?.flush();const next=crypto.randomUUID();
-   await saveDoc((x,v)=>{v.sessions.push({id:next,doc:id,date:new Date().toISOString()});x.session=next});
+   await saveDoc((x,v)=>{
+     // A second tab may have started the same retake while the PDF opened.
+     if(selection&&(!alive()||!selection.matches(v)))throw selection.stale;
+     v.sessions.push({id:next,doc:id,date:new Date().toISOString()});x.session=next;
+   });
    session=next;context.onSelectRound?.();await panel();return shownAttempt;
  }
  on('newSession',()=>gradeAction(newRound));
@@ -702,12 +708,20 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
  if(isPaper&&context.recommended&&alive()){
    // The recommendation itself is the launch action. Keep drafts intact
    // and start a clean round only after an explicit re-test selection.
-   const retry=context.recommended==='retake';
+   const retry=context.recommended==='retake',selection=context.selection;
    context.onRecommendOpen?.();
-   await guard(async()=>{
-     if(retry&&shownAttempt&&(shownAttempt.grading?.confirmed||shownAttempt.solvedAt))await newRound();
+   const stale=await guard(async()=>{
+     if(selection&&(shownAttempt?.id!==selection.attempt||!selection.matches(await state())))return true;
+     if(!alive())return;
+     if(retry){
+       if(!(shownAttempt?.grading?shownAttempt.grading.confirmed:shownAttempt?.solvedAt))return true;
+       try{await newRound(selection)}
+       catch(error){if(error===selection?.stale)return true;throw error}
+       if(shownAttempt?.id!==session)return true;
+     }
      if(alive()&&onPad)await pencil.openPad();
    })();
+   if(stale&&selection){await teardown();throw selection.stale}
  }
  return teardown
 }

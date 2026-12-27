@@ -40,16 +40,37 @@ extension InkCodec {
               strokes.allSatisfy({!$0.path.isEmpty}) else {throw InkSaveFailure.path}
 
         try Task.checkCancellation()
-        // Do not round-trip the geometry before projection. Rebuilding the
-        // native archive from the stroke list also drops deleted revisions.
-        let (data,nibs)=try InkArchive.encode(strokes,remaining:remaining,reverse:reverse)
-        try Task.checkCancellation()
-        let lines=lines(state.drawing,size:size,verified:nibs)
+        let (lines,parts)=project(state,size:size)
         guard !lines.isEmpty else {throw InkSaveFailure.projection}
         guard lines.count<=30000 else {throw InkSaveFailure.limit}
+        try Task.checkCancellation()
+        let (data,brush)=try InkArchive.encode(state,parts:parts,size:size,remaining:remaining,reverse:reverse)
+        try Task.checkCancellation()
         let pk=data.base64EncodedString()
         guard !pk.isEmpty else {throw InkSaveFailure.archive}
-        return InkPage(page:page,strokes:lines,pencilKit:pk,inkStack:state.rows)
+        return InkPage(page:page,strokes:lines,pencilKit:pk,inkStack:state.rows,inkBrush:brush)
+    }
+
+    // Never turn a display fallback into a new archive. Keep the exact
+    // ordered source rows (including duplicates) and any unmounted pages.
+    static func recoveryPages(_ source:[InkPage],keeping protected:Set<Int>,
+                              snapshots:[(Int,InkStack,CGSize)]) throws ->[InkPage] {
+        guard protected.isSubset(of:Set(source.map(\.page))) else {throw InkSaveFailure.restore}
+        var current=[Int:InkPage]()
+        for (page,state,size) in snapshots where !protected.contains(page) {
+            guard current[page]==nil else {throw InkSaveFailure.restore}
+            current[page]=try autoreleasepool {try recoveryPage(state,page:page,size:size)}
+        }
+        var used=Set<Int>()
+        var rows=try source.map { original -> InkPage in
+            guard let latest=current[original.page] else {return original}
+            guard used.insert(original.page).inserted else {throw InkSaveFailure.restore}
+            return latest
+        }
+        for page in current.keys.sorted() where !used.contains(page) {
+            if let latest=current[page] {rows.append(latest)}
+        }
+        return rows
     }
 
     // Export only. A support file can retain a native page even if no
@@ -59,6 +80,7 @@ extension InkCodec {
         guard !drawing.strokes.isEmpty else {
             return InkPage(page:page,strokes:[],pencilKit:"",projection:2)
         }
+        let (lines,parts)=project(state,size:size)
         func verified(_ value:PKDrawing)->Data? {
             let data=value.dataRepresentation()
             guard !data.isEmpty,let restored=try? PKDrawing(data:data),
@@ -68,7 +90,12 @@ extension InkCodec {
         guard let data=verified(drawing) ?? verified(PKDrawing(strokes:drawing.strokes)) else {
             throw InkSaveFailure.restore
         }
-        return InkPage(page:page,strokes:lines(drawing,size:size),
-                       pencilKit:data.base64EncodedString(),projection:2,inkStack:state.rows)
+        // A support file still keeps undecidable native bytes. Never claim a
+        // verified binding or a successful normal save for those bytes.
+        var brush:InkBrush?
+        if let (candidate,read)=try? InkBrush.bind(state,parts:parts,bytes:data),
+           (try? InkArchive.verify(drawing.strokes,read.drawing.strokes)) != nil {brush=candidate}
+        return InkPage(page:page,strokes:lines,pencilKit:data.base64EncodedString(),
+                       projection:2,inkStack:state.rows,inkBrush:brush)
     }
 }

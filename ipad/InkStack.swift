@@ -7,6 +7,8 @@ import PencilKit
 struct InkTag:Equatable {
     var group=0
     var layer=0
+    // Local width of a legacy pen without trustworthy native type metadata.
+    var legacyWidth:CGFloat?=nil
 }
 struct InkStack:Equatable {
     var drawing:PKDrawing
@@ -30,10 +32,11 @@ struct InkStack:Equatable {
         return lhs.drawing==rhs.drawing || (lhs.drawing.strokes.isEmpty && rhs.drawing.strokes.isEmpty)
     }
     var rows:[[Int]]? {
-        tags.isEmpty ? nil:tags.keys.sorted().compactMap { i in
-            guard let tag=tags[i] else {return nil}
+        let values=tags.keys.sorted().compactMap { i -> [Int]? in
+            guard let tag=tags[i],tag.group != 0 || tag.layer != 0 else {return nil}
             return [i,tag.group,tag.layer]
         }
+        return values.isEmpty ? nil:values
     }
     var nextGroup:Int {
         let used=Set(tags.values.map(\.group))

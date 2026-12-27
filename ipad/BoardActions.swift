@@ -392,6 +392,16 @@ extension BoardController {
         guard fromCanvas || !hasPendingInk else {rejected?();return false}
         guard !disconnected,let geometry,!states.isEmpty,
               states.keys.allSatisfy({$0>0 && $0<geometry.pages.count}) else {return false}
+        guard protectedInkPages.isDisjoint(with:states.keys) else {
+            if fromCanvas {
+                for tile in tiles where tile.live && states[tile.page] != nil {
+                    tile.apply(sheetInk(tile.page).drawing)
+                }
+            }
+            rejected?()
+            notify("원래 필기를 확인할 수 없어 이 쪽의 변경을 적용하지 않았어요.")
+            return false
+        }
         let edits=states.keys.sorted().compactMap { p -> InkChange? in
             let before=sheetInk(p)
             guard let after=states[p],after != before else {return nil}
@@ -522,6 +532,7 @@ extension BoardController {
                     guard let pk=value.pencilKit,pk.isEmpty==value.strokes.isEmpty else {throw InkSaveFailure.archive}
                     var args:[String:Any]=["scope":scope,"page":page,"strokes":value.strokes.map(\.dictionary),"pencilKit":pk]
                     if let rows=value.inkStack {args["inkStack"]=rows}
+                    if let brush=value.inkBrush {args["inkBrush"]=brush.dictionary}
                     return .success(args)
                 } catch let failure as InkSaveFailure {return .failure(failure.message(page:page))}
                 catch {return .failure(StudyError("필기 저장이 중단됐어요. 다시 시도해 주세요."))}

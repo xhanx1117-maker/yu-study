@@ -160,17 +160,8 @@ struct LassoPage {
         case tint(Int),opacity(CGFloat),layer(Int),front,back,group,ungroup
     }
     @discardableResult mutating func apply(_ edit:Edit)->Bool {
-        // Tint replaces the brush. Resolve only selected ink and keep the
-        // current native brush if its renderer is ambiguous.
-        var tintKinds=[Int:PKInkingTool.InkType]()
-        if case .tint = edit {
-            let picked=rows.indices.filter{rows[$0].picked}
-            let nibs=InkNib(picked.map{rows[$0].stroke})
-            for (j,i) in picked.enumerated() where !nibs.uncertain.contains(j) {
-                tintKinds[i]=nibs.kind(rows[i].stroke,at:j)
-            }
-            guard tintKinds.count==picked.count else {return false}
-        }
+        // A colour change must not turn a legacy brush into a pressure pen.
+        if case .tint = edit,rows.contains(where:{$0.picked && $0.tag.legacyWidth != nil}) {return false}
         var copies=[InkStack.Entry]()
         let group=base.nextGroup
         var newGroups=[Int:Int]()
@@ -199,7 +190,7 @@ struct LassoPage {
                 rows[i].placement=nil
                 copies.append(clone)
             case .tint(let rgb):
-                guard let kind=tintKinds[i] else {continue}
+                let kind=s.ink.inkType
                 let alpha=s.ink.color.inkComponents?.alpha ?? 1
                 rows[i].stroke.ink=PKInk(kind,color:UIColor(rgb:rgb).withAlphaComponent(alpha))
             case .opacity(let value):
@@ -233,6 +224,7 @@ struct LassoPage {
 struct InkFragment {
     var drawing:PKDrawing
     var bounds:CGRect
+    private var oldWidths=[Int:CGFloat]()
     init?(_ pages:[Int:LassoPage]){
         var strokes=[PKStroke]()
         var box=CGRect.null
@@ -246,6 +238,7 @@ struct InkFragment {
                 box=box.union(area)
                 var s=row.stroke
                 s.transform=s.transform.concatenating(w.shift)
+                oldWidths[strokes.count]=row.tag.legacyWidth
                 strokes.append(s)
             }
         }
@@ -266,7 +259,9 @@ struct InkFragment {
         let x=max(room.minX,min(point.x-size.width/2,room.maxX-size.width))
         let y=max(room.minY,min(point.y-size.height/2,room.maxY-size.height))
         let t=CGAffineTransform(a:scale,b:0,c:0,d:scale,tx:x-bounds.minX*scale-w.offset.x,ty:y-bounds.minY*scale-w.offset.y)
-        return drawing.strokes.map{InkStack.Entry(stroke:$0.lassoCopy(t),placement:w)}
+        return drawing.strokes.enumerated().map { i,s in
+            InkStack.Entry(stroke:s.lassoCopy(t),tag:InkTag(legacyWidth:oldWidths[i]),placement:w)
+        }
     }
 }
 

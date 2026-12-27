@@ -90,12 +90,14 @@ function rememberList(){
   app.dispatchEvent(new Event('yu-leave-list'));
   listPositions.set(section,{key:listKey(section),y:window.scrollY,settings:section==='설정'?openSettings():[]});
 }
-const router=navigation(()=>{
+function captureView(){
   if(pendingTab)return pendingTab.snapshot;
+  if(readerRoute?.cancelled)return readerRoute.cancelled;
   rememberList();
   return {section,workspace:app.querySelector('[data-theme-print]')?'theme-print':app.querySelector('.round-modes [aria-pressed=true]')?.dataset.workspace,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
     notebook:notebookSnapshot(),history:historySnapshot(),y:window.scrollY};
-},async (view,direction)=>{
+}
+const router=navigation(captureView,async (view,direction)=>{
   pendingTab=null;restoreLibrary(view.library);restoreNotebook(view.notebook);restoreHistory(view.history);restoreDetail=view.overlay?.detail;
   const tab=menus.indexOf(view.section)-menus.indexOf(section);
   if(tab&&menus.includes(section)&&menus.includes(view.section)&&!readerRoute&&!view.reader)direction=Math.sign(tab);
@@ -168,6 +170,8 @@ async function show(name=section,id,number,position={},direction='forward',landi
  app.ondrop=app.ondragover=null;readerAbort?.abort();readerAbort=null;
  const closing=cleanup?.();cleanup=null;practiceSnapshot=null;
  section=name;readerRoute=id?{id,number,...position}:null;
+ // A history replay may show a paper, but must not repeat the original tap.
+ if(readerRoute?.selection){delete readerRoute.selection;delete readerRoute.recommended}
  try{
    const snapshot=readViewState();
    const [s,prepared]=await Promise.all([snapshot,prepareView(name,id,snapshot,active),closing]);
@@ -241,6 +245,7 @@ function selectNav(name){
 async function mountView(name,id,number,position,turn,s,prepared,landing){
  if(id){
    try{
+     if(position.selection&&!position.selection.matches(s))throw position.selection.stale;
      readerAbort=new AbortController();
      readerFiles??=prepared.readerSession();
      // Keep a historical round local to this reader, even across answer/solution tabs.
@@ -253,6 +258,15 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
      if(turn===revision)cleanup=end;else end?.();
    }catch(error){
      if(turn===revision){
+       if(position.selection&&error===position.selection.stale){
+         const {previous}=position.selection;
+         // A new grade would normally rotate the subject. This tap did not start a paper.
+         delete previous.practice?.stamp;
+         readerRoute={cancelled:previous};
+         notice(error.message);
+         router.back();
+         return;
+       }
        await show('자료실');
        modal('<h2>PDF를 열지 못했습니다</h2><p>'+esc(
          error.name==='PasswordException'
@@ -354,10 +368,13 @@ async function mountView(name,id,number,position,turn,s,prepared,landing){
    if(turn!==revision)return;
    await mountNextPage(app,s,position.nextSubject,openReader,()=>router.back()||root('홈'),
      position.practice,snapshot=>{if(turn===revision)practiceSnapshot=snapshot},()=>turn===revision,()=>openImport(),
-     (id,retry)=>{
+     (id,retry,selection)=>{
        if(turn!==revision)return;
-       rememberList();router.step();
-       return show('자료실',id,undefined,{recommended:retry?'retake':'new'});
+       const previous=captureView();
+       router.step(previous);
+       const round=selection.attempt?{doc:id,attempt:selection.attempt}:null;
+       return show('자료실',id,undefined,{round,selection:{...selection,previous},
+         recommended:round?(retry?'retake':'new'):undefined});
      });
  }else if(name==='테마별 기출'){
    const {mountTopicPractice}=await import('./topic-practice-ui.js');

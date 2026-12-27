@@ -3,6 +3,7 @@ import {icon} from './interface.js';
 import {paperBoard} from './ipad-host.js';
 import {sheetCode} from './paper-code.js';
 import {recentAnswerScope,recentAnswerCount} from './recent-response.js';
+import {analysisArchive} from './analysis-policy.js';
 
 const mismatched=()=>Error('시험지의 원본이 바뀌었어요. 목록에서 다시 열어 주세요.');
 export const boardEnabled=sheet=>paperBoard&&sheet?.refs.length>0&&sheet.refs.length<=300;
@@ -236,12 +237,9 @@ export function paperRun(host,items,draft,{leave,commit,resumePaper},fallback){
     host.insertAdjacentHTML('beforeend','<div class="tp-message paper-making" role="status">시험지를 준비하고 있어요.</div>');
     return host.querySelector('.paper-making');
   }
-  async function open(button,mode){
+  function open(button,mode){
     if(!alive())return;
-    const options={id:sheet.id,attemptId:mode==='new'?'new':attempt?.id,undo:mode==='undo',leave:finished};
-    if(button)return launchSheet(button,options);
-    const {openWorkbook}=await import('./workbook-board.js');
-    if(alive())await openWorkbook({...options,signal,status:host.querySelector('.paper-making'),valid:alive});
+    return launchSheet(button,{id:sheet.id,attemptId:mode==='new'?'new':attempt?.id,undo:mode==='undo',leave:finished});
   }
   async function finished(result){
     if(!alive())return;
@@ -271,25 +269,25 @@ export function paperRun(host,items,draft,{leave,commit,resumePaper},fallback){
     const status=prompt();
     try{
       const {createPaper,hasDraftInk,currentSheet}=await import('./workbook-pdf.js');
-      // An explicit resume must never recreate a deleted paper or pick its last round.
-      if(resumePaper){
-        const {state}=await import('./db.js');
-        sheet=currentSheet(await state(),resumePaper.sheet);
-        const saved=sheet.attempts.find(a=>a.id===resumePaper.attempt.id);
-        if(!saved||saved.revision!==resumePaper.attempt.revision||saved.confirmed||!saved.board||
+      if(!resumePaper){
+        const keepInk=draft.revision&&await hasDraftInk(draft);
+        if(!alive())return;
+        if(keepInk){legacy=fallback();return}
+        sheet=await createPaper({title,token:draft.token,items:current,origin:draft.origin,status,signal,
+          draft:draft.revision?draft:undefined});
+      }
+      if(!alive())return;
+      const {openWorkbook}=await import('./workbook-board.js');
+      // Check the recommendation against each live snapshot, keeping the full sheet for manual use.
+      const checkResume=resumePaper&&(archive=>{
+        const current=currentSheet(analysisArchive(archive),resumePaper.sheet);
+        const saved=current.attempts.find(a=>a.id===resumePaper.attempt.id);
+        if(current.practiceOrigin!=='next'||current.practiceRunId!==resumePaper.sheet.practiceRunId||
+           !saved?.id||saved.id==='new'||saved.revision!==resumePaper.attempt.revision||saved.confirmed!==false||!saved.board||
            saved.gradedSubject||saved.wrong.length||saved.uncertain?.length)
           throw Error('이어서 풀 회차가 바뀌었어요. 목록에서 다시 열어 주세요.');
-        attempt=saved;
-        await open();
-        return;
-      }
-      const keepInk=draft.revision&&await hasDraftInk(draft);
-      if(!alive())return;
-      if(keepInk){legacy=fallback();return}
-      sheet=await createPaper({title,token:draft.token,items:current,origin:draft.origin,status,signal,
-        draft:draft.revision?draft:undefined});
-      if(!alive())return;
-      await open();
+      });
+      if(alive())await openWorkbook({id:sheet.id,attemptId:resumePaper?.attempt.id,checkResume,leave:finished,signal,status,valid:alive});
     }catch(e){
       if(!alive())return;
       status.textContent=e.message||'원본을 확인할 수 없어요.';

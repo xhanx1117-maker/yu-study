@@ -1,3 +1,4 @@
+import {repeatedReading} from './transfer-evidence.js';
 import {skillKey} from './recommendation-focus.js';
 import {studyDay} from './study-events.js';
 import {trackOutcomes} from './recommendation-outcomes.js';
@@ -51,7 +52,7 @@ export function practiceProfile({plan,subject,now,records,byDoc,mapping,question
     return topics.get(row);
   }
   const frequency=themeFrequency(reference,topic,identify,Number(today.slice(0,4)));
-  const outcomes=trackOutcomes(records,now);
+  const outcomes=trackOutcomes(records,now),repeated=repeatedReading(plan?.passage);
   const known=new Map(),attempted=new Set(),checks=new Map(),gradedSessions=new Set();
   let tests=0,confident=0,classified=0;
   const sheetBySession=new Map((sessions||[]).filter(a=>a.kind==='worksheet').map(a=>[a.id,a.worksheetId]));
@@ -76,12 +77,15 @@ export function practiceProfile({plan,subject,now,records,byDoc,mapping,question
     // Wrong-note and worksheet events may describe a single graded attempt.
     // A later review or an alternate form never supplies a second first try.
     const fresh=e.kind==='grade'&&e.fresh!==false&&!q.graded&&q.first===e.session;
+    const shared=repeated(e);
     if(e.kind==='grade')q.graded=true;
     if(e.day<plan.from)continue;
     const assisted=!!e.sample?.assisted,doubt=e.uncertain||e.sample?.doubt,slow=plan.pace?.compare(e)?.slow;
     const reliable=(e.weight??1)>=.75&&!assisted;
     if(fresh&&!row?.hold&&reliable){
-      const topicKey=t&&t.kind!=='발문 단서'&&(t.specific||t.key);
+      // Score the recommended position as before, but a familiar reading
+      // must not consume the pending check for an independent application.
+      const topicKey=!shared&&t&&t.kind!=='발문 단서'&&(t.specific||t.key);
       outcomes.firstGrade(d,n,e,sheetBySession.get(e.session),topicKey,slow);
       if(e.day>=recent){
         // A single worksheet can reference several original exams.
@@ -102,7 +106,7 @@ export function practiceProfile({plan,subject,now,records,byDoc,mapping,question
     }
     // Only a confident first attempt on a different question can close a
     // transfer check. A prompt-only clue cannot confirm a textbook concept.
-    if(fresh&&reliable)for(const key of new Set([checkKey,t.key])){
+    if(fresh&&reliable&&!shared)for(const key of new Set([checkKey,t.key])){
       const pending=checks.get(key);
       if(pending&&e.day>pending.day&&pending.kind===t.kind&&(!passage||passage!==pending.passage))checks.delete(key);
     }

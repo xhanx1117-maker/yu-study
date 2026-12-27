@@ -205,7 +205,14 @@ async function printProof(){
 async function storageProof(){
   const result=await p.evaluate(async()=>{
     const {openInk,pencilSaved}=await import('/proof-src/ink-store.js');
-    const id='ink-conflict',hash='c'.repeat(64);
+    const {change}=await import('/proof-src/db.js');
+    const id='ink-conflict';
+    let hash;
+    await change(s=>{
+      const doc=s.documents.find(d=>d.id==='test-paper');
+      hash=doc.hash;
+      s.sessions.unshift({id,doc:doc.id,date:doc.created});
+    });
     const [first,second]=await Promise.all([openInk(id,hash),openInk(id,hash)]);
     const strokes=[];
     for(let i=0;i<120;i++){

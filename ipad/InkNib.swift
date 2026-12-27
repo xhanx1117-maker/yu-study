@@ -1,147 +1,172 @@
 import UIKit
 import PencilKit
+import CryptoKit
 
-// PKDrawing(data:) can report .pen while retaining the monoline renderer.
-// A control-point diameter, pressure sample, colour or portable stroke index
-// cannot disambiguate the two. Test the native ink on fixed synthetic paths.
-// Never draw the user's page here, and never rewrite the native ink.
-struct InkNib {
-    var mono=IndexSet()
-    var uncertain=IndexSet()
-    var probes=0
-    #if SIM_CHECK
-    var sample="none"
-    #endif
+// These rows index native strokes, not the portable segments or the tags.
+// Zero is reserved for an old, unclassified pen with a known portable width.
+struct InkBrush:Codable,Equatable {
+    let v:Int
+    let sha256:String
+    let rows:[[Int]]
 
-    init(_ strokes:[PKStroke],cancellable:Bool=false) {
-        // Only share by immutable native identity, never Swift inkType/color
-        // equality. Keep the identities alive until the last lookup.
-        var seen=[ObjectIdentifier:Int]()
-        var keys=[AnyObject](),inks=[PKInk](),indices=[(Int,Int)]()
-        for (i,stroke) in strokes.enumerated() {
-            let ink=stroke.ink
-            guard ink.inkType == .pen else {continue}
-            let key=ink as AnyObject
-            let id=ObjectIdentifier(key)
-            let index=seen[id] ?? inks.count
-            if index==inks.count {
-                seen[id]=index
-                keys.append(key)
-                inks.append(ink)
-            }
-            indices.append((i,index))
-        }
-        withExtendedLifetime(keys) {}
-        probes=inks.count
-        guard probes>0 else {return}
-        var styles=[Style]()
-        for start in stride(from:0,to:inks.count,by:32) {
-            // Only the throwing save verifier opts in and immediately
-            // propagates cancellation. Never project a partial result.
-            if cancellable && Task.isCancelled {return}
-            let end=min(start+32,inks.count)
-            let batch=inks[start..<end]
-            var detail=""
-            let measured=autoreleasepool {Self.measure(batch,detail:&detail)}
-            #if SIM_CHECK
-            if start==0 {sample=detail.isEmpty ? "unavailable":detail}
-            #endif
-            styles.append(contentsOf:measured ?? Array(repeating:.unknown,count:batch.count))
-        }
-        for (i,index) in indices {
-            switch styles[index] {
-            case .monoline:mono.insert(i)
-            case .unknown:uncertain.insert(i)
-            case .pen:break
-            }
+    var dictionary:[String:Any] {["v":v,"sha256":sha256,"rows":rows]}
+
+    static func digest(_ rows:[[Int]],_ bytes:Data) throws ->String {
+        var hash=SHA256()
+        hash.update(data:Data("inkBrush-v1\n".utf8))
+        hash.update(data:try JSONEncoder().encode(rows))
+        hash.update(data:Data([10]))
+        hash.update(data:bytes)
+        return hash.finalize().map{String(format:"%02x",Int($0))}.joined()
+    }
+
+    static func code(_ stroke:PKStroke)->Int? {
+        switch stroke.ink.inkType {
+        case .monoline:return 1
+        case .pen:return 2
+        case .marker:return 3
+        default:return nil
         }
     }
 
-    func kind(_ stroke:PKStroke,at i:Int)->PKInkingTool.InkType {
-        mono.contains(i) ? .monoline:stroke.ink.inkType
+    static func width(_ s:PKStroke,legacy:CGFloat?=nil)->CGFloat {
+        let scale=hypot(s.transform.a,s.transform.b)
+        if let legacy {return legacy*scale}
+        guard !s.path.isEmpty else {return 0}
+        return InkCodec.paperWidth(s.path[s.path.count/2].size.width,kind:s.ink.inkType)*scale
     }
 
-    private enum Style {case pen,monoline,unknown}
+    static func bind(_ state:InkStack,parts:[Int],bytes:Data) throws ->(InkBrush,InkStack) {
+        let strokes=state.drawing.strokes
+        guard (1...30000).contains(strokes.count),strokes.count==parts.count else {throw InkArchive.Fault.count}
+        var rows=[[Int]]()
+        rows.reserveCapacity(strokes.count)
+        for (i,s) in strokes.enumerated() {
+            if i.isMultiple(of:64) {try Task.checkCancellation()}
+            let old=state.tags[i]?.legacyWidth
+            guard let kind=code(s),old==nil || kind==2 else {throw InkArchive.Fault.brush}
+            let w=(width(s,legacy:old)*1000).rounded()
+            guard w.isFinite,w>=1,w<=1_000_000_000,(0...30000).contains(parts[i]) else {throw InkArchive.Fault.geometry}
+            rows.append([old==nil ? kind:0,Int(w),parts[i]])
+        }
+        let brush=InkBrush(v:1,sha256:try digest(rows,bytes),rows:rows)
+        return (brush,try brush.readBound(bytes,segments:parts.reduce(0,+)))
+    }
 
-    // Each row contains the candidate and two reference brushes of the
-    // same colour. Two nib diameters avoid the crossing at 4 paper units.
-    // Compare transverse alpha profiles, not just total pigment.
-    private static func measure(_ inks:ArraySlice<PKInk>,detail:inout String)->[Style]? {
-        let scale=3,pitch=12,span=36
-        var samples=[PKStroke]()
-        samples.reserveCapacity(inks.count*6)
-        for (row,ink) in inks.enumerated() {
-            let tools=[ink,PKInk(.monoline,color:ink.color),PKInk(.pen,color:ink.color)]
-            for (column,tool) in tools.enumerated() {
-                for band in 0..<2 {
-                    let diameter:CGFloat=band==0 ? 2.5:4.75
-                    let x=span*column+band*18+2,y=pitch*row+6
-                    let path=(0...4).map { j in
-                        PKStrokePoint(location:CGPoint(x:x+j*3,y:y),timeOffset:Double(j)/120,
-                                      size:CGSize(width:diameter,height:diameter),opacity:1,
-                                      force:1,azimuth:0,altitude:.pi/2)
-                    }
-                    let curve=PKStrokePath(controlPoints:path,creationDate:Date(timeIntervalSinceReferenceDate:Double(samples.count)))
-                    samples.append(PKStroke(ink:tool,path:curve,transform:.identity,mask:nil,randomSeed:17))
-                }
+    // Only the exact bytes covered by this manifest may take the platform's
+    // raw monoline -> pen transition. Never infer a nib from pixel coverage.
+    func opening(_ bytes:Data,segments:Int) throws ->InkStack {
+        guard v==1,sha256.utf8.count==64,(1...30000).contains(rows.count),
+              rows.allSatisfy({$0.count==3}),try Self.digest(rows,bytes)==sha256 else {throw InkArchive.Fault.brush}
+        return try readBound(bytes,segments:segments)
+    }
+
+    private func readBound(_ bytes:Data,segments:Int) throws ->InkStack {
+        guard v==1,!bytes.isEmpty,(1...30000).contains(rows.count),
+              rows.allSatisfy({$0.count==3 && (0...3).contains($0[0]) &&
+                    (1...1_000_000_000).contains($0[1]) && (0...30000).contains($0[2])}),
+              rows.reduce(0,{$0+$1[2]})==segments,segments<=30000 else {throw InkArchive.Fault.count}
+        guard let raw=try? PKDrawing(data:bytes) else {throw InkArchive.Fault.decode}
+        var strokes=raw.strokes
+        guard strokes.count==rows.count else {throw InkArchive.Fault.count}
+        var old=[Int:InkTag]()
+        var changed=false
+        for (i,r) in rows.enumerated() {
+            if i.isMultiple(of:64) {try Task.checkCancellation()}
+            var s=strokes[i]
+            guard !s.path.isEmpty else {throw InkArchive.Fault.path}
+            let w=CGFloat(r[1])/1000
+            if r[0]==0 {
+                let scale=hypot(s.transform.a,s.transform.b)
+                guard s.ink.inkType == .pen,scale.isFinite,scale>0 else {throw InkArchive.Fault.brush}
+                old[i]=InkTag(legacyWidth:w/scale)
+                continue
             }
-        }
-        // The empty trailing row also makes bitmap orientation observable.
-        let rect=CGRect(x:0,y:0,width:3*span,height:(inks.count+1)*pitch)
-        let w=3*span*scale,h=(inks.count+1)*pitch*scale
-        guard let image=PKDrawing(strokes:samples).image(from:rect,scale:CGFloat(scale)).cgImage,
-              image.width==w,image.height==h,
-              let ctx=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:4*w,
-                                space:CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo:CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
-              let data=ctx.data else {return nil}
-        let frame=CGRect(x:0,y:0,width:w,height:h)
-        ctx.clear(frame)
-        ctx.draw(image,in:frame)
-        let pixels=data.assumingMemoryBound(to:UInt8.self)
-        func opacity(_ x:Int,_ y:Int)->Int {
-            let p=(w*y+x*scale)*4+3
-            return Int(pixels[p])+Int(pixels[p+4])+Int(pixels[p+8])
-        }
-        func occupied(_ y:Int)->Bool {
-            (0..<(pitch*scale)).contains {opacity(span+8,y+$0)>0}
-        }
-        let flipped=occupied(h-pitch*scale)
-        guard flipped != occupied(0) else {return nil}
-        var result=[Style]()
-        for index in inks.indices {
-            let row=index-inks.startIndex
-            var mono=0,pen=0,gap=0
-            var complete=true
-            for band in 0..<2 {
-                let x=8+band*18
-                var a=0,b=0,separation=0
-                var measured=0,monoAlpha=0,penAlpha=0
-                for dy in 0..<(pitch*scale) {
-                    let offset=row*pitch*scale+dy
-                    let y=flipped ? h-1-offset:offset
-                    let actual=opacity(x,y),m=opacity(x+span,y),p=opacity(x+2*span,y)
-                    measured+=actual
-                    monoAlpha+=m
-                    penAlpha+=p
-                    a+=abs(actual-m)
-                    b+=abs(actual-p)
-                    separation+=abs(m-p)
-                }
-                if min(measured,monoAlpha,penAlpha)==0 {complete=false}
-                mono=max(mono,a)
-                pen=max(pen,b)
-                gap=max(gap,separation)
+            if r[0]==1 && s.ink.inkType == .pen {
+                // Work on an editable value copy. The archived PK bytes, path,
+                // pressure samples, transform, masks and seed are not rewritten.
+                s.ink=PKInk(.monoline,color:s.ink.color)
+                strokes[i]=s
+                changed=true
             }
-            // At 3x with three columns a full paper unit is 2295 alpha
-            // counts. Refuse indistinguishable controls or a third style.
-            #if SIM_CHECK
-            if row==0 {detail="monoDiff=\(mono) penDiff=\(pen) controlGap=\(gap)"}
-            #endif
-            if complete && gap>573 && mono<=90 && pen>450 {result.append(.monoline)}
-            else if complete && gap>573 && pen<=90 && mono>450 {result.append(.pen)}
-            else {result.append(.unknown)}
+            guard Self.code(s)==r[0],abs(Self.width(s)-w)<=0.05 else {throw InkArchive.Fault.brush}
         }
+        var result=InkStack(changed ? PKDrawing(strokes:strokes):raw)
+        result.tags=old
         return result
+    }
+}
+
+extension InkCodec {
+    // A bad binding never falls back to a writable portable reconstruction.
+    // Old archives are rendered as stored. Only carry a legacy pen's width
+    // when its actual, ordered vector pieces identify the corresponding path.
+    static func openPage(_ page:InkPage,size:CGSize,legacy:CGAffineTransform = .identity) throws ->InkStack {
+        guard page.page>0,size.width.isFinite,size.height.isFinite,size.width>0,size.height>0 else {throw InkArchive.Fault.geometry}
+        guard let value=page.pencilKit,!value.isEmpty else {
+            guard page.inkBrush==nil,page.inkStack?.isEmpty != false else {throw InkArchive.Fault.brush}
+            let flat=displayOnly(page,size:size,legacy:legacy)
+            guard flat.strokes.count==page.strokes.count else {throw InkArchive.Fault.count}
+            return InkStack(flat)
+        }
+        guard value.utf8.count<=48*1024*1024,let bytes=Data(base64Encoded:value) else {
+            throw InkArchive.Fault.decode
+        }
+        var state:InkStack
+        if let brush=page.inkBrush {
+            guard page.projection==nil || page.projection==2 else {throw InkArchive.Fault.brush}
+            state=try brush.opening(bytes,segments:page.strokes.count)
+        } else {
+            guard let raw=try? PKDrawing(data:bytes),!raw.strokes.isEmpty else {throw InkArchive.Fault.decode}
+            state=InkStack(page.projection != 2 && !legacy.isIdentity ? raw.transformed(using:legacy):raw)
+        }
+        let strokes=state.drawing.strokes
+        guard strokes.count<=30000,strokes.allSatisfy({!$0.path.isEmpty}) else {throw InkArchive.Fault.path}
+        var last = -1
+        for row in page.inkStack ?? [] {
+            guard row.count==3,row[0]>last,strokes.indices.contains(row[0]),
+                  (0...Int(Int32.max)).contains(row[1]),(-1...1).contains(row[2]) else {
+                throw InkArchive.Fault.count
+            }
+            last=row[0]
+            state.tags[last,default:InkTag()].group=row[1]
+            state.tags[last,default:InkTag()].layer=row[2]
+        }
+
+        // No redraw for the common bound one-line case. Recheck the split
+        // when rows would otherwise allow a neighbour to donate a segment.
+        let old=page.inkBrush==nil && strokes.contains(where:{$0.ink.inkType == .pen})
+        let split=page.inkBrush?.rows.contains(where:{$0[2] != 1}) == true
+        let projection=(old || split) ? project(state,size:size):nil
+        if split,projection?.parts != page.inkBrush?.rows.map({$0[2]}) {throw InkArchive.Fault.count}
+        var start=0
+        for (i,s) in strokes.enumerated() {
+            guard let count=page.inkBrush?.rows[i][2] ?? projection?.parts[i] else {continue}
+            let end=start+count
+            guard end<=page.strokes.count else {throw InkArchive.Fault.count}
+            let lines=page.strokes[start..<end]
+            if old,s.ink.inkType == .pen {
+                let scale=hypot(s.transform.a,s.transform.b)
+                guard let first=lines.first,scale.isFinite,scale>0,let projection,
+                      Pen.black.limits.contains(first.width),
+                      lines.allSatisfy({$0.width==first.width}),
+                      zip(lines,projection.lines[start..<end]).allSatisfy({a,b in
+                          a.tool==b.tool && a.rgb==b.rgb && a.points==b.points
+                      }) else {throw InkArchive.Fault.brush}
+                state.tags[i,default:InkTag()].legacyWidth=first.width/scale
+            } else if let brush=page.inkBrush {
+                let pen=Pen(s.ink)
+                let width=CGFloat(brush.rows[i][1])/1000
+                let visible=min(pen.limits.upperBound,max(pen.limits.lowerBound,width))
+                guard lines.allSatisfy({line in
+                    line.tool==pen.rawValue && pen.limits.contains(line.width) &&
+                    (line.rgb==nil || line.rgb==s.ink.color.inkComponents?.rgb) &&
+                    (pen == .yellow || abs(line.width-visible)<=0.05)
+                }) else {throw InkArchive.Fault.brush}
+            }
+            start=end
+        }
+        if old && start != page.strokes.count {throw InkArchive.Fault.count}
+        return state
     }
 }

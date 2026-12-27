@@ -29,7 +29,7 @@ import {mergePaperStudy} from './paper-study-model.js';
 import {recallKey,mergeRecall,validateDeck} from './recall-model.js';
 
 import {reconcileRemovedRounds} from './paper-rounds.js';
-import {snapshotPencil,packPencil,checkPencilBackup,restorePencil,eraseRoundInk} from './ink-records.js';
+import {snapshotPencil,packPencil,checkPencilBackup,verifyBrushPages,restorePencil,eraseRoundInk} from './ink-records.js';
 import {download} from './download.js';
 export {download};
 const externalKey=d=>'auto-regions:'+d.id+':'+d.hash;
@@ -68,6 +68,7 @@ export async function transferPackage({known=null,recordsOnly=false,onPacked}={}
     const s=snapshot.archive;
     if(snapshot.recall)s.recall=snapshot.recall;
     s.pencil=packPencil(s,snapshot.pencil);
+    await verifyBrushPages(s.pencil?.rows);
     const created=new Date().toISOString(),meta=await portableMeta(s,snapshot.rows),keys=archiveHashes(s);
     const partial=recordsOnly||known!==null,included=recordsOnly?[]:known?keys.filter(key=>!known.has(key)):keys;
     const manifest={format:partial?'yu-study-delta':'yu-study',version:1,project:projectId,profile:currentProfile(),created,files:keys,metadataHash:await hash(meta),...(partial?{included}:{})};
@@ -288,7 +289,9 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     if((manifest.project||'default')!==projectId)throw Error('다른 학습 프로젝트의 백업입니다. 먼저 해당 프로젝트로 전환하세요.');
     const incoming=validate(JSON.parse(await meta.text())),keys=archiveHashes(incoming),expected=new Set(manifest.files);
     checkPaperGrades(incoming.sessions);
-    const pencil=incoming.pencil;checkPencilBackup(pencil);delete incoming.pencil;
+    const pencil=incoming.pencil;checkPencilBackup(pencil);
+    await verifyBrushPages(pencil?.rows);
+    delete incoming.pencil;
     const recall=incoming.recall;validateDeck(recall);delete incoming.recall;
     for(const d of incoming.documents)if(d.practicePaper&&await hash(new Blob([JSON.stringify(d.practicePaper)]))!==d.practiceHash)
       throw Error('창작 모의고사의 문항 또는 정답 확인 번호가 맞지 않습니다.');

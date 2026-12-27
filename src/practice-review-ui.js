@@ -141,7 +141,7 @@ export async function reviewSheet(archive,sheet,attempt,back,opener){
     const title=sheet.title+' · '+({both:'오답·△',wrong:'오답',flag:'△'})[mode]+' 해설 '+scope.length+'문항';
     print.disabled=printing=true;print.textContent='준비 중…';
     try{
-      const items=await companionEntries(archive,sheet,docs,'문항별 해설',scope);
+      const items=await companionEntries(archive,sheet,docs,'문항별 해설',scope,rows);
       if(!active())return;
       const {handout}=await import('./handout.js');
       const {handoutReferences}=await import('./choice-index.js');

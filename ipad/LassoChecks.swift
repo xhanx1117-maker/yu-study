@@ -54,6 +54,7 @@ extension StudyController {
         try verifyMarkerGaps(native,"after restart")
         let flat=InkPage(page:2,strokes:row.strokes,pencilKit:nil,projection:2)
         try verifyMarkerGaps(InkCodec.decode(flat,size:size),"portable only")
+        try await verifyRestartedNibs()
     }
     func exerciseLasso(_ b:BoardController,_ tile:PaperTile) async throws {
         let editor=b.lasso,id=tile.page

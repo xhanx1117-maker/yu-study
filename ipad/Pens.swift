@@ -213,13 +213,15 @@ enum InkCodec {
         return PKStroke(ink:brush,path:PKStrokePath(controlPoints:dots,creationDate:Date()),transform:frame,mask:mask)
     }
     static func decode(_ page:InkPage?,size:CGSize,legacy:CGAffineTransform = .identity) -> PKDrawing {
-        guard let page else { return PKDrawing() }
-        if let value=page.pencilKit, !value.isEmpty, value.utf8.count<=48*1024*1024,
-           let data=Data(base64Encoded:value), let pk=try? PKDrawing(data:data), !pk.strokes.isEmpty {
-            // Keep the native brush, including archived monolines reporting
-            // .pen. Only projection and brush replacement need its paper kind.
-            guard page.projection != 2,!legacy.isIdentity else {return pk}
-            return pk.transformed(using:legacy)
+        guard let page else {return PKDrawing()}
+        return (try? openPage(page,size:size,legacy:legacy).drawing) ?? displayOnly(page,size:size,legacy:legacy)
+    }
+
+    // Only for rendering a protected page. This fallback never grants write access.
+    static func displayOnly(_ page:InkPage,size:CGSize,legacy:CGAffineTransform)->PKDrawing {
+        if let value=page.pencilKit,!value.isEmpty,value.utf8.count<=48*1024*1024,
+           let data=Data(base64Encoded:value),let pk=try? PKDrawing(data:data),!pk.strokes.isEmpty {
+            return page.projection != 2 && !legacy.isIdentity ? pk.transformed(using:legacy):pk
         }
         let strokes:[PKStroke]=page.strokes.compactMap { s in
             guard let pen=Pen(rawValue:s.tool),pen != .eraser,pen.limits.contains(s.width),
@@ -267,21 +269,25 @@ enum InkCodec {
         }
         return result
     }
-    static func lines(_ drawing:PKDrawing,size:CGSize,verified:InkNib?=nil) -> [StrokeLine] {
+    static func lines(_ drawing:PKDrawing,size:CGSize) -> [StrokeLine] {
+        project(InkStack(drawing),size:size).lines
+    }
+    static func project(_ state:InkStack,size:CGSize)->(lines:[StrokeLine],parts:[Int]) {
         // Web backups and PDF export keep visible vector segments, including
         // cuts from the pixel eraser. The PencilKit archive preserves pressure.
         func unit(_ n:CGFloat)->Int { Int(min(10000,max(0,(n*10000).rounded()))) }
         var out=[StrokeLine]()
-        let strokes=drawing.strokes
-        let nibs=verified ?? InkNib(strokes)
-        for (i,s) in strokes.enumerated() {
+        var parts=[Int]()
+        for (i,s) in state.drawing.strokes.enumerated() {
+            let start=out.count
+            defer {parts.append(out.count-start)}
             let path=s.path
             guard !path.isEmpty else {continue}
             let pen=Pen(s.ink)
             let pigment=s.ink.color.inkComponents
             let alpha=pen == .yellow ? pigment?.alpha:nil
             let ratio=hypot(s.transform.a,s.transform.b)
-            let w=paperWidth(path[path.count/2].size.width,kind:nibs.kind(s,at:i))*ratio
+            let w=InkBrush.width(s,legacy:state.tags[i]?.legacyWidth)
             let width=min(pen.limits.upperBound,max(pen.limits.lowerBound,(w*100).rounded()/100))
             if let pieces=rulerPieces(s,radius:width/(2*max(0.01,ratio))) {
                 // A centre-line segment at one end does not prove that an
@@ -319,7 +325,7 @@ enum InkCodec {
                 if !points.isEmpty { out.append(StrokeLine(tool:pen.rawValue,width:width,points:points,rgb:pigment?.rgb,alpha:alpha)) }
             }
         }
-        return out
+        return (out,parts)
     }
     static func encode(_ drawing:PKDrawing,size:CGSize) -> (String,[StrokeLine]) {
         let lines=lines(drawing,size:size)

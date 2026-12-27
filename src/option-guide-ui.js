@@ -51,21 +51,44 @@ function linkPages(li,toggle,pages,s,signal){
   return {group,related};
 }
 
-function showPages(li,toggle,pages,s){
+function showPages(li,toggle,pages,s,pending){
   const details=li.closest('details'),partner=pairedOption(li);
   const scope=li.closest('.review-page,#detail-reading');
   const padTop=scope?.querySelector(':scope > .pad-top');
   const controller=new AbortController(),{signal}=controller,dialog=li.closest('dialog');
-  let fallback,links;
+  let fallback,links,slot;
   // Attaching a late index must not replay the tap, focus or scroll.
   function attach(list){
-    if(list.length&&!signal.aborted&&!links)links=linkPages(li,toggle,list,s,signal);
+    if(signal.aborted||links)return;
+    // A missing, wrapped or multi-page link may differ from the reserved
+    // line. Measure only the shift above the current reading position.
+    const solution=slot&&li.closest('.review-solution');
+    const pane=solution?.scrollTop?solution:scope;
+    const above=slot&&pane?.scrollTop&&li.isConnected&&details.open&&(!dialog||dialog.open)&&
+      !li.closest('[hidden],[inert]')&&
+      li.getBoundingClientRect().bottom<=pane.getBoundingClientRect().top;
+    const bottom=above&&details.getBoundingClientRect().bottom;
+    slot?.remove();
+    if(list.length)links=linkPages(li,toggle,list,s,signal);
+    if(above){
+      const shift=details.getBoundingClientRect().bottom-bottom;
+      if(shift)pane.scrollTop+=shift;
+    }
   }
-  attach(pages);
+  if(!pages.length&&pending&&!pending.aborted){
+    // Reserve one .option-page row only for this pending selection.
+    slot=document.createElement('div');
+    slot.className='option-pages';slot.style.minHeight='40px';
+    slot.setAttribute('aria-hidden','true');
+    li.append(slot);
+    pending.addEventListener('abort',()=>attach([]),{once:true,signal});
+  }else{
+    attach(pages);
+  }
   toggle.setAttribute(links?'aria-expanded':'aria-pressed','true');
   partner?.setAttribute('aria-pressed','true');
   function clear(){
-    clearTimeout(fallback);controller.abort();observer.disconnect();links?.group.remove();
+    clearTimeout(fallback);controller.abort();observer.disconnect();links?.group.remove();slot?.remove();
     toggle.setAttribute(links?'aria-expanded':'aria-pressed','false');
     partner?.setAttribute('aria-pressed','false');
     toggle.removeAttribute('aria-controls');
@@ -142,7 +165,7 @@ function showPages(li,toggle,pages,s){
   return {clear,attach};
 }
 
-function bindOption(li,initialPages,s){
+function bindOption(li,initialPages,s,pending){
   const text=li.querySelector('.option-content>p'),toggle=document.createElement('button');
   if(!text||text.querySelector('button'))return;
   const partner=pairedOption(li);
@@ -178,7 +201,7 @@ function bindOption(li,initialPages,s){
   li.addEventListener('click',e=>{
     if(e.target.closest('.option-pages,.ox-bookmark,.recall-save'))return;
     if(toggle.getAttribute(expanded)==='true')current.clear();
-    else current=showPages(li,toggle,pages,s);
+    else current=showPages(li,toggle,pages,s,pending);
   });
   return setPages;
 }
@@ -228,11 +251,12 @@ export function bindReadingTools(root,s,row){
   // Both halves are already visible. Selection is independent of the
   // optional notebook index and belongs only to this rendering of the row.
   const pairs=new Map();
+  const pending=!row.warning&&['행정법','행정학'].includes(row.doc?.subject)?new AbortController():null;
   if(first&&root.closest('.review-page')&&!row.doc?.practicePaper){
     for(const li of root.querySelectorAll('.reading-options li[data-option]')){
       if(!pairedOption(li)||li.querySelector('.option-toggle,.pair-toggle'))continue;
-      pairs.set(li,bindOption(li,[],s));
+      pairs.set(li,bindOption(li,[],s,pending?.signal));
     }
   }
-  return bindOptionGuides(root,s,row,pairs);
+  return bindOptionGuides(root,s,row,pairs).finally(()=>pending?.abort());
 }

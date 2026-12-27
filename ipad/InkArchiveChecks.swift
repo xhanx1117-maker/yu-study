@@ -65,11 +65,10 @@ extension StudyController {
                 var detail=InkArchive.summary(strokes)
                 if let s=strokes.first,strokes.count==1,!s.path.isEmpty {
                     let diameter=s.path[s.path.count/2].size.width
-                    let nibs=InkNib(strokes)
                     let scale=hypot(s.transform.a,s.transform.b)
                     let raw=InkCodec.paperWidth(diameter,kind:s.ink.inkType)*scale
-                    let w=InkCodec.paperWidth(diameter,kind:nibs.kind(s,at:0))*scale
-                    detail+=" rawPaper=\(raw) \(nibs.sample)"
+                    let w=InkBrush.width(s)
+                    detail+=" rawPaper=\(raw) unbound"
                     let portable=InkCodec.lines(value,size:size)
                     detail+=" nib=\(diameter) paper=\(w) lines=\(portable.count) vector=\(portable.first?.width ?? -1)"
                 }
@@ -134,7 +133,14 @@ extension StudyController {
                     throw StudyError("missing diagonal bytes")
                 }
                 let drawing=try PKDrawing(data:data)
-                try verifyReopenedDiagonal(drawing,prior:reference)
+                guard let brush=row.inkBrush,brush.rows==[[1,1700,1]],
+                      let a=diagonalWidth(reference,reference:reference),a>0,
+                      let b=diagonalWidth(drawing,reference:reference),abs(a-b)<=0.1 else {
+                    throw StudyError("raw diagonal coverage or binding changed")
+                }
+                let bound=try InkCodec.openPage(row,size:size)
+                try verifyReopenedDiagonal(bound.drawing,prior:reference)
+                note("ink-readback","diagonal \(i+1) raw \(InkArchive.summary(drawing.strokes)) delta=\(b-a) bound \(InkArchive.summary(bound.drawing.strokes)) kind=1 paper1000=1700")
                 guard row.strokes.count==1,abs(row.strokes[0].width-1.7)<=0.05,
                       row.strokes[0].rgb==line.ink.color.inkComponents?.rgb else {
                     throw StudyError("diagonal output width or pigment changed")

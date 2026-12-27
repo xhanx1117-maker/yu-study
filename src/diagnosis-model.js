@@ -1,3 +1,4 @@
+import {passageIndex,repeatedReading,profileCopies} from './transfer-evidence.js';
 import {experienced} from './exam-sittings.js';
 import {paperKey,versionOf} from './practice-versions.js';
 import {paceContext} from './pace-model.js';
@@ -196,7 +197,7 @@ function practiceSource(documents){
   };
 }
 
-export function diagnosisIndex(s,notebook,resources){
+export function diagnosisIndex(s,notebook,resources,profiles){
   s=analysisArchive(s);
   const evidenceMeta=evidenceFor(s,notebook.docs,resources),source=practiceSource(s.documents);
   const omitted=omissionCheck(s),exposed=new Map();
@@ -254,8 +255,18 @@ export function diagnosisIndex(s,notebook,resources){
   events.sort((a,b)=>a.day.localeCompare(b.day)||a.time.localeCompare(b.time));
   const seen=new Set(),coreMisses=new Map(),first=new Set(),encountered=new Map();
   const previous=priorExposure(s,questions,notebook.docs,ref,resources);
+  const passage=passageIndex(notebook.docs,questions,resources),repeated=repeatedReading(passage);
+  const shared=new WeakSet(),copy=profileCopies(profiles,notebook.docs,resources);
 
   for(const e of events){
+    const duplicate=e.kind==='grade'&&copy?.(e);
+    if(repeated(e)||duplicate)shared.add(e);
+    // The report also needs the context of misses without a submitted grade.
+    // Copy only the cached primitive key, never the source or passage index.
+    if(e.kind==='grade'||e.kind==='wrong'){
+      const reading=passage(e.doc,e.number);
+      if(reading)Object.defineProperty(e,'readingKey',{value:reading});
+    }
     if(!encountered.has(e.key)&&e.kind!=='review')encountered.set(e.key,e.session);
     if(e.kind==='grade'){
       e.fresh=!first.has(e.key)&&encountered.get(e.key)===e.session&&!previous(e,e.time)&&
@@ -310,6 +321,7 @@ export function diagnosisIndex(s,notebook,resources){
       const scoped=evidence.get(e.id);scoped.events.push(e.event);scoped.count++;scoped.latest=e.time;
       for(const u of e.groups)stats.get(u.key).rows.set(e.id,scoped);
     }
+    const pace=paceContext(events.slice(0,stop),s.paceTargets);
     const cutoff=at(to)-30*dayMs, recent=iso(new Date(at(to)-6*dayMs));
     for(const g of stats.values()){
       const wrongs=g.unit.wrongs,first=wrongs[0]?.day||'',lastWrong=wrongs[lower(wrongs,to,true)-1]?.day;
@@ -324,15 +336,14 @@ export function diagnosisIndex(s,notebook,resources){
       for(let i=g.previous;i<g.unit.history.length;i++){
         const e=g.unit.history[i];
         if(e.day>to)break;
-        if(e.kind!=='grade'||!e.fresh||e.weight<.75||e.sample?.assisted)continue;
+        if(e.kind!=='grade'||!e.fresh||shared.has(e)||e.weight<.75||e.sample?.assisted)continue;
         independent++;
-        if(e.correct&&!e.uncertain&&!e.sample?.doubt)clear++;
+        if(e.correct&&!e.uncertain&&!e.sample?.doubt&&!pace.compare(e)?.slow)clear++;
       }
       g.mastery=independent<3?'검증 부족':g.wrong||g.pendingConfidence?.size?'복습 권장':
         clear/independent>=.9?'정답 근거 충분':'추가 점검';
     }
     const timeline=events.slice(start,stop).filter(e=>!subject||e.subject===subject);
-    const pace=paceContext(events.slice(0,stop),s.paceTargets);
     const result={subject,from,to,total,subjects,days,timeline,pace,groups:[...stats.values()],evidence:[...evidence.values()],accuracy:ratio(total.correct,total.tested)};
     let plan,audit,prior;
     Object.defineProperty(result,'prior',{get:()=>prior===undefined?(prior=previousGrades(subject,from,to,start)):prior});
@@ -346,7 +357,7 @@ export function diagnosisIndex(s,notebook,resources){
   function observations(subject,to){
     return events.slice(0,lower(events,to,true)).filter(e=>!subject||e.subject===subject);
   }
-  return {select,observations};
+  return {select,observations,passage};
 }
 
 export function rankedGroups(result,mode){

@@ -9,67 +9,56 @@ enum InkArchive {
         case kind(PKInkingTool.InkType,PKInkingTool.InkType)
     }
 
-    static func encode(_ source:[PKStroke],remaining:Int,reverse:Bool?) throws ->(Data,InkNib) {
+    static func encode(_ state:InkStack,parts:[Int],size:CGSize,remaining:Int,reverse:Bool?) throws ->(Data,InkBrush) {
         #if SIM_CHECK
         let start=ProcessInfo.processInfo.systemUptime
         #endif
+        let source=state.drawing.strokes
         let snapshot=PKDrawing(strokes:source)
         let bytes=snapshot.dataRepresentation()
         guard !bytes.isEmpty else {throw InkSaveFailure.archive}
         guard bytes.count<=remaining/4*3 else {throw InkSaveFailure.limit}
         try Task.checkCancellation()
-        let restored=try? PKDrawing(data:bytes)
         do {
-            guard let restored else {throw Fault.decode}
-            let strokes=restored.strokes
-            #if SIM_CHECK
-            let read=ProcessInfo.processInfo.systemUptime
-            #endif
-            let nibs=try verify(source,strokes)
-            #if SIM_CHECK
-            let verified=ProcessInfo.processInfo.systemUptime
-            if nibs.probes>0 || zip(source,strokes).contains(where:{$0.0.ink.inkType != $0.1.ink.inkType}) {
-                let timing=String(format:" archiveMs=%.3f verifyMs=%.3f",(read-start)*1000,(verified-read)*1000)
-                record(reverse,"verified source \(summary(source)) read \(summary(strokes))"+timing)
+            // Capture the typed source before reading the outgoing bytes. Only
+            // this read of these bytes can use the associated interpretation.
+            let (brush,read)=try InkBrush.bind(state,parts:parts,bytes:bytes)
+            try verify(source,read.drawing.strokes)
+            if parts.contains(where:{$0 != 1}),InkCodec.project(read,size:size).parts != parts {
+                throw Fault.count
             }
+            #if SIM_CHECK
+            let elapsed=(ProcessInfo.processInfo.systemUptime-start)*1000
+            let timing=String(format:" totalMs=%.3f",elapsed)
+            record(reverse,"verified source \(summary(source)) bound \(summary(read.drawing.strokes)) v1"+timing)
             #endif
-            return (bytes,nibs)
+            return (bytes,brush)
         } catch let fault as Fault {
             #if SIM_CHECK
-            let end=restored.map{summary($0.strokes)} ?? "unreadable"
-            record(reverse,"\(label(fault)) source \(summary(source)) snapshot \(summary(snapshot.strokes)) read \(end)")
+            let raw=(try? PKDrawing(data:bytes)).map{summary($0.strokes)} ?? "unreadable"
+            record(reverse,"\(label(fault)) source \(summary(source)) snapshot \(summary(snapshot.strokes)) read \(raw)")
             #endif
             throw InkSaveFailure.restore
         }
     }
 
-    // The one raw type transition we can prove is a monoline read as a
-    // pen. Even for two .pen values compare the native brush behaviour.
-    @discardableResult
-    static func verify(_ source:[PKStroke],_ restored:[PKStroke]) throws ->InkNib {
+    // A caller-supplied replacement never acquires the right to change a
+    // brush. Compare the actual editable result after the bound PK read.
+    static func verify(_ source:[PKStroke],_ restored:[PKStroke]) throws {
         guard restored.count==source.count else {throw Fault.count}
-        let before=InkNib(source,cancellable:true)
-        try Task.checkCancellation()
-        let after=InkNib(restored,cancellable:true)
-        try Task.checkCancellation()
         for i in source.indices {
             if i.isMultiple(of:64) {try Task.checkCancellation()}
             let input=source[i],output=restored[i]
             guard !input.path.isEmpty,!output.path.isEmpty else {throw Fault.path}
             let a=input.ink.inkType,b=output.ink.inkType
-            guard a==b || (a == .monoline && b == .pen) else {throw Fault.kind(a,b)}
-            guard !before.uncertain.contains(i),!after.uncertain.contains(i) else {throw Fault.brush}
-            let kind=before.kind(input,at:i)
-            guard kind==after.kind(output,at:i) else {throw Fault.kind(a,b)}
+            guard a==b else {throw Fault.kind(a,b)}
             guard (input.mask==nil)==(output.mask==nil) else {throw Fault.mask}
-            if kind == .monoline || kind == .pen {
-                guard equivalentLine(input,output,kind:kind) else {throw Fault.geometry}
-                if let original=input.mask,let copy=output.mask {
-                    guard sameMask(original,copy) else {throw Fault.mask}
-                }
+            guard equivalentLine(input,output,kind:a) else {throw Fault.geometry}
+            if let original=input.mask,let copy=output.mask {
+                guard sameMask(original,copy) ||
+                      (a == .marker && sameMarkerCommands(original,copy,transform:input.transform)) else {throw Fault.mask}
             }
         }
-        return before
     }
 
     // Normalization handles reversed winding and subpath order. A cut, hole
@@ -80,6 +69,41 @@ enum InkArchive {
         let right=b.cgPath.normalized(using:b.usesEvenOddFillRule ? .evenOdd:.winding)
         return left.subtracting(right,using:.winding).isEmpty &&
                right.subtracting(left,using:.winding).isEmpty
+    }
+
+    // Marker ruler paths have fractional radii and transforms. If the two
+    // areas differ only at binary32 precision, require the very same path
+    // commands and endpoints, including every island and hole. This extra
+    // check never substitutes a rectangle or raster overlap for the mask.
+    private static func sameMarkerCommands(_ a:UIBezierPath,_ b:UIBezierPath,
+                                           transform:CGAffineTransform)->Bool {
+        guard a.usesEvenOddFillRule==b.usesEvenOddFillRule else {return false}
+        func commands(_ path:CGPath)->[UInt32]? {
+            var result=[UInt32](),valid=true
+            path.applyWithBlock { element in
+                let e=element.pointee
+                let count:Int
+                switch e.type {
+                case .moveToPoint,.addLineToPoint:count=1
+                case .addQuadCurveToPoint:count=2
+                case .addCurveToPoint:count=3
+                case .closeSubpath:count=0
+                @unknown default:valid=false;return
+                }
+                result.append(UInt32(e.type.rawValue))
+                for i in 0..<count {
+                    let p=e.points[i],x=Float(p.x),y=Float(p.y)
+                    let rounded=CGPoint(x:CGFloat(x),y:CGFloat(y)).applying(transform)
+                    let paper=p.applying(transform)
+                    guard hypot(rounded.x-paper.x,rounded.y-paper.y)<=0.0005 else {valid=false;return}
+                    result.append(x.bitPattern)
+                    result.append(y.bitPattern)
+                }
+            }
+            return valid && !result.isEmpty ? result:nil
+        }
+        guard let original=commands(a.cgPath),let copy=commands(b.cgPath) else {return false}
+        return original==copy
     }
 
     // Compare in paper space with the original tolerances for native rounding.
@@ -126,7 +150,7 @@ enum InkArchive {
         case .kind(let a,let b):return "type "+name(a)+"->"+name(b)
         case .mask:return "mask-lost"
         case .geometry:return "line-geometry"
-        case .brush:return "unresolved-brush"
+        case .brush:return "brush-binding"
         }
     }
     private static let logLock=NSLock()

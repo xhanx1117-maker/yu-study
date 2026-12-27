@@ -90,8 +90,9 @@ function reviewCalibration(rows,byQuestion,today,day){
 
 // Same-topic generalisation is a modest adjustment. A single retake,
 // an advanced drill or an answer read in advance cannot lengthen the interval.
-export function reviewAdjustment(archive,today){
+export function reviewAdjustment(archive,today,profiles){
   const s=analysisArchive(archive),index=performanceIndex(s);
+  const independent=index.independent(today,profiles);
   const evidence=evidenceFor(s,index.docs),peers=new Map(),blocked=new Map();
   const key=r=>r.theme||r.concept?JSON.stringify([r.subject,r.theme,r.concept]):'';
   for(const a of index.attempts){
@@ -101,7 +102,7 @@ export function reviewAdjustment(archive,today){
         if(!blocked.has(q.key))blocked.set(q.key,[]);
         blocked.get(q.key).push(a.day);
       }
-      if(!q.first||index.trainingHolds.has(q))continue;
+      if(!independent(q)||index.trainingHolds.has(q))continue;
       const k=key(q);
       if(!k)continue;
       const m=evidence(q.doc,q.number,a.id,q.serial,a.sheet);

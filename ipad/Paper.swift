@@ -55,6 +55,7 @@ struct InkPage: Codable {
     let pencilKit: String?
     var projection:Int?=nil
     var inkStack:[[Int]]?=nil
+    var inkBrush:InkBrush?=nil
 }
 
 struct Paper: Codable {

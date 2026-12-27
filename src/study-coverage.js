@@ -13,6 +13,14 @@ const clean=(e,pace)=>e.correct&&!e.uncertain&&!e.sample?.doubt&&!e.sample?.assi
 // Correcting the original or another copy of it is not a transfer test.
 export function achievement(result,all,history,actions=[]){
   const rows=new Map(),targets=new Map(),rounds=new Map();
+  // A slow first try still counts in the denominator here. Leave timing
+  // to clean() and ask the performance index only about shared context.
+  const distinct=history.independent?.(result.to,undefined,{compare:()=>null});
+  const shared=new Set(),ungradedReadings=new Set();
+  if(distinct)for(const a of history.attempts){
+    if(a.day>result.to||result.subject&&a.subject!==result.subject)continue;
+    for(const q of a.entries)if(q.first&&!distinct(q))shared.add(q.id);
+  }
   const allocate=new Map();
   for(const a of actions)allocate.set(a.subject,(allocate.get(a.subject)||0)+a.minutes);
   function get(s){
@@ -23,7 +31,12 @@ export function achievement(result,all,history,actions=[]){
   for(const e of all){
     if(e.day>result.to||!e.session||result.subject&&e.subject!==result.subject)continue;
     const unit=e.groups.at(-1),topic=unit.theme||unit.concept?unit.key:null;
-    if(e.kind==='wrong'&&topic&&e.weight>=.75&&!['graded','sheet'].includes(e.source))targets.set(topic,e);
+    // A scored batch emits wrong-note events before its ordered grades.
+    // Only a separate partial or individual miss adds earlier context here.
+    if(e.kind==='wrong'&&topic&&e.weight>=.75&&!['graded','sheet'].includes(e.source)){
+      targets.set(topic,e);
+      if(e.readingKey)ungradedReadings.add(e.readingKey);
+    }
     if(e.kind!=='grade')continue;
     const round=baseAttempt(e.session)+'|'+e.subject;
     const r=rounds.get(round)||{n:0,eligible:true};
@@ -31,7 +44,8 @@ export function achievement(result,all,history,actions=[]){
     rounds.set(round,r);
     if(!core(e))continue;
     const prior=targets.get(topic);
-    const apply=e.fresh&&prior&&prior.day<e.day&&prior.key!==e.key;
+    const apply=e.fresh&&prior&&prior.day<e.day&&prior.key!==e.key&&!shared.has(e.id)&&
+      !ungradedReadings.has(e.readingKey);
     if(apply)targets.delete(topic);
     if(!e.correct&&topic)targets.set(topic,e);
     if(e.day<result.from)continue;

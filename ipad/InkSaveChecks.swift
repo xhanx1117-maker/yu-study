@@ -22,6 +22,9 @@ import PencilKit
         let data=try JSONSerialization.data(withJSONObject:payload)
         let row=try JSONDecoder().decode(InkPage.self,from:data)
         guard row.page==1,let pk=row.pencilKit,pk.isEmpty==row.strokes.isEmpty else {throw StudyError("invalid ink row")}
+        if let bytes=Data(base64Encoded:pk),!pk.isEmpty,let brush=row.inkBrush {
+            _=try brush.opening(bytes,segments:row.strokes.count)
+        } else if !pk.isEmpty || row.inkBrush != nil {throw StudyError("invalid save brush")}
         writes.append(row)
         return "ok"
     }
@@ -40,6 +43,7 @@ extension StudyController {
         cut.append(UIBezierPath(rect:second))
         stripe.mask=cut
         let state=InkStack(PKDrawing(strokes:[stripe]),rows:[[0,7,-1]])
+        try verifyProtectedRecovery(state,size)
         let portable=InkCodec.lines(state.drawing,size:size)
         let bands=portable.sorted {($0.points.first ?? 0)<($1.points.first ?? 0)}
         guard bands.count==2,bands.allSatisfy({$0.points.count==4}) else {throw StudyError("missing side bands")}
@@ -92,6 +96,16 @@ extension StudyController {
         holed.mask=UIBezierPath(cgPath:CGPath(rect:first,transform:nil).subtracting(hole,using:.winding))
         try check(InkCodec.lines(PKDrawing(strokes:[holed]),size:size).isEmpty,
                   "never bridge a hole inside the proposed replacement band")
+        var filled=holed
+        filled.mask=UIBezierPath(rect:first)
+        do {
+            try InkArchive.verify([holed],[filled])
+            throw StudyError("accepted a filled marker hole")
+        } catch InkArchive.Fault.mask {}
+        do {
+            try InkArchive.verify([stripe],[filled])
+            throw StudyError("accepted a missing marker island")
+        } catch InkArchive.Fault.mask {}
         var tagged=state
         tagged.tags[1]=InkTag(group:1,layer:0)
         rejected=false
@@ -101,6 +115,7 @@ extension StudyController {
         let export=try InkCodec.recoveryPage(sliver,page:1,size:size)
         let support=try JSONDecoder().decode(InkPage.self,from:JSONEncoder().encode(export))
         let retained=InkCodec.decode(support,size:size)
+        guard support.inkBrush?.rows.first?.last==0 else {throw StudyError("native-only recovery lost its brush")}
         try check(support.strokes.isEmpty && retained.strokes.count==1 && retained.strokes.first?.mask != nil,
                   "recovery file retains masked native ink without sending a blank page")
         let dot=InkCodec.stroke([CGPoint(x:80,y:120)],pen:.black,width:1.8)
@@ -115,6 +130,14 @@ extension StudyController {
         board.paper=paper;board.geometry=geometry;board.bar.owner=board
         queue.changed={ [weak board] in board?.saveState() }
         defer {queue.changed=nil;board.toastWork?.cancel()}
+        board.protectedInkPages.insert(1)
+        var refused=false
+        guard !board.commitInk([1:state],rejected:{refused=true}),refused,
+              !board.commitInk([1:state],fromCanvas:true),board.encoding.isEmpty,
+              board.recentEdits.isEmpty,bridge.writes.isEmpty,!queue.pending else {
+            throw StudyError("unverified page became editable")
+        }
+        board.protectedInkPages.remove(1)
         try check(board.commitInk([1:bad]),"seed an unprojectable native edit")
         var blocked=false
         do {try await board.flush(paper.scope)} catch {blocked=true}
@@ -170,8 +193,55 @@ extension StudyController {
               twice.strokes[2].mask?.contains(CGPoint(x:90,y:81.5))==true,
               twice.strokes[2].mask?.contains(CGPoint(x:90,y:80))==false
         else {throw StudyError("mixed ink changed on second write")}
+        guard let before=full.inkBrush?.rows,let after=repeated.inkBrush?.rows,
+              before.map({$0[2]})==[1,0,0],after.map({$0[2]})==[1,0,0],
+              before.map({$0[0]})==after.map({$0[0]}),before[1][0]==3 else {
+            throw StudyError("native row index and portable segments diverged")
+        }
         try InkArchive.verify(all,twice.strokes)
+        guard let pk=full.pencilKit,let data=Data(base64Encoded:pk) else {throw StudyError("missing mixed bytes")}
+        var shifted=full,shiftedRows=before
+        shiftedRows[0][2]=0
+        shiftedRows[2][2]=1
+        shifted.inkBrush=InkBrush(v:1,sha256:try InkBrush.digest(shiftedRows,data),rows:shiftedRows)
+        guard (try? InkCodec.openPage(shifted,size:size))==nil else {throw StudyError("borrowed a neighbour's segment")}
         try await verifyFailedEditReversal(paper,geometry,good,sliver,bad)
+    }
+
+    private func verifyProtectedRecovery(_ latest:InkStack,_ size:CGSize) throws {
+        let pressure=InkCodec.stroke([CGPoint(x:70,y:80),CGPoint(x:165,y:80)],pen:.black,
+                                     width:2.85,ink:PKInk(.pen,color:Pen.black.color))
+        let bytes=PKDrawing(strokes:[pressure]).dataRepresentation()
+        let old=StrokeLine(tool:"black",width:1.7,points:[2,3,4,6],rgb:0x101113)
+        let opaque=InkPage(page:1,strokes:[old],pencilKit:bytes.base64EncodedString(),
+                           projection:2,inkStack:[[0,7,-1]])
+        guard (try? InkCodec.openPage(opaque,size:size))==nil else {throw StudyError("guessed legacy geometry")}
+        let preview=InkCodec.displayOnly(opaque,size:size,legacy:.identity)
+        guard preview.strokes.first?.ink.inkType == .pen else {throw StudyError("legacy preview missing")}
+        let stale=InkPage(page:2,strokes:[],pencilKit:"")
+        let duplicate=InkPage(page:1,strokes:[old],pencilKit:opaque.pencilKit,projection:1,inkStack:[[0,8,1]])
+        var damaged=try InkCodec.storagePage(latest,page:3,size:size)
+        guard let brush=damaged.inkBrush else {throw StudyError("missing protection fixture")}
+        damaged.inkBrush=InkBrush(v:1,sha256:String(repeating:"f",count:64),rows:brush.rows)
+        guard (try? InkCodec.openPage(damaged,size:size))==nil else {throw StudyError("accepted damaged fixture")}
+        let original=[opaque,stale,duplicate,damaged]
+        let edits=[(1,InkStack(preview),size),(2,latest,size),(3,InkStack(),size),(4,InkStack(),size)]
+        let result=try InkCodec.recoveryPages(original,keeping:[1,3],snapshots:edits)
+        let encoder=JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let rows=try JSONDecoder().decode([InkPage].self,from:encoder.encode(result))
+        guard rows.map(\.page)==[1,2,1,3,4],rows[4].strokes.isEmpty,rows[4].pencilKit=="",
+              rows[1].inkStack==latest.rows,rows[1].inkBrush != nil else {throw StudyError("mixed recovery pages")}
+        for i in [0,2,3] {
+            let source=try encoder.encode(original[i])
+            guard try encoder.encode(rows[i])==source else {throw StudyError("protected recovery was rewritten")}
+        }
+        let live=try InkCodec.openPage(rows[1],size:size)
+        try InkArchive.verify(latest.drawing.strokes,live.drawing.strokes)
+        guard (try? InkCodec.recoveryPages([],keeping:[1],snapshots:edits))==nil else {
+            throw StudyError("missing original became a recovery drawing")
+        }
+        note("ink-readback","protected recovery kept original PK, annotations, duplicates and order beside current ink")
     }
 
     private func verifyFailedEditReversal(_ original:Paper,_ geometry:PaperGeometry,

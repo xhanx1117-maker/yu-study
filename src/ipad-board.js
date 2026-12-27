@@ -4,7 +4,7 @@ import {receiveBatch,decodeBatch} from './ink-batch.js';
 import {beginHandoff,finishHandoff,carryInk} from './ink-handoff.js';
 import {openInk} from './ink-store.js';
 import {captureAnswers,answerReview} from './answer-review.js';
-import {validPicks,validInkStack} from './ink-records.js';
+import {validPicks,validInkStack,verifyBrush} from './ink-records.js';
 import {usableStroke} from './ink-model.js';
 import {insideFrame,safeFrame,writingFrame,targetIndex,knownTargets,locateTargets} from './ink-targets.js';
 import {paperDrafts} from './grade-drafts.js';
@@ -20,6 +20,7 @@ const stale=()=>Error('풀이 회차가 달라졌어요. 서재에서 다시 열
 const issue=()=>Error('답안과 문항 번호가 맞지 않아 저장을 멈췄어요.');
 const pageData=store=>store.rows().filter(r=>r.page&&r.strokes?.length).map(r=>
   ({page:r.page,strokes:r.strokes,projection:r.projection===2?2:1,...(typeof r.pencilKit==='string'?{pencilKit:r.pencilKit}:{}),
+    ...(r.inkBrush?{inkBrush:r.inkBrush}:{}),
     ...(r.inkStack&&validInkStack(r.inkStack,r.pencilKit)?{inkStack:r.inkStack}:{})}));
 export function plainMark(value,size){
   if(!validPicks({1:value},1)||value.choice>size)throw issue();
@@ -45,9 +46,11 @@ export async function openNative(context){
 // A single board owns a particular attempt. An old callback can never write
 // into the next paper, even if the same page number is visible there.
 export async function dispatch(ticket,op,data={}){
+  let checking;
   try{
     const s=session;
     if(ticket!==s?.ticket||!check(s)||s.moving)throw stale();
+    if(data?.inkBrush!==undefined&&op!=='ink'&&op!=='inkTail')throw issue();
     // A lost move reply must never trigger a second newRound().
     if(op==='readRetake'){
       const h=s.inkHandoff;
@@ -127,15 +130,26 @@ export async function dispatch(ticket,op,data={}){
     // A native-only row would disappear from pageData. Reject before retrying any write.
     if(op==='ink'&&data.pencilKit&&data.strokes?.length===0)
       throw Error('필기 원본과 표시할 선이 일치하지 않아 저장을 멈췄어요.');
-    if(op==='ink')s.store.assertWritable(data.page);
+    if(op==='ink'){
+      if(typeof data.pencilKit!=='string')throw issue();
+      if(data.inkBrush!==undefined){
+        // Keep FIFO ownership while validating the exact request snapshot.
+        checking=s;s.writingBatch=true;
+        data=structuredClone(data);
+        await verifyBrush({projection:2,...data});
+        if(session!==s||!check(s)||s.scope!==data.scope)throw stale();
+      }
+      s.store.assertWritable(data.page,{projection:2,...data});
+    }
     if(s.store.error)await s.store.retry();
     if(s.retryDraft)await s.retryDraft();
     if(op==='ink'){
-      const {page,strokes,pencilKit,inkStack}=data;
+      const {page,strokes,pencilKit,inkStack,inkBrush}=data;
       if(!s.writablePage(page)||!Number.isInteger(page)||page<=0||!Array.isArray(strokes)||!strokes.every(usableStroke)||
          !validInkStack(inkStack,pencilKit)||typeof pencilKit!=='string'||pencilKit.length>48*1024*1024||!/^[A-Za-z0-9+/]*={0,2}$/.test(pencilKit))
         throw Error('필기 범위를 확인하지 못했어요. 이 화면에서 저장을 다시 시도해 주세요.');
-      s.store.set(page,{strokes,projection:2,...(pencilKit?{pencilKit}:{}),...(inkStack?{inkStack}:{})});
+      if(session!==s||!check(s)||s.scope!==data.scope)throw stale();
+      s.store.set(page,{strokes,projection:2,...(pencilKit?{pencilKit}:{}),...(inkStack?{inkStack}:{}),...(inkBrush?{inkBrush}:{})});
       s.inkChanged();
     }else if(op==='pace'){
       await s.clock(data.pace);
@@ -148,6 +162,7 @@ export async function dispatch(ticket,op,data={}){
     await s.flush();
     return 'ok';
   }catch(error){return '!:'+(error?.message||'학습 기록을 저장하지 못했어요.')}
+  finally{if(checking)checking.writingBatch=false}
 }
 if(typeof window!=='undefined')window.yuStudyPadDispatch=dispatch;
 

@@ -391,7 +391,8 @@ private final class LassoTrace:UIGestureRecognizer {
         var next=pages
         for page in pages.keys {
             guard next[page]?.apply(command)==true else {
-                owner.notify("원래 펜 굵기를 확인할 수 없어 색상을 바꾸지 않았어요.")
+                if dragging {restorePreview();reposition()}
+                owner.notify("원래 펜 종류를 확인할 수 없어 색상을 바꾸지 않았어요.")
                 return
             }
         }
@@ -422,6 +423,10 @@ private final class LassoTrace:UIGestureRecognizer {
     }
     func copy(cutting:Bool) {
         guard valid,let fragment,let owner else {clear();return}
+        guard owner.protectedInkPages.isDisjoint(with:pages.keys) else {
+            owner.notify("원본을 확인할 수 없는 쪽이 있어 복사하거나 잘라내지 않았어요.")
+            return
+        }
         guard let png=fragment.image(scale:3).pngData() else {owner.notify("필기를 복사하지 못했어요.");return}
         let pasteboard=UIPasteboard.general
         pasteboard.setItems([["public.png":png]],options:[.localOnly:true])

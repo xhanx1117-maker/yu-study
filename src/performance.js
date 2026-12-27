@@ -1,3 +1,5 @@
+import {paceContext,usableTime} from './pace-model.js';
+import {passageIndex,repeatedReading,profileCopies} from './transfer-evidence.js';
 import {covers} from './subject-grading.js';
 import {gradeSummary,uncertainNumbers} from './paper-grading.js';
 import {themes} from './model.js';
@@ -29,7 +31,7 @@ export function examKind(d,paper){
 }
 
 import {analysisArchive,blankPositions,paperOmissions,evidenceSample,gradeWeight,policyKey,modeFactor,localStudySource} from './analysis-policy.js';
-export function performanceIndex(s,resources){
+export function performanceIndex(s,resources,passage){
   s=analysisArchive(s);
   const docs=new Map(s.documents.map(d=>[d.id,d])),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const catalog=new Map(themes({schemaVersion:1,books:s.books||[],guide:true}).filter(t=>t.enabled).map(t=>[t.id,t]));
@@ -63,13 +65,14 @@ export function performanceIndex(s,resources){
   }
   // Training evidence belongs to a single printed position, not the shared
   // source. Keep it off the grade entries exported by serializeAttempt.
-  const trainingHolds=new WeakMap();
+  const trainingHolds=new WeakMap(),focused=new WeakMap();
   const modes=new Map((s.studyModes||[]).map(m=>[m.id,m.mode]));
   function item(doc,number,serial,wrong,flag,grade,blanks){
     const info=describe(doc,number);if(!info)return;
     const detail=grade.details?.[serial],sample=evidenceSample(grade,serial);
     const entry={...info,serial,wrong,flag:!wrong&&flag,choice:detail?.choice||null,
       reason:(wrong||flag)&&detail?.reason||''};
+    if(sample?.quality==='focus'&&usableTime(sample))focused.set(entry,sample);
     if(blanks?.has(serial))trainingHolds.set(entry,'omitted');
     else if(!wrong&&!flag&&(sample?.assisted===true||sample?.doubt===true))trainingHolds.set(entry,'unconfirmed');
     return entry;
@@ -121,14 +124,20 @@ export function performanceIndex(s,resources){
   }
   attempts.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
   const seen=new Map(),missed=new Set(),priorMiss=new WeakSet();
+  const shared=new WeakSet(),measured=[],repeated=repeatedReading(passage||passageIndex(docs,local,resources));
   const prior=priorExposure(s,local,docs,(doc,n)=>describe(docs.get(doc),n),resources);
   for(const a of attempts){
     const fresh=new Set();
     for(const r of a.entries){
+      if(repeated(r))shared.add(r);
       const previous=seen.get(r.key);
       if(missed.has(r.key))priorMiss.add(r);
       r.duplicate=fresh.has(r.key);
       r.first=!previous&&!r.duplicate&&!prior(r,a.date);
+      if(r.first&&focused.has(r)&&!['support','omitted'].includes(trainingHolds.get(r))){
+        const groups=[{theme:r.theme,key:JSON.stringify([r.subject,r.theme,''])}];
+        measured.push({entry:r,kind:'grade',day:a.day,subject:r.subject,fresh:true,groups,sample:focused.get(r)});
+      }
       r.repeatedWrong=Boolean(r.wrong&&previous?.misses);
       r.afterWrong=Boolean(previous?.wrong);
       r.afterFlag=Boolean(previous?.flag);
@@ -150,7 +159,22 @@ export function performanceIndex(s,resources){
     a.firstCount=a.entries.filter(q=>q.first).length;
     a.exposure=!a.firstCount?'repeat':a.firstCount===a.total?'first':'mixed';
   }
-  return {attempts,docs,catalog,describe,seen,trainingHolds,priorMiss};
+  // Independence is a narrower question than first exposure. Keep this
+  // view out of the printed entries and recompute it for the selected end date.
+  function independent(to,profiles,comparison){
+    const copy=profileCopies(profiles,docs,resources),held=new WeakSet();
+    if(copy)for(const a of attempts){
+      if(to&&a.day>to)continue;
+      for(const q of a.entries)if(copy(q))held.add(q);
+    }
+    if(measured.length){
+      const samples=to?measured.filter(e=>e.day<=to):measured;
+      const pace=comparison||paceContext(samples,s.paceTargets);
+      for(const e of samples)if(!e.entry.wrong&&!e.entry.flag&&pace.compare(e)?.slow)held.add(e.entry);
+    }
+    return q=>q.first&&!shared.has(q)&&!held.has(q);
+  }
+  return {attempts,docs,catalog,describe,seen,trainingHolds,priorMiss,independent};
 }
 export const inScope=(a,{subject,from,to,kind,exposure}={})=>(!subject||a.subject===subject)&&(!from||a.day>=from)&&
   (!to||a.day<=to)&&(!kind||a.kind===kind)&&(!exposure||a.exposure===exposure);
@@ -203,14 +227,14 @@ export function performanceGroups(attempts,scope={},size=5,targets=defaultTarget
 // The principal type owns the denominator. Additional labels remain searchable
 // but never multiply a question's weight. A scarce sample is not a low grade.
 export const minimumFresh=5;
-export function mastery(rows,catalog,holds,priorMiss){
+export function mastery(rows,catalog,holds,priorMiss,independentGrade=q=>q.first){
   const buckets=new Map();
   for(const a of rows){
     const representatives=new Map();
     for(const q of a.entries){
       const key=JSON.stringify([q.subject,q.theme||'']);
       if(!buckets.has(key))buckets.set(key,{subject:q.subject,theme:q.theme||'',items:[]});
-      const item={...q,day:a.day,held:holds?.has(q),priorMiss:priorMiss?priorMiss.has(q):q.afterWrong};
+      const item={...q,day:a.day,independent:independentGrade(q),held:holds?.has(q),priorMiss:priorMiss?priorMiss.has(q):q.afterWrong};
       buckets.get(key).items.push(item);
       // Preserve each printed grade. Conflicting copies are not a
       // reliable mastery sample, whichever one was printed first.
@@ -225,7 +249,7 @@ export function mastery(rows,catalog,holds,priorMiss){
   const rate=list=>percentage(list.filter(x=>!x.wrong).length,list.length);
   return [...buckets.values()].map(({subject,theme,items})=>{
     const t=catalog.get(theme),first=items.filter(q=>q.first),again=items.filter(q=>!q.first&&!q.duplicate);
-    const eligible=items.filter(q=>!q.held&&!q.duplicate),independent=eligible.filter(q=>q.first);
+    const eligible=items.filter(q=>!q.held&&!q.duplicate),independent=eligible.filter(q=>q.independent);
     const recovered=eligible.filter(q=>q.priorMiss&&q.afterWrong&&!q.wrong&&!q.flag);
     const accuracy=rate(items),freshAccuracy=rate(first),recent=items.slice(-5);
     const failed=items.filter(q=>q.repeatedWrong&&!q.duplicate).length,flags=items.filter(q=>q.flag).length;
@@ -260,7 +284,7 @@ export function lastRevisionByTheme(index,s,scope={}){
 }
 export function scopedMastery(index,s,scope={}){
   const rows=index.attempts.filter(a=>inScope(a,scope)),d=lastRevisionByTheme(index,s,scope);
-  return mastery(rows,index.catalog,index.trainingHolds,index.priorMiss).map(t=>({...t,lastReview:d.get(t.theme)||null}));
+  return mastery(rows,index.catalog,index.trainingHolds,index.priorMiss,index.independent?.(scope.to,scope.profiles)).map(t=>({...t,lastReview:d.get(t.theme)||null}));
 }
 export function targetMap(values={}){
   return Object.fromEntries(Object.entries(defaultTargets).map(([s,v])=>[s,Number.isInteger(values?.[s])&&values[s]>=1&&values[s]<=120?values[s]:v]));

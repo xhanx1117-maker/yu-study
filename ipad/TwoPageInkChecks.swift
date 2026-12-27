@@ -62,6 +62,9 @@ extension StudyController {
                           (count==0 || state==original[tile.page-1]),"canvas \(tile.page) step \(step)")
             }
             try await verifyPair(paper,counts:[count,count],depth:step)
+            if step==2 || step==4 {
+                try await verifyControlledDiagonals(paper,original,[first.size,second.size],depth:step)
+            }
         }
         inspectDiagonalArchives(original,sizes:[first.size,second.size])
         try verifyDiagonalArchives(original,sizes:[first.size,second.size])
@@ -143,6 +146,36 @@ extension StudyController {
         try check(board.connection.nextBatchSequence==sequence,"confirmed pair sequence \(sequence)")
     }
 
+    // Only proveTwoPageInk constructs these two 25-point black diagonals.
+    // The separate real-touch scenario shares verifyPair but not this test.
+    private func verifyControlledDiagonals(_ paper:Paper,_ original:[InkStack],_ sizes:[CGSize],
+                                           depth:Int) async throws {
+        let scope=String(decoding:try JSONEncoder().encode(paper.scope),as:UTF8.self)
+        let json=try await script("""
+            const {pencilSaved}=await import(new URL('proof-src/ink-store.js',document.baseURI).href);
+            const rows=await pencilSaved(\(scope),'\(paper.hash)');
+            return JSON.stringify([1,2].map(page=>{
+              const r=rows.find(x=>x.page===page);
+              if(r?.parents?.length!==\(depth)||r.strokes?.length!==1||Math.abs(r.strokes[0].width-1.70)>.05||
+                 JSON.stringify(r.inkBrush?.rows)!=='[[1,1700,1]]')throw Error('controlled pair ink '+page);
+              return r;
+            }));
+            """)
+        let rows=try JSONDecoder().decode([InkPage].self,from:Data(json.utf8))
+        guard rows.count==2,original.count==2,sizes.count==2 else {throw StudyError("controlled pair count")}
+        for (i,row) in rows.enumerated() {
+            let expected=original[i].drawing.strokes
+            guard row.page==i+1,row.projection==2,expected.count==1,expected[0].path.count==25,
+                  expected[0].ink.inkType == .monoline,row.inkBrush?.rows==[[1,1700,1]],
+                  row.strokes.count==1,abs(row.strokes[0].width-1.70)<=0.05 else {
+                throw StudyError("controlled diagonal mismatch")
+            }
+            let saved=try InkCodec.openPage(row,size:sizes[i])
+            try InkArchive.verify(expected,saved.drawing.strokes)
+        }
+        note("ink-readback","controlled DB depth=\(depth) pages=1,2 rows=[[1,1700,1]] width=1.70±0.05")
+    }
+
     private func verifyPair(_ paper:Paper,counts:[Int],depth:Int,tagged:Bool=false) async throws {
         let scope=String(decoding:try JSONEncoder().encode(paper.scope),as:UTF8.self)
         let response=try await script("""
@@ -155,8 +188,17 @@ extension StudyController {
               const row=rows.find(r=>r.page===page), n=expected[page-1];
               if(!row?.revision||row.parents.length!==\(depth)||row.strokes.length!==n||
                  !!row.pencilKit!==!!n||row.projection!==2)throw Error('pair row '+page+' depth '+row?.parents?.length);
+              if(!n&&row.inkBrush!==undefined)throw Error('binding on empty page');
+              if(n){
+                const b=row.inkBrush;
+                if(b?.v!==1||!/^[0-9a-f]{64}$/.test(b.sha256)||b.rows?.length!==n||
+                   b.rows.some(r=>r.length!==3||r[0]<1||r[0]>3||r[1]<1||r[2]!==1))
+                  throw Error('pair brush receipt');
+              }
+              if(answer.inkBrush!==undefined)throw Error('answer brush');
               const tags=\(tagged)&&page===2?[[0,4,-1],[1,4,1]]:[];
               if(JSON.stringify(row.inkStack||[])!==JSON.stringify(tags))throw Error('pair tags');
+              if(tags.length && JSON.stringify(row.inkBrush.rows.map(r=>r[0]))!=='[3,1]')throw Error('mixed brush order');
             }
             return 'ok';
             """)
@@ -183,6 +225,28 @@ extension StudyController {
         try await verifyPair(paper,counts:[1,1],depth:4)
     }
 
+    private func checkProtectedCopy(_ b:BoardController) throws {
+        let editor=b.lasso
+        guard editor.pages.count==2,editor.fragment != nil,b.protectedInkPages.isEmpty else {
+            throw StudyError("mixed copy selection missing")
+        }
+        let revision=editor.revision,clip=UIPasteboard.general.changeCount
+        let before=[b.sheetInk(1),b.sheetInk(2)],history=b.recentEdits.count
+        let sequence=b.connection.nextBatchSequence
+        b.protectedInkPages.insert(1)
+        defer {b.protectedInkPages.remove(1)}
+        for cut in [false,true] {
+            editor.copy(cutting:cut)
+            guard editor.hasSelection,editor.revision==revision,UIPasteboard.general.changeCount==clip,
+                  b.toast.text?.contains("복사하거나 잘라내지")==true,
+                  !b.busy,b.encoding.isEmpty,b.recentEdits.count==history,
+                  [b.sheetInk(1),b.sheetInk(2)]==before,b.connection.nextBatchSequence==sequence else {
+                throw StudyError("protected selection changed clipboard or ink")
+            }
+        }
+        note("ink-readback","protected mixed copy and cut blocked before clipboard or history change")
+    }
+
     private func checkMixedPair(_ b:BoardController,_ paper:Paper) async throws {
         let seq=b.connection.nextBatchSequence
         let old=b.lasso.options
@@ -197,6 +261,7 @@ extension StudyController {
         let selection=CGMutablePath()
         selection.addRect(region)
         b.lasso.pick(selection)
+        try checkProtectedCopy(b)
         let origin=CGPoint(x:480,y:seam-52)
         let offset=b.paperArea.contentOffset
         let frames=[top.frame,bottom.frame]

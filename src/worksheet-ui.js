@@ -87,8 +87,17 @@ export function listWorksheets(app,s,refresh){
   app.querySelectorAll('[data-sheet]').forEach(b=>b.onclick=guard(()=>openSheet(list[Number(b.dataset.sheet)].id,refresh)));
 }
 
-export async function companionEntries(s,sheet,docs,type,marks){
+export async function companionEntries(s,sheet,docs,type,marks,reviewRows){
   const selected=marks&&new Map(marks.map(m=>[m.serial,m]));
+  // The dialog already resolved the whole source group before filtering.
+  // Standalone callers must use that same resolver, even for a single copy.
+  const review=!!selected&&type!=='정답표';
+  if(review&&!reviewRows){
+    const {markedRows}=await import('./choice-index.js');
+    const attempt={wrong:[],uncertain:[]};
+    for(const m of selected.values())(m.mark==='wrong'?attempt.wrong:attempt.uncertain).push(m.serial);
+    reviewRows=new Map((await markedRows(s,sheet,attempt)).map(row=>[row.serial,row]));
+  }
   const resources=await resourcesFor(s),cache=new Map(),links=materialIndex(s.documents),qs=new Map(s.questions.map(q=>[q.id,q]));
   const entries=[],mappedByDoc=new Map();
   const topics=marks&&topicResolver(s,resources,themes({schemaVersion:1,books:s.books}),{local:qs});
@@ -96,14 +105,19 @@ export async function companionEntries(s,sheet,docs,type,marks){
     const mark=selected?.get(i+1);
     if(selected&&!mark)continue;
     const d=docs.get(r.doc);if(!d)throw Error('문항의 원본 자료를 찾을 수 없습니다.');
+    const row=review?reviewRows.get(i+1):null;
+    if(review&&(row?.serial!==i+1||d.id!==r.doc||row.doc?.id!==r.doc||row.number!==r.number||
+      row.doc.hash!==d.hash||row.doc.subject!==d.subject||!row.answer))
+      throw Error('문항의 원본과 해설을 다시 확인해 주세요.');
     const p=resources.paperFor(d);
-    if(p&&!cache.has(p.id)){
+    if(p&&!row&&!cache.has(p.id)){
       const rows=await bankQuestions(p,{verifyReading:!!marks,notes:s.studyNotes});
       cache.set(p.id,new Map((marks?readingBookletRows(rows):rows).map(q=>[q.number,q])));
     }
-    const official=cache.get(p?.id)?.get(r.number),lines=[];
+    const official=row?{parts:row.parts}:cache.get(p?.id)?.get(r.number),lines=[];
+    const sourceKey=row?.answer??official;
     let original,digit,reading;
-    if(official?.status==='공개 정답'&&!official.warnings?.length)digit=official.answer;
+    if(sourceKey?.status==='공개 정답'&&!sourceKey.warnings?.length)digit=sourceKey.answer;
     const created=practiceQuestion(d,r.number),group=links.groupFor(d.id),question=qs.get(d.id+'#'+r.number);
     if(created)digit=created.answer;
     const key=group?.answers[0];
@@ -127,14 +141,21 @@ export async function companionEntries(s,sheet,docs,type,marks){
     else{
       if(created&&!created.practice)lines.push(created.drill?'약점 훈련 · 파일에 담긴 풀이':'ChatGPT '+created.variant+' · 사용자 검토 완료',created.solution,...created.optionReasons.map((r,i)=>(i+1)+'번 근거 · '+r),...created.sources,...(created.asOf?['기준일 '+created.asOf]:[]));
       const notes=resources.notesFor(d).get(r.number);
-      if((notes?.size||mark)&&!created&&!official?.answer&&!mappedByDoc.has(d.id))mappedByDoc.set(d.id,await localAnswers(d,group).catch(()=>new Map()));
-      const resolved=readingAnswer(official,mappedByDoc.get(d.id)?.get(r.number),question?.solution?.answer,created);
+      if(!row&&notes?.size&&!created&&!official?.answer&&!mappedByDoc.has(d.id))mappedByDoc.set(d.id,await localAnswers(d,group).catch(()=>new Map()));
+      // Never merge a disputed answer with an individual note's number.
+      // The same status also suppresses answer-based notebook references.
+      const held=row?.answer.status==='검토 필요';
+      const resolved=held?{status:'검토 필요'}:row?.answer??
+        readingAnswer(official,mappedByDoc.get(d.id)?.get(r.number),question?.solution?.answer,created);
+      const pending=()=>({kind:'answer',label:'검토 필요',text:'검토 필요',value:'',numbers:[]});
       for(const n of notes?.values()||[]){
         if(n.originalRegions?.length)original=n;
-        lines.push(...explanationBlocks(n,{...official,...resolved,parts:readingParts(d,r.number,official?.parts,p?.pdfHash)}));
+        const blocks=explanationBlocks(n,{...official,...resolved,parts:readingParts(d,r.number,official?.parts,p?.pdfHash)});
+        lines.push(...(held?blocks.map(b=>b.kind==='answer'?pending():b):blocks));
       }
       const hasText=Boolean(lines.length);
-      if(mark&&!hasText&&resolved?.answer)lines.push({kind:'answer',text:[resolved.status,resolved.answer].filter(Boolean).join(' · ')});
+      if(held&&!hasText)lines.push(pending());
+      else if(mark&&!hasText&&resolved?.answer)lines.push({kind:'answer',text:[resolved.status,resolved.answer].filter(Boolean).join(' · ')});
       const source=question?.solution?.doc&&docs.get(question.solution.doc);
       const reference=source?'연결한 해설 원본 · '+source.title+' · '+question.solution.page+'쪽':
         !hasText&&group?.solutions.length?'연결 해설 원본 · '+group.solutions.map(v=>v.title).join(' / ')+' · 원문 '+r.number+'번':'';
@@ -142,7 +163,7 @@ export async function companionEntries(s,sheet,docs,type,marks){
       if(reference||!hasText)lines.push(empty);
       // Preserve structured notes and answer evidence for the screen. The PDF
       // still needs the full choice text and the original ordered blocks.
-      if(mark)reading={answer:resolved,notes:Array.from(notes?.values()||[]),reference,empty};
+      if(mark)reading={answer:resolved,notes:Array.from(notes?.values()||[]),reference,empty,warning:row.warning};
     }
     const label=readingPosition(sheet,i+1).label;
     const slot=mark?(mark.mark==='wrong'?'오답':'△')+' · '+(mark.heading||label):label;

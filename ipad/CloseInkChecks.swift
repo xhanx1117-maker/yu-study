@@ -52,6 +52,11 @@ import PencilKit
             guard payload["page"] as? Int == 1,let lines=payload["strokes"] as? [[String:Any]],
                   let pk=payload["pencilKit"] as? String,pk.isEmpty==lines.isEmpty
             else {throw StudyError("invalid close ink")}
+            let data=try JSONSerialization.data(withJSONObject:payload)
+            let row=try JSONDecoder().decode(InkPage.self,from:data)
+            if let bytes=Data(base64Encoded:pk),!pk.isEmpty,let brush=row.inkBrush {
+                _=try brush.opening(bytes,segments:lines.count)
+            } else if !pk.isEmpty || row.inkBrush != nil {throw StudyError("invalid tail brush")}
             if operation=="inkTail" {archived[scope]=pk}
             else {archived[current]=pk}
             log.append("ink\(lines.count)")

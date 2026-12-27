@@ -143,7 +143,13 @@ extension BoardController {
     func shareRecovery(){
         guard !busy,!penActive,let s=paper,let geometry else {return}
         for tile in tiles where tile.live {tile.capture()}
-        let snapshots=drawings.keys.sorted().map{($0,sheetInk($0),geometry.pages[$0])}
+        let protected=protectedInkPages
+        guard protected.isSubset(of:Set(s.pages.map(\.page))) else {
+            notify("보호된 쪽의 원본을 확인하지 못해 복구 파일을 만들지 않았어요. 화면을 유지해 주세요.")
+            return
+        }
+        let snapshots=drawings.keys.sorted().filter{!protected.contains($0)}
+            .map{($0,sheetInk($0),geometry.pages[$0])}
         let name="Yu-study-pen-"+UUID().uuidString.prefix(8)+".json"
         do {
             let url=try OutgoingFile.destination(String(name))
@@ -153,9 +159,7 @@ extension BoardController {
                 do {
                     try await Task.detached(priority:.userInitiated){
                         var copy=source
-                        copy.pages=try snapshots.map { page,state,size in
-                            try autoreleasepool {try InkCodec.recoveryPage(state,page:page,size:size)}
-                        }
+                        copy.pages=try InkCodec.recoveryPages(source.pages,keeping:protected,snapshots:snapshots)
                         try JSONEncoder().encode(copy).write(to:url,options:[.atomic,.completeFileProtection])
                     }.value
                     guard let self else {return}

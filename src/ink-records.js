@@ -1,5 +1,5 @@
 import {validPace} from './pace-model.js';
-import {usableStroke} from './ink-model.js';
+import {inkTools,usableStroke} from './ink-model.js';
 
 export const inkPrefix='pencil:1:';
 // A deleted round may still be open in another view. Guard the first
@@ -62,10 +62,68 @@ export function validInkStack(entries,archive){
   }
   return true;
 }
+// The brush table follows native strokes, not one row per visible segment.
+// A marker can leave narrower side bands after a partial erasure.
+function validBrush({page,pencilKit,projection,strokes,inkStack,inkBrush:b}){
+  if(!between(page,1,100000)||projection!==2||typeof pencilKit!=='string'||!pencilKit||
+     pencilKit.length>48*1024*1024||pencilKit.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(pencilKit)||
+     !tuple(b)||b.v!==1||Object.keys(b).length!==3||typeof b.sha256!=='string'||!/^[0-9a-f]{64}$/.test(b.sha256)||
+     !Array.isArray(b.rows)||!between(b.rows.length,1,30000)||!Array.isArray(strokes)||!between(strokes.length,1,30000)||
+     !validInkStack(inkStack,pencilKit)||inkStack?.at(-1)?.[0]>=b.rows.length)return false;
+  let i=0;
+  for(const r of b.rows){
+    if(!Array.isArray(r)||r.length!==3||!between(r[0],0,3)||!between(r[1],1,1e9)||!between(r[2],0,strokes.length-i))return false;
+    for(let n=0;n<r[2];n++){
+      const s=strokes[i++];
+      if(!usableStroke(s)||(s.tool==='yellow')!==(r[0]===3))return false;
+      const {min,max}=inkTools[s.tool],width=Math.max(min,Math.min(max,r[1]/1000));
+      // Use the same paper-space tolerance as the native readback.
+      if(r[0]!==3&&Math.abs(s.width-width)>.05)return false;
+    }
+  }
+  return i===strokes.length;
+}
+const invalidBrush=()=>Error('필기 원본과 펜 정보가 일치하지 않아요. 원본을 확인해 주세요.');
+// After validRecord, only immutable, checked tables can reach a store update.
+// No digest work inside a live IndexedDB transaction.
+const verified=new WeakMap();
+export function requireBrush(row){
+  if(row.inkBrush!==undefined&&(!row.pencilKit||verified.get(row.inkBrush)!==row.pencilKit))throw invalidBrush();
+}
+export async function verifyBrush(row){
+  if(row.inkBrush===undefined)return;
+  if(!validBrush(row))throw invalidBrush();
+  const {inkBrush:b,pencilKit:pk}=row;
+  for(const r of b.rows)Object.freeze(r);
+  Object.freeze(b.rows);Object.freeze(b);
+  const prefix=new TextEncoder().encode('inkBrush-v1\n'+JSON.stringify(b.rows)+'\n');
+  const length=pk.length/4*3-(pk.endsWith('==')?2:pk.endsWith('=')?1:0);
+  const data=new Uint8Array(prefix.length+length);
+  data.set(prefix);
+  // Check padding bits on both paths. Older WebViews decode in bounded chunks.
+  if(btoa(atob(pk.slice(-4)))!==pk.slice(-4))throw invalidBrush();
+  const bytes=data.subarray(prefix.length);
+  if(bytes.setFromBase64){
+    const result=bytes.setFromBase64(pk);
+    if(result.read!==pk.length||result.written!==length)throw invalidBrush();
+  }else{
+    for(let i=0;i<pk.length;i+=65536){
+      const raw=atob(pk.slice(i,i+65536));
+      for(let j=0;j<raw.length;j++)bytes[i/4*3+j]=raw.charCodeAt(j);
+    }
+  }
+  const digest=await crypto.subtle.digest('SHA-256',data);
+  if([...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('')!==b.sha256)throw invalidBrush();
+  verified.set(b,pk);
+}
+export async function verifyBrushPages(rows){
+  for(const row of rows||[])if(row.inkBrush!==undefined)await verifyBrush(row);
+}
 export function validRecord(row){
   if(!row||!token(row.attempt)||typeof row.hash!=='string'||!/^[a-f0-9]{64}$/.test(row.hash)||
     !between(row.number,0,300)||!between(row.page,0,100000)||!token(row.revision)||!stamp(row.updated)||
     !Array.isArray(row.parents)||row.parents.length>128||!row.parents.every(token))return false;
+  if(row.inkBrush!==undefined)return validBrush(row);
   if(row.page)return validInkStack(row.inkStack,row.pencilKit)&&(row.pencilKit===undefined||typeof row.pencilKit==='string'&&row.pencilKit.length<=48*1024*1024&&/^[A-Za-z0-9+/]*={0,2}$/.test(row.pencilKit))&&Array.isArray(row.strokes)&&row.strokes.length<=30000&&row.strokes.every(usableStroke);
   if(row.inkStack!==undefined||row.number||!validPicks(row.marks)||!between(row.count,1,300)||!validPace(row.pace,row.count))return false;
   if(row.manual!==undefined&&(!row.grade||!Array.isArray(row.manual)||!row.manual.length||
@@ -144,12 +202,22 @@ export function restorePencil(meta,read,next,pencil,merge){
   if(!pencil)return;
   const exists=existingScopes(next,pencil.drafts);
   for(const row of pencil.rows){
+    requireBrush(row);
     if(!exists(row))continue;
     const key=keyOf(row);
     if(!merge)meta.put(row,key);
     else read(meta.get(key),old=>{
-      if(!old||row.parents.includes(old.revision))meta.put(row,key);
-      else if(old.revision!==row.revision&&!old.parents.includes(row.revision)){
+      const bound=old&&(old.inkBrush!==undefined||row.inkBrush!==undefined);
+      const changed=()=>Error('같은 회차의 펜 정보가 달라 병합을 중단했어요. 양쪽 백업을 보관해 주세요.');
+      const equalRevision=old?.revision===row.revision;
+      if(old?.inkBrush!==undefined&&!validBrush(old))throw changed();
+      if(!old||!equalRevision&&row.parents.includes(old.revision)){
+        if(old?.inkBrush&&!row.inkBrush&&(row.pencilKit||row.strokes.length))throw changed();
+        if(old?.inkBrush&&old.pencilKit===row.pencilKit&&old.inkBrush.sha256!==row.inkBrush?.sha256)throw changed();
+        meta.put(row,key);
+      }else if(equalRevision?bound:!old.parents.includes(row.revision)){
+        if(bound&&(row.pencilKit!==old.pencilKit||old.inkBrush?.sha256!==row.inkBrush?.sha256||
+          JSON.stringify(row.inkBrush?.rows)!==JSON.stringify(old.inkBrush?.rows)))throw changed();
         // Never combine conflicting answers or resurrect an erased stroke.
         if(JSON.stringify(row.strokes??row.marks)!==JSON.stringify(old.strokes??old.marks))
           throw Error('같은 회차를 두 기기에서 다르게 필기했어요. 양쪽 백업을 보관한 뒤 사용할 백업으로 복원해 주세요.');

@@ -67,18 +67,29 @@ async function begin(sheet,subject,signal,after){
 }
 
 export async function openWorkbook({id,attemptId,subject,signal=new AbortController().signal,status={},valid=()=>!signal.aborted,
-  leave=()=>{},startFresh=false,undo=false}){
-  const found=paperOf(await state(),id);
+  leave=()=>{},startFresh=false,undo=false,checkResume}){
+  const source=await state(),found=paperOf(source,id);
   if(!found||!valid())throw stale();
+  checkResume?.(source);
   const prepared=await preparePaper(found,signal,status);
   let sheet=prepared.sheet;
+  if(checkResume){
+    // Preparation can outlive a change of analysis mode or a partial paper grade.
+    const live=await state();
+    if(!valid())throw stale();
+    checkResume(live);
+    sheet=currentSheet(live,sheet);
+  }
   const file=prepared.file,hash=paperKey(sheet);
   const latest=()=>sheet.attempts.findLast(a=>a.gradedSubject===subject);
   let attempt=attemptId&&attemptId!=='new'?entry(sheet,attemptId):startFresh||attemptId==='new'?undefined:latest();
   if(attemptId&&attemptId!=='new'&&!attempt)throw stale();
   if(attempt)subject=attempt.gradedSubject;
   // A partially marked paper grid is a separate manual grading workflow.
-  if(attempt&&!attempt.confirmed&&(!attempt.board||attempt.wrong.length||attempt.uncertain?.length))attempt=undefined;
+  if(attempt&&!attempt.confirmed&&(!attempt.board||attempt.wrong.length||attempt.uncertain?.length)){
+    if(checkResume)throw stale();
+    attempt=undefined;
+  }
   const {refs,serials,sizes,zones,targets,pages}=paperSlice(sheet,subject),count=refs.length;
   let record,marks,pending,locked=false;
   const ctx={valid,file,
@@ -86,6 +97,7 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
       (record?.grade===attempt.revision||(!attempt.board&&sheet.topicPicks?.attempt===attempt.id)),
     async move(op){
       if(op==='page'||!valid())throw stale();
+      if(checkResume&&(op!=='open'||!attempt||undo))throw stale();
       await this.flush();
       if(op==='fresh'||!attempt){
         if(op==='fresh'&&!locked)throw stale();
@@ -97,19 +109,23 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
         this.store??=await openInk(attempt.id,hash);
         attempt=await undoGrade({store:this.store,sheet,attempt,signal});
       }
+      // For an automatic resume, keep drawings private until the last read before the first packet.
+      const initialInk=checkResume?await openInk(attempt.id,hash):undefined;
       const archive=await state();
+      checkResume?.(archive);
       sheet=currentSheet(archive,sheet);
       const current=entry(sheet,attempt.id);
       if(!ok(current,attempt)||!valid())throw stale();
       attempt=current;
       this.scope=attempt.id;
-      this.store=await openInk(this.scope,hash);
+      this.store=initialInk??await openInk(this.scope,hash);
       this.answers=captureAnswers(this.store,{sheet,attempt});
       record=this.store.get(0);
       if(record.count&&record.count!==count)throw stale();
       locked=attempt.confirmed;pending=[];
       marks=results(sheet,attempt,record,serials);
       if(Object.entries(marks).some(([n,v])=>!sizes[n]||v.choice>sizes[n]))throw missing();
+      checkResume=undefined;
     },
     packet(){
       const index=sheet.attempts.filter(a=>a.gradedSubject===subject).findIndex(a=>a.id===this.scope);

@@ -70,6 +70,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     private var sharpenAfterPen=false
     var drawings=[Int:PKDrawing]()
     var inkTags=[Int:[Int:InkTag]]()
+    var protectedInkPages=Set<Int>()
     var renderReported=false
     var busy=false
     var hasAppeared=false
@@ -344,7 +345,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         for tile in tiles {tile.detach();tile.removeFromSuperview()}
         lasso.clear()
         inkSession=UUID()
-        tiles.removeAll();drawings.removeAll();inkTags.removeAll();versions.removeAll()
+        tiles.removeAll();drawings.removeAll();inkTags.removeAll();protectedInkPages.removeAll();versions.removeAll()
         renderer=PaperRenderer(page.source)
         geometry=page.geometry
         paper=info;renderReported=false
@@ -369,10 +370,14 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
             column.addSubview(tile);tiles.append(tile)
             y+=tile.bounds.height+(info.topic ? 8:13)
             if drawings[cut.page]==nil,let row=stored[cut.page]?.first {
-                let drawing=InkCodec.decode(row,size:size,legacy:page.geometry.legacyPlacement[cut.page])
-                drawings[cut.page]=drawing
-                if let rows=row.inkStack,row.pencilKit?.isEmpty==false {
-                    inkTags[cut.page]=InkStack(drawing,rows:rows).tags
+                let placement=page.geometry.legacyPlacement[cut.page]
+                if stored[cut.page]?.count==1,
+                   let state=try? InkCodec.openPage(row,size:size,legacy:placement) {
+                    drawings[cut.page]=state.drawing
+                    if !state.tags.isEmpty {inkTags[cut.page]=state.tags}
+                } else {
+                    protectedInkPages.insert(cut.page)
+                    drawings[cut.page]=InkCodec.displayOnly(row,size:size,legacy:placement)
                 }
             }
         }
