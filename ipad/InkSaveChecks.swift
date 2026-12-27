@@ -85,7 +85,7 @@ extension StudyController {
         try check(InkCodec.lines(sliver.drawing,size:size).isEmpty,"never widen an unrepresentable sliver")
         var rejected=false
         do {_=try InkCodec.storagePage(sliver,page:1,size:size)}
-        catch is InkSaveFailure {rejected=true}
+        catch InkSaveFailure.projection {rejected=true}
         try check(rejected,"a native-only page cannot become a successful write")
         var holed=stripe
         let hole=CGPath(rect:CGRect(x:50,y:2,width:4,height:1),transform:nil)
@@ -162,6 +162,15 @@ extension StudyController {
                   copy.strokes[1].mask?.contains(CGPoint(x:28,y:0))==false &&
                   copy.strokes[2].mask?.contains(CGPoint(x:90,y:81.5))==true,
                   "one portable neighbour does not lose the thin marker or masked pen in the native archive")
+        let repeated=try InkCodec.storagePage(InkStack(copy,rows:full.inkStack),page:1,size:size)
+        let twice=InkCodec.decode(repeated,size:size)
+        guard repeated.strokes.count==1,repeated.inkStack==mixedInk.rows,twice.strokes.count==3,
+              twice.strokes[1].mask?.contains(CGPoint(x:28,y:2.5))==true,
+              twice.strokes[1].mask?.contains(CGPoint(x:28,y:0))==false,
+              twice.strokes[2].mask?.contains(CGPoint(x:90,y:81.5))==true,
+              twice.strokes[2].mask?.contains(CGPoint(x:90,y:80))==false
+        else {throw StudyError("mixed ink changed on second write")}
+        try InkArchive.verify(all,twice.strokes,rebuilt:true)
         try await verifyFailedEditReversal(paper,geometry,good,sliver,bad)
     }
 

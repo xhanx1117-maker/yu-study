@@ -47,7 +47,14 @@ extension StudyController {
         for step in 1...4 {
             if step>1 {b.travel(redo:step==3)}
             let count=step.isMultiple(of:2) ? 1:0
-            try await settleInk(b,sequence+step)
+            do {
+                try await settleInk(b,sequence+step)
+            } catch {
+                // Inspect only the two generated diagonals. Even a successful
+                // isolated replay must rethrow the original queue failure.
+                inspectDiagonalArchives(original,sizes:[first.size,second.size])
+                throw error
+            }
             try check(b.recentEdits.count==history+1-count && !b.lasso.hasSelection,"one history item at step \(step)")
             for tile in [first,second] {
                 let state=b.sheetInk(tile.page)
@@ -56,6 +63,8 @@ extension StudyController {
             }
             try await verifyPair(paper,counts:[count,count],depth:step)
         }
+        inspectDiagonalArchives(original,sizes:[first.size,second.size])
+        try verifyDiagonalArchives(original,sizes:[first.size,second.size])
         try await rejectBrokenPair(b,paper)
         b.lasso.options=oldOptions
         b.close()
@@ -68,6 +77,7 @@ extension StudyController {
             let prior=original[page-1].drawing
             try check(restored.strokes.count==1 && abs(restored.bounds.midX-prior.bounds.midX)<1 &&
                       abs(restored.bounds.midY-prior.bounds.midY)<1,"reopened diagonal \(page)")
+            try verifyReopenedDiagonal(restored,prior:prior)
         }
         try await verifyPair(paper,counts:[1,1],depth:4)
         try await checkMixedPair(reopened,paper)

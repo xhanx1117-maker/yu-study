@@ -10,9 +10,8 @@ import {bindOxMarks} from './ox-marks.js';
 let serial=0;
 const inkSources=new WeakMap();
 
-function showPages(li,toggle,pages,s){
-  const group=document.createElement('div'),details=li.closest('details'),partner=pairedOption(li);
-  const expanded=pages.length?'aria-expanded':'aria-pressed';
+function linkPages(li,toggle,pages,s,signal){
+  const group=document.createElement('div');
   group.className='option-pages';group.id='option-pages-'+(++serial);
   group.setAttribute('role','group');
   group.setAttribute('aria-label',li.dataset.option+'번 선지 필기노트');
@@ -33,20 +32,12 @@ function showPages(li,toggle,pages,s){
     };
     group.append(button);
   }
-  toggle.setAttribute(expanded,'true');
-  partner?.setAttribute('aria-pressed','true');
-  if(pages.length){
-    toggle.setAttribute('aria-controls',group.id);
-    li.append(group);
-  }
+  toggle.setAttribute('aria-controls',group.id);
+  li.append(group);
 
-  // Listen only while this single disclosure is visible. A new row, a closed
-  // reader or a keyboard page turn can remove the entire old article.
-  const controller=new AbortController(),{signal}=controller,dialog=li.closest('dialog');
   // Opening the same topic from the question header should honor the
   // selected option (and its specific page for a multi-page topic).
   const scope=li.closest('.review-page,#detail-reading');
-  const padTop=scope?.querySelector(':scope > .pad-top');
   const related=new Set();
   for(const link of scope?.querySelectorAll('.guide-jump[data-guide]')||[]){
     const match=pages.find(p=>p.id===link.dataset.guide);
@@ -57,15 +48,30 @@ function showPages(li,toggle,pages,s){
       void openGuide(s,selectedPages.get(match.id)||match,link,pages,'option');
     },{capture:true,signal});
   }
-  let fallback;
+  return {group,related};
+}
+
+function showPages(li,toggle,pages,s){
+  const details=li.closest('details'),partner=pairedOption(li);
+  const scope=li.closest('.review-page,#detail-reading');
+  const padTop=scope?.querySelector(':scope > .pad-top');
+  const controller=new AbortController(),{signal}=controller,dialog=li.closest('dialog');
+  let fallback,links;
+  // Attaching a late index must not replay the tap, focus or scroll.
+  function attach(list){
+    if(list.length&&!signal.aborted&&!links)links=linkPages(li,toggle,list,s,signal);
+  }
+  attach(pages);
+  toggle.setAttribute(links?'aria-expanded':'aria-pressed','true');
+  partner?.setAttribute('aria-pressed','true');
   function clear(){
-    clearTimeout(fallback);controller.abort();observer.disconnect();group.remove();
-    toggle.setAttribute(expanded,'false');
+    clearTimeout(fallback);controller.abort();observer.disconnect();links?.group.remove();
+    toggle.setAttribute(links?'aria-expanded':'aria-pressed','false');
     partner?.setAttribute('aria-pressed','false');
     toggle.removeAttribute('aria-controls');
   }
   const observer=new MutationObserver(()=>{
-    if(!li.isConnected||(pages.length&&!group.isConnected)||!details.open||li.closest('[hidden],[inert]'))clear();
+    if(!li.isConnected||(links&&!links.group.isConnected)||!details.open||li.closest('[hidden],[inert]'))clear();
   });
   observer.observe(dialog||document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden','inert']});
   dialog?.addEventListener('close',clear,{signal});
@@ -76,7 +82,7 @@ function showPages(li,toggle,pages,s){
   const outside=target=>target instanceof Element&&!target.closest('.paper-layer')&&!partner?.contains(target)&&
     !padTop?.contains(target.closest('.pad-more,.pad-guide'))&&
     !scope?.contains(target.closest('.guide-links > details > summary'))&&
-    !related.has(target.closest('.guide-jump'))&&
+    !links?.related.has(target.closest('.guide-jump'))&&
     (!li.contains(target)||!!target.closest('.ox-bookmark'));
   document.addEventListener('click',e=>{
     clearTimeout(fallback);
@@ -94,8 +100,13 @@ function showPages(li,toggle,pages,s){
     if(padTop?.querySelector('.pad-more[aria-expanded=true]'))return;
     e.preventDefault();e.stopPropagation();clear();toggle.focus({preventScroll:true});
   },{capture:true,signal});
+  const source=inkSources.get(li);
+  let revealed;
   function expose(){
     if(signal.aborted||!li.isConnected||document.querySelector('.paper-layer[open]'))return;
+    // A delayed highlight can still be painted after the reader has moved.
+    // In that case keep both panes (or the single scrolling page) in place.
+    if(revealed?.some(([node,top])=>node.scrollTop!==top))return;
     const stack=li.closest('.review-page');
     if(partner&&getComputedStyle(stack).overflowY==='hidden'){
       const target=partner.closest('.scan-choices')?stack.querySelector('.review-problem .read-area'):
@@ -103,11 +114,12 @@ function showPages(li,toggle,pages,s){
       target?.scrollIntoView({block:'nearest',inline:'nearest'});
     }
     li.scrollIntoView({block:'nearest',inline:'nearest'});
+    if(source&&partner)revealed=[stack,partner.closest('.review-problem'),li.closest('.review-solution')]
+      .filter(Boolean).map(node=>[node,node.scrollTop]);
   }
   requestAnimationFrame(expose);
   // Resolve the selected statement only. A late response from the previous
   // option must never appear under a new explanation or steal its scroll.
-  const source=inkSources.get(li);
   if(source&&partner){
     // A local transcription can replace the placeholder while the optional
     // module loads. Only the latest request may decorate these text nodes.
@@ -127,16 +139,26 @@ function showPages(li,toggle,pages,s){
     if(partner.closest('.scan-choices'))partner.addEventListener('choice-ready',paint,{once:true,signal});
     void paint();
   }
-  return clear;
+  return {clear,attach};
 }
 
-function bindOption(li,pages,s){
+function bindOption(li,initialPages,s){
   const text=li.querySelector('.option-content>p'),toggle=document.createElement('button');
   if(!text||text.querySelector('button'))return;
-  const partner=pairedOption(li),expanded=pages.length?'aria-expanded':'aria-pressed';
-  toggle.type='button';toggle.className=pages.length?'option-toggle':'pair-toggle';
-  toggle.setAttribute(expanded,'false');
-  toggle.title=li.dataset.option+(pages.length?'번 선지 필기노트':'번 선지 비교');
+  const partner=pairedOption(li);
+  let current,pages,expanded='aria-pressed';
+  function setPages(list){
+    const selected=toggle.getAttribute(expanded)==='true';
+    pages=list;
+    toggle.removeAttribute(expanded);
+    expanded=pages.length?'aria-expanded':'aria-pressed';
+    toggle.className=pages.length?'option-toggle':'pair-toggle';
+    toggle.setAttribute(expanded,String(selected));
+    toggle.title=li.dataset.option+(pages.length?'번 선지 필기노트':'번 선지 비교');
+    if(selected)current.attach(pages);
+  }
+  toggle.type='button';
+  setPages(initialPages);
   if(partner&&!partner.hasAttribute('aria-pressed')){
     partner.setAttribute('aria-pressed','false');
     if(partner.tagName!=='BUTTON'){
@@ -153,15 +175,15 @@ function bindOption(li,pages,s){
   }
   const span=document.createElement('span');
   span.textContent=text.textContent;toggle.append(span);text.replaceChildren(toggle);
-  let close;
   li.addEventListener('click',e=>{
     if(e.target.closest('.option-pages,.ox-bookmark,.recall-save'))return;
-    if(toggle.getAttribute(expanded)==='true')close();
-    else close=showPages(li,toggle,pages,s);
+    if(toggle.getAttribute(expanded)==='true')current.clear();
+    else current=showPages(li,toggle,pages,s);
   });
+  return setPages;
 }
 
-export async function bindOptionGuides(root,s,row){
+export async function bindOptionGuides(root,s,row,pairs){
   if(!['행정법','행정학'].includes(row.doc?.subject)||row.doc.practicePaper||!row.notes?.length)return;
   const articles=[...root.querySelectorAll('article.reading-note')];
   if(!articles.some(a=>a.querySelector('.reading-options')))return;
@@ -170,11 +192,15 @@ export async function bindOptionGuides(root,s,row){
       const details=article.querySelector('.reading-options');
       if(!details||!root.contains(article))return;
       const pages=await verifiedPages(s,row,row.notes[i],priorities);
+      if(!root.contains(article)||(pairs?.size&&!article.isConnected))return;
       const items=details.querySelectorAll('li[data-option]');
-      if(!root.contains(article)||!pages.some(list=>list.length)||items.length!==pages.length||
+      if(!pages.some(list=>list.length)||items.length!==pages.length||
          details.querySelector('.option-toggle'))return;
       items.forEach((li,j)=>{
-        if(pages[j].length&&+li.dataset.option===j+1)bindOption(li,pages[j],s);
+        if(!pages[j].length||+li.dataset.option!==j+1)return;
+        const attach=pairs?.get(li);
+        if(attach)attach(pages[j]);
+        else bindOption(li,pages[j],s);
       });
       const hint=document.createElement('span');
       hint.className='option-hint';
@@ -199,12 +225,14 @@ export function bindReadingTools(root,s,row){
       inkSources.set(li,{...inkSources.get(li),context});
     }
   }
-  return bindOptionGuides(root,s,row).then(()=>{
-    if(!first||!root.contains(first)||!root.closest('.review-page')||row.doc?.practicePaper)return;
+  // Both halves are already visible. Selection is independent of the
+  // optional notebook index and belongs only to this rendering of the row.
+  const pairs=new Map();
+  if(first&&root.closest('.review-page')&&!row.doc?.practicePaper){
     for(const li of root.querySelectorAll('.reading-options li[data-option]')){
-      const partner=pairedOption(li);
-      if(!partner||li.querySelector('.option-toggle,.pair-toggle'))continue;
-      bindOption(li,[],s);
+      if(!pairedOption(li)||li.querySelector('.option-toggle,.pair-toggle'))continue;
+      pairs.set(li,bindOption(li,[],s));
     }
-  });
+  }
+  return bindOptionGuides(root,s,row,pairs);
 }

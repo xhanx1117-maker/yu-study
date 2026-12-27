@@ -16,7 +16,7 @@ extension InkCodec {
     // An empty page is an explicit member of the transaction in either direction.
     static func batchPage(_ state:InkStack,page:Int,size:CGSize,reverse:Bool,remaining:Int) throws ->InkPage {
         do {
-            return try storagePage(state,page:page,size:size,remaining:remaining)
+            return try storagePage(state,page:page,size:size,remaining:remaining,reverse:reverse)
         } catch InkSaveFailure.limit {
             throw StudyError("용량이 커서 이번 편집을 적용하지 않았어요. 선택 범위를 줄여 주세요.")
         } catch let failure as InkSaveFailure {
@@ -25,7 +25,8 @@ extension InkCodec {
         }
     }
 
-    static func storagePage(_ state:InkStack,page:Int,size:CGSize,remaining:Int=48*1024*1024) throws ->InkPage {
+    static func storagePage(_ state:InkStack,page:Int,size:CGSize,remaining:Int=48*1024*1024,
+                            reverse:Bool?=nil) throws ->InkPage {
         let strokes=state.drawing.strokes
         guard strokes.count<=30000,state.tags.allSatisfy({i,tag in
             strokes.indices.contains(i) && (0...Int(Int32.max)).contains(tag.group) && (-1...1).contains(tag.layer)
@@ -41,19 +42,7 @@ extension InkCodec {
         try Task.checkCancellation()
         // Do not round-trip the geometry before projection. Rebuilding the
         // native archive from the stroke list also drops deleted revisions.
-        let snapshot=PKDrawing(strokes:strokes)
-        let data=snapshot.dataRepresentation()
-        guard !data.isEmpty else {throw InkSaveFailure.archive}
-        guard data.count<=remaining/4*3 else {throw InkSaveFailure.limit}
-        try Task.checkCancellation()
-        guard let restored=try? PKDrawing(data:data),restored.strokes.count==strokes.count else {
-            throw InkSaveFailure.restore
-        }
-        // A valid portable neighbour must never conceal a lost native mask.
-        for (input,output) in zip(strokes,restored.strokes) {
-            guard !output.path.isEmpty,input.ink.inkType==output.ink.inkType,
-                  input.mask==nil || output.mask != nil else {throw InkSaveFailure.restore}
-        }
+        let data=try InkArchive.encode(strokes,remaining:remaining,reverse:reverse)
         try Task.checkCancellation()
         let lines=lines(state.drawing,size:size)
         guard !lines.isEmpty else {throw InkSaveFailure.projection}
