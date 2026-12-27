@@ -128,6 +128,7 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
       if(!valid()||row.doc.id!==refs[n-1].doc||row.number!==refs[n-1].number)throw stale();
       return {archive,row,mark:marks[n]||{},manual:record.manual?.includes(n)};
     },
+    initialAnswer:()=>locked?undefined:{marks,count},
     inkChanged(){if(!locked&&!this.store.get(0).count)this.store.set(0,{marks,count})},
     clock(data){
       if(locked)throw stale();
@@ -184,7 +185,7 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
         const duration=Number.isInteger(minutes)&&minutes>0&&minutes<=999?minutes:undefined;
         const timed=subject||sheet.training;
         markWorksheet(s,id,attempt.id,attempt.revision,wrong.map(serial),true,uncertain.map(serial),
-          duration&&timed?{[timed]:duration}:undefined,details,subject);
+          duration&&timed?{[timed]:duration}:undefined,details,subject,picks);
         saved=entry(committed,this.scope);
         saved.board=true;saved.boardPicks=picks;
         if(duration)saved.boardMinutes=duration;else delete saved.boardMinutes;
@@ -197,8 +198,8 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
       marks=results(sheet,attempt,record,serials);locked=true;
       return {marks:replyMarks(marks),manual,wrong};
     },
-    async leave(action){
-      await this.flush();
+    async leave(action,discard=false){
+      if(!discard)await this.flush();
       if(!valid())return;
       const archive=await state(),w=currentSheet(archive,sheet);
       const saved=entry(w,this.scope);

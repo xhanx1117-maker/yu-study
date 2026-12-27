@@ -1,6 +1,8 @@
 import {guard,esc,notice,modal} from './ui.js';
 import {icon} from './interface.js';
 import {paperBoard} from './ipad-host.js';
+import {sheetCode} from './paper-code.js';
+import {recentAnswerScope,recentAnswerCount} from './recent-response.js';
 
 const mismatched=()=>Error('시험지의 원본이 바뀌었어요. 목록에서 다시 열어 주세요.');
 export const boardEnabled=sheet=>paperBoard&&sheet?.refs.length>0&&sheet.refs.length<=300;
@@ -66,6 +68,56 @@ export function recentPapers(s,subject,origin){
   }
   return rows.sort((a,b)=>b.attempt.updated.localeCompare(a.attempt.updated));
 }
+const recentClock=new Intl.DateTimeFormat('sv-SE',{
+  timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+});
+function recentCaption({sheet,attempt:a}){
+  // Match the board's subject-specific rounds, including earlier paper attempts.
+  const rounds=sheet.attempts.filter(v=>v.gradedSubject===a.gradedSubject);
+  const round=rounds.length>1?'풀이 '+(rounds.indexOf(a)+1)+'회차':'';
+  const title=[sheet.title,a.gradedSubject,round].filter(Boolean).join(' · ');
+  const {missed}=paperResult(sheet,a),n=a.gradedSubject?sheet.refs.length/2:sheet.refs.length;
+  // Live choices and their timestamps are stored separately from the attempt.
+  const start=!a.confirmed&&a.board&&/T\d\d:\d\d.*(Z|[+-]\d\d:\d\d)$/.test(a.created)?Date.parse(a.created):NaN;
+  const stamp=Number.isFinite(start)?recentClock.format(start)+' 시작':'';
+  const status=a.confirmed?(n-a.wrong.length)+' / '+n+' 정답'+(missed?' · 미응답 '+missed:''):n+'문항 · 풀이 중';
+  const note=stamp?status+' · '+stamp:status;
+  return {sheet,title,note,missed,status,stamp,scope:recentAnswerScope({sheet,attempt:a})};
+}
+function recentLabels(picks,s){
+  const labels=picks.map(recentCaption);
+  let docs;
+  return labels.map(row=>{
+    const same=labels.filter(v=>v.title===row.title&&v.note===row.note);
+    if(same.length===1)return row;
+    docs??=new Map(s.documents.map(d=>[d.id,d]));
+    const code=sheetCode(row.sheet,docs);
+    // Reprints can share a lookup code. Keep local letters in sheet order
+    // even when an edit changes the recency order of the visible rows.
+    const tied=same.filter(v=>sheetCode(v.sheet,docs)===code);
+    if(tied.length===1)return {...row,title:row.title+' · '+code};
+    const copies=s.worksheets.filter(w=>tied.some(v=>v.sheet===w));
+    return {...row,title:row.title+' · 시험지 '+'ABC'[copies.indexOf(row.sheet)]};
+  });
+}
+async function showRecentCount(host,row,{scope,title,stamp}){
+  // The recommendation host is inserted immediately after renderRecent.
+  // A new render replaces its row elements, even for the same attempt.
+  const current=()=>row.isConnected&&row.parentElement===host&&!row.closest('[hidden]');
+  try{
+    const {pencilPage}=await import('./ink-store.js');
+    if(!current())return;
+    const record=await pencilPage(scope.id,scope.hash,0,0);
+    const count=recentAnswerCount(scope,record);
+    if(count===undefined||!current())return;
+    const status=count+'/'+record.count+' 응답 · 풀이 중';
+    row.querySelector('small').firstChild.data=status;
+    row.querySelector('[data-paper-do="resume"]').setAttribute('aria-label',
+      '이어 풀기, '+title+', '+status+(stamp?' · '+stamp:''));
+  }catch{
+    // A failed read leaves the original caption and action available.
+  }
+}
 export function renderRecent(host,s,{subject,origin,refresh,history=false}={}){
   if(!host)return;
   const rows=recentPapers(s,subject,origin);
@@ -74,15 +126,23 @@ export function renderRecent(host,s,{subject,origin,refresh,history=false}={}){
   const picks=history?rows.slice(0,3):[rows[0]];
   const pending=rows.find(r=>!r.attempt.confirmed);
   if(!history&&pending&&pending!==picks[0])picks.unshift(pending);
-  host.innerHTML=picks.map(({sheet,attempt:a},i)=>{
-    const {missed}=paperResult(sheet,a),n=a.gradedSubject?sheet.refs.length/2:sheet.refs.length;
-    const done=a.confirmed;
-    const note=done?(n-a.wrong.length)+' / '+n+' 정답'+(missed?' · 미응답 '+missed:''):n+'문항 · 풀이 중';
+  const labels=recentLabels(picks,s);
+  host.innerHTML=picks.map(({attempt:a},i)=>{
+    const {title,note,missed,status,stamp,scope}=labels[i],done=a.confirmed;
+    const caption=scope&&stamp?esc(status)+'<span class="recent-start"> '+esc(stamp)+'</span>':esc(note);
+    const button=(mode,action,arrow='')=>'<button data-paper-do="'+mode+'" aria-label="'+
+      esc([action,title,note].join(', '))+'">'+action+arrow+'</button>';
     return '<div class="drill-resume paper-recent" data-paper-at="'+i+'">'+
-      '<div><b>'+esc(sheet.title+(a.gradedSubject?' · '+a.gradedSubject:''))+'</b><small>'+esc(note)+'</small></div>'+
-      (done?'<button data-paper-do="'+(missed?'undo':'new')+'">'+(missed?'채점 취소하고 이어 풀기':'다시 풀기')+'</button>':'')+
-      '<button data-paper-do="'+(done?'more':'resume')+'">'+(done?'결과 보기':'이어 풀기')+icon('chevron',13)+'</button></div>';
+      '<div><b>'+esc(title)+'</b><small>'+caption+'</small></div>'+
+      (done?button(missed?'undo':'new',missed?'채점 취소하고 이어 풀기':'다시 풀기'):'')+
+      button(done?'more':'resume',done?'결과 보기':'이어 풀기',icon('chevron',13))+'</div>';
   }).join('');
+  labels.forEach((label,i)=>{
+    const scope=label.scope,row=host.children?.[i];
+    if(!scope||!row)return;
+    if(picks.some((p,j)=>j!==i&&p.attempt.id===scope.id&&p.sheet.inkPaper?.hash===scope.hash))return;
+    void showRecentCount(host,row,label);
+  });
   host.onclick=guard(async e=>{
     const b=e.target.closest('[data-paper-do]');
     if(!b)return;
@@ -132,11 +192,11 @@ async function preview(host,{sheet,attempt,picked},signal,open,back){
 
 // A new recommendation and a themed set share the same real-paper path.
 // Older per-question drafts keep their original ink coordinate system.
-export function paperRun(host,items,draft,{leave,commit},fallback){
+export function paperRun(host,items,draft,{leave,commit,resumePaper},fallback){
   const life=new AbortController(),signal=life.signal;
   const alive=()=>host.isConnected&&!signal.aborted;
   const title=draft.title||draft.subject+' · 테마별 기출';
-  let sheet,attempt,legacy;
+  let sheet=resumePaper?.sheet,attempt,legacy;
   const teardown=()=>{life.abort();legacy?.teardown()};
   const back=async()=>{teardown();await leave(!sheet&&draft.revision?draft:undefined,!!sheet)};
   function prompt(){
@@ -178,7 +238,19 @@ export function paperRun(host,items,draft,{leave,commit},fallback){
   async function prepare(current){
     const status=prompt();
     try{
-      const {createPaper,hasDraftInk}=await import('./workbook-pdf.js');
+      const {createPaper,hasDraftInk,currentSheet}=await import('./workbook-pdf.js');
+      // An explicit resume must never recreate a deleted paper or pick its last round.
+      if(resumePaper){
+        const {state}=await import('./db.js');
+        sheet=currentSheet(await state(),resumePaper.sheet);
+        const saved=sheet.attempts.find(a=>a.id===resumePaper.attempt.id);
+        if(!saved||saved.revision!==resumePaper.attempt.revision||saved.confirmed||!saved.board||
+           saved.gradedSubject||saved.wrong.length||saved.uncertain?.length)
+          throw Error('이어서 풀 회차가 바뀌었어요. 목록에서 다시 열어 주세요.');
+        attempt=saved;
+        await open();
+        return;
+      }
       const keepInk=draft.revision&&await hasDraftInk(draft);
       if(!alive())return;
       if(keepInk){legacy=fallback();return}

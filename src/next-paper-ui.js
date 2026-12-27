@@ -132,7 +132,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
   let mode=Object.hasOwn(goals,restore.mode)?restore.mode:restore.focus?.topic?'weak':'auto',more=Boolean(restore.more),topic=restore.focus?.topic;
   let includeReserved=Boolean(restore.includeReserved),reservedId=restore.reservedId,feedback;
   const stamp=gradeStamp(s);
-  let schedule,visitKey;
+  let schedule,visitKey,checking;
   const snapshot=()=>({stamp,focus:{topic,range},mode,more,rotated:[...rotated],includeReserved,reservedId});
   remember?.(snapshot);
   async function refresh(){
@@ -170,6 +170,12 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     watch.observe(document.body,{subtree:true,childList:true});
     busy=true;button.disabled=true;progress.textContent='추천 문항을 준비하는 중…';
     try{
+      const {recheckDrill}=await import('./drill-preflight.js');
+      if(!await recheckDrill(item.preview)){
+        if(!button.isConnected)return;
+        await refresh();
+        return notice('문항이나 채점 근거가 바뀌었어요. 새 추천을 확인해 주세요.');
+      }
       const {printSearchQuestions}=await import('./library-search-print.js');
       stop();signal.throwIfAborted();
       const doc=item.d,paper=index.paperFor(doc);
@@ -184,6 +190,9 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
 
   async function draw(){
     if(!box.isConnected)return;
+    checking?.abort();
+    checking=new AbortController();
+    const {signal}=checking;
     const focusKey=mode==='weak'&&topic?.key||'';
     function getRows(kind,focusKey){
       const key=kind+':'+expanded+':'+focusKey;
@@ -204,10 +213,18 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     }
     const papersOnly=strategy==='weak'&&!focusKey?practiceAlternatives(rows):rows;
     const order=recommendedOrder(mix?schedule:null,papersOnly,rotated);
-    const visit=order[0]?.type?order[0]:null;
     const ranked=order.filter(r=>!r.type);
     const pin=includeReserved&&reserve.reserved.find(r=>r.id===reservedId);
     if(pin)ranked.unshift(...ranked.splice(ranked.indexOf(pin),1));
+    if(order[0]?.type==='review'||!order[0]?.type&&remember){
+      const {prepareCards}=await import('./drill-preflight.js');
+      if(signal.aborted||!box.isConnected)return;
+      try{
+        await prepareCards(s,order,ranked,{index,files,prefs,schedule,signal,pace:plan.pace,limit:remember?(more?3:1):0});
+      }catch(e){if(!signal.aborted)throw e}
+      if(signal.aborted||!box.isConnected)return;
+    }
+    const visit=order[0]?.type?order[0]:null;
     const excluded=prefs.filter(r=>r.mode!=='available'&&r.subject===source.subject);
     const receipts=printMarks();
     const cards=visit?revisitCard(visit,source.subject,index,plan.pace):ranked.slice(0,more?3:1).map((item,i)=>{
@@ -264,7 +281,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       expanded=e.target.checked;localStorage.setItem(preference,expanded?'1':'0');more=false;rotated.clear();await draw();
     });
     box.onclick=guard(async e=>{
-      const b=e.target.closest('button');if(!b||busy)return;
+      const b=e.target.closest('button');if(!b||busy||signal.aborted)return;
       if(b.hasAttribute('data-include-reserved')||b.hasAttribute('data-reserved')){
         reservedId=reserve.reserved[Number(b.dataset.reserved)]?.id;
         includeReserved=Boolean(reservedId)||!includeReserved;
@@ -283,11 +300,8 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         try{
           const {startDrill}=await import('./study-drill.js');
           if(!b.isConnected)return;
-          await startDrill({refs:visit.refs,archive:s,opener:b,title:source.subject+' · 기억 점검',refresh,openReader:open,origin:'next',
-            onUnavailable:async()=>{
-              if(order.length>1){rotated.delete(visit.id);rotated.add(visit.id);await draw()}
-              notice('원본과 정답을 확인할 수 있는 문항이 없어요.');
-            }});
+          await startDrill({refs:visit.refs,preview:visit.preview,archive:s,opener:b,title:source.subject+' · 기억 점검',
+            refresh,openReader:open,origin:'next'});
         }finally{busy=false;b.disabled=false;progress.textContent=''}
         return;
       }
@@ -299,8 +313,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         try{
           const {startDrill}=await import('./study-drill.js');
           if(!b.isConnected)return;
-          const refs=item.quick.map(number=>({doc:item.d.id,number}));
-          await startDrill({refs,archive:s,opener:b,title:'추천 문항 · '+paperDisplayTitle(item.d,index.paperFor(item.d)),
+          await startDrill({refs:item.preview.refs,preview:item.preview,archive:s,opener:b,title:'추천 문항 · '+paperDisplayTitle(item.d,index.paperFor(item.d)),
             refresh,openReader:open,origin:'next',onStart:(id,items)=>record({...item,quick:items.map(r=>r.number)},'subset',id)});
         }finally{busy=false;b.disabled=false;progress.textContent=''}
         return;

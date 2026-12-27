@@ -168,9 +168,8 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
     if(!alive())return;
     s=next;await reload(f.subject);
   }
-  function commit({archive,sheet}){
+  function commit({archive,sheet,attempt=sheet.attempts.at(-1)}){
     s=archive;draft=null;
-    const attempt=sheet.attempts.at(-1);
     const correct=sheet.refs.length-attempt.wrong.length;
     runner.innerHTML='<div class="tp-run-bar"><button data-return>'+icon('back',17)+'목록</button><h2>'+esc(sheet.title)+'</h2></div>'+
       '<div class="tp-finish"><h2>'+correct+' / '+sheet.refs.length+' 정답</h2><p>'+statusLine(sheet,attempt)+'</p>'+

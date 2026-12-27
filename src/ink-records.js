@@ -128,6 +128,17 @@ export function clearPencil(meta){
   for(const prefix of [inkPrefix,removedInkPrefix,resetPrefix,practicePrefix])
     meta.delete(IDBKeyRange.bound(prefix,prefix+'\uffff'));
 }
+// Group IDs are page-local. Use the first tagged native stroke as the
+// group's identity; vector segments can split and are not tag indices.
+function stackSignature(entries=[]){
+  const groups=new Map(),tags=[];
+  for(const [index,group,layer] of entries){
+    if(!group&&!layer)continue;
+    if(group&&!groups.has(group))groups.set(group,index+1);
+    tags.push([index,group?groups.get(group):0,layer]);
+  }
+  return JSON.stringify(tags);
+}
 export function restorePencil(meta,read,next,pencil,merge){
   if(!merge)clearPencil(meta);
   if(!pencil)return;
@@ -142,6 +153,8 @@ export function restorePencil(meta,read,next,pencil,merge){
         // Never combine conflicting answers or resurrect an erased stroke.
         if(JSON.stringify(row.strokes??row.marks)!==JSON.stringify(old.strokes??old.marks))
           throw Error('같은 회차를 두 기기에서 다르게 필기했어요. 양쪽 백업을 보관한 뒤 사용할 백업으로 복원해 주세요.');
+        if(row.page&&stackSignature(row.inkStack)!==stackSignature(old.inkStack))
+          throw Error('같은 회차의 필기 그룹이나 레이어가 달라 병합을 중단했어요. 양쪽 백업을 보관해 주세요.');
       }
     });
   }

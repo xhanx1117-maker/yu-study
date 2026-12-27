@@ -3,6 +3,7 @@ import {effectiveMap,guideSubject,guideCatalog,topicLabel} from './b5-types.js';
 
 import {searchKey} from './search.js';
 import {wrongPeriods,wrongEventTime} from './workbook-selection.js';
+import {omissionCheck} from './analysis-policy.js';
 
 export const statuses = ['미복습', '복습 필요', '부분 이해', '이해 완료', '숙지 완료'];
 export const orders = {recent:'최근 오답순', oldest:'오래된 오답순', repeated:'반복 횟수순', year:'시험 연도순', theme:'교재 테마순'};
@@ -31,8 +32,11 @@ export function notebookIndex(archive, {searchable=false,resources}={}) {
   const docs = new Map(archive.documents.map(doc => [doc.id, doc]));
   const catalog = guideCatalog(themes({schemaVersion:1, books:archive.books}).filter(t=>t.enabled),new Set(archive.documents.map(d=>d.subject)));
   const themeMap = new Map(catalog.map(theme => [theme.id, theme]));
-  const histories = new Map();
+  const histories = new Map(),omitted=omissionCheck(archive);
   for (const event of archive.events) {
+    // Old builds emitted a wrong event for an unanswered question. Filter
+    // the view only, leaving the event and the original submission intact.
+    if(omitted(event.session,event.q,event.number))continue;
     if (!histories.has(event.q)) histories.set(event.q, []);
     histories.get(event.q).push(event);
   }

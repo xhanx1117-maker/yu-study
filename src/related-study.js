@@ -1,6 +1,7 @@
 import {covers} from './subject-grading.js';
 import {searchKey} from './search.js';
 import {identity} from './exam-identity.js';
+import {studyDay} from './study-events.js';
 const generic=new Set('다음 설명 다음에 해당하는 대한 것은 고르면 옳은 옳지 않은 바르게 나열한 연결한 모두 해당하지 관한 내용 설명으로 우리나라 가장 한다 아닌 다음의'.split(' '));
 export function topicWords(text){
   return [...new Set((text.normalize('NFKC').toLowerCase().match(/[가-힣a-z]{2,}/g)||[]).map(s=>s.replace(/(?:에서는|으로는|으로|에서|은|는|을|를|의|과|와)$/,'')).filter(w=>w.length>=2&&!generic.has(w)))];
@@ -23,12 +24,7 @@ export function relatedEntries(source,entries,tags,limit=5){
   return ranked.filter(r=>{if(used.has(r.group))return false;used.add(r.group);return true}).slice(0,limit);
 }
 
-export function recoveryEvidence(s,rows,resources){
-  const docs=new Map(s.documents.map(d=>[d.id,d])),questions=new Map(s.questions.map(q=>[q.id,q])),tags=new Map((s.bankTags||[]).map(t=>[t.id,t]));
-  const keys=(d,n)=>{
-    const p=resources.paperFor(d),q=questions.get(d.id+'#'+n),tag=p&&tags.get(p.id+'-Q'+n);
-    return [...new Set([q?.theme,tag?.theme,tag?.concept&&'개념/'+tag.concept].filter(Boolean))].map(t=>d.subject+'|'+t);
-  };
+export function recoveryEvidence(s,rows,resources,result){
   const sittings=new Map();
   function sittingFor(d){
     if(!sittings.has(d.id)){
@@ -44,6 +40,15 @@ export function recoveryEvidence(s,rows,resources){
     if(!a.year||a.year!==b.year||!a.exam||!b.exam)return false;
     return ['exam','grade','cohort','schedule','round'].some(k=>a[k]&&b[k]&&a[k]!==b[k]);
   }
+  // The diagnosis has scoped, position-aware observations, including first
+  // exposures before the window. Do not infer independent success from the
+  // older three-argument summary of practice on a shared textbook theme.
+  if(result)return independentRecovery(s,rows,result,sittingFor,different);
+  const docs=new Map(s.documents.map(d=>[d.id,d])),questions=new Map(s.questions.map(q=>[q.id,q])),tags=new Map((s.bankTags||[]).map(t=>[t.id,t]));
+  const keys=(d,n)=>{
+    const p=resources.paperFor(d),q=questions.get(d.id+'#'+n),tag=p&&tags.get(p.id+'-Q'+n);
+    return [...new Set([q?.theme,tag?.theme,tag?.concept&&'개념/'+tag.concept].filter(Boolean))].map(t=>d.subject+'|'+t);
+  };
   const later=new Map(),latest=new Map();
   const canonical=(d,n)=>{const p=resources.paperFor(d),id=p?p.id+'-Q'+n:d.id+'#'+n;return d.subject+'|'+(tags.get(id)?.group||id)};
   function remember(key,date,correct){const prior=latest.get(key);if(!prior||date>=prior.date)latest.set(key,{date,correct})}
@@ -71,6 +76,51 @@ export function recoveryEvidence(s,rows,resources){
     const key=canonical(row.doc,row.question.number),r=latest.get(key);if(r?.correct&&r.date>row.latest)same++;
     const d=row.doc,p=resources.paperFor(d),exam=sittingFor(d);
     if((p||d.year&&d.exam)&&keys(d,row.question.number).some(topic=>[...(later.get(topic)?.values()||[])].some(v=>v.question!==key&&v.correct&&v.date>row.latest&&different(v.exam,exam))))transfer++;
+  }
+  return {same,transfer,total:rows.length};
+}
+
+function independentRecovery(s,rows,result,sittingFor,different){
+  const docs=new Map(s.documents.map(d=>[d.id,d])),doubts=new Map();
+  for(const r of s.reviews||[]){
+    if(r.outcome!=='△'||r.worksheetAttempt)continue;
+    const day=studyDay(r.date);
+    if(day&&day<=result.to&&day>=result.from)doubts.set(r.q,Math.max(doubts.get(r.q)||0,Date.parse(r.date)));
+  }
+  const originals=new Map(),latest=new Map(),byConcept=new Map();
+  for(const e of result.timeline){
+    if(e.kind==='partial')continue;
+    const time=Date.parse(e.time);
+    if(!Number.isFinite(time))continue;
+    if(e.kind==='wrong')originals.set(e.id,e);
+    const clean=e.correct&&!e.uncertain&&!e.sample?.assisted&&!e.sample?.doubt;
+    const state=latest.get(e.key)||{pass:0,blocked:0};
+    if(clean){
+      state.pass=Math.max(state.pass,time);
+      if(e.kind==='grade'&&e.fresh)state.first=e;
+    }else state.blocked=Math.max(state.blocked,time);
+    state.blocked=Math.max(state.blocked,doubts.get(e.id)||0);
+    latest.set(e.key,state);
+  }
+  for(const {first:e,blocked} of latest.values()){
+    if(!e||Date.parse(e.time)<=blocked)continue;
+    const unit=e.groups.at(-1);
+    if(!unit.concept||unit.concept==='미분류')continue;
+    if(!byConcept.has(unit.key))byConcept.set(unit.key,[]);
+    byConcept.get(unit.key).push(e);
+  }
+  let same=0,transfer=0;
+  for(const row of rows){
+    const source=originals.get(row.id);if(!source)continue;
+    const state=latest.get(source.key);
+    if(state.pass>state.blocked)same++;
+    const concept=source.groups.at(-1).key;
+    if(byConcept.get(concept)?.some(e=>{
+      if(e.key===source.key||Date.parse(e.time)<=state.blocked)return false;
+      const peer=docs.get(e.doc);
+      if(!peer||peer.hash&&peer.hash===row.doc.hash)return false;
+      return different(sittingFor(row.doc),sittingFor(peer));
+    }))transfer++;
   }
   return {same,transfer,total:rows.length};
 }

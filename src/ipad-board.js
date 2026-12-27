@@ -1,5 +1,6 @@
 import {paceWindow,mergeClock} from './pace-model.js';
 import {encoded,sendPad,paperBoard} from './ipad-host.js';
+import {receiveBatch,decodeBatch} from './ink-batch.js';
 import {openInk} from './ink-store.js';
 import {validPicks,validInkStack} from './ink-records.js';
 import {usableStroke} from './ink-model.js';
@@ -44,35 +45,58 @@ export async function openNative(context){
 export async function dispatch(ticket,op,data={}){
   try{
     const s=session;
-    if(ticket!==s?.ticket||!check(s))throw stale();
+    if(ticket!==s?.ticket||!check(s)||s.moving)throw stale();
+    // The reader has its own cancellation serial. Closing invalidates even an
+    // in-flight open, without waiting behind unrelated ink writes.
+    if(op==='review'||op==='review-close'||op==='review-back'){
+      if(data.scope!==undefined&&s.scope!==data.scope)throw stale();
+      if(op==='review-close'){s.reader?.hide();return 'ok'}
+      if(op==='review-back')return s.reader?.back()?'guide':'review';
+      if(!s.store||s.scope!==data.scope)throw stale();
+      if(op==='review'){
+        if(!Number.isSafeInteger(data.n)||!s.reviewSource)throw issue();
+        s.reader??=createPadReview(s.ticket);
+        const loaded=await s.reader.open(data.n,n=>s.reviewSource(n));
+        return loaded?'ok':'cancelled';
+      }
+    }
+    if(s.writingBatch)throw stale();
+    if(s.lastBatch&&!s.lastBatch.done&&op!=='inkBatch'&&op!=='leave')throw stale();
     if(op==='leave'){
+      if(data.scope!==undefined&&data.scope!==s.scope)throw stale();
+      const discard=data.discard===true&&data.action==='close'&&!!s.scope&&data.scope===s.scope;
+      if(!discard&&(s.lastBatch&&!s.lastBatch.done||s.store?.error||data.discard))throw stale();
       s.reader?.hide();
       s.closed=true;session=undefined;
-      await s.leave(data.action);
+      await s.leave(data.action,discard);
       return 'ok';
     }
     if(op==='ungrade'&&(!s.canUndoGrade?.()||!data.scope||s.scope!==data.scope))throw stale();
     if(op==='open'||op==='fresh'||op==='page'||op==='ungrade'){
       s.reader?.hide();
-      await s.move(op,data);
+      s.moving=true;
+      try{await s.move(op,data)}finally{s.moving=false}
       if(!check(s))throw stale();
+      // Keep the ticket sequence but release the previous round's drawings.
+      if(s.lastBatch&&s.lastBatch.store!==s.store)s.lastBatch={sequence:s.lastBatch.sequence,done:true};
       const info=s.packet();
       if(!s.file||s.file.size<=0)throw Error('원본 PDF를 다시 가져와 주세요.');
       return JSON.stringify({...info,scope:s.scope,bytes:s.file.size,pages:pageData(s.store)});
     }
-    if(op==='review-close'){s.reader?.hide();return 'ok'}
-    if(op==='review-back')return s.reader?.back()?'guide':'review';
+    const wire=op==='inkBatch'&&typeof data==='string';
+    if(wire)data=decodeBatch(data);
     if(!s.store||s.scope!==data.scope)throw stale();
-    if(op==='review'){
-      if(!Number.isSafeInteger(data.n)||!s.reviewSource)throw issue();
-      s.reader??=createPadReview(s.ticket);
-      const loaded=await s.reader.open(data.n,n=>s.reviewSource(n));
-      return loaded?'ok':'cancelled';
-    }
     if(op==='part'){
       const {start}=data;
       if(!Number.isSafeInteger(start)||start<0||start>=s.file.size)throw stale();
       return encoded(s.file.slice(start,start+768*1024));
+    }
+    if(op==='inkBatch'){
+      s.writingBatch=true;
+      try{
+        await receiveBatch(s,data,wire);
+        return 'ok';
+      }finally{s.writingBatch=false}
     }
     if(!['ink','mark','pace','grade','flush'].includes(op))throw stale();
     if(s.store.error)await s.store.retry();
@@ -155,6 +179,7 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       if(!valid()||row.number!==n||row.doc.hash!==doc.hash)throw stale();
       return {row,archive,mark:marks[n]||{},manual:record.manual?.includes(n)};
     },
+    initialAnswer:()=>locked?undefined:{marks,count:doc.count},
     inkChanged(){
       if(!locked&&!this.store.get(0).count)this.store.set(0,{marks,count:doc.count});
     },
@@ -195,8 +220,8 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       marks=resultMarks(record,complete);
       return {marks:replyMarks(marks),manual:record.manual||[],wrong:result.wrong};
     },
-    async leave(action){
-      try{await this.flush()}finally{if(valid())await leave(action,Object.keys(marks).filter(n=>marks[n].omitted).map(n=>({doc:doc.id,number:+n}))) }
+    async leave(action,discard=false){
+      try{if(!discard)await this.flush()}finally{if(valid())await leave(action,Object.keys(marks).filter(n=>marks[n].omitted).map(n=>({doc:doc.id,number:+n}))) }
     }
   };
   return openNative(ctx);
@@ -205,7 +230,8 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
 export async function nativeTopics({title,items,read,draft,save,flushed,retryDraft,valid,leave,signal,commit,archive}){
   let current,fileDoc,view,targets,index,token,source,outcome,waiting;
   const picks=()=>Object.fromEntries(Object.entries(draft.marks).map(([k,v])=>[+k+1,v]));
-  const ctx={valid,retryDraft,
+  const ctx={valid,retryDraft,batchDraft:draft,
+    async prepareBatch(){if(!outcome&&!draft.revision){save();await flushed()}},
     async move(op,{index:i}){
       if(op==='fresh')throw stale();
       if(op==='open')i=draft.position;
@@ -290,7 +316,13 @@ export async function nativeTopics({title,items,read,draft,save,flushed,retryDra
       outcome={marks:replyMarks(final),wrong:result.wrong,manual};
       return outcome;
     },
-    async leave(action){try{await this.flush()}finally{if(valid())await leave(action)}}
+    async leave(action,discard=false){
+      try{
+        // Only the failed ink write was abandoned. The draft has its own queue.
+        if(discard&&this.store?.error)await flushed();
+        else await this.flush();
+      }finally{if(valid())await leave(action)}
+    }
   };
   return openNative(ctx);
 }

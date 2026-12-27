@@ -1,35 +1,127 @@
-import {analysisArchive,baseAttempt,gradeWeight} from './analysis-policy.js';
-import {examSittings} from './exam-sittings.js';
-import {materialKind} from './materials.js';
+import {analysisArchive,baseAttempt,gradeWeight,paperOmissions} from './analysis-policy.js';
+import {dimensions} from './exam-sittings.js';
+import {filenameDate} from './exam-identity.js';
+import {classifyExam} from './exam-catalog.js';
+import {recommendationMapping,recommendationScope} from './next-paper.js';
+import {comparable,matchTopics} from './recommendation-focus.js';
 import {policySubject,reviewInfo} from './source-review.js';
-import {isPsatVerbal} from './psat-scope.js';
 import {studyDay} from './study-events.js';
 import {memorySchedule,nextGoalDay,practiceTurns} from './next-memory.js';
 
 const days=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
 const itemId=(d,n)=>d.id+'#'+n;
 
+// Some restored rounds predate the empty-submit guard. No selection by
+// itself is not proof of an omission on a hand-graded paper.
+function fullyOmitted(g,count){
+  if(!g?.confirmed||!count||g.total!==count||g.wrong?.length!==count||
+    !g.details||Object.keys(g.details).length!==count)return false;
+  const wrong=new Set(g.wrong);
+  for(let n=1;n<=count;n++){
+    const mark=g.details[n];
+    if(!wrong.has(n)||mark?.state!=='오답'||mark.choice!==0||mark.note!=='미응답'||mark.reason!=='')return false;
+  }
+  return true;
+}
+
+// A restored file can have lost its import date. Only trust an original
+// prefix that the normal importer recognizes for the same exam.
+function originalDay(d,paper){
+  if(typeof d.filename!=='string'||d.reviewReasons?.length||d.practicePaper||d.generatedItem||d.type==='모의고사')return '';
+  const day=filenameDate(d.filename);
+  if(!day||day.slice(0,4)!==String(d.year)||[d.date,d.examDate,paper?.date,paper?.examDate].some(v=>v&&v!==day))return '';
+  const hint=classifyExam(d.filename);
+  if(hint.date!==day||hint.year!==String(d.year)||hint.subject!==d.subject||hint.reviewReasons?.length||hint.type!=='기출문제지')return '';
+  const stored=dimensions(d),parsed=dimensions(hint);
+  return parsed.exam&&parsed.exam===stored.exam&&parsed.grade===stored.grade?day:'';
+}
+
 // Only replay true observations. A visit, a print receipt or a manually marked
 // 'solved' sitting is not enough to infer the answers or an FSRS rating.
 export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=new Map(),booklets=new Map(),now,lib,expanded=false}){
   const today=studyDay(now),goalDay=nextGoalDay(s,today);
   const scoped=analysisArchive(s);
-  const docs=new Map(papers.filter(d=>d.subject===subject&&!d.deleted&&!d.libraryHidden&&!isPsatVerbal(d)&&
-    !isPsatVerbal(index.paperFor(d))&&materialKind(d)==='문제지').map(d=>[d.id,d]));
-  const {sitting,knownFiles}=examSittings(s,subject,[...docs.values()],d=>index.paperFor(d));
-  const excluded=new Set((s.nextPaperPreferences||[]).filter(r=>r.subject===subject&&r.mode!=='available').flatMap(r=>r.keys));
+  const reviewOnly=new Map();
+  const {byDoc,originals,sitting,knownFiles,years,excluded,candidate}=recommendationScope(s,{subject},papers,index,now,'auto',reviewOnly);
+  const docs=new Map(originals.filter(d=>!d.deleted&&!d.libraryHidden).map(d=>[d.id,d]));
   const banned=new Set();
   const questions=new Map((s.questions||[]).map(q=>[q.id,q]));
   const tags=new Map((s.bankTags||[]).filter(t=>!t.subject||t.subject===subject).map(t=>[t.id,t]));
   const catalog=new Map(),groups=new Map(),skipped=new Set();
-  for(const d of docs.values()){
+  for(const d of originals){
     const info=index.paperFor(d),bank=info?.id||d.officialPaperId||d.id;
     const copy=booklets.get(d.id)?.id;
     if(sitting(d).keys.some(k=>excluded.has(k))){skipped.add(d.id);if(copy)banned.add(copy)}
     catalog.set(d.id,{bank,copy,weight:gradeWeight(d,info)});
   }
+  const identity=d=>catalog.get(d.id).copy||sitting(d).id;
+  const withheld=new Set(),starts=new Map();
+  for(const d of docs.values()){
+    const day=originalDay(d,index.paperFor(d));
+    if(day)starts.set(d.id,day);
+  }
+  for(const a of scoped.sessions){
+    const d=docs.get(a.doc);
+    if(!d||a.kind==='worksheet')continue;
+    const start=starts.get(d.id);
+    if(fullyOmitted(a.grading,d.count)||start&&a.grading?.confirmed&&studyDay(a.solvedAt||a.grading.updated||a.date)<start)
+      withheld.add(a.id);
+  }
+  const observations=(plan.observations?.()||[]).filter(e=>e.subject===subject&&docs.has(e.doc)&&e.day<=today&&
+    !withheld.has(e.session)&&(!starts.has(e.doc)||e.day>=starts.get(e.doc)));
+  const exemplar=new Map(),gradedItems=new Set(),gradedSessions=new Set();
+  for(const e of observations){
+    exemplar.set(e.id,e);
+    const year=reviewOnly.get(e.doc);
+    // Diagnosis emits grade only for confirmed, included, non-omitted answers.
+    if(!year||e.kind!=='grade'||!e.session||e.weight===0||!(e.day>=year+'-01-01'))continue;
+    gradedItems.add(e.id);
+    gradedSessions.add(e.session);
+  }
+  const allowed=new Map(),clues=new Map();
+  let mapping;
+  function indexClues(){
+    mapping=recommendationMapping(s,{subject},byDoc,profiles,index);
+    for(const e of observations){
+      const q=plan.active?.get(e.id),doc=docs.get(e.doc);
+      if(!q||!(q.score>0)||q.group.unit.theme||q.group.unit.concept)continue;
+      if(e.kind!=='wrong'&&(e.kind!=='grade'||e.correct))continue;
+      const row=mapping(doc).get(e.number);
+      if(!row||row.hold||row.unclassified)continue;
+      for(const concept of row.concepts){
+        const key=comparable(concept);
+        if(!clues.has(key))clues.set(key,new Set());
+        clues.get(key).add(identity(doc));
+      }
+    }
+  }
+  function related(d){
+    // A completed paper must not establish its own cross-grade relevance.
+    const id=identity(d);
+    const ranked=(plan.ranked||[]).filter(t=>t.items.some(q=>{
+      const doc=docs.get(exemplar.get(q.id)?.doc);
+      return doc&&identity(doc)!==id;
+    }));
+    const match=matchTopics({ranked,trends:plan.trends},subject);
+    if(!mapping)indexClues();
+    function linked(concept){
+      const sources=clues.get(comparable(concept));
+      return sources&&(sources.size>1||!sources.has(id));
+    }
+    for(const [n,row] of mapping(d)){
+      if(n<1||n>d.count||row.hold||row.unclassified)continue;
+      if(match(row)||row.concepts.some(linked))return true;
+    }
+    return false;
+  }
   function available(d){
-    return !!d&&files.has(d.hash)&&!skipped.has(d.id)&&!banned.has(catalog.get(d.id)?.copy);
+    if(!d||!docs.has(d.id)||!files.has(d.hash)||skipped.has(d.id)||banned.has(catalog.get(d.id).copy))return false;
+    if(!years.has(d.id)&&!reviewOnly.has(d.id))return false;
+    if(!allowed.has(d.id)){
+      const priority=candidate(d,dimensions(d),expanded);
+      allowed.set(d.id,!!priority&&(!priority.needsTopic||related(d)));
+    }
+    return allowed.get(d.id);
   }
   function keyFor(d,n){
     const {bank}=catalog.get(d.id);
@@ -43,13 +135,11 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
     const q=questions.get(itemId(d,n)),t=tags.get(catalog.get(d.id).bank+'-Q'+n);
     return policySubject(subject)&&reviewInfo(q?.lawReview?q:t,d).blocked;
   }
-  const observations=(plan.observations?.()||[]).filter(e=>e.subject===subject&&docs.has(e.doc)&&e.day<=today);
   const events=observations.slice();
-  const exemplar=new Map();
-  for(const e of events)exemplar.set(e.id,e);
   for(const r of scoped.reviews||[]){
     if(r.outcome!=='△'||r.worksheetAttempt||!exemplar.has(r.q))continue;
     const ref=exemplar.get(r.q);
+    if(withheld.has(r.session)||starts.has(ref.doc)&&studyDay(r.date)<starts.get(ref.doc))continue;
     events.push({...ref,kind:'review',time:r.date,day:studyDay(r.date),correct:true,uncertain:true,
       sample:undefined,session:undefined,fresh:false});
   }
@@ -58,9 +148,9 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
   const eligible=history.filter(r=>{
     const e=r.latest,d=docs.get(e.doc);
     if(!available(d)||e.number>d.count||e.number<1||held(d,e.number))return false;
+    if(reviewOnly.has(d.id)&&!gradedItems.has(e.id))return false;
     const q=questions.get(e.id);
-    if(q?.status==='숙지 완료')return false;
-    return expanded||catalog.get(d.id).weight>=.75||Boolean(r.priorRisk);
+    return q?.status!=='숙지 완료';
   });
   const due=eligible.filter(r=>r.overdue>=0&&r.last<today);
   const future=eligible.filter(r=>r.due>today).map(r=>r.due).sort()[0];
@@ -74,27 +164,29 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
     if(!d||a.kind==='worksheet')continue;
     const t=a.solvedAt||a.grading?.updated||a.date,day=studyDay(t);
     if(!day||day>today)continue;
-    const key=booklets.get(d.id)?.id||sitting(d).id;
+    const key=identity(d);
     const g=a.grading;
     if(g?!g.confirmed:!a.solvedAt){
       if(d.session===a.id&&(g||s.events?.some(e=>e.session===a.id)))pending.add(key);
       continue;
     }
+    if(!included.has(a.id)||withheld.has(a.id))continue;
     const prev=latest.get(key);
     if(!prev||prev.t<t)latest.set(key,{t,day,d,a});
-    if(!included.has(a.id)||!g?.confirmed)continue;
+    if(!g?.confirmed)continue;
     if(!attempts.has(key))attempts.set(key,new Map());
     const chosen=attempts.get(key),quality=countTurns.get(baseAttempt(a.id)+'|'+subject);
-    const uncertain=Math.max(g.wrong?.length||0,quality?.misses||0);
-    const trouble=uncertain/Math.max(d.count,1);
+    const blanks=paperOmissions(g)?.size||0;
+    const uncertain=Math.max((g.wrong?.length||0)-blanks,quality?.misses||0);
+    const trouble=uncertain/Math.max(d.count-blanks,1);
     const old=chosen.get(day);
     if(!old||old.trouble<trouble)chosen.set(day,{day,trouble});
   }
   const retakes=[];
   for(const [id,r] of latest){
     const {d,day,a}=r;
-    if(pending.has(id)||!a||!included.has(a.id)||!available(d)||d.generatedItem||d.count<10||d.count>100||
-      !expanded&&catalog.get(d.id).weight<.75||a.grading&&a.grading.total!==d.count)continue;
+    if(pending.has(id)||!available(d)||d.count<10||d.count>100||a.grading&&a.grading.total!==d.count)continue;
+    if(reviewOnly.has(d.id)&&(!a.grading?.confirmed||!gradedSessions.has(a.id)))continue;
     const completed=[...(attempts.get(id)?.values()||[])].sort((a,b)=>a.day.localeCompare(b.day));
     const prior=completed.at(-1);
     const age=days(today,day);
@@ -123,7 +215,7 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
       previous:a.grading?.confirmed?Math.round(100*(d.count-a.grading.wrong.length)/d.count):null});
   }
   retakes.sort((a,b)=>b.score-a.score||b.age-a.age||a.id.localeCompare(b.id));
-  return {today,turns,goalDay,due,future,history,retakes,docs,keyFor};
+  return {today,turns,goalDay,due,future,history,retakes,docs,keyFor,available};
 }
 
 // Keep one small round heterogeneous. Repeated misses get first pick;
@@ -159,7 +251,8 @@ function reviewSet(schedule,rows){
   // Keep intact test papers for the final weeks. A matched *other*
   // question can check transfer without rehearsing the original again.
   if(!schedule.goalDay||days(schedule.goalDay,schedule.today)>14){
-    const sources=rows.filter(r=>!r.held&&r.core&&r.links?.length&&docs.has(r.d.id))
+    // Borrow only from the supplied fresh ranking (strict administration years).
+    const sources=rows.filter(r=>!r.held&&r.core&&r.links?.length&&docs.has(r.d.id)&&schedule.available(r.d))
       .sort((a,b)=>Number(b.previouslySeen>0)-Number(a.previouslySeen>0)||a.heldYear-b.heldYear);
     for(const row of sources){
       for(const q of row.links){

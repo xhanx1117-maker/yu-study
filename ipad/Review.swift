@@ -100,7 +100,7 @@ extension BoardController {
             }
         }
     }
-    func exit(_ action:String){
+    func exit(_ action:String,discardScope:String?=nil){
         guard let onExit else {return}
         if dock.shown {hideReading(animated:false)}
         self.onExit=nil
@@ -108,14 +108,8 @@ extension BoardController {
         sharpWork?.cancel()
         toastWork?.cancel()
         connection.changed=nil
-        finishBackgroundOnExit()
-        dismiss(animated:PaperStyle.speed>0) {onExit(action)}
-    }
-    private func finishBackgroundOnExit() {
-        if safeSave != .invalid {
-            let token=safeSave;safeSave = .invalid
-            UIApplication.shared.endBackgroundTask(token)
-        }
+        if let owner=safeSave?.owner {finishBackground(owner)}
+        dismiss(animated:PaperStyle.speed>0) {onExit(action,discardScope)}
     }
     @objc func hostLost(){
         let queued=connection.pending || !encoding.isEmpty
@@ -129,7 +123,7 @@ extension BoardController {
         else {preserveAndExit()}
     }
     func preserveAndExit(){
-        let a=UIAlertController(title:"서재 연결이 끊겼어요",message:"최근 필기와 선택한 답을 파일로 보관할 수 있어요. 서재에는 마지막 자동 저장까지 남아 있어요.",preferredStyle:.alert)
+        let a=UIAlertController(title:"서재 연결이 끊겼어요",message:"서재에는 마지막 저장까지 남아요. PDF는 표시된 내용만 담고, 복구 JSON은 앱에서 가져올 수 없어요.",preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"화면 유지",style:.cancel))
         a.addAction(UIAlertAction(title:"필기 PDF 저장",style:.default){[weak self] _ in self?.exportPDF()})
         a.addAction(UIAlertAction(title:"복구용 데이터 보관",style:.default){[weak self] _ in self?.shareRecovery()})
@@ -137,18 +131,35 @@ extension BoardController {
         present(a,animated:true)
     }
     func shareRecovery(){
-        guard var s=paper,let geometry else {return}
-        let rows=drawings.map{ (page,drawing)->InkPage in
-            let encoded=InkCodec.encode(drawing,size:geometry.pages[page])
-            return InkPage(page:page,strokes:encoded.1,pencilKit:encoded.0,projection:2,inkStack:sheetInk(page).rows)
-        }
-        s.pages=rows
+        guard !busy,!penActive,let s=paper,let geometry else {return}
+        for tile in tiles where tile.live {tile.capture()}
+        let snapshots=drawings.map{($0.key,$0.value,geometry.pages[$0.key],sheetInk($0.key).rows)}
         let name="Yu-study-pen-"+UUID().uuidString.prefix(8)+".json"
         do {
             let url=try OutgoingFile.destination(String(name))
-            try JSONEncoder().encode(s).write(to:url,options:[.atomic,.completeFileProtection])
-            let picker=UIDocumentPickerViewController(forExporting:[url],asCopy:true)
-            present(picker,animated:true)
+            let source=s
+            setBusy(true,"보관 파일 준비 중")
+            Task { [weak self] in
+                do {
+                    try await Task.detached(priority:.userInitiated){
+                        var copy=source
+                        copy.pages=snapshots.map { page,drawing,size,tags in
+                            let encoded=InkCodec.encode(drawing,size:size)
+                            let pk=encoded.0.isEmpty && !drawing.strokes.isEmpty
+                                ? drawing.dataRepresentation().base64EncodedString():encoded.0
+                            return InkPage(page:page,strokes:encoded.1,pencilKit:pk,projection:2,inkStack:tags)
+                        }
+                        try JSONEncoder().encode(copy).write(to:url,options:[.atomic,.completeFileProtection])
+                    }.value
+                    guard let self else {return}
+                    self.setBusy(false)
+                    let picker=UIDocumentPickerViewController(forExporting:[url],asCopy:true)
+                    self.present(picker,animated:true)
+                }catch{
+                    self?.setBusy(false)
+                    self?.notify("파일을 만들지 못했어요. 화면을 유지하고 저장 공간을 확인해 주세요.")
+                }
+            }
         }catch{notify("기기의 저장 공간을 확인해 주세요.")}
     }
     override var keyCommands:[UIKeyCommand]? {
@@ -169,7 +180,7 @@ extension BoardController {
     @objc func closeFromKeys(){
         if let wheel {wheel.hide()}
         else if lasso.hasSelection {if !lasso.dismissDetails() {lasso.clear()}}
-        else if dock.guide {Task { _ = try? await connection.invoke("review-back") }}
+        else if dock.guide,let scope=paper?.scope {Task { _ = try? await connection.invoke("review-back",["scope":scope]) }}
         else if dock.shown {hideReading()}
         else if floating && panelVisible {togglePanel()}
         else {close()}

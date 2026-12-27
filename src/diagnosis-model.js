@@ -1,6 +1,6 @@
 import {experienced} from './exam-sittings.js';
 import {paceContext} from './pace-model.js';
-import {analysisArchive,evidenceFor,originalArchive} from './analysis-policy.js';
+import {analysisArchive,evidenceFor,omissionCheck,originalArchive} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {learningPlan} from './learning-plan.js';
 import {isPsatVerbal} from './psat-scope.js';
@@ -173,6 +173,7 @@ export function historyCounts(s,docs,resources,onFocus,onRecord){
 export function diagnosisIndex(s,notebook,resources){
   s=analysisArchive(s);
   const evidenceMeta=evidenceFor(s,notebook.docs,resources);
+  const omitted=omissionCheck(s),exposed=new Map();
   const dates=new Map(),events=[],units=new Map(),references=new Map(),papers=new Map((s.officialPapers||[]).map(p=>[p.id,p]));
   const tags=new Map((s.bankTags||[]).map(t=>[t.id,t])),paperByDoc=new Map();
   const questions=new Map(s.questions.map(q=>[q.id,q]));
@@ -212,6 +213,12 @@ export function diagnosisIndex(s,notebook,resources){
   }
   function add(r,time,kind,correct=false,reason='',event=null,session,source,uncertain=false,serial){
     if(!r||!time)return;
+    // Preserve exposure, never turn a submitted blank into a failure or a
+    // pass. History and the original retry button still use the raw grade.
+    if(!correct&&omitted(session,r.id,r.number,serial)){
+      if(kind==='grade'&&(!exposed.has(r.key)||time<exposed.get(r.key)))exposed.set(r.key,time);
+      return;
+    }
     const clock=typeof time==='string'&&time.endsWith('Z')?time.slice(0,13):time;
     if(!dates.has(clock))dates.set(clock,studyDay(time));
     const day=dates.get(clock);if(day)events.push({...r,day,time,kind,correct,reason,event,session,source,uncertain,...evidenceMeta(r.doc,r.number,session,serial)});
@@ -224,7 +231,8 @@ export function diagnosisIndex(s,notebook,resources){
   for(const e of events){
     if(!encountered.has(e.key)&&e.kind!=='review')encountered.set(e.key,e.session);
     if(e.kind==='grade'){
-      e.fresh=!first.has(e.key)&&encountered.get(e.key)===e.session&&!previous(e,e.time);
+      e.fresh=!first.has(e.key)&&encountered.get(e.key)===e.session&&!previous(e,e.time)&&
+        (!exposed.has(e.key)||exposed.get(e.key)>e.time);
       first.add(e.key);
     }
     if(e.kind==='wrong'){e.repeat=seen.has(e.key);seen.add(e.key)}

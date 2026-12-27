@@ -6,7 +6,7 @@ extension StudyController {
         view.endEditing(true)
         let board=BoardController(connection:BoardConnection(ticket,self))
         board.mountReader={ [weak self] space in self?.moveReader(to:space) }
-        board.onExit={ [weak self] action in self?.leaveBoard(ticket, action:action) }
+        board.onExit={ [weak self] action,discardScope in self?.leaveBoard(ticket, action:action,discardScope:discardScope) }
         board.modalPresentationStyle = .overFullScreen
         board.modalTransitionStyle = .crossDissolve
         present(board, animated:!UIAccessibility.isReduceMotionEnabled)
@@ -56,7 +56,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var wheel:SqueezePalette?
     var lastWriter=Pen.black
     var lastTip:CGPoint?
-    var onExit:((String)->Void)?
+    var onExit:((String,String?)->Void)?
     var printingURL:URL?
     var questionClock=QuestionClock()
     var exam:ExamWindow?
@@ -90,14 +90,15 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var fitScale:CGFloat=1
     var zoomStage:CGSize = .zero
     var acting:Task<Void,Never>?
+    var batchPreparation:Task<Void,Never>?
     var sharpWork:DispatchWorkItem?
     var toastWork:DispatchWorkItem?
-    var safeSave: UIBackgroundTaskIdentifier = .invalid
+    var safeSave:(owner:UUID,token:UIBackgroundTaskIdentifier)?
     var encoding=[Int:Task<Void,Never>]()
     var versions=[Int:Int]()
     var canMark:Bool { !busy && !disconnected && connection.failure==nil && paper?.locked==false }
-    var canUndo:Bool { !recentEdits.isEmpty && !busy }
-    var canRedo:Bool { !futureEdits.isEmpty && !busy }
+    var canUndo:Bool { !recentEdits.isEmpty && !busy && connection.failure==nil }
+    var canRedo:Bool { !futureEdits.isEmpty && !busy && connection.failure==nil }
     var effectiveScale:CGFloat { max(0.05,paperArea.zoomScale) }
     var floating:Bool { view.bounds.width < 1040 }
     var top:CGFloat { view.safeAreaInsets.top }
@@ -220,8 +221,13 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         hasAppeared=true
         load("open")
     }
-    func setBusy(_ value:Bool, _ message:String=""){
-        if value {lasso.clear();questionClock.pause();wheel?.hide(animated:false)}
+    func setBusy(_ value:Bool, _ message:String="",keepSelection:Bool=false){
+        if value {
+            if !keepSelection {lasso.clear()}
+            questionClock.pause()
+            wheel?.hide(animated:false)
+        }
+        if keepSelection || !value {paperArea.isUserInteractionEnabled = !value && connection.failure==nil}
         busy=value
         if !value {resumeClock()}
         block.isHidden = !value

@@ -1,6 +1,7 @@
 import {gradeOf,identity} from './exam-identity.js';
 import {versioned} from './replica.js';
 import {studyDay} from './study-events.js';
+import {covers} from './subject-grading.js';
 
 export const studyModes=Object.freeze({normal:'기본 반영',advanced:'심화 훈련',practice:'단순 연습',off:'분석에서 제외'});
 export const modeFactor=Object.freeze({normal:1,exam:1,advanced:.7,practice:.35,off:0});
@@ -77,6 +78,66 @@ export function gradeWeight(doc,paper){
   if(grade==='7급')return .5;
   if(key.exam==='서울시')return .9;
   return grade&&grade!=='9급' ? .4 : 1;
+}
+
+// The paper grid accepts free text and zero as a missing choice. Require
+// the full snapshot written by markAnswers, including a real selection.
+export function paperOmissions(g){
+  if(!g?.confirmed||!g.wrong?.length||!g.details)return;
+  const blanks=g.wrong.filter(n=>{
+    const m=g.details[n];
+    return m?.state==='오답'&&m.choice===0&&m.note==='미응답'&&!m.reason;
+  });
+  if(!blanks.length||blanks.length>=g.total||Object.keys(g.details).length!==g.total)return;
+  const omitted=new Set(blanks);
+  for(let n=1;n<=g.total;n++){
+    const choice=g.details[n]?.choice;
+    if(!omitted.has(n)&&(!Number.isInteger(choice)||choice<1||choice>5))return;
+  }
+  return omitted;
+}
+
+// Board selections arrive before the finalized snapshot is stored. Legacy
+// topic selections are valid only for their original submission.
+export function blankPositions(w,a){
+  const positions=new Set();
+  if(!a?.confirmed||!a.wrong?.length)return positions;
+  const rows=w.topicPicks?.attempt===a.id?w.topicPicks.rows:null;
+  if(!a.boardPicks&&!rows)return positions;
+  for(const n of a.wrong){
+    const m=a.boardPicks?a.boardPicks[n]:rows[n-1];
+    if(m?.omitted===true&&m.choice===0&&!m.manual&&!a.details?.[n]?.choice&&covers(w,a,n))positions.add(n);
+  }
+  return positions;
+}
+
+// A worksheet emits one grade per serial but only one error per source.
+// Keep the error whenever another occurrence was actually answered wrong.
+export function omissionCheck(s){
+  const papers=new Map(),sheets=new Map();
+  for(const a of s.sessions||[]){
+    const omitted=paperOmissions(a.grading);
+    if(omitted)papers.set(a.id,omitted);
+  }
+  for(const w of s.worksheets||[])for(const a of w.attempts||[]){
+    const positions=blankPositions(w,a);
+    if(!positions.size)continue;
+    const sources=new Set(),errors=new Set();
+    for(const n of a.wrong){
+      if(!covers(w,a,n))continue;
+      const r=w.refs[n-1],id=r.doc+'#'+r.number;
+      if(positions.has(n))sources.add(id);else errors.add(id);
+    }
+    for(const id of errors)sources.delete(id);
+    sheets.set(a.id,{positions,sources});
+  }
+  return (session,id,n,serial)=>{
+    if(!session)return false;
+    if(papers.has(session))return papers.get(session).has(n);
+    if(!sheets.size)return false;
+    const sheet=sheets.get(baseAttempt(session));
+    return sheet&&(serial?sheet.positions.has(serial):sheet.sources.has(id));
+  };
 }
 
 // Never infer confidence from an unchecked triangle. Time and doubt are

@@ -270,10 +270,10 @@ extension BoardController {
         dock.end()
         resumeClock()
         mountReader?(nil)
-        if !disconnected {
+        if !disconnected,let scope=paper?.scope {
             Task { [weak self] in
-                guard let self,!self.dock.shown else {return}
-                _ = try? await self.connection.invoke("review-close")
+                guard let self,!self.dock.shown,self.paper?.scope==scope else {return}
+                _ = try? await self.connection.invoke("review-close",["scope":scope])
             }
         }
         view.setNeedsLayout();view.layoutIfNeeded()

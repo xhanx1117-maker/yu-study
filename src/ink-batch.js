@@ -1,0 +1,92 @@
+import {validInkStack,draftStorageKey,removedInkKey,keyOf} from './ink-records.js';
+import {usableStroke} from './ink-model.js';
+import {transaction} from './db.js';
+import {revisionKey} from './study-store.js';
+
+const conflict=()=>Error('여러 쪽의 필기를 함께 저장하지 못했어요. 변경된 회차와 필기를 확인해 주세요.');
+const invalid=()=>Error('여러 쪽의 필기 구성이나 크기를 확인해 주세요.');
+// Order matters in arrays but not in dictionaries crossing WebKit.
+function same(a,b){
+  if(a===b)return true;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
+}
+const limit=16*1024*1024;
+export function decodeBatch(raw){
+  if(typeof raw!=='string')return raw;
+  if(raw.length>limit||new TextEncoder().encode(raw).length>limit)throw invalid();
+  return JSON.parse(raw);
+}
+function parse(s,data,wireChecked){
+  const {sequence,members,pages}=data;
+  if(!Number.isSafeInteger(sequence)||sequence<1||!Array.isArray(members)||members.length<2||
+     !Array.isArray(pages)||pages.length!==members.length||(!wireChecked&&new TextEncoder().encode(JSON.stringify(data)).length>limit))throw invalid();
+  const byPage=new Map(pages.map(p=>[p.page,p]));
+  return members.map((page,i)=>{
+    const p=byPage.get(page);
+    if(!p||!Number.isSafeInteger(page)||page<1||(i&&page<=members[i-1])||!s.writablePage(page))throw invalid();
+    const {strokes,pencilKit,inkStack}=p;
+    if(!Array.isArray(strokes)||strokes.length>30000||!strokes.every(usableStroke)||!validInkStack(inkStack,pencilKit)||
+       typeof pencilKit!=='string'||!!strokes.length!==!!pencilKit||!/^[A-Za-z0-9+/]*={0,2}$/.test(pencilKit)||pencilKit.length%4)throw invalid();
+    return {page,strokes,projection:2,...(pencilKit?{pencilKit}:{}),...(inkStack?{inkStack}:{})};
+  });
+}
+
+// The native FIFO retains the same sequence until it receives an acknowledgement.
+export async function receiveBatch(s,data,wireChecked=false){
+  const rows=parse(s,data,wireChecked),store=s.store,previous=s.lastBatch;
+  const replay=previous?.sequence===data.sequence;
+  if(replay){
+    if(previous.store!==store||!same(previous.rows,rows))throw conflict();
+  }else if((previous&&!previous.done)||data.sequence!==(previous?.sequence||0)+1)throw conflict();
+  // Even a failed prerequisite must not let different data borrow this sequence.
+  if(!replay)s.lastBatch={sequence:data.sequence,store,rows:structuredClone(rows),done:false};
+  const batch=s.lastBatch;
+  if(store.error)await store.retry();
+  if(s.retryDraft)await s.retryDraft();
+  await s.prepareBatch?.();
+  await s.flush();
+  const live=()=>s.valid()&&!s.closed&&s.store===store&&s.scope===data.scope;
+  if(!live())throw conflict();
+  batch.plan??=store.planBatch(batch.rows,s.initialAnswer?.());
+  await store.commitBatch(batch.plan,live,s.batchDraft);
+  await s.flush();
+  batch.done=true;
+}
+
+// Compare ownership, all before-images and all targets under one IDB write lock.
+export function writeBatch({entries:plan,applied},live,draft){
+  const {attempt,hash,number}=plan[0].target;
+  return transaction(['meta'],'readwrite',({meta},read)=>{
+    read(meta.get('archive'),archive=>{
+      const sheets=archive?.worksheets||[];
+      const session=archive?.sessions?.find(a=>a.id===attempt);
+      const owned=number?sheets.some(w=>w.practiceRunId===attempt):
+        session?archive.documents.some(d=>d.id===session.doc&&d.hash===hash&&!d.deleted):
+        sheets.some(w=>(w.inkPaper?.hash||w.hash)===hash&&w.attempts?.some(a=>a.id===attempt));
+      if(!owned){
+        if(!number||draft?.token!==attempt)throw conflict();
+        read(meta.get(draftStorageKey(draft)),current=>{
+          if(current?.token!==attempt||current.revision!==draft.revision)throw conflict();
+          compare();
+        });
+      }else compare();
+    });
+    function compare(){
+      read(meta.getKey(removedInkKey(attempt,hash)),removed=>{
+        if(removed!==undefined)throw conflict();
+        const records=[];
+        for(const {target} of plan)read(meta.get(keyOf(target)),row=>{
+          records.push(row);
+          if(records.length!==plan.length)return;
+          if(!live())throw conflict();
+          if(plan.every((p,i)=>same(p.target,records[i])))return;
+          if(applied||!plan.every((p,i)=>same(p.base,records[i])))throw conflict();
+          for(const p of plan)meta.put(p.target,keyOf(p.target));
+          meta.put(crypto.randomUUID(),revisionKey);
+        });
+      });
+    }
+  });
+}

@@ -1,4 +1,4 @@
-import {labeledExamYears} from './exam-identity.js';
+import {filenameDate,labeledExamYears} from './exam-identity.js';
 import {validDay} from './study-events.js';
 
 const year=value=>/^(?:19|20)\d{2}$/.test(String(value??''))?String(value):'';
@@ -31,12 +31,38 @@ function examYears(doc,paper){
   return {actual,conflict,listed:[...listed].filter(y=>!recruitment.has(y))};
 }
 
-export function recommendationYears(documents,paperFor,asOf='2026-12-31'){
+// A plain import year can support an existing grade, never a fresh recommendation.
+// Keep uncertain metadata on a second copy from reopening the same PDF.
+function checkReviewCopy(group,s,asOf){
+  if(!s)return;
+  if(s.reviewReasons?.length||s.recruitmentYear||s.year&&!year(s.year)||
+     s.heldYear&&!year(s.heldYear)||s.originalYear&&!year(s.originalYear))group.uncertain=true;
+  const catalog=String(s.examId||'').match(/^EXM-((?:19|20)\d{2})-/)?.[1];
+  if(catalog)group.labels.add(catalog);
+  for(const field of [s.title,s.filename]){
+    const text=String(field||'').normalize('NFKC');
+    for(const m of text.matchAll(/(?<!\d)(?:19|20)\d{2}(?!\d)/gu))group.labels.add(m[0]);
+  }
+  for(const day of [s.date,s.examDate,filenameDate(String(s.filename||''))]){
+    if(!day)continue;
+    if(typeof day!=='string'||!validDay(day)){group.uncertain=true;continue}
+    if(day>asOf||group.day&&group.day!==day)group.uncertain=true;
+    group.day=day;
+    group.labels.add(day.slice(0,4));
+  }
+}
+
+export function recommendationYears(documents,paperFor,asOf='2026-12-31',reviewOnly){
   const yearLimit=Number(asOf.slice(0,4));
   const examined=[],files=new Map();
   for(const doc of documents){
     const paper=paperFor(doc),evidence=examYears(doc,paper),hash=doc.hash||paper?.pdfHash;
     const group=files.get(hash)||{years:new Set(),conflict:false};
+    if(reviewOnly){
+      group.labels??=new Set();
+      checkReviewCopy(group,doc,asOf);
+      checkReviewCopy(group,paper,asOf);
+    }
     // Do not surface a future sitting or another booklet of the same PDF.
     if([doc.examDate,doc.date,paper?.examDate,paper?.date].some(date=>validDay(date)&&date>asOf))group.conflict=true;
     if(hash){
@@ -49,7 +75,13 @@ export function recommendationYears(documents,paperFor,asOf='2026-12-31'){
   const eligible=new Map();
   for(const {doc,evidence,group} of examined){
     const y=Number(evidence.actual);
-    if(!evidence.conflict&&!group.conflict&&group.years.size<=1&&y>=2015&&y<=yearLimit)eligible.set(doc.id,y);
+    if(evidence.conflict||group.conflict||group.years.size>1)continue;
+    if(y>=2015&&y<=yearLimit)eligible.set(doc.id,y);
+    if(!reviewOnly||evidence.actual||group.uncertain||evidence.listed.length!==1)continue;
+    if(typeof doc.year!=='string'&&typeof doc.year!=='number')continue;
+    const label=year(doc.year);
+    if(label===evidence.listed[0]&&Number(label)>=2015&&Number(label)<=yearLimit&&
+       [...group.labels].every(other=>other===label))reviewOnly.set(doc.id,label);
   }
   return eligible;
 }

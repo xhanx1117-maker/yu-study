@@ -1,4 +1,18 @@
 @media screen {
+  #app .paper-recent{padding-block:5px;justify-content:flex-end}
+  #app .paper-recent button[data-paper-do]{min-height:44px}
+  .paper-recent>div{word-break:keep-all}
+  .paper-recent small{text-wrap:balance}
+  .paper-recent>div:has(.recent-start){container-type:inline-size}
+  .paper-recent .recent-start::before{content:" ·"}
+  @container (max-width:21em){
+    .paper-recent .recent-start{display:block}
+    .paper-recent .recent-start::before{content:none}
+  }
+  .paper-recent:has([data-paper-do="resume"])>div{flex-basis:150px}
+  @media(max-width:540px){
+    .paper-recent:has([data-paper-do="more"])>div{flex-basis:100%}
+  }
   .practice-panel .law-reminder,.unmet-priority{font-size:var(--type-control);color:var(--muted);line-height:1.55}
   .practice-panel .urgent-topic{color:light-dark(#984400,#ff9f43);font-weight:var(--weight-heading);word-break:keep-all;overflow-wrap:anywhere}
   .practice-panel p.law-reminder{font-size:var(--type-control);margin:.55rem 0;padding-inline-start:.7rem;border-left:2px solid var(--edge)}

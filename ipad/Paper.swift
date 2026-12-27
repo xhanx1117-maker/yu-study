@@ -151,6 +151,7 @@ final class BoardConnection {
         let args: [String:Any]
         let replace: String?
     }
+    private var batchSequence=0
     private var actions: [Action] = []
     private var task: Task<Void,Never>?
     private(set) var failure: Error?
@@ -187,13 +188,22 @@ final class BoardConnection {
         else { actions.append(action) }
         pump()
     }
+    var nextBatchSequence:Int {batchSequence+1}
+    func enqueueBatch(_ json:String,sequence:Int) throws {
+        guard sequence==nextBatchSequence,failure==nil else {throw StudyError("저장 순서를 확인해 주세요.")}
+        batchSequence=sequence
+        send("inkBatch",["batchJSON":json])
+    }
     private func pump() {
         guard task==nil, failure==nil, !actions.isEmpty else { return }
         task=Task { [weak self] in
             guard let self else { return }
             while let next=self.actions.first {
                 do {
-                    _ = try await self.invoke(next.method,next.args)
+                    let reply=try await self.invoke(next.method,next.args)
+                    if next.method=="inkBatch" && reply != "ok" {
+                        throw StudyError("필기 묶음의 저장을 확인하지 못했어요.")
+                    }
                     self.actions.removeFirst()
                 } catch { self.failure=error;break }
             }

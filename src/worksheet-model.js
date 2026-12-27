@@ -5,6 +5,7 @@ import {validNumbering,validMinutes} from './session-format.js';
 import {record} from './model.js';
 import {versioned} from './replica.js';
 import {validDay} from './study-events.js';
+import {blankPositions} from './analysis-policy.js';
 
 const digest=/^[a-f0-9]{64}$/;
 const invalid=()=>{throw Error('저장한 문제지의 문항 번호와 원본 연결을 확인하세요.')};
@@ -122,7 +123,7 @@ export function releaseBlankSubject(s,id,attemptId,revision,subject){
   const retained=new Set(sheet.refs.filter((r,i)=>covers(sheet,a,i+1)).map(r=>r.doc+'#'+r.number));
   s.reviews=s.reviews.filter(r=>r.worksheetAttempt!==attemptId||retained.has(r.q));
 }
-export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,minutes,annotations,gradedSubject){
+export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,minutes,annotations,gradedSubject,boardPicks){
   const sheet=s.worksheets?.find(w=>w.id===id);if(!sheet)invalid();
   const old=sheet.attempts.find(a=>a.id===attemptId);
   if((old?.revision||'')!==expected)throw Error('다른 창에서 이 문제지의 채점 기록이 바뀌었습니다. 다시 여세요.');
@@ -135,12 +136,13 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,min
   gradedSubject??=old?.gradedSubject;
   const scope={gradedSubject,wrong,uncertain,minutes,details};
   if((old&&old.gradedSubject!==gradedSubject)||!validScope(sheet,scope))invalid();
+  const blanks=blankPositions(sheet,{...scope,id:attemptId,confirmed:finish,boardPicks});
   const time=new Date().toISOString(),docs=new Map(s.documents.map(d=>[d.id,d])),groups=new Map();
   sheet.refs.forEach((r,i)=>{
     if(!covers(sheet,scope,i+1))return;
     const d=docs.get(r.doc);if(!d||d.deleted||!inRange(r.number,d.count))throw Error('원본 시험지를 복구한 뒤 다시 채점하세요.');
     if(!groups.has(d.id))groups.set(d.id,[]);
-    if(chosen.has(i+1))groups.get(d.id).push(r.number);
+    if(chosen.has(i+1)&&!blanks.has(i+1))groups.get(d.id).push(r.number);
   });
   const previous=old?.wrong||[],priorDoubt=old?.uncertain||[];
   const sameWrong=previous.length===chosen.size&&previous.every(n=>chosen.has(n));
@@ -160,7 +162,8 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,min
   // as its position in the timeline, even when a later edit returns it to draft.
   const confirmedAt=old?.confirmedAt||(old?.confirmed&&old.updated)||(confirmed?time:undefined);
   const sessionMap=new Map(s.sessions.map(a=>[a.id,a]));
-  const priorWrong=new Set(previous.map(n=>sheet.refs[n-1]).map(r=>r.doc+'#'+r.number));
+  const priorBlanks=blankPositions(sheet,old);
+  const priorWrong=new Set(previous.filter(n=>!priorBlanks.has(n)).map(n=>sheet.refs[n-1]).map(r=>r.doc+'#'+r.number));
   const active=priorWrong.size?new Set(s.events.filter(e=>priorWrong.has(e.q)).map(e=>e.session+'#'+e.number)):null;
   for(const [doc,numbers] of groups){
     const session=attemptId+'/source-'+sheet.refs.findIndex(r=>r.doc===doc);
@@ -181,7 +184,7 @@ export function markWorksheet(s,id,attemptId,expected,wrong,finish,uncertain,min
   // The sheet keeps each marked print position; one grading session records a source question once.
   const positions=new Map(),unresolved=worksheetDoubts(sheet,value);
   sheet.refs.forEach((r,i)=>{
-    if(!covers(sheet,scope,i+1))return;
+    if(!covers(sheet,scope,i+1)||blanks.has(i+1))return;
     const q=r.doc+'#'+r.number;
     if(!positions.has(q)||chosen.has(i+1))positions.set(q,i+1);
   });

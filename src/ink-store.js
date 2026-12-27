@@ -1,3 +1,4 @@
+import {writeBatch} from './ink-batch.js';
 import {transaction,entries,get} from './db.js';
 import {revisionKey} from './study-store.js';
 import {scopeOf,prefixOf,keyOf,validRecord,inkPrefix,removedInkKey} from './ink-records.js';
@@ -27,9 +28,10 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
   const rows=await pencilSaved(attempt,hash,number);
   const store=new Map(rows.map(r=>[r.page,r]));
   const committed=new Map(store),waiting=new Map();
-  let saving=Promise.resolve(),failure,pending=0;
+  let batching=false,saving=Promise.resolve(),failure,pending=0;
   const row=page=>store.get(page)||{...scope,page};
   function set(page,data){
+    if(batching)throw changed();
     if(failure)return;
     // Before the queued transaction reads its precondition, newer strokes
     // on the same page can share it. The latest cumulative state subsumes
@@ -59,6 +61,34 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
     saving=Promise.all([saving,writing]).then(()=>{});
   }
   return {
+    planBatch(rows,initialAnswer){
+      if(pending||failure)throw changed();
+      const entries=rows.map(data=>({base:committed.get(data.page),target:update(row(data.page),data)}));
+      // The bridge never supplies page zero. Initialize it only if absent
+      // in this snapshot; the transaction also checks the live absence.
+      if(initialAnswer&&!committed.has(0)){
+        entries.push({base:undefined,target:update(row(0),structuredClone(initialAnswer))});
+      }
+      return {entries,applied:false};
+    },
+    async commitBatch(plan,live,draft){
+      if(pending||failure||plan.entries.some(({base,target})=>{
+        const current=committed.get(target.page);
+        return current!==(plan.applied?target:base);
+      }))throw changed();
+      batching=true;pending++;
+      const action=writeBatch(plan,live,draft).then(()=>{
+        for(const entry of plan.entries){
+          const {target}=entry;
+          store.set(target.page,target);
+          committed.set(target.page,target);
+          entry.base=undefined; // A committed replay may only acknowledge the target.
+        }
+        plan.applied=true;
+      }).finally(()=>{batching=false;pending--});
+      saving=action;
+      try{await action}finally{if(saving===action)saving=Promise.resolve()}
+    },
     get:row,set,rows:()=>[...store.values()],
     get error(){return failure},get pending(){return pending},
     async flush(){await saving;if(failure)throw failure},

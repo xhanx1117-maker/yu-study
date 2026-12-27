@@ -16,6 +16,9 @@ function showPages(li,toggle,pages,s){
   group.className='option-pages';group.id='option-pages-'+(++serial);
   group.setAttribute('role','group');
   group.setAttribute('aria-label',li.dataset.option+'번 선지 필기노트');
+  // A single option can cite two leaves of the same theme. Keep the last
+  // explicit choice only for this disclosure, never in the shared catalog.
+  const selectedPages=new Map();
   for(const page of pages){
     const button=document.createElement('button');
     button.type='button';button.className='option-page';
@@ -23,7 +26,11 @@ function showPages(li,toggle,pages,s){
     button.setAttribute('aria-label',topicName(page)+' · 필기노트 '+pageLabel(page)+' 열기');
     button.innerHTML='<span><mark><b>'+esc(topicNumber(page))+'</b> '+esc(topicTitle(page))+'</mark></span>'+
       '<span>'+icon('book',14)+pageLabel(page)+icon('chevron',13)+'</span>';
-    button.onclick=e=>{e.stopPropagation();void openGuide(s,page,button,pages,'option')};
+    button.onclick=e=>{
+      e.stopPropagation();
+      selectedPages.set(page.id,page);
+      void openGuide(s,page,button,pages,'option');
+    };
     group.append(button);
   }
   toggle.setAttribute(expanded,'true');
@@ -39,6 +46,7 @@ function showPages(li,toggle,pages,s){
   // Opening the same topic from the question header should honor the
   // selected option (and its specific page for a multi-page topic).
   const scope=li.closest('.review-page,#detail-reading');
+  const padTop=scope?.querySelector(':scope > .pad-top');
   const related=new Set();
   for(const link of scope?.querySelectorAll('.guide-jump[data-guide]')||[]){
     const match=pages.find(p=>p.id===link.dataset.guide);
@@ -46,7 +54,7 @@ function showPages(li,toggle,pages,s){
     related.add(link);
     link.addEventListener('click',e=>{
       e.preventDefault();e.stopImmediatePropagation();
-      void openGuide(s,match,link,pages,'option');
+      void openGuide(s,selectedPages.get(match.id)||match,link,pages,'option');
     },{capture:true,signal});
   }
   let fallback;
@@ -63,7 +71,11 @@ function showPages(li,toggle,pages,s){
   dialog?.addEventListener('close',clear,{signal});
   // Collapse after the tap has a target. On iPad, removing height during
   // touchstart can put the following row under the finger before click.
+  // Keep both menu disclosures open to selection. A pad badge synchronously
+  // clicks the original link, which still clears an unrelated selection.
   const outside=target=>target instanceof Element&&!target.closest('.paper-layer')&&!partner?.contains(target)&&
+    !padTop?.contains(target.closest('.pad-more,.pad-guide'))&&
+    !scope?.contains(target.closest('.guide-links > details > summary'))&&
     !related.has(target.closest('.guide-jump'))&&
     (!li.contains(target)||!!target.closest('.ox-bookmark'));
   document.addEventListener('click',e=>{
@@ -79,6 +91,7 @@ function showPages(li,toggle,pages,s){
   },{capture:true,passive:true,signal});
   window.addEventListener('keydown',e=>{
     if(e.key!=='Escape'||document.querySelector('.paper-layer[open]'))return;
+    if(padTop?.querySelector('.pad-more[aria-expanded=true]'))return;
     e.preventDefault();e.stopPropagation();clear();toggle.focus({preventScroll:true});
   },{capture:true,signal});
   function expose(){

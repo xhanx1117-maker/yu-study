@@ -1,5 +1,6 @@
 import {record} from './model.js';
 import {completeSession} from './study-events.js';
+import {paperOmissions} from './analysis-policy.js';
 
 export const answerStates=['미채점','정답','오답','미풀이'];
 import {allReasons,validDuration} from './mark-details.js';
@@ -81,9 +82,15 @@ export function saveGrade(s,doc,sessionId,numbers,{finish=false,edits={},expecte
   // Removing a notebook entry leaves its original grade in the session history.
   // Re-saving that grade must not move the removed entry back into the notebook.
   const priorWrong=new Set(old.wrong||[]),activeWrong=new Set(s.events.filter(e=>e.session===sessionId).map(e=>e.number));
-  record(s,doc,sessionId,ordered.filter(n=>!priorWrong.has(n)||activeWrong.has(n)),attempt.solvedAt||undefined);
+  // Keep the complete score and retry marks. Only newly observed mistakes
+  // can add a notebook entry or change mastery. Do not purge a legacy event.
   const same=old.total===doc.count && JSON.stringify(ordered)===JSON.stringify(old.wrong);
   const complete=finish || (old.confirmed && same && !Object.values(details).some(v=>v.state==='미풀이'||v.state==='미채점'));
+  const blanks=paperOmissions({confirmed:complete,total:doc.count,wrong:ordered,details});
+  const priorBlanks=paperOmissions(old);
+  const errors=ordered.filter(n=>activeWrong.has(n)||
+    !blanks?.has(n)&&(!priorWrong.has(n)||priorBlanks?.has(n)&&details[n]?.choice>0));
+  record(s,doc,sessionId,errors,attempt.solvedAt||undefined);
   if(same && pace===old.pace && duration===old.minutes && old.confirmed===Boolean(complete) && JSON.stringify(details)===JSON.stringify(old.details||{})){
     if(finish)completeSession(s,attempt,old.updated||new Date().toISOString());
     return old;

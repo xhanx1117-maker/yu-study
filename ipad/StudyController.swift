@@ -238,14 +238,15 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
 
     func call(_ ticket: String, _ operation: String, _ payload: [String:Any] = [:]) async throws -> String {
         guard ticket == activeTicket, !failed else { throw StudyError("학습 기록을 다시 연결해야 해요.") }
-        let args: [String:Any] = ["token": ticket,"op":operation,"data":payload]
+        var args: [String:Any] = ["token": ticket,"op":operation,"data":payload]
+        if operation=="inkBatch",let json=payload["batchJSON"] as? String {args["data"]=json}
         let code = "return await window.yuStudyPadDispatch(token,op,data)"
         let v = try await web.callAsyncJavaScript(code, arguments: args, in: nil, contentWorld: .page)
         guard let result = v as? String else { throw StudyError("응답을 확인할 수 없어요.") }
         if result.hasPrefix("!:") { throw StudyError(String(result.dropFirst(2))) }
         return result
     }
-    func leaveBoard(_ token: String, action: String) {
+    func leaveBoard(_ token: String, action: String, discardScope:String?) {
         guard activeTicket == token else { return }
         Task { [weak self] in
             guard let self else { return }
@@ -254,7 +255,9 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
                 if self.failed { self.connect() }
                 else if action=="omissions" {self.web.evaluateJavaScript("window.dispatchEvent(new Event('yu-board-closed'))",completionHandler:nil)}
             }
-            do { _ = try await self.call(token, "leave", ["action":action]) }
+            var args:[String:Any]=["action":action]
+            if let discardScope {args["scope"]=discardScope;args["discard"]=true}
+            do { _ = try await self.call(token, "leave", args) }
             catch { if !self.failed { self.prompt(error.localizedDescription, title:"서재",cancel:false) { _,_ in } } }
         }
     }

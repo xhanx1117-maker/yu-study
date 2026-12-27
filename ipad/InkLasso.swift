@@ -60,7 +60,7 @@ private final class LassoTrace:UIGestureRecognizer {
     var live:Bool {
         guard let owner else {return false}
         return owner.showInk && owner.pens.mode == .lasso && owner.paper != nil &&
-            !owner.busy && !owner.disconnected && !owner.pinching
+            !owner.busy && owner.connection.failure==nil && !owner.disconnected && !owner.pinching
     }
     private var valid:Bool {
         guard let owner,live,!owner.penActive,scope==owner.paper?.scope else {return false}
@@ -371,9 +371,12 @@ private final class LassoTrace:UIGestureRecognizer {
         var next=pages
         for page in pages.keys {next[page]?.apply(command)}
         guard next.values.allSatisfy({$0.rows.count<=30000}) else {owner.notify("한 페이지에 담을 수 있는 필기 수를 넘었어요.");return}
-        owner.commitInk(next.mapValues(\.base))
-        pages=next
-        updateSelection(handles:true)
+        let stamp=revision
+        owner.commitInk(next.mapValues(\.base)){ [weak self] in
+            guard let self,self.revision==stamp else {return}
+            self.pages=next
+            self.updateSelection(handles:true)
+        }
     }
     func duplicate(){
         pivot=nil

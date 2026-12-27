@@ -217,10 +217,8 @@ export async function mountDiagnosis(app,s,index,hooks){
   async function recovery(){
     if(!el('recovery').open)return;const token=view;
     const {recoveryEvidence}=await import('./related-study.js');if(!active()||token!==view)return;
-    const inside=t=>{const day=studyDay(t);return day&&day>=range[0]&&day<=range[1]};
-    const scoped={...s,sessions:s.sessions.filter(a=>a.grading&&inside(a.grading.updated)),reviews:s.reviews.filter(r=>inside(r.date)),worksheets:(s.worksheets||[]).map(w=>({...w,attempts:w.attempts.filter(a=>inside(a.updated))}))};
-    const e=recoveryEvidence(scoped,result.evidence,resources);
-    el('diag-recovery').textContent='기간 내 오답 '+e.total+'문항 중 같은 문항 재정답 '+e.same+'문항 · 다른 시험의 같은 개념에서 정답 근거가 있는 오답 '+e.transfer+'문항. 마지막 오답 이후의 기록을 집계합니다.';
+    const e=recoveryEvidence(s,result.evidence,resources,result);
+    el('diag-recovery').textContent='기간 내 오답 '+e.total+'문항 · 같은 문항 재정답 '+e.same+'문항 · 다른 시험에서 같은 세부 개념을 처음 풀어 맞힌 근거 '+e.transfer+'문항. 마지막 오답 이후 도움·△ 표시가 없는 기록만 셌어요.';
   }
   async function saved(){
     if(!el('diag-saved').open)return;const token=view;

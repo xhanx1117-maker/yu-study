@@ -171,7 +171,7 @@ extension StudyController {
         note("trace",what)
     }
     private func delay(_ ms:UInt64)async {try? await Task.sleep(nanoseconds:ms*1_000_000)}
-    private func wait(_ title:String,_ test:()->Bool)async throws {
+    func wait(_ title:String,_ test:()->Bool)async throws {
         for _ in 0..<260 { if test(){return};await delay(65) }
         throw StudyError(title)
     }

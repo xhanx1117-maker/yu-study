@@ -196,16 +196,35 @@ extension StudyController {
                       "an empty page with another PencilKit revision consumes no undo")
             let bottom=InkCodec.stroke([CGPoint(x:120,y:tile.size.height-25),CGPoint(x:250,y:tile.size.height-25)],pen:.black,width:2)
             let top=InkCodec.stroke([CGPoint(x:120,y:25),CGPoint(x:250,y:25)],pen:.red,width:2)
+            var expected=b.connection.nextBatchSequence
+            @MainActor func settled(_ label:String) async throws {
+                expected+=1
+                try await wait(label) {
+                    b.connection.failure != nil ||
+                        (b.batchPreparation==nil && !b.busy && !b.connection.pending)
+                }
+                if let failure=b.connection.failure {throw failure}
+                try check(b.connection.nextBatchSequence==expected,label+" accepted exactly one batch")
+            }
             b.commitInk([id:InkStack(PKDrawing(strokes:[bottom])),second.page:InkStack(PKDrawing(strokes:[top]))])
+            try await settled("two page setup")
             let n=b.recentEdits.count
             editor.pick(box(CGRect(x:82,y:tile.frame.maxY-52,width:220,height:118)))
             try check(editor.fragment?.drawing.strokes.count==2,"one lasso across pages")
             editor.edit(.remove)
+            try await settled("two page removal")
             try check(b.recentEdits.count==n+1 && b.drawings[id]?.strokes.count==0 &&
                       b.drawings[second.page]?.strokes.count==0,"remove both selected strokes in one action")
             b.travel(redo:false)
+            try await settled("undo removal")
             try check(b.drawings[id]?.strokes.count==1 && b.drawings[second.page]?.strokes.count==1,"one undo restores both pages")
+            b.travel(redo:true)
+            try await settled("redo removal")
+            try check(b.drawings[id]?.strokes.count==0 && b.drawings[second.page]?.strokes.count==0,"redo removes both strokes")
             b.travel(redo:false)
+            try await settled("undo redo")
+            b.travel(redo:false)
+            try await settled("undo setup")
             let first=b.sheetInk(id),other=b.sheetInk(second.page)
             note("trace","restored counts "+String(first.drawing.strokes.count)+"/"+String(other.drawing.strokes.count))
             try check(first==original && first.drawing.strokes.count==2,"both original strokes and tags restored")

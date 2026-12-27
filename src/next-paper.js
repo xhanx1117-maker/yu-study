@@ -51,22 +51,27 @@ export function recommendationQuestion(subject,q){
   return {number:q.number,group:q.group||'',content,concepts,challenge};
 }
 
-export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date(),profiles=new Map(),mode='weak',booklets=new Map(),focusKey='',records=[],onFeedback,
-  plan=s.documents&&s.books?recommendationData(s,index)(source.subject,now):null}={}){
-  const filtered=analysisArchive(s),sessions=new Set((filtered.sessions||[]).map(a=>a.id));
-  const targets=reviewTargets(plan,source.subject,focusKey);
-  const urgent=[...targets.values()].filter(t=>t.urgent).sort((a,b)=>b.score-a.score);
-  const match=matchTopics(plan,source.subject,focusKey,targets),priorityFor=examPriority(s.targetExam,now);
-  const dayNumber=calendarDayIndex(),day=dayNumber(now),byDoc=new Map(papers.filter(d=>!isPsatVerbal(d)&&!isPsatVerbal(index.paperFor(d))).map(d=>[d.id,d]));
+// Resolve the same sitting and year evidence before separating fresh and completed papers.
+export function recommendationScope(s,source,papers,index,now,mode,reviewOnly){
+  const byDoc=new Map(papers.filter(d=>!isPsatVerbal(d)&&!isPsatVerbal(index.paperFor(d))).map(d=>[d.id,d]));
   const originals=[...byDoc.values()].filter(d=>d.subject===source.subject&&materialKind(d)==='문제지');
   const {sitting,knownFiles}=examSittings(s,source.subject,originals,d=>index.paperFor(d));
-  const scopeKey=source.id?sitting(source).id:null;
-  const sourceGrade=dimensions(source).grade||'9급';
+  const years=recommendationYears(originals,d=>index.paperFor(d),studyDay(now),reviewOnly);
+  const priorityFor=examPriority(s.targetExam,now);
+  // In auto mode the source is merely the last completed paper, even after
+  // a manual off-scope drill. It must not change the target grade.
+  const sourceGrade=mode==='auto'?'9급':dimensions(source).grade||'9급';
   const excluded=new Set((s.nextPaperPreferences||[]).filter(r=>r.subject===source.subject&&r.mode!=='available'&&!(mode==='exam'&&r.mode==='reserved')).flatMap(r=>r.keys));
-  const classified=new Map(),weak=new Map(),seen=new Set(),seenToday=new Set(),completed=new Set();
-  function expose(keys,today){
-    for(const k of keys){seen.add(k);if(today)seenToday.add(k)}
+  function candidate(d,scope,expanded){
+    if(mode==='auto'&&(d.practicePaper||d.generatedItem))return null;
+    const priority=priorityFor(d,index.paperFor(d),scope,expanded);
+    return priority&&{...priority,needsTopic:!priority.basic&&scope.grade!==sourceGrade};
   }
+  return {byDoc,originals,sitting,knownFiles,years,excluded,priorityFor,candidate};
+}
+
+export function recommendationMapping(s,source,byDoc,profiles,index){
+  const classified=new Map();
   function classify(doc,number,fields){
     if(!classified.has(doc))classified.set(doc,new Map());
     const table=classified.get(doc);
@@ -143,6 +148,22 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
       if(reviewInfo(row,d).blocked)rows.set(n,{...row,hold:true});
     }
     mapped.set(d.id,rows);return rows;
+  }
+  return mapping;
+}
+
+export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date(),profiles=new Map(),mode='weak',booklets=new Map(),focusKey='',records=[],onFeedback,
+  plan=s.documents&&s.books?recommendationData(s,index)(source.subject,now):null}={}){
+  const filtered=analysisArchive(s),sessions=new Set((filtered.sessions||[]).map(a=>a.id));
+  const targets=reviewTargets(plan,source.subject,focusKey);
+  const urgent=[...targets.values()].filter(t=>t.urgent).sort((a,b)=>b.score-a.score);
+  const match=matchTopics(plan,source.subject,focusKey,targets);
+  const {byDoc,originals,sitting,knownFiles,years,excluded,priorityFor,candidate}=recommendationScope(s,source,papers,index,now,mode);
+  const dayNumber=calendarDayIndex(),day=dayNumber(now),scopeKey=source.id?sitting(source).id:null;
+  const mapping=recommendationMapping(s,source,byDoc,profiles,index);
+  const weak=new Map(),seen=new Set(),seenToday=new Set(),completed=new Set();
+  function expose(keys,today){
+    for(const k of keys){seen.add(k);if(today)seenToday.add(k)}
   }
   const keyCache=new Map();
   function questionKeys(d,n,row){
@@ -241,7 +262,6 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(entry.id===scopeKey||completed.has(entry.id)||entry.keys.some(key=>excluded.has(key)))blockedEditions.add(editions.id);
   }
   const asOf=studyDay(now),studyYear=Number(asOf.slice(0,4));
-  const years=recommendationYears(originals,d=>index.paperFor(d),asOf);
   const identityOf=d=>booklets.get(d.id)?.id||sitting(d).id;
   const similarity=themeSimilarity(originals,mapping,identityOf,years,
     d=>priorityFor(d,index.paperFor(d),dimensions(d),true)?.target);
@@ -271,7 +291,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     })?.id!==d.id))continue;
     const {id:k,keys}=sitting(d),scope=dimensions(d);
     if(k===scopeKey||completed.has(k)||keys.some(key=>excluded.has(key)))continue;
-    const priority=priorityFor(d,index.paperFor(d),scope,expanded);
+    const priority=candidate(d,scope,expanded);
     if(!priority)continue;
     let matches=0,strength=0,repeated=0,previouslySeen=0,printed=0,held=0,overlapToday=false;
     const opportunities=[],policy=policySubject(d.subject);
@@ -312,7 +332,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     }
     const challengeCount=challenges.length;
     if(!opportunities.length||mode==='challenge'&&!challengeCount)continue;
-    if(mode!=='challenge'&&!matches&&(focusKey||!priority.basic&&scope.grade!==sourceGrade))continue;
+    if(mode!=='challenge'&&!matches&&(focusKey||priority.needsTopic))continue;
     const targetMatch=Boolean(priority.goal),challenge=mode==='challenge';
     const fit=similarity(d);
     const strongest=challenges.reduce((a,b)=>!a||a.tier<b.tier?b:a,null);
