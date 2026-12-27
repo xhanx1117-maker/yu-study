@@ -46,6 +46,7 @@ import PencilKit
     var blue=0,white=0,spill=0,columns=0,left=0,middle=0,right=0,depth=0
     private var mask=[Bool](repeating:false,count:144*80)
     private var pigment=0,missing=0,residue=0
+    private var registration=[Int](),edge=0,background=0
     init(_ area:UIScrollView,canvas:PKCanvasView?=nil) {
         let format=UIGraphicsImageRendererFormat()
         format.scale=1;format.opaque=true;format.preferredRange = .standard
@@ -69,10 +70,14 @@ import PencilKit
               let data=ctx.data else {return}
         ctx.draw(cg,in:rect)
         let pixels=data.assumingMemoryBound(to:UInt8.self)
+        // Locate the row containing the blue origin, so the opposite
+        // corner remains subject to exactly the same checks as the paper.
+        let topFirst=pixels[0]<90 && pixels[1]<130 && pixels[2]>180
+        registration.append(topFirst ? 1:0)
         for x in 0..<144 {
             var hits=0
             for y in 0..<80 {
-                let i=((79-y)*144+x)*4
+                let i=((topFirst ? y:79-y)*144+x)*4
                 let r=Int(pixels[i]),g=Int(pixels[i+1]),b=Int(pixels[i+2])
                 // Distance from each pixel centre to the 15 pt round stroke
                 // in half-points. Allow 1.5 pt at the antialiased boundary.
@@ -84,14 +89,21 @@ import PencilKit
                     pigment+=1
                     if distance>18*18 {spill+=1}
                 } else if distance<=12*12 {missing+=1}
-                // The raw bitmap's row order does not affect the centred
-                // bands. Reserve both corners for the blue registration check.
-                if x<8 && (y<8 || y>=72) {
-                    if b>180 && r<90 && g<130 {blue+=1}
-                    continue
+                // The blue 8x8 PDF control is filtered against white. Verify
+                // the complete RGB footprint against the pre-erase composite,
+                // including the adjoining row and column. No count allowance.
+                if x<=8 && y<=8 {
+                    registration.append((r<<16) | (g<<8) | b)
+                    if x<8 && y<8 && b==255 && r==g && r<90 {blue+=1;continue}
+                    if (x==8 || y==8) && b==255 && r==g && (179...233).contains(r) {edge+=1;continue}
                 }
-                if min(r,g,b)<245 {residue+=1}
-                if x<16 || x>=128 || y<26 || y>=54 {
+                if min(r,g,b)<255 {
+                    residue+=1
+                    if distance>18*18 {background+=1}
+                }
+                // Preserve the original white control area. The opposite
+                // corner is still checked for residue and background above.
+                if (x<16 || x>=128 || y<26 || y>=54) && !(x<8 && y>=72) {
                     if r>=245 && g>=245 && b>=245 {white+=1}
                 }
                 if (30..<112).contains(x) && (37..<43).contains(y) {
@@ -109,20 +121,24 @@ import PencilKit
         depth/=82*6
         withExtendedLifetime(ctx){}
     }
-    var registered:Bool {captured && blue>=36 && white>=8100}
+    var registered:Bool {captured && blue==64 && white>=8100 && background==0}
     var covered:Bool {registered && spill==0 && missing<=12 && columns>=78 && min(left,middle,right)>=9}
-    var erased:Bool {registered && pigment==0 && residue==0 && spill==0 && columns==0 && abs(depth)<=2}
+    func erased(from before:TileSample)->Bool {
+        registered && before.covered && registration==before.registration &&
+            pigment==0 && residue==0 && spill==0 && columns==0 && abs(depth)<=2
+    }
     func difference(_ other:TileSample)->Int {
         var changed=0
         for i in mask.indices where mask[i] != other.mask[i] {changed+=1}
         return changed
     }
     func matches(_ other:TileSample)->Bool {
-        covered && other.covered && difference(other)*100<=14*max(pigment,other.pigment)
+        covered && other.covered && registration==other.registration &&
+            difference(other)*100<=14*max(pigment,other.pigment)
             && abs(depth-other.depth)<=max(16,other.depth/3)
     }
     var description:String {
-        "capture=\(captured) blue=\(blue) white=\(white) spill=\(spill) columns=\(columns) L/M/R=\(left)/\(middle)/\(right) depth=\(depth) pigment=\(pigment) missing=\(missing) residue=\(residue)"
+        "capture=\(captured) blue=\(blue) white=\(white) spill=\(spill) columns=\(columns) L/M/R=\(left)/\(middle)/\(right) depth=\(depth) pigment=\(pigment) missing=\(missing) residue=\(residue) edge=\(edge) background=\(background)"
     }
 }
 
@@ -197,6 +213,15 @@ extension StudyController {
             do {try sample.image.pngData()?.write(to:folder.appendingPathComponent("tile-"+name+".png"))}
             catch {report("png write failed")}
         }
+        // Continue gathering independent evidence only after a real reply
+        // and a stable native state. A rejected image always fails this proof.
+        var rejected=[String]()
+        func rejectImage(_ sample:TileSample) {
+            rejected.append(stage)
+            save(sample,stage+"-rejected")
+            if let pad=tile.canvas {save(TileSample(board.paperArea,canvas:pad),stage+"-rejected-canvas")}
+            report("FAIL image, remaining shared budget \(max(0,4000-Int(frames.elapsed*1000)))ms")
+        }
         func status(_ pad:PKCanvasView)->String {
             let viewport=board.paperArea.convert(board.paperArea.bounds,to:window)
             let windowState="main=\(Thread.isMainThread) key=\(window.isKeyWindow) foreground=\(window.windowScene?.activationState == .foregroundActive) viewport=\(viewport) visible=\(visible(tile,pad))"
@@ -225,7 +250,7 @@ extension StudyController {
                                 _ before:TileSample,priorFailures:Int=0,_ done:()->Bool) async throws {
             report("waiting \(title) wanted=\(number) "+status(pad))
             let expected=pad.drawing
-            var sampled=false
+            var firstMiss:Int?
             var seen=tile.renderCalls
             while true {
                 try await frames.next()
@@ -238,15 +263,16 @@ extension StudyController {
                 guard tile.completedCover==number,tile.coverNumber==number,pad.zoomScale==zoom,done() else {continue}
                 // A registered image with no line differs from a failed capture.
                 // Permit the compositor to catch up within the original budget.
-                if !sampled || frames.count.isMultiple(of:3) {
+                if firstMiss==nil || frames.count-(firstMiss ?? 0)>=3 {
                     let live=TileSample(board.paperArea)
-                    if !sampled {report("first live changed=\(live.difference(before)) "+live.description)}
-                    sampled=true
-                    if live.matches(before),
-                       visible(tile,pad),pad.drawing==expected,done(),frames.elapsed<4 {
+                    guard visible(tile,pad),pad.drawing==expected,done(),frames.elapsed<4 else {throw StudyError(title+" unstable capture")}
+                    if firstMiss==nil {report("first live changed=\(live.difference(before)) "+live.description)}
+                    if live.matches(before) {
                         save(live,stage+"-live")
                         return
                     }
+                    if firstMiss != nil {rejectImage(live);return}
+                    firstMiss=frames.count
                 }
             }
         }
@@ -358,19 +384,28 @@ extension StudyController {
                   "reverse delivery and failure leave the last good detail and cutout together")
         let retry=try request(b)
         stage="erase"
+        let eraseCalls=tile.renderCalls
         tile.apply(PKDrawing())
         try check(tile.renderProbe.preview==nil && pad.drawing.strokes.isEmpty,"erase retires old ink immediately")
         board.memoryPressure()
         retry.finish(first)
         try check(retry.job.isCancelled && tile.renderProbe.detail==nil && !tile.renderProbe.masked &&
                   tile.renderProbe.base === first && tile.canvas === pad,"pressure releases detail and keeps the visible base")
-        try await frames.next()
-        var blank=TileSample(board.paperArea)
-        while !blank.erased {
+        report("waiting for erase "+status(pad))
+        var eraseMiss:Int?
+        while true {
             try await frames.next()
-            blank=TileSample(board.paperArea)
+            guard visible(tile,pad),!tile.writing,pad.drawing.strokes.isEmpty,
+                  tile.renderProbe.preview==nil,tile.renderExpirations==0 else {throw StudyError("unstable erase")}
+            guard tile.renderCalls>eraseCalls else {continue}
+            if let eraseMiss,frames.count-eraseMiss<3 {continue}
+            let blank=TileSample(board.paperArea)
+            guard frames.elapsed<4 else {throw StudyError("erase capture deadline")}
+            if blank.erased(from:initial) {save(blank,"erased");break}
+            if eraseMiss != nil {rejectImage(blank);break}
+            report("first erase miss "+blank.description)
+            eraseMiss=frames.count
         }
-        save(blank,"erased")
         stage="zoom"
         tile.apply(ink)
         _=try request(a,2.5)
@@ -388,7 +423,7 @@ extension StudyController {
         let zoomed=TileSample(board.paperArea)
         save(zoomed,"zoom-covered")
         guard zoomed.registered else {throw StudyError("zoom preview capture or registration failed")}
-        guard zoomed.covered,tile.renderProbe.preview === covered else {throw StudyError("zoom preview viewport coverage")}
+        guard zoomed.matches(initial),tile.renderProbe.preview === covered else {throw StudyError("zoom preview viewport coverage")}
         try await observe("PencilKit finished the covered zoom",pad,zoomNumber,2,zoomed) {
             tile.renderProbe.preview==nil && covered.superview==nil && board.sharpWork != nil &&
                 board.sharpWork !== previousWork
@@ -443,6 +478,7 @@ extension StudyController {
         tile.viewportChanged(a,zoom:1)
         try check(tile.renderProbe.base==nil && tile.renderProbe.preview==nil &&
                   tile.canvas?.drawing.strokes.isEmpty==true,"no pixels or handwriting cross the document boundary")
+        guard rejected.isEmpty else {throw StudyError("tile image failure "+rejected.joined(separator:","))}
         report("complete calls=\(tile.renderCalls) expired=\(tile.renderExpirations)")
         finished=true
     }
