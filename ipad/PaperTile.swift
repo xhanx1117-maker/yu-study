@@ -170,9 +170,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var inkRevision=0
     private var resizeAfterInk=false, resizing=false
     private var committed=PKDrawing()
-    // Record only the canvas and scale confirmed by PencilKit. Undo and
-    // changes to the displayed layer invalidate that confirmation.
-    private var renderedInk:(canvas:ObjectIdentifier,scale:CGFloat)?
+    // Only a real PencilKit reply confirms the current presentation.
+    // Undo and changes to the displayed layer revoke that confirmation.
+    private var renderedInk:ObjectIdentifier?
     private var displayed=PKDrawing() {didSet {renderedInk=nil}}
     private var frozen:UIImageView?
     private var isolated=false
@@ -193,6 +193,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private(set) var coverNumber=0, completedCover=0
     var renderLog:((String)->Void)?
     private(set) var expiryProbe:(()->Void)?
+    func hasDetailRequest(_ job:DispatchWorkItem,scale:CGFloat)->Bool {
+        highJob === job && !job.isCancelled && abs(requestedScale-scale)<0.01
+    }
     var renderProbe:(base:UIImage?,detail:UIImage?,masked:Bool,preview:UIImageView?,marked:Bool,graded:Bool) {
         (base.image,detail.image,base.layer.mask != nil,inkPreview,
          marks.layer.sublayers?.isEmpty==false,corrections.layer.sublayers?.isEmpty==false)
@@ -313,7 +316,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         let matches = !displayed.strokes.isEmpty && pad.drawing==displayed
         if inkPreview != nil || !firstInk.isNull {guard matches else {return}}
         if matches,!pad.isHidden,pad.window != nil {
-            renderedInk=(ObjectIdentifier(pad),lastScale)
+            renderedInk=ObjectIdentifier(pad)
         }
         #if SIM_CHECK
         if inkPreview != nil {
@@ -480,15 +483,15 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         // PencilKit's completion identifies a canvas, not a zoom request.
         // Serialize covered resizes and re-read the latest viewport on completion.
         if inkPreview != nil {resizeAfterInk=true;return}
-        // PencilKit can reuse its rendered tiles on a reduction without
-        // another delegate call. Keep that live surface exposed throughout.
-        let reuse=z<lastScale && renderedInk?.canvas==ObjectIdentifier(pad) &&
-            z <= (renderedInk?.scale ?? 0) && firstInk.isNull && !showingGuide &&
+        // A resolution change alone need not produce another drawing
+        // callback. Keep confirmed ink exposed while resizing in either
+        // direction. Still update native resolution and request PDF detail.
+        let reuse=renderedInk==ObjectIdentifier(pad) && firstInk.isNull && !showingGuide &&
             pad.window != nil && !pad.isHidden && abs(pad.zoomScale-lastScale)<0.01 &&
             !displayed.strokes.isEmpty && pad.drawing==displayed
         if !reuse {keepInkVisible(visible,scale:scale)}
         #if SIM_CHECK
-        if reuse {renderLog?("live reduction \(lastScale) to \(z) attachment=\(serial) revision=\(inkRevision)")}
+        if reuse {renderLog?("live resize \(lastScale) to \(z) attachment=\(serial) revision=\(inkRevision)")}
         #endif
         resizing=true
         defer {resizing=false}

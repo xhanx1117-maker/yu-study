@@ -5,10 +5,21 @@ import PencilKit
 
 extension StudyController {
     private var reportFolder:URL { FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0] }
+    private var tileFailureFile:URL {reportFolder.appendingPathComponent("tile-failure.txt")}
+    private var priorFailure:Bool {
+        FileManager.default.fileExists(atPath:tileFailureFile.path) ||
+        FileManager.default.fileExists(atPath:reportFolder.appendingPathComponent("failed.txt").path)
+    }
+    private func failureDetail(_ error:Error)->String {
+        String(describing:error)+"\n"+String(describing:(error as NSError).userInfo)
+    }
     func runChecks() {
         Task {
+            var tileFailure:Error?
             do {
                 if ProcessInfo.processInfo.arguments.contains("-CheckReopen") {
+                    guard !priorFailure,FileManager.default.fileExists(atPath:reportFolder.appendingPathComponent("passed.txt").path)
+                    else {throw StudyError("restart requires a clean primary check")}
                     let state = try await script("return await (await import(new URL('check.js',document.baseURI).href)).reopen()")
                     let pens=PenSettings()
                     try check(pens.isMarker && pens.markers.selected==InkPalette.green && abs(pens.millimetres-5.4)<0.001,"marker survives process restart")
@@ -42,6 +53,7 @@ extension StudyController {
                     if ProcessInfo.processInfo.arguments.contains("-PairProbe") {try await observePairInput(board)}
                     return
                 }
+                guard !priorFailure else {throw StudyError("retained failure from an earlier check")}
                 let assets = StudyAssets()
                 try check(assets.file(for:StudyAssets.home)?.lastPathComponent == "index.html" &&
                      assets.file(for:URL(string:"yustudy://localhost/yu-study/%2e%2e%2fInfo.plist")!) == nil &&
@@ -69,8 +81,44 @@ extension StudyController {
                 try clockProof()
                 try checkMarkerFinish()
                 try await projectionProof()
-                try await tileRenderingProof()
+                let host=view.window,web=simWeb,location=web.url
+                let children=view.subviews.map{ObjectIdentifier($0)}
+                @MainActor func readyForSeed()->Bool {
+                    guard let host,let location else {return false}
+                    return !Task.isCancelled && host.isKeyWindow && !host.isHidden && host.alpha>0 &&
+                        host.windowScene?.activationState == .foregroundActive && self.view.window === host &&
+                        self.view.subviews.map({ObjectIdentifier($0)})==children && self.presentedViewController==nil &&
+                        self.activeTicket==nil && self.simWeb === web && web.window === host && web.url==location &&
+                        !web.isLoading && !web.isHidden && web.alpha>0 &&
+                        !FileManager.default.fileExists(atPath:self.reportFolder.appendingPathComponent("boot.txt").path)
+                }
+                do {
+                    try await tileRenderingProof()
+                } catch {
+                    tileFailure=error
+                    // failed.txt ends collection in simulator.sh. Keep the first
+                    // error and its exact trace now, even if a later check dies.
+                    try failureDetail(error).write(to:tileFailureFile,atomically:true,encoding:.utf8)
+                    let trace=try Data(contentsOf:reportFolder.appendingPathComponent("trace.txt"))
+                    try trace.write(to:reportFolder.appendingPathComponent("tile-trace.txt"),options:.atomic)
+                    let log=try String(contentsOf:reportFolder.appendingPathComponent("tile-render.txt"),encoding:.utf8)
+                    // The isolated tile board has two defers. Require the frame
+                    // teardown log and the original root hierarchy after unwinding.
+                    guard error is StudyError,!trace.isEmpty,log.contains("events\n"),log.contains(" failed-viewport capture=true")
+                    else {throw StudyError("tile teardown evidence incomplete")}
+                    guard readyForSeed() else {throw StudyError("tile host was not restored")}
+                }
                 await snap("00-home")
+                if tileFailure != nil {
+                    guard readyForSeed() else {throw StudyError("tile host changed during capture")}
+                    let ready=try await script("""
+                        if (document.readyState!=='complete'||document.hidden||window.probeError!==undefined||
+                            !document.querySelector('nav button')||!window.indexedDB) throw Error('unsafe tile recovery');
+                        return JSON.stringify([document.body.innerText.slice(-360),window.probeError])
+                        """)
+                    guard readyForSeed(),ready != "?" else {throw StudyError("tile host changed during inspection")}
+                    note("tile-followup","Diagnostics only after tile failure\n"+ready)
+                }
                 let status=try await script("return (await import(new URL('check.js',document.baseURI).href)).seed()")
                 note("trace","seed "+status)
                 await snap("01-library")
@@ -82,6 +130,10 @@ extension StudyController {
                 try await removeTestRound()
                 try await topicProbe()
                 try await workbookProbe()
+                if let tileFailure {
+                    note("tile-followup","Reached end of workbook diagnostics. Original tile failure retained.")
+                    throw tileFailure
+                }
                 let prefs=PenSettings()
                 prefs.pick(0x394ac9,marker:false)
                 prefs.millimetres=0.35
@@ -90,9 +142,11 @@ extension StudyController {
                 prefs.millimetres=5.4
                 note("passed","ready, Worker, IndexedDB, sample PDF, viewport, Pencil drawing, selection, grading, history, new round")
             }catch{
+                let first=failureDetail(tileFailure ?? error),last=failureDetail(error)
+                let extra=first==last ? "":"\nSubsequent error:\n"+last
+                if !extra.isEmpty {note("tile-followup",extra)}
                 let text=(try? await script("return JSON.stringify([document.body.innerText.slice(-360),window.probeError])")) ?? ""
-                let e=error as NSError
-                note("failed",String(describing:error)+"\n"+String(describing:e.userInfo)+"\n"+text)
+                note("failed",first+extra+"\n"+text)
             }
         }
     }

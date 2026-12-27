@@ -7,15 +7,32 @@ import PencilKit
 @MainActor private final class TileFrames:NSObject {
     let start=CACurrentMediaTime()
     private(set) var count=0
+    var resumed=false
     private var link:CADisplayLink?
     private var waiter:CheckedContinuation<Void,Never>?
     var elapsed:Double {CACurrentMediaTime()-start}
+    private var phase=0,origin=0.0
+    var phaseTime:Double {elapsed-origin}
+    var inTime:Bool {link != nil && phaseTime<4 && elapsed<12}
     override init() {
         super.init()
         let link=CADisplayLink(target:self,selector:#selector(frame(_:)))
         self.link=link
         link.add(to:.main,forMode:.common)
-        DispatchQueue.main.asyncAfter(deadline:.now()+4) { [weak self] in self?.stop() }
+        arm()
+    }
+    // Three fixed groups, no reset inside an observation or on a retry.
+    private func arm() {
+        let current=phase
+        DispatchQueue.main.asyncAfter(deadline:.now()+4) { [weak self] in
+            guard let self,self.phase==current else {return}
+            self.stop()
+        }
+    }
+    func advance() throws {
+        guard inTime,phase<2 else {throw StudyError("tile phase deadline")}
+        phase+=1;origin=elapsed
+        arm()
     }
     @objc private func frame(_ sender:CADisplayLink) {
         count+=1
@@ -25,10 +42,10 @@ import PencilKit
     func next() async throws {
         try Task.checkCancellation()
         let previous=count
-        guard link != nil,elapsed<4 else {throw StudyError("tile frame deadline")}
+        guard inTime else {throw StudyError("tile frame deadline")}
         await withCheckedContinuation { (next:CheckedContinuation<Void,Never>) in waiter=next }
         try Task.checkCancellation()
-        guard count>previous,elapsed<4 else {throw StudyError("tile display link stopped or expired")}
+        guard count>previous,inTime else {throw StudyError("tile display link stopped or expired")}
     }
     func stop() {
         link?.invalidate();link=nil
@@ -38,8 +55,8 @@ import PencilKit
 }
 
 // The actual scroll viewport contains a blue registration square at (0,0)
-// and one yellow stroke from (28,40) to (114,40). Sample the same composite
-// before and after hand-off. Never substitute the drawing's export bitmap.
+// and one yellow stroke from x=28 to 114 at y=40 (y=60 after recovery).
+// Compare actual viewports. Never substitute the drawing's export bitmap.
 @MainActor private struct TileSample {
     let image:UIImage
     let captured:Bool
@@ -48,7 +65,10 @@ import PencilKit
     private var pigment=0,missing=0,residue=0
     private var registration=[Int](),edge=0,background=0
     private var tones=[Int]()
-    init(_ area:UIScrollView,canvas:PKCanvasView?=nil) {
+    private var profile=[Int](repeating:0,count:20)
+    private let center:Int
+    init(_ area:UIScrollView,canvas:PKCanvasView?=nil,center:Int=40) {
+        self.center=center
         let format=UIGraphicsImageRendererFormat()
         format.scale=1;format.opaque=canvas==nil;format.preferredRange = .standard
         var drew=false
@@ -88,14 +108,16 @@ import PencilKit
             for y in 0..<80 {
                 let i=((topFirst ? y:79-y)*144+x)*4
                 let r=Int(pixels[i]),g=Int(pixels[i+1]),b=Int(pixels[i+2])
-                if y==40 && (x==34 || x==70 || x==107) {tones.append(r-b)}
+                let row=y-center+40
+                if row==40 && (x==34 || x==70 || x==107) {tones.append(r-b)}
+                if (30..<112).contains(x) && (30..<50).contains(row) {profile[row-30]+=r-b}
                 // Distance from each pixel centre to the 15 pt round stroke
                 // in half-points. Allow 1.5 pt at the antialiased boundary.
-                let dx=max(0,56-(2*x+1),2*x+1-228),dy=2*y+1-80
+                let dx=max(0,56-(2*x+1),2*x+1-228),dy=2*row+1-80
                 let distance=dx*dx+dy*dy
                 let yellow=r>170 && g>130 && r-b>18 && g-b>10
                 if yellow {
-                    mask[y*144+x]=true
+                    if (0..<80).contains(row) {mask[row*144+x]=true}
                     pigment+=1
                     if distance>18*18 {spill+=1}
                 } else if distance<=12*12 {missing+=1}
@@ -113,10 +135,10 @@ import PencilKit
                 }
                 // Preserve the original white control area. The opposite
                 // corner is still checked for residue and background above.
-                if (x<16 || x>=128 || y<26 || y>=54) && !(x<8 && y>=72) {
+                if (x<16 || x>=128 || row<26 || row>=54) && !(x<8 && y>=72) {
                     if r>=245 && g>=245 && b>=245 {white+=1}
                 }
-                if (30..<112).contains(x) && (37..<43).contains(y) {
+                if (30..<112).contains(x) && (37..<43).contains(row) {
                     if yellow {hits+=1}
                     depth+=r-b
                 }
@@ -129,6 +151,7 @@ import PencilKit
             }
         }
         depth/=82*6
+        for i in profile.indices {profile[i]/=82}
         withExtendedLifetime(ctx){}
     }
     var registered:Bool {captured && blue==64 && white>=8100 && background==0}
@@ -149,10 +172,13 @@ import PencilKit
     }
     func sameStroke(as other:TileSample)->Bool {
         guard matches(other),tones.count==3,other.tones.count==3 else {return false}
+        // A softened boundary can keep the same binary mask. Check the
+        // density across both edges and the ink interior, row by row.
+        guard profile.indices.allSatisfy({abs(profile[$0]-other.profile[$0])<=16}) else {return false}
         return tones.indices.allSatisfy {tones[$0]>18 && abs(tones[$0]-other.tones[$0])<=16}
     }
     var description:String {
-        "capture=\(captured) blue=\(blue) white=\(white) spill=\(spill) columns=\(columns) L/M/R=\(left)/\(middle)/\(right) depth=\(depth) pigment=\(pigment) missing=\(missing) residue=\(residue) edge=\(edge) background=\(background) tones=\(tones)"
+        "capture=\(captured) blue=\(blue) white=\(white) spill=\(spill) columns=\(columns) L/M/R=\(left)/\(middle)/\(right) depth=\(depth) pigment=\(pigment) missing=\(missing) residue=\(residue) edge=\(edge) background=\(background) tones=\(tones) y=\(center) profile=\(profile)"
     }
 }
 
@@ -217,10 +243,15 @@ extension StudyController {
                 !page.isHidden && page.alpha>0 && viewport.intersects(page.convert(page.bounds,to:window))
         }
         let frames=TileFrames()
-        var stage="mount",finished=false
+        var stage="mount",finished=false,markerY=40
+        var stepStart=0.0
+        func beginStep(_ name:String) {
+            stage=name
+            stepStart=frames.elapsed
+        }
         let folder=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
         func report(_ message:String) {
-            note("tile-render","\(Int(frames.elapsed*1000))ms frame=\(frames.count) \(stage) \(message)")
+            note("tile-render","\(Int(frames.elapsed*1000))ms frame=\(frames.count) \(stage) phaseMs=\(Int(frames.phaseTime*1000)) stepMs=\(Int((frames.elapsed-stepStart)*1000)) \(message)")
         }
         func save(_ sample:TileSample,_ name:String) {
             report(name+" "+sample.description)
@@ -233,8 +264,8 @@ extension StudyController {
         func rejectImage(_ sample:TileSample) {
             rejected.append(stage)
             save(sample,stage+"-rejected")
-            if let pad=tile.canvas {save(TileSample(board.paperArea,canvas:pad),stage+"-rejected-canvas")}
-            report("FAIL image, remaining shared budget \(max(0,4000-Int(frames.elapsed*1000)))ms")
+            if let pad=tile.canvas {save(TileSample(board.paperArea,canvas:pad,center:markerY),stage+"-rejected-canvas")}
+            report("FAIL image, remaining phase budget \(max(0,4000-Int(frames.phaseTime*1000)))ms")
         }
         func status(_ pad:PKCanvasView)->String {
             let viewport=board.paperArea.convert(board.paperArea.bounds,to:window)
@@ -253,9 +284,9 @@ extension StudyController {
             if !finished {
                 if let pad=tile.canvas {
                     report("FAIL "+status(pad))
-                    save(TileSample(board.paperArea,canvas:pad),"failed-canvas")
+                    save(TileSample(board.paperArea,canvas:pad,center:markerY),"failed-canvas")
                 }
-                save(TileSample(board.paperArea),"failed-viewport")
+                save(TileSample(board.paperArea,center:markerY),"failed-viewport")
             }
         }
         // Retiring a preview, hitting the failure ceiling or seeing ink on a
@@ -279,8 +310,8 @@ extension StudyController {
                 // A registered image with no line differs from a failed capture.
                 // Permit the compositor to catch up within the original budget.
                 if firstMiss==nil || frames.count-(firstMiss ?? 0)>=3 {
-                    let live=TileSample(board.paperArea)
-                    guard visible(tile,pad),pad.drawing==expected,done(),frames.elapsed<4 else {throw StudyError(title+" unstable capture")}
+                    let live=TileSample(board.paperArea,center:markerY)
+                    guard visible(tile,pad),pad.drawing==expected,done(),frames.inTime else {throw StudyError(title+" unstable capture")}
                     if firstMiss==nil {report("first live changed=\(live.difference(before)) "+live.description)}
                     if live.matches(before) {
                         save(live,stage+"-live")
@@ -291,7 +322,10 @@ extension StudyController {
                 }
             }
         }
-        let ink=PKDrawing(strokes:[InkCodec.stroke([CGPoint(x:128,y:180),CGPoint(x:214,y:180)],pen:.yellow,width:15)])
+        func marker(_ y:CGFloat)->PKDrawing {
+            PKDrawing(strokes:[InkCodec.stroke([CGPoint(x:128,y:y+140),CGPoint(x:214,y:y+140)],pen:.yellow,width:15)])
+        }
+        let ink=marker(40),changed=marker(20)
         board.drawings[1]=ink
         func bitmap(_ color:UIColor)->UIImage {
             let format=UIGraphicsImageRendererFormat()
@@ -318,7 +352,7 @@ extension StudyController {
                   other.canvas?.drawing.strokes.isEmpty==true && other.renderProbe.preview==nil,
                   "page switch clears ink and cancels the unloaded page")
         try await frames.next()
-        stage="first"
+        beginStep("first")
         board.paper?.graded=true
         board.paper?.marks["1"]=Pick(choice:1,keys:[1])
         board.paperArea.contentOffset.y=825
@@ -375,6 +409,8 @@ extension StudyController {
             else {throw StudyError("detail request")}
             return job
         }
+        // A genuinely new drawing still has to exercise the covered resize.
+        tile.apply(changed)
         let start=try request(a)
         let count=requests.count
         // Keep PDF density constant while the requested canvas scale changes.
@@ -398,7 +434,7 @@ extension StudyController {
         try check(earlier.job.isCancelled && tile.renderProbe.detail === second && tile.renderProbe.masked,
                   "reverse delivery and failure leave the last good detail and cutout together")
         let retry=try request(b)
-        stage="erase"
+        beginStep("erase")
         let eraseCalls=tile.renderCalls
         tile.apply(PKDrawing())
         try check(tile.renderProbe.preview==nil && pad.drawing.strokes.isEmpty,"erase retires old ink immediately")
@@ -415,13 +451,15 @@ extension StudyController {
             guard tile.renderCalls>eraseCalls else {continue}
             if let eraseMiss,frames.count-eraseMiss<3 {continue}
             let blank=TileSample(board.paperArea)
-            guard frames.elapsed<4 else {throw StudyError("erase capture deadline")}
+            guard frames.inTime else {throw StudyError("erase capture deadline")}
             if blank.erased(from:initial) {save(blank,"erased");break}
             if eraseMiss != nil {rejectImage(blank);break}
             report("first erase miss "+blank.description)
             eraseMiss=frames.count
         }
-        stage="zoom"
+        try frames.advance()
+        beginStep("zoom")
+        report("begin zoom and pen handoff")
         tile.apply(ink)
         _=try request(a,2.5)
         board.showInk=false;tile.tune()
@@ -450,29 +488,38 @@ extension StudyController {
                   "first stroke takes precedence over a queued resize")
         try check(old.delegate==nil && pad.delegate === tile && board.penActive,
                   "the old canvas has no route to end the current pen contact")
-        // Only a reduction of the previously observed live drawing may reuse
-        // its surface. No new cover, completion credit or expiry is allowed.
-        let expectedInk=pad.drawing
-        @MainActor func reduced(_ prior:TileSample,cover:Int,accepted:Int,failures:Int) async throws {
+        // Only a previously witnessed live drawing can skip the cover.
+        // Verify the actual resolution, page geometry and two exposed frames.
+        @MainActor func scaled(_ prior:TileSample,to goal:CGFloat,expected:PKDrawing,
+                               cover:Int,accepted:Int,failures:Int) async throws {
             @MainActor func intact()->Bool {
-                visible(tile,pad) && !board.penActive && !tile.writing && pad.drawing==expectedInk &&
+                visible(tile,pad) && !board.penActive && !tile.writing && pad.drawing==expected &&
                     tile.renderProbe.preview==nil && tile.coverNumber==cover && tile.completedCover==accepted &&
                     tile.renderExpirations==failures && !board.connection.pending && board.recentEdits.isEmpty &&
-                    board.drawings[1]==ink && pad.drawingPolicy == .pencilOnly
+                    board.drawings[1]==ink && pad.drawingPolicy == .pencilOnly &&
+                    pad.drawingGestureRecognizer.allowedTouchTypes==[NSNumber(value:UITouch.TouchType.pencil.rawValue)] &&
+                    !pad.panGestureRecognizer.isEnabled && pad.pinchGestureRecognizer?.isEnabled != true
             }
-            report("waiting for live reduction "+status(pad))
+            report("waiting for live scale \(goal) "+status(pad))
             var last=prior
             var i=0
             while i<2 {
                 try await frames.next()
-                guard intact() else {throw StudyError("unexpected covered or edited reduction "+stage)}
-                if i==0 && pad.zoomScale != 1 {continue}
-                guard pad.zoomScale==1,pad.transform.isIdentity,pad.bounds.size==size else {
-                    throw StudyError("unstable reduced canvas "+stage)
+                guard intact() else {throw StudyError("unexpected covered or edited resize "+stage)}
+                if i==0 && pad.zoomScale != goal {continue}
+                // 1/3 can round through Float on the layer boundary. Accept
+                // only the two representations, with no shear or translation.
+                let t=pad.transform,inverse=1/goal
+                guard pad.zoomScale==goal,pad.minimumZoomScale==goal,pad.maximumZoomScale==goal,
+                      t.a==t.d,(t.a==inverse || t.a==CGFloat(Float(inverse))),
+                      t.b==0,t.c==0,t.tx==0,t.ty==0,
+                      pad.bounds.size==CGSize(width:size.width*goal,height:size.height*goal),
+                      pad.contentOffset == .zero else {
+                    throw StudyError("unstable resized canvas "+stage)
                 }
                 i+=1
-                let now=TileSample(board.paperArea)
-                guard frames.elapsed<4,intact(),pad.zoomScale==1 else {throw StudyError("reduction capture "+stage)}
+                let now=TileSample(board.paperArea,center:markerY)
+                guard frames.inTime,intact(),pad.zoomScale==goal else {throw StudyError("resize capture "+stage)}
                 report("uncovered \(i) changed=\(now.difference(prior)) "+status(pad))
                 save(now,stage+"-live-\(i)")
                 if !now.sameStroke(as:prior) || !now.sameStroke(as:last) || !now.sameStroke(as:initial) {
@@ -481,17 +528,29 @@ extension StudyController {
                 last=now
             }
         }
-        stage="lift"
+        beginStep("lift")
         report("waiting last scale resumes and PencilKit finishes at pen lift (live frame proof)")
+        let expectedInk=pad.drawing
         board.penDidEnd()
-        try await reduced(zoomLive,cover:zoomNumber,accepted:zoomNumber,failures:0)
+        try await scaled(zoomLive,to:1,expected:expectedInk,cover:zoomNumber,accepted:zoomNumber,failures:0)
         try check(!board.penActive && pad.delegate === tile,"visible canvas completed after the pen gate reopened")
         try check(pad.drawing.strokes.count==1 && board.drawings[1]==ink && board.recentEdits.isEmpty &&
                   !board.connection.pending,"rendering never saves or creates undo entries")
-        // Negative case, separate from the completed render and live reduction.
+        beginStep("rezoom")
+        let sharp=try request(a,3)
+        guard tile.hasDetailRequest(sharp.job,scale:6.6) else {throw StudyError("missing high density PDF request")}
+        try await scaled(zoomLive,to:3,expected:expectedInk,cover:zoomNumber,accepted:zoomNumber,failures:0)
+        beginStep("return")
+        board.sharpenVisible()
+        guard sharp.job.isCancelled else {throw StudyError("unneeded high density request retained")}
+        try await scaled(zoomLive,to:1,expected:expectedInk,cover:zoomNumber,accepted:zoomNumber,failures:0)
+        try frames.advance()
+        // Negative case, separate from the completed render and live resizes.
         // Exercise only the failure closure before UIKit has a turn to render.
         // It must unblock the queued resize without recording a completion.
-        stage="expiry"
+        beginStep("expiry")
+        markerY=20
+        tile.apply(changed)
         _=try request(a)
         guard let lost=tile.renderProbe.preview,let expire=tile.expiryProbe else {throw StudyError("expiry fixture")}
         let previous=tile.completedCover,work=board.sharpWork
@@ -501,25 +560,67 @@ extension StudyController {
               lost.superview==nil,tile.renderProbe.preview==nil,board.sharpWork !== work,
               board.sharpWork?.isCancelled==false else {throw StudyError("missing completion left a stuck cover or claimed success")}
         report("injected expiry without completion "+status(pad))
-        stage="resume"
-        // Let the actual queued work read the board's current 1x viewport.
-        // A timeout cannot certify the missing 2x render.
-        try await reduced(zoomLive,cover:tile.coverNumber,accepted:previous,failures:1)
-        stage="recovery"
-        // Request a genuinely higher resolution for the native recovery proof.
-        _=try request(a,3)
+        // No manual resize between these two checks. A no-op work item
+        // still notifies its observer but leaves this canvas at 2x.
+        guard let queued=board.sharpWork,pad.zoomScale==2,board.effectiveScale==1,
+              visible(tile,pad),!frames.resumed else {throw StudyError("missing queued resume")}
+        let waitingInk=pad.drawing,expiredCover=tile.coverNumber,priorCalls=tile.renderCalls
+        beginStep("queued")
+        report("before scheduled work "+status(pad))
+        queued.notify(queue:.main,execute:DispatchWorkItem { [weak frames] in frames?.resumed=true })
+        while !frames.resumed {try await frames.next()}
+        report("after scheduled work "+status(pad))
+        guard board.sharpWork === queued,!queued.isCancelled,board.effectiveScale==1,
+              pad.zoomScale==1,visible(tile,pad),pad.drawing==waitingInk,
+              tile.renderExpirations==1 else {throw StudyError("scheduled work did not restore 1x")}
+        // A real drawing reply may precede the scheduled resize. If that
+        // resize created another cover it needs its own native approval.
+        let resumedCover=tile.coverNumber
+        guard resumedCover==expiredCover || resumedCover==expiredCover+1 else {throw StudyError("unexpected queued cover")}
+        let resumedApproval=resumedCover==expiredCover ? previous:resumedCover
+        while tile.renderCalls==priorCalls || tile.renderProbe.preview != nil {
+            guard tile.renderExpirations==1,visible(tile,pad),pad.zoomScale==1,pad.drawing==waitingInk else {
+                throw StudyError("queued rendering failed")
+            }
+            try await frames.next()
+        }
+        try await scaled(initial,to:1,expected:waitingInk,cover:resumedCover,accepted:resumedApproval,failures:1)
+        beginStep("fresh")
+        // The queued 2x -> 1x transition has already passed independently.
+        _=try request(a,2)
+        guard pad.zoomScale==2,tile.renderProbe.preview==nil else {throw StudyError("fresh drawing fixture")}
+        // Supply genuinely different content. The old y=20 and y=40 ink must
+        // be gone. Only an actual completion for the fresh cover can proceed.
+        markerY=60
+        let calls=tile.renderCalls
+        tile.apply(marker(60))
+        let freshInk=pad.drawing
+        _=try request(a,1)
         guard let recovery=tile.renderProbe.preview,recovery !== lost else {throw StudyError("resize after expiry")}
         expire()
         guard tile.renderProbe.preview === recovery,tile.renderExpirations==1 else {throw StudyError("late expiry cleared current ink")}
         let freshCover=tile.coverNumber
-        let recovered=try await observe("PencilKit recovered after cover expiry",pad,freshCover,3,initial,priorFailures:1) {
-            recovery.superview==nil && tile.renderProbe.preview==nil && !board.connection.pending &&
+        let restoredImage=TileSample(board.paperArea,center:markerY)
+        save(restoredImage,"fresh-covered")
+        guard restoredImage.sameStroke(as:initial),freshInk != expectedInk,tile.renderProbe.preview === recovery else {
+            throw StudyError("fresh recovery coverage")
+        }
+        let recovered=try await observe("PencilKit recovered after cover expiry",pad,freshCover,1,restoredImage,priorFailures:1) {
+            tile.renderCalls>calls && recovery.superview==nil && tile.renderProbe.preview==nil && !board.connection.pending &&
                 board.recentEdits.isEmpty && board.drawings[1]==ink
         }
-        stage="restore"
+        beginStep("resume")
+        guard !queued.isCancelled else {throw StudyError("queued resume cancelled")}
+        try await scaled(recovered,to:1,expected:freshInk,cover:freshCover,accepted:freshCover,failures:1)
+        beginStep("recovery")
+        let precise=try request(a,3)
+        expire()
+        guard tile.hasDetailRequest(precise.job,scale:6.6) else {throw StudyError("stale expiry cancelled detail")}
+        try await scaled(recovered,to:3,expected:freshInk,cover:freshCover,accepted:freshCover,failures:1)
+        beginStep("restore")
         board.sharpenVisible()
-        try await reduced(recovered,cover:freshCover,accepted:freshCover,failures:1)
-        stage="replacement"
+        try await scaled(recovered,to:1,expected:freshInk,cover:freshCover,accepted:freshCover,failures:1)
+        beginStep("replacement")
         let obsolete=try request(b,3)
         let replacement=PaperRenderer(Data())
         replacement.intercept=renderer.intercept
@@ -531,6 +632,7 @@ extension StudyController {
         tile.viewportChanged(a,zoom:1)
         try check(tile.renderProbe.base==nil && tile.renderProbe.preview==nil &&
                   tile.canvas?.drawing.strokes.isEmpty==true,"no pixels or handwriting cross the document boundary")
+        guard frames.inTime else {throw StudyError("tile proof deadline")}
         guard rejected.isEmpty else {throw StudyError("tile image failure "+rejected.joined(separator:","))}
         report("complete calls=\(tile.renderCalls) expired=\(tile.renderExpirations)")
         finished=true
