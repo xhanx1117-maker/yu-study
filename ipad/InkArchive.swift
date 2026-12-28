@@ -184,6 +184,9 @@ enum InkArchive {
         if !rule,!other,let d=SplitMarker.proof(a,b,x,y,left,right,budget) {
             return MaskCheck("split-convex",true,d)
         }
+        if !rule,!other,let d=CutStandard.proof(a,b,x,y,budget,step) {
+            return MaskCheck("split-standard",true,d)
+        }
         return MaskCheck("contour")
     }
 
@@ -506,6 +509,147 @@ enum InkArchive {
                   let root=Self(ref,path),root.faces==s.faces,root.rings.map(\.count)==s.rings.map(\.count),
                   root.measure(s).upper<=budget,root.measure(t).upper<=budget else {return nil}
             return upper
+        }
+    }
+
+    // For a straight marker with one transverse gap, recover only the two
+    // section planes. Never fit the end caps to either of the observed paths.
+    // The previous convex proof is independent and may be unavailable even
+    // on a new PK mask (e.g. a flattened tangent need not be an extremum).
+    struct CutStandard {
+        typealias Ring=[CGPoint]
+        let rings:[Ring]
+        let faces:Ring
+        var gap:CGFloat {faces[2].x-faces[0].x}
+
+        init?(_ path:CGPath,length:CGFloat,width:CGFloat) {
+            var loops=[Ring](),points=Ring(),valid=true
+            path.applyWithBlock { item in
+                guard valid else {return}
+                let e=item.pointee
+                switch e.type {
+                case .moveToPoint where points.isEmpty && loops.count<2,
+                     .addLineToPoint where !points.isEmpty && points.count<40:
+                    let p=e.points[0]
+                    guard p.x.isFinite,p.y.isFinite,abs(p.x)<=length+width,abs(p.y)<=width else {
+                        valid=false;return
+                    }
+                    points.append(p)
+                case .closeSubpath where !points.isEmpty:
+                    if points.first==points.last {points.removeLast()}
+                    guard points.count>=5 else {valid=false;return}
+                    loops.append(points);points=[]
+                default:valid=false
+                }
+            }
+            guard valid,points.isEmpty,loops.count==2 else {return nil}
+            if loops[0][0].x>loops[1][0].x {loops.swapAt(0,1)}
+            var cuts=Ring()
+            for i in loops.indices {
+                let r=loops[i],xs=r.map(\.x)
+                guard let low=xs.min(),let high=xs.max(),low<high else {return nil}
+                let x=i==0 ? high:low
+                guard x>0,x<length else {return nil}
+                let indices=r.indices.filter{r[$0].x==x}
+                guard indices.count==2 else {return nil}
+                let p=indices[0],q=indices[1]
+                let start=r[p].y<r[q].y ? p:q
+                let direction=(start+1)%r.count==(start==p ? q:p) ? 1:-1
+                let ring=r.indices.map{r[(start+direction*$0+r.count)%r.count]}
+                guard ring[1].x==x,ring[0].y<0,ring[1].y>0 else {return nil}
+                // From the upper to the lower cut corner, then exactly one
+                // turn around an interior point. No overlapping/backwards
+                // edges, extra contours or requirements on cap tangencies.
+                let mid=(low+high)/2
+                var crossings=0
+                for j in ring.indices {
+                    let a=ring[j],b=ring[(j+1)%ring.count]
+                    let cross=(a.x-mid)*b.y-(b.x-mid)*a.y
+                    guard i==0 ? cross>0:cross<0 else {return nil}
+                    if a.y<0 && b.y>=0 {crossings+=1}
+                }
+                guard crossings==1 else {return nil}
+                cuts.append(contentsOf:ring.prefix(2))
+                loops[i]=ring
+            }
+            guard cuts[1].x<cuts[2].x else {return nil}
+            rings=loops;faces=cuts
+        }
+
+        // The sole permitted non-identity step is P0 -> P1. Check that a
+        // second independent native write is already fixed, including the
+        // editable line attributes. Dates and archive IDs are not geometry.
+        static func fixed(_ a:PKStroke,_ b:PKStroke)->Bool {
+            guard a.ink.inkType == .marker,b.ink.inkType == .marker,
+                  let u=a.ink.color.inkComponents,let v=b.ink.color.inkComponents,
+                  u.rgb==v.rgb,u.alpha==v.alpha,a.transform==b.transform,
+                  a.path.count==2,b.path.count==2,let x=a.mask,let y=b.mask,
+                  !x.usesEvenOddFillRule,!y.usesEvenOddFillRule,x.cgPath==y.cgPath else {return false}
+            for (p,q) in zip(a.path,b.path) {
+                guard p.location==q.location,p.size==q.size,p.opacity==q.opacity,
+                      p.force==q.force,p.azimuth==q.azimuth,p.altitude==q.altitude,
+                      p.timeOffset==q.timeOffset else {return false}
+            }
+            return true
+        }
+
+        private final class Reference:NSObject {
+            let start,read:CGPath
+            init(_ x:CGPath,_ y:CGPath) {start=x;read=y}
+        }
+        private static let cache:NSCache<NSString,Reference> = {
+            let cache=NSCache<NSString,Reference>()
+            cache.countLimit=64
+            return cache
+        }()
+
+        private func matches(_ original:CGPath,_ copy:CGPath,length:CGFloat,width:CGFloat)->Bool {
+            let key=[length,width,faces[0].x,faces[2].x].map{String(Double($0).bitPattern)}
+                .joined(separator:"/") as NSString
+            if let ref=Self.cache.object(forKey:key) {return original==ref.start && copy==ref.read}
+            guard !Task.isCancelled else {return false}
+            var seed=InkCodec.stroke([.zero,CGPoint(x:length,y:0)],pen:.yellow,width:width)
+            guard let outline=seed.mask?.cgPath else {return false}
+            let cut=CGRect(x:faces[0].x,y:-width,width:gap,height:2*width)
+            let path=outline.subtracting(CGPath(rect:cut,transform:nil),using:.winding)
+            seed.mask=UIBezierPath(cgPath:path)
+            guard let x=seed.mask,!x.usesEvenOddFillRule,x.cgPath==original else {return false}
+            func read(_ s:PKStroke)->PKStroke? {
+                guard !Task.isCancelled else {return nil}
+                let bytes=PKDrawing(strokes:[s]).dataRepresentation()
+                guard let page=try? PKDrawing(data:bytes),page.strokes.count==1 else {return nil}
+                return page.strokes.first
+            }
+            guard let first=read(seed),let y=first.mask,!y.usesEvenOddFillRule,
+                  y.cgPath==copy,InkArchive.equivalentLine(seed,first,kind:.marker),
+                  let second=read(first),Self.fixed(first,second),
+                  let p0=x.cgPath.copy(),let p1=y.cgPath.copy() else {return false}
+            // Only immutable, independently generated paths. No page, stroke,
+            // image or input/output bytes retained, even on a cache miss.
+            Self.cache.setObject(Reference(p0,p1),forKey:key)
+            return true
+        }
+
+        static func proof(_ a:PKStroke,_ b:PKStroke,_ x:CGPath,_ y:CGPath,
+                          _ budget:CGFloat,_ step:Step)->CGFloat? {
+            #if SIM_CHECK
+            if case .inverse = step {return proof(b,a,y,x,budget,.next)}
+            if case .fromStart(let n)=step,!(1...4).contains(n) {return nil}
+            #endif
+            guard let (length,width)=Capsule.dimensions(a),let (l,w)=Capsule.dimensions(b),
+                  abs(l-length)<=0.0005,abs(w-width)<=0.0005,
+                  let s=Self(x,length:length,width:width),let t=Self(y,length:length,width:width),
+                  s.gap>2*budget,s.faces==t.faces,s.rings.map(\.count)==t.rings.map(\.count),
+                  Capsule.Delta(s.faces,t.faces,a.transform,b.transform).d<=budget else {return nil}
+            // Face-first alignment gives a bijection on all linear edges,
+            // including closing edges. The existing capsule ceiling is only
+            // a veto; matching the complete independent P0/P1 is mandatory.
+            var drift:CGFloat=0
+            for (p,q) in zip(s.rings,t.rings) {
+                drift=max(drift,Capsule.Delta(p,q,a.transform,b.transform).d)
+            }
+            guard drift<=0.0105,s.matches(x,y,length:length,width:width) else {return nil}
+            return drift
         }
     }
 

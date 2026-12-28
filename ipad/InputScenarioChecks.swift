@@ -77,7 +77,8 @@ extension StudyController {
         let identity=String(decoding:try JSONEncoder().encode([paper.scope,paper.hash]),as:UTF8.self)
         let status=try await script("return await window.englishAttach(...\(identity))")
         func clean()->Bool {
-            b.paper?.scope==paper.scope && b.versions.isEmpty && !b.hasPendingInk && !b.penActive &&
+            b.paper?.scope==paper.scope && b.paper?.hash==paper.hash &&
+            b.versions.isEmpty && !b.hasPendingInk && !b.penActive &&
             b.drawings.values.allSatisfy{$0.strokes.isEmpty} &&
             b.tiles.allSatisfy{$0.canvas?.drawing.strokes.isEmpty != false} && b.connection.failure==nil
         }
@@ -107,37 +108,56 @@ extension StudyController {
         // A new sequence number acknowledges a settled movement, not a touch request.
         // Page 1 can still have most of its heading above the visible rect.
         func remaining()->CGFloat {area.contentOffset.y+area.contentInset.top}
-        for step in 0..<5 {
-            let start=remaining(),height=area.bounds.height
+        func unmarked()->Bool {
+            hand() && clean() && b.paper?.picked==0 && b.paper?.flagged==0 && b.paper?.marks.isEmpty==true
+        }
+        phase="scroll-geometry"
+        let height=area.bounds.height
+        func panningOnly()->Bool {
+            unmarked() && area.bounds.height==height && b.effectiveScale==fit
+        }
+        let extent=area.contentSize.height-height+area.contentInset.top+area.contentInset.bottom
+        guard let h=Int32(exactly:height.rounded()),h>0,
+              let d0=Int32(exactly:remaining().rounded()),d0>0,
+              let maximum=Int32(exactly:extent.rounded()),d0<=maximum,remaining()<=extent
+        else {throw StudyError("English invalid scroll geometry")}
+        // One budget for the entire trip, independent of inertia. The same
+        // rounded measurements are sent to XCTest and checked in the log.
+        let denominator=41*Int(h)
+        let limit=1+(50*Int(d0)+denominator-1)/denominator
+        for step in 0..<limit {
+            let start=remaining()
             phase="scroll-\(step)"
-            guard hand(),clean(),start.isFinite,height.isFinite,start>=3,height>0,b.paper?.picked==0
+            guard panningOnly(),atRest(),
+                  let distance=Int32(exactly:start.rounded()),distance>0,distance<=d0
             else {throw StudyError("English invalid scroll state")}
-            area.accessibilityValue="c60-hand-\(step)-\(Int(height.rounded()))-\(Int(start.rounded()))"
+            area.accessibilityValue="c60-hand-\(step)-\(h)-\(distance)-\(limit)-\(maximum)"
             var moved=false
             try await waitForSaveGesture(b){
-                if !hand() || !clean() || b.paper?.picked != 0 {return true}
-                if !atRest() || abs(remaining()-start)>1 {moved=true}
+                if !panningOnly() || !remaining().isFinite {return true}
+                if !atRest() || remaining().rounded() != start.rounded() {moved=true}
                 return moved && atRest()
             }
-            guard hand(),clean(),b.paper?.picked==0,area.bounds.height==height,
-                  remaining().isFinite,remaining() > -3,remaining()<start-1 else {
+            guard moved,atRest(),panningOnly(),
+                  let left=Int32(exactly:remaining().rounded()),left>=0,left<distance,
+                  left==0 || remaining()<start-1 else {
                 phase="scroll-no-progress-\(step)"
                 throw StudyError("English scroll stalled or changed input")
             }
-            if remaining()<3 {break}
+            if left==0 {break}
         }
         phase="scroll-limit-\(Int(remaining().rounded()))"
-        guard remaining()<3 else {throw StudyError("English heading still above viewport")}
+        guard remaining().rounded()==0 else {throw StudyError("English heading still above viewport")}
         phase="first-image"
         try await waitForSaveGesture(b){
-            hand() && atRest() && b.activePage==1 && remaining()<3 && b.tiles.first?.imageReady==true
+            hand() && atRest() && b.activePage==1 && remaining().rounded()==0 && b.tiles.first?.imageReady==true
         }
-        guard clean(),b.paper?.picked==0 else {throw StudyError("English scroll changed input")}
+        guard panningOnly() else {throw StudyError("English scroll changed input")}
         phase="pinch"
-        area.accessibilityValue="c60-top"
+        area.accessibilityValue="c60-top-\(Int(remaining().rounded()))-\(b.activePage)"
         try await waitForSaveGesture(b){hand() && atRest() && b.effectiveScale>fit*1.20}
         let zoom=Int((100*b.effectiveScale/b.fitScale).rounded())
-        guard zoom>120,clean(),b.activePage==1 else {throw StudyError("English actual zoom")}
+        guard zoom>120,unmarked(),b.activePage==1 else {throw StudyError("English actual zoom")}
         phase="write"
         area.accessibilityValue="c60-zoom-\(zoom)"
         try await waitForSaveGesture(b){
@@ -146,16 +166,17 @@ extension StudyController {
         // Independent print coordinates, never the centre reported by a detected answer.
         guard let tile=b.tiles.first,tile.live,tile.imageReady,tile.canvas?.isUserInteractionEnabled==true,
               b.activePage==1,b.paper?.picked==0,clean() else {throw StudyError("English page visibility")}
-        let point=CGPoint(x:196*tile.size.width/600,y:142*tile.size.height/800)
-        let hit=AnswerGesture.target(tile.anchors,point,size:tile.size,scale:b.effectiveScale)
+        let printed=CGPoint(x:196,y:142)
+        let point=CGPoint(x:printed.x*tile.size.width/600,y:printed.y*tile.size.height/800)
         let local=CGPoint(x:point.x-tile.region.minX,y:point.y-tile.region.minY)
         let p=tile.convert(local,to:area),box=area.bounds
-        guard hit?.n==1,hit?.choice==2,tile.bounds.contains(local),box.insetBy(dx:8,dy:8).contains(p),
+        guard let hit=AnswerGesture.target(tile.anchors,point,size:tile.size,scale:b.effectiveScale),
+              hit.page==1,hit.n==1,hit.choice==2,tile.bounds.contains(local),box.insetBy(dx:8,dy:8).contains(p),
               let window=area.window,let tapped=window.hitTest(area.convert(p,to:window),with:nil),tapped.isDescendant(of:tile)
         else {throw StudyError("English printed option outside visible paper")}
         let dx=Int((10000*(p.x-box.minX)/box.width).rounded()),dy=Int((10000*(p.y-box.minY)/box.height).rounded())
         phase="pick"
-        area.accessibilityValue="c60-target-\(dx)-\(dy)"
+        area.accessibilityValue="c60-target-\(hit.n)-\(hit.choice)-\(Int(printed.x))-\(Int(printed.y))-\(dx)-\(dy)"
         try await waitForSaveGesture(b){b.paper?.picked==1 && !b.penActive}
         if b.hasPendingInk {phase="pick-pending-ink"}
         guard clean(),b.paper?[1].choice==2,b.paper?.flagged==0,b.paper?.graded==false

@@ -541,6 +541,7 @@ extension StudyController {
             guard parts==expected else {throw StudyError("unexpected projected parts "+name)}
             receipt.stage=name+".store"
             let page=try InkCodec.storagePage(state,page:1,size:size)
+            PartialMaskProbe.current?.split.observe(item,"verifyDrift")
             item.at="metadata"
             guard page.strokes.count==parts.reduce(0,+),page.inkStack==state.rows,
                   page.inkBrush?.rows.map({$0[2]})==parts else {throw StudyError("codec metadata "+name)}
@@ -567,6 +568,7 @@ extension StudyController {
             item.at="reopened"
             PartialMaskProbe.capture("reopened",restored.drawing.strokes)
             try InkArchive.verify(state.drawing.strokes,restored.drawing.strokes)
+            PartialMaskProbe.current?.split.observe(item,"reopenedDrift")
             guard restored.rows==state.rows,InkCodec.project(restored,size:size).parts==parts else {
                 throw StudyError("restored parts or tags "+name)
             }
@@ -853,6 +855,175 @@ final class PartialMaskProbe {
     private var outputError:Error?
     private var stage="start"
 
+    // Keep the independent split proof separate from the older convex report.
+    // A missing comparison, batch attempt or generation cannot imply success.
+    fileprivate final class SplitEvidence {
+        typealias Cut=InkArchive.CutStandard
+        private var standard=[String:Bool](),controls=[String:Bool](),rounds=[Fields]()
+        private var missing=["standard","raw","bound","reopened","round1","round2","round3","round4",
+                             "controls","forward","inverse"]
+        private var first:String?
+        private var p0:PKStroke?,p1:PKStroke?
+        private var distances=[String:Double]()
+
+        func observe(_ item:MaskObservation,_ name:String) {
+            guard item.name=="partial",item.index==1,item.comparison=="split-standard",
+                  let d=item.drift,d.isFinite,d>0,d<=0.0105 else {return}
+            distances[name]=d
+        }
+        func failure(_ name:String) {if first==nil {first=name}}
+        func reached(_ name:String) {missing.removeAll{$0==name}}
+        private func require(_ test:Bool,_ name:String)->Bool {
+            if !test {failure(name)}
+            return test
+        }
+        var passed:Bool {
+            missing.isEmpty && first==nil && standard.count==9 && controls.count==11 &&
+                rounds.count==4 && distances.count==2
+        }
+        func receipt(_ complete:Bool)->[String:Any] {
+            var result:Fields=["v":1,"ok":complete && passed,"standard":standard,"controls":controls,
+                               "rounds":rounds,"notReached":missing]
+            if let first {result["first"]=first}
+            for (key,d) in distances {result[key]=d}
+            return result
+        }
+
+        private func matches(_ a:PKStroke,_ b:PKStroke,_ reason:String)->Bool {
+            let check=InkArchive.compareMask(a,b)
+            return check.accepted && check.reason==reason
+        }
+
+        func compare(_ stages:[String:PKStroke],_ cut:PKStroke,_ read:PKStroke) throws {
+            reached("standard")
+            p0=cut;p1=read
+            let source=["setter","drawing","prepared","snapshot"].allSatisfy { name in
+                guard let item=stages[name] else {return false}
+                return Cut.fixed(cut,item) && matches(cut,item,"identical")
+            }
+            standard["sourceP0"]=require(source,"sourceP0")
+            for name in ["raw","bound","reopened"] {
+                guard let s=stages[name] else {failure(name);continue}
+                reached(name)
+                // Report exact P1 membership independently of the product
+                // decision, even if the live comparison failed first.
+                let ok=Cut.fixed(read,s) && matches(read,s,"identical")
+                standard[name+"P1"]=require(ok,name+"P1")
+                if !matches(cut,s,"split-standard") {failure(name+".proof")}
+            }
+            let second=try PartialMaskProbe.raw(read)
+            standard["fixedP2"]=require(Cut.fixed(read,second),"fixedP2")
+            guard let x=cut.mask,let y=read.mask,let a=Cut(x.cgPath,length:260,width:16),
+                  let b=Cut(y.cgPath,length:260,width:16) else {
+                failure("topology");return
+            }
+            let delta=InkArchive.Capsule.Delta(a.faces,b.faces,cut.transform,read.transform)
+            let sameFaces=a.faces==b.faces && delta.d<=CGFloat(Float(276).ulp)*4
+            standard["faces"]=require(sameFaces,"faces")
+            standard["gap"]=require(a.gap>0 && a.gap==b.gap,"gap")
+            let topology=a.rings.map(\.count)==b.rings.map(\.count) && !x.usesEvenOddFillRule && !y.usesEvenOddFillRule
+            standard["topology"]=require(topology,"topology")
+            // Verify full paths first, then account for every corresponding
+            // end vertex in paper units. No nearest-point sample is a bound.
+            let cap=InkArchive.compareMask(cut,read)
+            let d=zip(a.rings,b.rings).map { pair in
+                InkArchive.Capsule.Delta(pair.0,pair.1,cut.transform,read.transform).d
+            }.max()
+            let known=cap.accepted && cap.reason=="split-standard" && cap.drift==d && x.cgPath != y.cgPath
+            standard["caps"]=require(known && (d ?? .infinity)<=0.0105,"caps")
+            for name in ["verifyDrift","reopenedDrift"] where distances[name] != d.map({ Double($0) }) {failure(name)}
+        }
+
+        func round(_ n:Int,_ from:PKStroke,_ raw:PKStroke,_ bound:PKStroke,_ opened:PKStroke) {
+            let name="round"+String(n)
+            reached(name)
+            guard let p0,let p1 else {failure(name+".reference");return}
+            var row:Fields=["generation":n]
+            for (key,stroke) in [("rawP1",raw),("boundP1",bound),("reopenedP1",opened)] {
+                row[key]=require(Cut.fixed(p1,stroke),name+"."+key)
+            }
+            let root=matches(p0,bound,"split-standard")
+            let link=Cut.fixed(n==1 ? p0:p1,from) && matches(from,bound,n==1 ? "split-standard":"identical")
+            row["root"]=require(root,name+".root")
+            row["link"]=require(link,name+".link")
+            rounds.append(row)
+        }
+
+        func batch(_ name:String,_ opened:PKStroke) throws {
+            guard let p0,let p1,Cut.fixed(p1,opened),matches(p0,opened,"split-standard") else {
+                failure(name);throw StudyError("unexpected split batch output")
+            }
+            controls[name]=true
+        }
+
+        // Mutate only the actual read path, before a PK setter could round
+        // away the injection. Keep the same real P0 for every forward call.
+        func challenge(_ stages:[String:PKStroke]) {
+            guard let root=stages["setter"],let read=stages["raw"],let x=root.mask,let y=read.mask,
+                  let a=Cut(x.cgPath,length:260,width:16),let b=Cut(y.cgPath,length:260,width:16),
+                  a.rings.map(\.count)==b.rings.map(\.count) else {failure("controls.input");return}
+            reached("controls")
+            func reject(_ key:String,_ path:UIBezierPath,_ changed:Bool) {
+                let result=InkArchive.boundaries(root,read,x,path,.next)
+                let actual=changed && path.cgPath != y.cgPath && path.cgPath != x.cgPath
+                let rejected=actual && !result.accepted && !InkArchive.boundaries(read,read,y,path,.next).accepted
+                controls[key]=require(rejected,"controls."+key)
+            }
+            // Preserve command order and winding for the 0.01 manipulations.
+            func shifted(_ move:@escaping (CGPoint)->CGFloat)->UIBezierPath {
+                let output=UIBezierPath()
+                y.cgPath.applyWithBlock { item in
+                    let e=item.pointee
+                    if e.type == .closeSubpath {output.close();return}
+                    var p=e.points[0]
+                    let offset=move(p)
+                    p.x+=offset
+                    if e.type == .moveToPoint {output.move(to:p)} else {output.addLine(to:p)}
+                }
+                return output
+            }
+            let left=b.faces[0].x,right=b.faces[2].x
+            let low=y.cgPath.boundingBoxOfPath.minX
+            let cap=shifted{$0.x==low ? -0.01:0}
+            reject("cap",cap,cap.cgPath.boundingBoxOfPath.minX<low)
+            let face=shifted{$0.x==left ? 0.01:0}
+            let one=Cut(face.cgPath,length:260,width:16)
+            reject("face",face,one.map{$0.gap<b.gap && $0.faces[2].x==right}==true)
+            let both=shifted{($0.x==left || $0.x==right) ? 0.01:0}
+            let two=Cut(both.cgPath,length:260,width:16)
+            let displaced=two.map{$0.faces[0].x==left+0.01 && $0.faces[2].x==right+0.01}==true
+            reject("gap",both,displaced)
+            func subtract(_ box:CGRect,_ key:String,_ probe:CGPoint) {
+                let p=y.cgPath.subtracting(CGPath(rect:box,transform:nil),using:.winding)
+                let changed=UIBezierPath(cgPath:p)
+                reject(key,changed,y.contains(probe) && !changed.contains(probe))
+            }
+            subtract(CGRect(x:60,y:-0.05,width:0.1,height:0.1),"hole",CGPoint(x:60.05,y:0))
+            subtract(CGRect(x:60,y:-10,width:0.1,height:5),"notch",CGPoint(x:60.05,y:-5.05))
+            subtract(CGRect(x:right-1,y:-16,width:300,height:32),"lost",CGPoint(x:210,y:0))
+
+            // A second step in the direction of the actual changed vertex
+            // must be rejected relative to P1 as well as the original P0.
+            let pairs=zip(a.rings[1],b.rings[1])
+            guard let moved=pairs.max(by:{abs($0.0.x-$0.1.x)<abs($1.0.x-$1.1.x)}),
+                  moved.0.x != moved.1.x else {failure("controls.vertex");return}
+            let dx:CGFloat=moved.1.x>moved.0.x ? 0.01:-0.01
+            let fake=shifted{$0==moved.1 ? dx:0}
+            reject("forged",fake,abs(moved.1.x+dx-moved.0.x)>abs(moved.1.x-moved.0.x))
+            var later=read
+            later.mask=fake
+            let drift=later.mask?.cgPath != nil && later.mask?.cgPath != y.cgPath &&
+                !Cut.fixed(read,later) && !InkArchive.compareMask(read,later).accepted &&
+                !InkArchive.compareMask(root,later).accepted
+            controls["drift"]=require(drift,"controls.drift")
+            let reverse=InkArchive.compareMask(read,root,step:.inverse)
+            let wrong=reverse.reason=="split-standard" && reverse.accepted &&
+                !InkArchive.compareMask(read,root).accepted
+            controls["wrongDirection"]=require(wrong,"controls.wrongDirection")
+        }
+    }
+    fileprivate let split=SplitEvidence()
+
     func observe(_ body:() throws ->Void) throws {
         let local=Thread.current.threadDictionary
         guard Self.current==nil else {throw StudyError("nested partial observation")}
@@ -878,6 +1049,7 @@ final class PartialMaskProbe {
                          "original":original,"controls":controls,"representations":representations,
                          "notReached":missing]
         if let issue {data["first"]=issue}
+        data["split63"]=split.receipt(complete)
         do {
             let dir=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
             try JSONSerialization.data(withJSONObject:data,options:.sortedKeys)
@@ -1027,6 +1199,7 @@ final class PartialMaskProbe {
             }
         }
         original["standard"]=row
+        try split.compare(stages,cut,cutRead)
     }
 
     private static func rebuild(_ rings:[[CGPoint]])->UIBezierPath {
@@ -1182,6 +1355,7 @@ final class PartialMaskProbe {
                 let output=reopened.drawing.strokes
                 guard output.count==2 else {throw InkArchive.Fault.count}
                 rounds[n-1]["reopen"]=Self.metrics(root,output[1])
+                if name=="direct" {split.round(n,from[1],raw.strokes[1],bound[1],output[1])}
                 do {
                     at=prefix+"raw"
                     try InkArchive.verify([root],[raw.strokes[1]])
@@ -1225,6 +1399,7 @@ final class PartialMaskProbe {
         try InkArchive.verify(input,restored.drawing.strokes)
         guard page.strokes.count==4,restored.rows==state.rows,
               InkCodec.project(restored,size:size).parts==[2,2] else {throw InkArchive.Fault.count}
+        try split.batch(inverse ? "inverse":"forward",restored.drawing.strokes[1])
     }
 
     func finish(size:CGSize,first:String?) throws {
@@ -1232,6 +1407,7 @@ final class PartialMaskProbe {
         measureOriginal()
         save()
         guard input.count==2 else {
+            split.failure("missing-source")
             if issue==nil {issue="missing-source"}
             save()
             throw StudyError("partial observation missing")
@@ -1239,14 +1415,17 @@ final class PartialMaskProbe {
         var failure:Error?
         func run(_ name:String,_ body:() throws ->Void) {
             reached(name)
+            if name=="forward" || name=="inverse" {split.reached(name)}
             do {try body()}
             catch {
+                if name != "rotate" && name != "swap" && name != "rebuild" {split.failure(name)}
                 if issue==nil {issue=name}
                 if failure==nil {failure=error}
             }
             save()
         }
         run("standard"){try standard(input[1])}
+        split.challenge(stages)
         run("controls"){try exerciseControls(input[1])}
         for name in ["direct","rotate","swap","rebuild"] {
             run(name) {
@@ -1260,6 +1439,12 @@ final class PartialMaskProbe {
         if stages["reopened"] != nil {
             run("forward"){try batch(size,false);controls["forward"]=true}
             run("inverse"){try batch(size,true);controls["inverse"]=true}
+        }
+        if !split.passed {
+            split.failure("incomplete")
+            if issue==nil {issue="split63"}
+            save()
+            if failure==nil {failure=StudyError("independent split marker proof")}
         }
         if let failure {throw failure}
         if let outputError {throw outputError}

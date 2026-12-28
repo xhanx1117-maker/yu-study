@@ -11,8 +11,27 @@ import XCTest
     private func settle(_ seconds:TimeInterval = 0.5){
         RunLoop.current.run(until:Date().addingTimeInterval(seconds))
     }
-    private func percent()->Int {
-        let value=app.buttons["zoom"].value as? String ?? ""
+    // XCTest checks existence only after its first polling interval. Reuse
+    // an already true observation, retaining the full wait on a cold path.
+    private func present(_ item:XCUIElement,_ timeout:TimeInterval)->Bool {
+        item.exists || item.waitForExistence(timeout:timeout)
+    }
+    private func reveal(_ choice:XCUIElement,using omr:XCUIElement)->Bool {
+        if choice.exists {return true}
+        omr.tap()
+        settle() // The answer panel changes the visible paper width.
+        return present(choice,6)
+    }
+    // Only for a stable state transition with an observable postcondition.
+    // Keep the original grace period when the new value has not arrived.
+    private func observed<T:Equatable>(_ read:@autoclosure ()->T,until expected:T,grace:TimeInterval=0.5)->T {
+        let current=read()
+        if current==expected {return current}
+        settle(grace)
+        return read()
+    }
+    private func percent(_ badge:String?=nil)->Int {
+        let value=badge ?? (app.buttons["zoom"].value as? String ?? "")
         return Int(value.split(separator:" ").last?.filter{$0.isNumber} ?? "") ?? 0
     }
     // The only substitution is .direct as the selected ink input type.
@@ -29,38 +48,36 @@ import XCTest
         XCUIDevice.shared.orientation = .landscapeRight
         settle(1.1)
         let answer=app.buttons["choice.1.1"]
-        if !answer.exists {omr.tap();settle()}
-        XCTAssertTrue(answer.waitForExistence(timeout:6))
+        XCTAssertTrue(reveal(answer,using:omr))
         let sheet=app.scrollViews["paper"]
-        XCTAssertTrue(sheet.waitForExistence(timeout:6))
+        XCTAssertTrue(present(sheet,6))
         let box=sheet.frame
         let z=(box.width-4)/1000
         func page(_ x:CGFloat,_ y:CGFloat)->XCUICoordinate {
             sheet.coordinate(withNormalizedOffset:CGVector(dx:(2+x*z)/box.width,dy:(2+y*z)/box.height))
         }
         print("Surrogate",box,z)
-        page(79,199).tap();settle(0.33)
+        page(79,199).tap()
+        if !answer.isSelected {settle(0.33)}
         shot("ink-pick")
         XCTAssertTrue(answer.isSelected)
-        page(79,199).tap();settle(0.25)
-        XCTAssertFalse(answer.isSelected)
+        page(79,199).tap()
+        XCTAssertFalse(observed(answer.isSelected,until:false,grace:0.25))
         app.buttons["하늘색"].tap()
-        page(79,253).tap();settle(0.25)
+        page(79,253).tap()
         let blue=app.buttons["choice.1.3"]
-        XCTAssertTrue(blue.isSelected)
+        XCTAssertTrue(observed(blue.isSelected,until:true,grace:0.25))
         page(156,158).press(forDuration:0.12,thenDragTo:page(319,157))
-        settle(0.5)
-        print("Surrogate draw",sheet.value ?? "nil",sheet.label)
+        let drawn=observed(sheet.value as? String,until:"ink-1")
+        print("Surrogate draw",drawn ?? "nil",sheet.label)
         shot("ink-write")
         XCTAssertEqual(sheet.value as? String,"ink-1")
         app.buttons["빨강"].tap()
         page(79,226).press(forDuration:0.2,thenDragTo:page(108,214))
-        settle(0.5)
+        XCTAssertEqual(observed(sheet.value as? String,until:"ink-2"),"ink-2")
         XCTAssertTrue(blue.isSelected)
-        XCTAssertEqual(sheet.value as? String,"ink-2")
         app.buttons["undo"].tap()
-        settle(0.3)
-        XCTAssertEqual(sheet.value as? String,"ink-1")
+        XCTAssertEqual(observed(sheet.value as? String,until:"ink-1",grace:0.3),"ink-1")
         XCTAssertTrue(blue.isSelected)
         app.buttons["검정"].tap()
         shot("ink-end")
@@ -69,19 +86,18 @@ import XCTest
         let navy=app.buttons["남색"]
         navy.tap()
         page(79,226).press(forDuration:0.17,thenDragTo:page(116,214))
-        settle()
+        if (sheet.value as? String) != "ink-2" {settle()}
         XCTAssertTrue(blue.isSelected)
         shot("ink-branch")
         XCTAssertEqual(sheet.value as? String,"ink-2")
         let marker=app.buttons["형광펜"]
         marker.tap()
         let green=app.buttons["초록"]
-        XCTAssertTrue(green.waitForExistence(timeout:3))
+        XCTAssertTrue(present(green,3))
         green.tap()
         page(79,199).press(forDuration:0.15,thenDragTo:page(286,200))
-        settle()
+        XCTAssertEqual(observed(sheet.value as? String,until:"ink-3"),"ink-3")
         XCTAssertTrue(blue.isSelected)
-        XCTAssertEqual(sheet.value as? String,"ink-3")
         shot("green-note")
         print("Marker width",sheet.label)
         // Cut the middle of the marker without touching the pen notes.
@@ -98,18 +114,18 @@ import XCTest
         shot("green-back")
         let pen=app.buttons["펜"]
         pen.tap()
-        XCTAssertTrue(navy.waitForExistence(timeout:3) && navy.isSelected)
+        XCTAssertTrue(present(navy,3) && navy.isSelected)
         marker.tap()
-        XCTAssertTrue(green.waitForExistence(timeout:3) && green.isSelected)
+        XCTAssertTrue(present(green,3) && green.isSelected)
         green.tap()
         let grid=app.descendants(matching:.any).matching(identifier:"field.grid").firstMatch
-        XCTAssertTrue(grid.waitForExistence(timeout:4))
+        XCTAssertTrue(present(grid,4))
         grid.coordinate(withNormalizedOffset:CGVector(dx:0.31,dy:0.73)).tap()
         settle()
         shot("picked-grid")
         app.buttons["컬러휠"].tap()
         let hue=app.descendants(matching:.any).matching(identifier:"field.wheel").firstMatch
-        XCTAssertTrue(hue.waitForExistence(timeout:4))
+        XCTAssertTrue(present(hue,4))
         let c=hue.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.06))
         let f=hue.coordinate(withNormalizedOffset:CGVector(dx:0.77,dy:0.18))
         c.press(forDuration:0.1,thenDragTo:f)
@@ -128,20 +144,20 @@ import XCTest
         page(153,350).press(forDuration:0.12,thenDragTo:page(349,353),withVelocity:.slow,thenHoldForDuration:0.86)
         settle(0.55)
         shot("ink-held")
-        print("Held",sheet.label,sheet.value ?? "nil")
-        XCTAssertTrue(sheet.label.hasPrefix("line saved "))
-        XCTAssertEqual(sheet.value as? String,"ink-4")
+        let heldLabel=sheet.label,heldValue=sheet.value as? String
+        print("Held",heldLabel,heldValue ?? "nil")
+        XCTAssertTrue(heldLabel.hasPrefix("line saved "))
+        XCTAssertEqual(heldValue,"ink-4")
         XCTAssertTrue(blue.isSelected)
         app.buttons["undo"].tap()
-        settle()
-        XCTAssertEqual(sheet.value as? String,"ink-3")
+        XCTAssertEqual(observed(sheet.value as? String,until:"ink-3"),"ink-3")
 
         // Submit one wrong answer and nineteen omissions, then touch the
         // printed question number. The source is 43,90 on the 1000-unit
         // page. The board reveals that row 62 points below the top.
         app.buttons["board-grade"].tap()
         let submit=app.alerts.buttons["그대로 채점"]
-        XCTAssertTrue(submit.waitForExistence(timeout:5))
+        XCTAssertTrue(present(submit,5))
         submit.tap()
         settle(1.8)
         let stage=sheet.frame
@@ -151,7 +167,7 @@ import XCTest
         shot("ink-graded")
         point.tap()
         let number=app.buttons["review-number"]
-        guard number.waitForExistence(timeout:8) else {
+        guard present(number,8) else {
             shot("missed-heading")
             XCTFail("The printed question number must open the same review")
             return
@@ -164,8 +180,7 @@ import XCTest
         XCTAssertTrue((number.value as? String)?.hasPrefix("2번,")==true)
         shot("ink-next")
         app.buttons["review-close"].tap()
-        settle(0.45)
-        XCTAssertFalse(number.exists)
+        XCTAssertFalse(observed(number.exists,until:false,grace:0.45))
         XCTAssertTrue(sheet.exists)
     }
     func testTwoPageLassoOnCanvas()throws{
@@ -177,12 +192,17 @@ import XCTest
         let sheet=app.scrollViews["paper"]
         XCTAssertTrue(sheet.waitForExistence(timeout:45))
         func requireStage(_ value:String) {
+            if let actual=sheet.value as? String,actual==value {
+                print("pair-observed",actual)
+                return
+            }
             let ready=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",value),object:sheet)
             XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:18),.completed,"missing "+value)
         }
         requireStage("pair-ready")
         XCTAssertEqual(percent(),76)
-        let w=sheet.frame.width,h=sheet.frame.height,z=(w-4)*0.76/1000
+        let box=sheet.frame
+        let w=box.width,h=box.height,z=(w-4)*0.76/1000
         func point(_ x:CGFloat,_ y:CGFloat)->XCUICoordinate {
             sheet.coordinate(withNormalizedOffset:CGVector(dx:0.5+x*z/w,dy:0.5+y*z/h))
         }
@@ -194,7 +214,7 @@ import XCTest
         XCTAssertTrue(lasso.isSelected)
         point(-158,-155).press(forDuration:0.11,thenDragTo:point(145,155))
         let remove=app.buttons["lasso.delete"]
-        XCTAssertTrue(remove.waitForExistence(timeout:5))
+        XCTAssertTrue(present(remove,5))
         XCTAssertTrue(remove.isHittable)
         shot("two-page-selected")
         remove.tap()
@@ -214,30 +234,29 @@ import XCTest
         XCTAssertTrue(omr.waitForExistence(timeout:45))
         settle(1)
         let answer=app.buttons["choice.1.3"]
-        if !answer.exists {omr.tap();settle()}
-        XCTAssertTrue(answer.waitForExistence(timeout:6))
+        XCTAssertTrue(reveal(answer,using:omr))
         XCTAssertTrue(answer.isSelected)
         let sheet=app.scrollViews["paper"],lasso=app.buttons["올가미"]
-        let w=sheet.frame.width,h=sheet.frame.height,z=(w-4)/1000
+        let box=sheet.frame
+        let w=box.width,h=box.height,z=(w-4)/1000
         func page(_ x:CGFloat,_ y:CGFloat)->XCUICoordinate {
             sheet.coordinate(withNormalizedOffset:CGVector(dx:(2+x*z)/w,dy:(2+y*z)/h))
         }
         XCTAssertEqual(sheet.value as? String,"ink-3")
-        lasso.tap();settle()
-        XCTAssertTrue(lasso.isSelected)
+        lasso.tap()
+        XCTAssertTrue(observed(lasso.isSelected,until:true))
         lasso.tap()
         let rect=app.buttons["lasso.rectangle"]
-        XCTAssertTrue(rect.waitForExistence(timeout:5))
+        XCTAssertTrue(present(rect,5))
         shot("lasso-settings")
         rect.tap()
         let writer=app.switches["손글씨"].firstMatch
-        XCTAssertTrue(writer.waitForExistence(timeout:4))
+        XCTAssertTrue(present(writer,4))
         writer.tap()
         settle()
         shot("lasso-marker-only")
         app.coordinate(withNormalizedOffset:CGVector(dx:0.65,dy:0.63)).tap()
-        settle()
-        XCTAssertFalse(rect.exists)
+        XCTAssertFalse(observed(rect.exists,until:false))
         func sweep(){
             page(61,180).press(forDuration:0.11,thenDragTo:page(342,304))
             settle()
@@ -245,15 +264,15 @@ import XCTest
         sweep()
         let remove=app.buttons["lasso.delete"]
         shot("lasso-edit")
-        XCTAssertTrue(remove.waitForExistence(timeout:5))
+        XCTAssertTrue(present(remove,5))
         XCTAssertTrue(remove.isHittable)
-        remove.tap();settle()
+        remove.tap()
+        XCTAssertEqual(observed(sheet.value as? String,until:"ink-2"),"ink-2")
         XCTAssertFalse(app.alerts.firstMatch.exists)
-        XCTAssertEqual(sheet.value as? String,"ink-2")
         XCTAssertTrue(answer.isSelected)
         shot("lasso-delete")
-        app.buttons["undo"].tap();settle()
-        XCTAssertEqual(sheet.value as? String,"ink-3")
+        app.buttons["undo"].tap()
+        XCTAssertEqual(observed(sheet.value as? String,until:"ink-3"),"ink-3")
         XCTAssertTrue(answer.isSelected)
         lasso.tap();settle()
         app.buttons["lasso.reset"].tap();settle()
@@ -262,35 +281,35 @@ import XCTest
         app.coordinate(withNormalizedOffset:CGVector(dx:0.65,dy:0.63)).tap()
         settle()
         sweep()
-        XCTAssertTrue(remove.waitForExistence(timeout:4))
-        app.buttons["lasso.duplicate"].tap();settle()
-        XCTAssertEqual(sheet.value as? String,"ink-5")
+        XCTAssertTrue(present(remove,4))
+        app.buttons["lasso.duplicate"].tap()
+        XCTAssertEqual(observed(sheet.value as? String,until:"ink-5"),"ink-5")
         shot("lasso-copy")
-        app.buttons["undo"].tap();settle()
-        XCTAssertEqual(sheet.value as? String,"ink-3")
+        app.buttons["undo"].tap()
+        XCTAssertEqual(observed(sheet.value as? String,until:"ink-3"),"ink-3")
         sweep()
         let more=app.buttons["lasso.more"]
-        XCTAssertTrue(more.waitForExistence(timeout:4))
+        XCTAssertTrue(present(more,4))
         more.tap();settle()
         shot("lasso-more")
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         let group=app.buttons["그룹화"]
-        XCTAssertTrue(group.waitForExistence(timeout:5) && group.isHittable)
+        XCTAssertTrue(present(group,5) && group.isHittable)
         app.buttons["스타일"].tap();settle()
-        XCTAssertTrue(app.buttons["42%"].waitForExistence(timeout:4))
+        XCTAssertTrue(present(app.buttons["42%"],4))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         shot("lasso-style")
         app.buttons["스타일"].tap();settle()
         app.buttons["레이어로 이동"].tap();settle()
-        XCTAssertTrue(app.buttons["기본 레이어"].waitForExistence(timeout:4))
+        XCTAssertTrue(present(app.buttons["기본 레이어"],4))
         shot("lasso-layers")
         app.buttons["레이어로 이동"].tap();settle()
         XCTAssertTrue(group.isHittable)
         group.tap();settle()
         XCTAssertTrue(answer.isSelected)
         XCTAssertTrue(more.exists)
-        app.buttons["펜"].tap();settle()
-        XCTAssertFalse(more.exists)
+        app.buttons["펜"].tap()
+        XCTAssertFalse(observed(more.exists,until:false))
         XCTAssertTrue(answer.isSelected)
 
         // Use the real PencilKit bitmap eraser after a grouped selection.
@@ -307,17 +326,14 @@ import XCTest
         // versions. Find the exact visible control by its accessible name.
         let launch=app.webViews.firstMatch.descendants(matching:.any)
             .matching(NSPredicate(format:"label == %@","필기 이어 풀기 · 저장한 필기 답안 20문항 중 1개")).firstMatch
-        XCTAssertTrue(launch.waitForExistence(timeout:12))
+        XCTAssertTrue(present(launch,12))
         settle(0.75)
         shot("paper-return")
         launch.tap()
-        XCTAssertTrue(dismiss.waitForExistence(timeout:12))
+        XCTAssertTrue(present(dismiss,12))
         settle(1.2)
-        if !answer.exists {
-            app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","답안판 · ")).firstMatch.tap()
-            settle()
-        }
-        XCTAssertTrue(answer.waitForExistence(timeout:6))
+        let panel=app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","답안판 · ")).firstMatch
+        XCTAssertTrue(reveal(answer,using:panel))
         XCTAssertTrue(answer.isSelected)
         shot("gap-reopened")
     }
@@ -333,15 +349,15 @@ import XCTest
         func round(_ n:Int)->XCUIElement {
             web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "풀이 회차 "+String(n)+"회")).firstMatch
         }
-        XCTAssertTrue(round(1).waitForExistence(timeout:8))
+        XCTAssertTrue(present(round(1),8))
         for n in [2,3]{
             add.tap()
-            XCTAssertTrue(round(n).waitForExistence(timeout:8))
+            XCTAssertTrue(present(round(n),8))
         }
         settle()
         round(3).tap();settle()
         let item=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@", "3회 ·")).firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout:8))
+        XCTAssertTrue(present(item,8))
         shot("rounds")
         let from=item.coordinate(withNormalizedOffset:CGVector(dx:0.8,dy:0.5))
         let to=item.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.5))
@@ -351,7 +367,7 @@ import XCTest
         let remove=web.buttons["3회 삭제"]
         XCTAssertTrue(remove.isHittable)
         remove.tap()
-        XCTAssertTrue(round(2).waitForExistence(timeout:8))
+        XCTAssertTrue(present(round(2),8))
         XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertFalse(round(3).exists)
         shot("round-after")
@@ -387,8 +403,11 @@ import XCTest
         XCTAssertFalse(app.alerts.firstMatch.exists)
         shot("save-preserved")
         app.buttons["input-more"].tap()
-        let recovery=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","저장 문제 및 복구")).firstMatch
-        XCTAssertTrue(recovery.waitForExistence(timeout:6),saveProbeDetail())
+        // Keep the real menu and XCTest's idle checks. Its button has a
+        // stable accessible name, so avoid traversing the entire hierarchy.
+        let recovery=app.buttons["저장 문제 및 복구"]
+        XCTAssertTrue(present(recovery,6),saveProbeDetail())
+        XCTAssertEqual(recovery.label,"저장 문제 및 복구")
         recovery.tap()
         XCTAssertTrue(warning.waitForExistence(timeout:6),saveProbeDetail())
         shot("save-explicit")
@@ -403,7 +422,8 @@ import XCTest
         let sheet=app.scrollViews["paper"]
         XCTAssertTrue(sheet.waitForExistence(timeout:45))
         requireInput("lift-stored-start")
-        let w=sheet.frame.width,h=sheet.frame.height,z=(w-4)/1000
+        let box=sheet.frame
+        let w=box.width,h=box.height,z=(w-4)/1000
         func point(_ x:CGFloat,_ y:CGFloat)->XCUICoordinate {
             sheet.coordinate(withNormalizedOffset:CGVector(dx:(2+x*z)/w,dy:(2+y*z)/h))
         }
@@ -474,7 +494,7 @@ import XCTest
             let remove=web.buttons["3회 삭제"]
             from.press(forDuration:0.08,thenDragTo:to)
             remove.tap()
-            XCTAssertTrue(confirm.waitForExistence(timeout:8))
+            XCTAssertTrue(present(confirm,8))
         }
         let initial=active(3,"ready")
         shot("round-"+suffix+"-ready")
@@ -498,17 +518,17 @@ import XCTest
         // A fresh, empty round still needs only one tap after the swipe.
         web.buttons["새 회차"].tap()
         let added=web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","풀이 회차 3회")).firstMatch
-        XCTAssertTrue(added.waitForExistence(timeout:8))
+        XCTAssertTrue(present(added,8))
         added.tap()
         let row=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@", "3회 ·")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout:6))
+        XCTAssertTrue(present(row,6))
         let remove=web.buttons["3회 삭제"]
         let from=row.coordinate(withNormalizedOffset:CGVector(dx:0.8,dy:0.5))
         let to=row.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.5))
         from.press(forDuration:0.08,thenDragTo:to)
         remove.tap()
         let previous=web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","풀이 회차 2회")).firstMatch
-        XCTAssertTrue(previous.waitForExistence(timeout:8))
+        XCTAssertTrue(present(previous,8))
         XCTAssertFalse(confirm.exists)
         XCTAssertFalse(added.exists)
         shot("round-"+suffix+"-blank")
@@ -543,10 +563,10 @@ import XCTest
             launch.tap()
         }
         @discardableResult func signal(_ prefix:String,orTop:Bool=false)->String {
-            func reached(_ value:String)->Bool {value.hasPrefix(prefix) || (orTop && value=="c60-top")}
+            func reached(_ value:String)->Bool {value.hasPrefix(prefix) || (orTop && value=="c60-top-0-1")}
             if sheet.exists,let current=sheet.value as? String,reached(current) {return current}
             let match=NSPredicate(format:"value BEGINSWITH %@ OR value == %@ OR value BEGINSWITH %@",
-                                  prefix,orTop ? "c60-top":prefix,"c60-failed-")
+                                  prefix,orTop ? "c60-top-0-1":prefix,"c60-failed-")
             let event=XCTNSPredicateExpectation(predicate:match,object:sheet)
             let result=XCTWaiter.wait(for:[event],timeout:18)
             let value=sheet.exists ? (sheet.value as? String ?? ""):""
@@ -563,9 +583,10 @@ import XCTest
         launchInput("-ContentEnglish")
         record("synthetic-start")
         open("ready","필기 풀이")
-        XCTAssertTrue(sheet.waitForExistence(timeout:18))
+        XCTAssertTrue(present(sheet,18))
         signal("c60-start")
-        XCTAssertTrue(app.frame.width>app.frame.height)
+        let screen=app.frame
+        XCTAssertTrue(screen.width>screen.height)
         XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertTrue(app.buttons["답안판 · 0 / 20"].exists)
         XCTAssertTrue((app.buttons["zoom"].value as? String)?.hasPrefix("4 / 4 ")==true)
@@ -575,29 +596,45 @@ import XCTest
         // visible hand tool first so scrolling cannot create a PK stroke.
         app.buttons["손 도구"].tap()
         var progress=signal("c60-hand-0-")
-        var lastDistance:CGFloat?
-        for attempt in 1...5 {
-            let fields=progress.split(separator:"-")
-            guard fields.count==5,Int(fields[2])==attempt-1,let h=Int(fields[3]),let distance=Int(fields[4]),
-                  h>0,distance>=3 else {return XCTFail("missing scroll measurement "+progress)}
-            let remaining=CGFloat(distance)
-            if let lastDistance {XCTAssertLessThan(remaining,lastDistance)}
-            lastDistance=remaining
+        let plan=progress.split(separator:"-",omittingEmptySubsequences:false)
+        guard plan.count==7,let height=Int32(plan[3]),height>0,
+              let initialDistance=Int32(plan[4]),initialDistance>0,
+              let maximum=Int32(plan[6]),initialDistance<=maximum else {
+            return XCTFail("invalid scroll geometry "+progress)
+        }
+        let denominator=41*Int(height)
+        let limit=1+(50*Int(initialDistance)+denominator-1)/denominator
+        guard Int(plan[5])==limit else {return XCTFail("inconsistent scroll budget "+progress)}
+        print("english-plan",height,initialDistance,limit,maximum)
+        var lastDistance:Int32?
+        var gestures=0
+        for attempt in 1...limit {
+            let fields=progress.split(separator:"-",omittingEmptySubsequences:false)
+            guard fields.count==7,Int(fields[2])==attempt-1,Int32(fields[3])==height,
+                  let distance=Int32(fields[4]),distance>0,Int(fields[5])==limit,Int32(fields[6])==maximum
+            else {return XCTFail("missing scroll measurement "+progress)}
+            if let lastDistance {XCTAssertLessThan(distance,lastDistance)}
+            lastDistance=distance
             // A default fast swipe traversed only 200 points on the 728-point
             // viewport. Use the clear central lane and shorten the final pull.
-            let span=min(CGFloat(0.82),max(0.22,remaining/CGFloat(h)))
+            let span=min(CGFloat(0.82),max(0.22,CGFloat(distance)/CGFloat(height)))
             let from=sheet.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5-span/2))
             let to=sheet.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5+span/2))
-            print("english-scroll",attempt,h,distance,span)
+            print("english-scroll",attempt,height,distance,span)
             from.press(forDuration:0.05,thenDragTo:to,withVelocity:.fast,thenHoldForDuration:0)
+            gestures=attempt
             record("hand-swipe-"+String(attempt))
             progress=signal("c60-hand-\(attempt)-",orTop:true)
-            if progress=="c60-top" {break}
+            if progress=="c60-top-0-1" {break}
         }
-        XCTAssertEqual(progress,"c60-top")
-        XCTAssertTrue((app.buttons["zoom"].value as? String)?.hasPrefix("1 / 4 ")==true)
+        XCTAssertEqual(progress,"c60-top-0-1")
+        let top=progress.split(separator:"-")
+        guard top.count==4,let residual=Int(top[2]),let page=Int(top[3]) else {return XCTFail("missing top measurement")}
+        let badge=app.buttons["zoom"].value as? String ?? ""
+        XCTAssertTrue(badge.hasPrefix("1 / 4 "))
+        print("english-top",gestures,residual,page)
         record("hand-page1")
-        let initial=percent()
+        let initial=percent(badge)
         XCTAssertGreaterThan(initial,0)
         sheet.pinch(withScale:2.18,velocity:1.9)
         let zoom=signal("c60-zoom-")
@@ -609,9 +646,12 @@ import XCTest
         app.buttons["펜"].tap()
         let black=app.buttons["검정"]
         if !black.isSelected {black.tap()}
-        let point=signal("c60-target-").split(separator:"-")
-        guard point.count==4,let x=Int(point[2]),let y=Int(point[3]),
+        let point=signal("c60-target-").split(separator:"-",omittingEmptySubsequences:false)
+        guard point.count==8,let number=Int(point[2]),let choice=Int(point[3]),
+              let px=Int(point[4]),let py=Int(point[5]),number==1,choice==2,px==196,py==142,
+              let x=Int(point[6]),let y=Int(point[7]),
               (1..<10000).contains(x),(1..<10000).contains(y) else {return XCTFail("content60 print location")}
+        print("english-target",number,choice,px,py,x,y)
         sheet.coordinate(withNormalizedOffset:CGVector(dx:CGFloat(x)/10000,dy:CGFloat(y)/10000)).tap()
         signal("c60-picked")
         XCTAssertTrue(app.buttons["답안판 · 1 / 20"].exists)
@@ -619,7 +659,7 @@ import XCTest
         shot("c60-body-two")
         app.buttons["board-grade"].tap()
         let prompt=app.alerts["미응답 19문항"]
-        XCTAssertTrue(prompt.waitForExistence(timeout:6))
+        XCTAssertTrue(present(prompt,6))
         XCTAssertTrue(prompt.buttons["2번부터 이어 풀기"].exists)
         XCTAssertTrue(prompt.buttons["취소"].exists)
         XCTAssertTrue(prompt.buttons["그대로 채점"].exists)
@@ -637,7 +677,7 @@ import XCTest
         app.launch()
         open("resume","필기 보기 · 저장한 필기 답안 20문항 중 1개")
         let review=app.alerts.buttons["기존 기록 보기"]
-        XCTAssertTrue(review.waitForExistence(timeout:18))
+        XCTAssertTrue(present(review,18))
         review.tap()
         signal("c60-restored")
         XCTAssertTrue(app.buttons["답안판 · 0점"].exists)
@@ -655,7 +695,7 @@ import XCTest
         XCTAssertTrue(omr.waitForExistence(timeout:45))
         settle(1)
         let clock=app.buttons["exam-countdown"]
-        XCTAssertTrue(clock.waitForExistence(timeout:6))
+        XCTAssertTrue(present(clock,6))
         XCTAssertTrue(clock.isHittable)
         XCTAssertEqual(clock.label,"타이머 설정")
         let idle=clock.frame,omrFrame=omr.frame
@@ -663,17 +703,17 @@ import XCTest
         XCTAssertLessThanOrEqual(idle.maxX,omrFrame.minX)
         shot("timer-idle")
         func selectRow(_ title:String){
-            let item=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@",title)).firstMatch
-            XCTAssertTrue(item.waitForExistence(timeout:6),title)
+            let item=app.buttons.matching(NSPredicate(format:"label == %@",title)).firstMatch
+            XCTAssertTrue(present(item,6),title)
             item.tap()
             settle()
         }
         clock.tap()
         let start=app.alerts.buttons["시작"]
-        XCTAssertTrue(start.waitForExistence(timeout:6))
+        XCTAssertTrue(present(start,6))
         shot("timer-setup")
         start.tap()
-        XCTAssertTrue(clock.waitForExistence(timeout:6))
+        XCTAssertTrue(present(clock,6))
         settle(1.1)
         let bounds=clock.frame
         XCTAssertEqual(omr.frame,omrFrame)
@@ -700,7 +740,7 @@ import XCTest
         clock.tap();settle()
         selectRow("초기화")
         let reset=app.alerts.buttons["초기화"]
-        XCTAssertTrue(reset.waitForExistence(timeout:6))
+        XCTAssertTrue(present(reset,6))
         reset.tap();settle()
         XCTAssertTrue((clock.value as? String ?? "").contains("20:00"))
         clock.tap();settle()
@@ -708,7 +748,7 @@ import XCTest
         clock.tap();settle()
         selectRow("타이머 종료")
         let stop=app.alerts.buttons["종료"]
-        XCTAssertTrue(stop.waitForExistence(timeout:6))
+        XCTAssertTrue(present(stop,6))
         shot("timer-stop")
         stop.tap();settle()
         XCTAssertTrue(clock.isHittable)
@@ -717,7 +757,7 @@ import XCTest
         XCTAssertEqual(omr.frame,omrFrame)
         clock.tap()
         let cancel=app.alerts.buttons["취소"]
-        XCTAssertTrue(cancel.waitForExistence(timeout:6))
+        XCTAssertTrue(present(cancel,6))
         cancel.tap();settle(1)
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         XCTAssertTrue(clock.isHittable)
@@ -741,11 +781,9 @@ import XCTest
         XCUIDevice.shared.orientation = .landscapeRight
         settle(1)
         let choice=app.buttons["choice.1.3"]
-        if !choice.exists {omr.tap();settle()}
-        XCTAssertTrue(choice.waitForExistence(timeout:6))
+        XCTAssertTrue(reveal(choice,using:omr))
         choice.tap()
-        settle(0.3)
-        XCTAssertTrue(choice.isSelected)
+        XCTAssertTrue(observed(choice.isSelected,until:true,grace:0.3))
         app.buttons["choice.2.1"].tap()
         settle(0.3)
         shot("landscape-omr")
@@ -756,7 +794,7 @@ import XCTest
         settle(0.6)
         XCTAssertFalse(choice.exists)
         let sheet=app.scrollViews["paper"]
-        XCTAssertTrue(sheet.waitForExistence(timeout:6))
+        XCTAssertTrue(present(sheet,6))
         print("Paper",sheet.frame)
         continueAfterFailure=true
         let initial=percent()
@@ -790,13 +828,14 @@ import XCTest
         XCTAssertGreaterThan(opened,start+15)
         sheet.pinch(withScale:0.55,velocity:-1.5)
         settle(0.85)
-        print("Pinch portrait end",percent())
-        XCTAssertLessThan(percent(),opened-15)
+        let reduced=percent()
+        print("Pinch portrait end",reduced)
+        XCTAssertLessThan(reduced,opened-15)
         sheet.swipeUp(velocity:.slow)
         settle()
         shot("scroll")
         omr.tap();settle()
-        XCTAssertTrue(choice.waitForExistence(timeout:6))
+        XCTAssertTrue(present(choice,6))
         XCTAssertTrue(choice.isSelected)
         omr.tap()
         settle()
