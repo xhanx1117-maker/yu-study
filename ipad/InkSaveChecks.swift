@@ -208,6 +208,11 @@ extension StudyController {
         guard (try? InkCodec.openPage(shifted,size:size))==nil else {throw StudyError("borrowed a neighbour's segment")}
         try await verifyFailedEditReversal(paper,geometry,good,sliver,bad)
         try await SaveMenuProbe().run(paper)
+        try await PendingInkProbe().run(source)
+        try await PendingInkProbe().run(source,interruption:self)
+        for late in [false,true] {
+            try await PendingInkProbe().failedExit(source,bad,late:late,host:self)
+        }
     }
 
     private func verifyProtectedRecovery(_ latest:InkStack,_ size:CGSize) throws {
@@ -299,6 +304,223 @@ extension StudyController {
         await empty.acting?.value
         try check(!emptyQueue.pending && emptyBridge.events==["flush","flush"],
                   "undo after redo still cannot send a fabricated clear")
+    }
+}
+
+// A private host with the actual board queue, two crops and no live database.
+// A user decision can go stale even between a valid request and its reply.
+@MainActor private final class PendingInkProbe:SaveRecheckHost {
+    var activeTicket:String?="held-ink"
+    weak var presentedViewController:UIViewController?
+    private var scope=""
+    private var calls=[String]()
+    private var onFlush:(@MainActor () async throws ->Void)?
+    private var onMark:(@MainActor () async throws ->Void)?
+    private var saved:InkPage?
+    func call(_ ticket:String,_ op:String,_ args:[String:Any]) async throws ->String {
+        guard ticket==activeTicket,args["scope"] as? String==scope else {throw StudyError("held ink scope")}
+        calls.append(op)
+        switch op {
+        case "mark":
+            guard (args["mark"] as? [String:Any])?["choice"] as? Int==2 else {throw StudyError("held ink pick")}
+            try await onMark?()
+        case "flush":try await onFlush?()
+        case "ink":
+            saved=try JSONDecoder().decode(InkPage.self,from:JSONSerialization.data(withJSONObject:args))
+        default:throw StudyError("held ink unexpected operation")
+        }
+        return "ok"
+    }
+    // A failed conversion can coexist with an earlier mark still in flight,
+    // even when no tile is waiting for a stroke at confirmation time.
+    func failedExit(_ source:BoardController,_ bad:InkStack,late:Bool,host:StudyController) async throws {
+        guard var paper=source.paper,let pdf=source.renderer?.source,let geometry=source.geometry,
+              geometry.pages.count>2,let base=source.tiles.first(where:{$0.page==1})
+        else {throw StudyError("discard fixture")}
+        scope=paper.scope
+        paper.locked=false;paper.graded=false;paper.marks=[:];paper.pages=[]
+        let queue=BoardConnection("held-ink",self),b=BoardController(connection:queue)
+        presentedViewController=b
+        let renderer=PaperRenderer(pdf),tile=PaperTile(base.cut,base.size,[])
+        renderer.intercept={_,_,_ in DispatchWorkItem{}}
+        b.layoutBusy=true;b.entry = .rendering;b.onExit={_,_ in};b.bar.owner=b
+        b.paper=paper;b.geometry=geometry;b.renderer=renderer;b.tiles=[tile]
+        tile.attach(b,renderer:renderer,drawing:PKDrawing(),scale:1)
+        defer {onMark=nil;b.toastWork?.cancel();tile.detach()}
+        guard let pad=tile.canvas else {throw StudyError("discard canvas")}
+        var accepted:Bool?
+        onMark={
+            guard b.commitInk([2:bad]),let task=b.encoding[2] else {throw StudyError("discard preparation")}
+            await task.value
+            guard queue.failure != nil,queue.sendingSave,!b.hasPendingInk,
+                  let issue=queue.saveIssue,let consent=FailedSaveExit(b,issue:issue),consent.current(b)
+            else {throw StudyError("discard confirmation")}
+            b.setBusy(true,keepSelection:true)
+            queue.settleForDiscard { settled in
+                guard settled else {return false}
+                let current=consent.current(b)
+                accepted=current
+                if !current {b.setBusy(false)}
+                return current
+            }
+            if late {
+                let raw=InkCodec.stroke([CGPoint(x:90,y:130),CGPoint(x:170,y:148)],pen:.black,width:1.7)
+                var incoming=pad.drawing
+                incoming.strokes.append(raw)
+                pad.drawing=incoming
+                tile.canvasViewDrawingDidChange(pad)
+                guard !b.hasPendingInk,b.versions[1]==1,!consent.current(b) else {throw StudyError("discard late ink")}
+            }
+        }
+        b.answer(1,2,blue:false)
+        try await host.wait("discard mark response"){!queue.sendingSave}
+        guard accepted == !late,queue.discarding == !late,queue.acknowledged==1,
+              calls==["mark"],b.paper?[1].choice==2,b.sheetInk(2)==bad,!b.hasPendingInk
+        else {throw StudyError("discard stale consent")}
+        if late {
+            await b.encoding[1]?.value
+            guard !b.busy,b.onExit != nil,b.sheetInk(1).drawing.strokes.count==1,
+                  let issue=queue.saveIssue,let fresh=FailedSaveExit(b,issue:issue),fresh.current(b)
+            else {throw StudyError("discard lost new ink")}
+            b.suspended()
+            try await host.wait("discard suspension"){b.safeSave==nil}
+            b.activated()
+            guard !fresh.current(b),let renewed=FailedSaveExit(b,issue:issue),renewed.current(b)
+            else {throw StudyError("discard resumed consent")}
+        }
+    }
+    private func interrupt(_ b:BoardController,_ held:PendingInkReview,_ host:StudyController) async throws {
+        @MainActor func resumeAfterDrain() async throws {
+            b.suspended()
+            guard b.safeSave != nil else {throw StudyError("held ink missing background drain")}
+            try await host.wait("held ink background drain") {b.safeSave==nil || Task.isCancelled}
+            try Task.checkCancellation()
+            b.activated()
+        }
+        // The confirmation sheet was open when the app resigned active.
+        try await resumeAfterDrain()
+        b.declinePendingInk(held)
+        guard !b.busy,b.ownsPendingInk(held),!b.canDeclinePendingInk(held),calls==["mark"],
+              let second=b.pendingInkReview(),b.canDeclinePendingInk(second)
+        else {throw StudyError("held ink reused interrupted confirmation")}
+
+        // This time resign *inside* the real flush, then deliver ok after
+        // the background work finishes. The drawing and ACK remain identical.
+        var resumed=false
+        onFlush={try await resumeAfterDrain();resumed=true}
+        b.declinePendingInk(second)
+        guard b.busy,let command=b.acting else {throw StudyError("held ink missing exit request")}
+        await command.value
+        onFlush=nil
+        guard resumed,!command.isCancelled,!b.busy,b.onExit != nil,b.entry != .leaving,
+              b.ownsPendingInk(second),!b.canDeclinePendingInk(second),b.hasPendingInk,
+              b.paper?[1].choice==2,b.paper?.graded==false,b.versions.isEmpty,
+              b.connection.acknowledged==held.acknowledged,!b.connection.pending,
+              calls==["mark","flush"],let fresh=b.pendingInkReview(),b.canDeclinePendingInk(fresh)
+        else {throw StudyError("held ink stale approval after resume")}
+        b.declinePendingInk(fresh)
+        await b.acting?.value
+        guard b.onExit==nil,b.entry == .leaving,b.hasPendingInk,b.paper?.graded==false,
+              calls==["mark","flush","flush"] else {throw StudyError("held ink renewed confirmation")}
+    }
+    func run(_ source:BoardController,interruption:StudyController?=nil) async throws {
+        guard var paper=source.paper,let pdf=source.renderer?.source,
+              let base=source.tiles.first(where:{$0.page==1}) else {throw StudyError("held ink fixture")}
+        scope=paper.scope
+        paper.locked=false;paper.graded=false;paper.marks=[:];paper.pages=[]
+        let queue=BoardConnection("held-ink",self),b=BoardController(connection:queue)
+        presentedViewController=b
+        let renderer=PaperRenderer(pdf),tile=PaperTile(base.cut,base.size,[]),peer=PaperTile(base.cut,base.size,[])
+        renderer.intercept={_,_,_ in DispatchWorkItem{}}
+        b.layoutBusy=true;b.entry = .rendering;b.onExit={_,_ in};b.bar.owner=b
+        b.paper=paper;b.geometry=source.geometry;b.renderer=renderer;b.tiles=[tile,peer]
+        for t in b.tiles {t.attach(b,renderer:renderer,drawing:PKDrawing(),scale:1)}
+        defer {onFlush=nil;b.toastWork?.cancel();tile.detach();peer.detach()}
+        guard let pad=tile.canvas else {throw StudyError("held ink canvas")}
+        let p=CGPoint(x:90,y:130),q=CGPoint(x:170,y:139)
+        @MainActor func lift() throws {
+            let motion=tile.observeInk(at:p)
+            tile.canvasViewDidBeginUsingTool(pad)
+            motion.observe(q)
+            guard b.pendingInkReview()==nil else {throw StudyError("held ink active")}
+            tile.canvasViewDidEndUsingTool(pad)
+        }
+        b.answer(1,2,blue:false)
+        try lift()
+        b.grade()
+        await b.acting?.value
+        guard let first=b.saveStatus,!first.persistent,b.hasPendingInk else {throw StudyError("held ink barrier")}
+        b.recheckSave(first)
+        await b.acting?.value
+        b.clearPage()
+        guard b.toast.text != "지울 필기가 없어요.",let held=b.pendingInkReview(),
+              b.canDeclinePendingInk(held),held.tiles.count==2,held.tiles[0].hasUnpublished,
+              b.actions().children.contains(where:{$0.title=="저장 문제 및 복구"}),
+              calls==["mark"],b.versions.isEmpty,b.paper?[1].choice==2,b.onExit != nil else {
+            throw StudyError("held ink missing choices")
+        }
+        activeTicket=nil
+        b.declinePendingInk(held)
+        activeTicket="held-ink"
+        guard !b.busy,calls==["mark"] else {throw StudyError("held ink changed ticket")}
+        b.tiles.swapAt(0,1)
+        guard !b.canDeclinePendingInk(held) else {throw StudyError("held ink crossed crops")}
+        b.tiles.swapAt(0,1)
+        if let interruption {try await interrupt(b,held,interruption);return}
+        let stroke=InkCodec.stroke([p,CGPoint(x:120,y:152),q],pen:b.pens.tool,width:b.pens.width)
+        onFlush={
+            var next=pad.drawing
+            next.strokes.append(stroke)
+            pad.drawing=next
+            tile.canvasViewDrawingDidChange(pad)
+        }
+        b.declinePendingInk(held)
+        await b.acting?.value
+        onFlush=nil
+        guard !b.busy,b.onExit != nil,!b.hasPendingInk,!b.ownsPendingInk(held),
+              b.versions==[1:1],b.sheetInk(1).drawing.strokes.count==1 else {throw StudyError("held ink late")}
+        b.recheckSave()
+        await b.acting?.value
+        guard let saved,saved.strokes.count==1,b.saveStatus==nil,queue.acknowledged==2,
+              calls==["mark","flush","ink","flush"] else {throw StudyError("held ink normal approval")}
+        try InkArchive.verify([stroke],InkCodec.openPage(saved,size:base.size).drawing.strokes)
+
+        try lift()
+        b.close()
+        await b.acting?.value
+        b.recheckSave()
+        await b.acting?.value
+        guard let old=b.pendingInkReview() else {throw StudyError("held ink second barrier")}
+        let routed=InkCodec.stroke([q,CGPoint(x:188,y:175)],pen:.red,width:2)
+        tile.addInk(routed)
+        b.declinePendingInk(old)
+        guard !b.busy,!b.canDeclinePendingInk(old),let latest=b.pendingInkReview(),
+              b.canDeclinePendingInk(latest) else {throw StudyError("held ink changed candidate")}
+        let file=try PendingInkFile(latest.tiles,marks:latest.marks,source:[saved],others:[:])
+        let data=try JSONEncoder().encode(file)
+        guard let object=try JSONSerialization.jsonObject(with:data) as? [String:Any],
+              object["scope"]==nil,object["session"]==nil,file.source.first?.pencilKit==saved.pencilKit,
+              let rows=object["tiles"] as? [[String:Any]],rows.count==2,
+              let copy=rows.first,copy["hasUnpublished"] as? Bool==true,
+              let layers=copy["layers"] as? [String:Int],layers.count==8,
+              let drawings=copy["drawings"] as? [[String:Any]],
+              let padID=layers["pad"],let routeID=layers["routed"],padID != routeID,
+              drawings.indices.contains(padID),drawings.indices.contains(routeID),
+              let a=drawings[padID]["data"] as? String,let x=Data(base64Encoded:a),
+              let z=drawings[routeID]["data"] as? String,let y=Data(base64Encoded:z)
+        else {throw StudyError("held ink layers")}
+        let fromPad=try PKDrawing(data:x),fromRoute=try PKDrawing(data:y)
+        guard fromPad.strokes.count==1,fromRoute.strokes.count==1,
+              fromPad.strokes[0].path.count==stroke.path.count,fromRoute.strokes[0].path.count==routed.path.count,
+              b.onExit != nil,b.hasPendingInk,b.paper?[1].choice==2,b.paper?.graded==false,
+              calls==["mark","flush","ink","flush"] else {throw StudyError("held ink copy escaped")}
+        b.declinePendingInk(latest)
+        b.declinePendingInk(latest)
+        await b.acting?.value
+        b.didDraw(page:1,value:PKDrawing(),origin:tile)
+        guard b.entry == .leaving,b.onExit==nil,b.hasPendingInk,b.versions==[1:1],b.encoding.isEmpty,
+              b.paper?.graded==false,b.paper?[1].choice==2,queue.acknowledged==2,!queue.pending,
+              calls==["mark","flush","ink","flush","flush"] else {throw StudyError("held ink explicit exit")}
     }
 }
 

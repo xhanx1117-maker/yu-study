@@ -95,12 +95,26 @@ enum StraightInk {
 // Evidence of a real stroke is independent of both straightening switches.
 // Never synthesize ink from these points. Only PencilKit supplies the stroke.
 final class InkMotion {
-    private let start:CGPoint
+    let start:CGPoint
+    // The two recognizers may begin in either order. A recycled UITouch
+    // must not transfer a number decision to the next pencil contact.
+    let touchID:ObjectIdentifier?
+    let timestamp:TimeInterval
+    var routed=false
+    var published=false
+    private(set) var last:CGPoint
+    private(set) var extent:CGRect
     private(set) var moved=false
     var cancelled=false
-    init(_ start:CGPoint){self.start=start}
+    init(_ start:CGPoint,touchID:ObjectIdentifier?=nil,timestamp:TimeInterval=0){
+        self.start=start;last=start
+        extent=CGRect(origin:start,size:.zero)
+        self.touchID=touchID;self.timestamp=timestamp
+    }
     func observe(_ p:CGPoint){
         if p != start {moved=true}
+        last=p
+        extent=extent.union(CGRect(origin:p,size:.zero))
     }
 }
 
@@ -114,6 +128,8 @@ struct InkContact {
     weak var observedStart:InkMotion?
     #endif
     var sawAppend=false
+    // Only for a multi-component publication seen under this tool-down.
+    var liveParts=[PKStroke]()
     var expectsStroke:Bool {sawAppend || pivot != nil || motion?.moved==true}
     let width,zoom:CGFloat
     let marker,enabled:Bool
@@ -130,7 +146,7 @@ struct InkContact {
     }
     func finish(_ stroke:PKStroke)->PKStroke? {
         guard enabled,marker==(stroke.ink.inkType == .marker),stroke.mask==nil else {return nil}
-        return pivot ?? StraightInk.finish(stroke,width:width,zoom:zoom,held:!marker && held,marker:marker)
+        return pivot ?? StraightInk.finish(stroke,width:width,zoom:zoom,held:held,marker:marker)
     }
     func contains(_ stroke:PKStroke)->Bool {
         let date=stroke.path.creationDate
@@ -162,7 +178,7 @@ final class StrokeClock:UIGestureRecognizer {
         guard host.pens.mode == .write,host.pens.tool != .eraser else {
             state = .failed;return
         }
-        motion=tile.observeInk(at:tile.tip(t))
+        motion=tile.observeInk(at:tile.tip(t),touchID:ObjectIdentifier(t),timestamp:t.timestamp)
         guard (host.pens.tool == .yellow ? host.pens.markerLine : host.pens.holdLine) else {return}
         scale=host.effectiveScale
         listening=true
@@ -178,6 +194,11 @@ final class StrokeClock:UIGestureRecognizer {
             let remaining=StraightInk.delay-(ProcessInfo.processInfo.systemUptime-self.changed)
             if remaining>0.005 {self.arm(min(StraightInk.delay,remaining));return}
             self.armed=false
+            // The sampling stride may exclude the last real movement before
+            // the hold. Use that tip for the fit, never an extrapolated point.
+            if owner.pens.isMarker,let end=self.motion?.last,end != self.points.last {
+                self.points.append(end)
+            }
             guard tile.writing,let line=StraightInk.fit(self.points,width:owner.pens.width,zoom:self.scale,
                 held:true,marker:owner.pens.isMarker) else {return}
             self.stopped=tile.lockLine(line,points:self.points)

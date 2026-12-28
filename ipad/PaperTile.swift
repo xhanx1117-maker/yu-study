@@ -77,33 +77,40 @@ final class NumberGesture: UIGestureRecognizer {
     private var tint=UIColor.black
     private var width:CGFloat=1
     private var factor:CGFloat=1
+    private var observation:InkMotion?
     fileprivate private(set) var tracking=false
     private var reading=false
     private let trail=CAShapeLayer()
     private let trace=UIBezierPath()
     func setGuiding(_ value:Bool) {trail.isHidden=value}
     override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
-        guard let t=touches.first,t.type == inkTouchKind,dots.isEmpty,let tile,let host=tile.owner,
-              !host.busy,host.showInk,host.pens.mode == .write else {state = .failed;return}
+        guard let t=touches.first,t.type == inkTouchKind,let tile,
+              begin(tile.pagePoint(t),time:t.timestamp,tip:tile.tip(t),id:ObjectIdentifier(t))
+        else {state = .failed;return}
+        state = .began
+    }
+    private func begin(_ pt:CGPoint,time:TimeInterval,tip:CGPoint,id:ObjectIdentifier)->Bool {
+        guard dots.isEmpty,let tile,let host=tile.owner,!host.busy,host.showInk,
+              host.pens.mode == .write else {return false}
         reading=host.paper?.graded==true
-        guard reading || (host.canMark && host.pens.tool.canAnswer && host.pens.automatic) else {state = .failed;return}
+        guard reading || (host.canMark && host.pens.tool.canAnswer && host.pens.automatic) else {return false}
         factor=host.effectiveScale
-        let pt=tile.pagePoint(t)
         guard let initial=AnswerGesture.target(tile.anchors,pt,size:tile.size,scale:factor,loose:!reading),
-              !reading || (initial.choice==0 && host.pens.tool != .eraser && host.pens.tool != .yellow) else {state = .failed;return}
-        start=t.timestamp
+              !reading || (initial.choice==0 && host.pens.tool != .eraser && host.pens.tool != .yellow) else {return false}
+        observation=tile.observeInk(at:tip,touchID:id,timestamp:time)
+        start=time
         tracking=true
         tile.abortLine()
         tile.active=true
         host.penDidBegin(tile.page)
         pen=host.pens.tool;width=host.pens.width;tint=host.pens.color
-        state = .began
         trail.fillColor=nil;trail.strokeColor=tint.cgColor;trail.lineWidth=width
         trail.lineJoin = .round;trail.lineCap = .round
         trail.actions=["path":NSNull(),"position":NSNull(),"bounds":NSNull()]
         trail.frame=tile.bounds
         tile.layer.addSublayer(trail)
         add(pt)
+        return true
     }
     private func add(_ point:CGPoint) {
         guard let tile,point != dots.last else {return}
@@ -118,11 +125,17 @@ final class NumberGesture: UIGestureRecognizer {
         state = .changed
     }
     override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent) {
-        guard let tile,let host=tile.owner,let t=touches.first,!dots.isEmpty else {state = .failed;return}
-        add(tile.pagePoint(t))
+        guard let tile,let t=touches.first,finish(tile.pagePoint(t),time:t.timestamp)
+        else {state = .failed;return}
+        state = .ended
+    }
+    private func finish(_ point:CGPoint,time:TimeInterval)->Bool {
+        guard let tile,let host=tile.owner,!dots.isEmpty else {return false}
+        add(point)
+        observation?.routed=true
         if let exact=tile.takeLine() {
-            tile.addInk(exact)
-        } else if let hit=AnswerGesture.match(tile.anchors,points:dots,duration:t.timestamp-start,size:tile.size,scale:factor),
+            tile.addInk(exact,from:observation)
+        } else if let hit=AnswerGesture.match(tile.anchors,points:dots,duration:time-start,size:tile.size,scale:factor),
            (host.canMark && !reading) || (reading && hit.choice==0) {
             if reading {
                 DispatchQueue.main.async { [weak host] in host?.openReading(hit.n) }
@@ -135,22 +148,56 @@ final class NumberGesture: UIGestureRecognizer {
         }else{
             let points=dots.map { CGPoint(x:min(max(tile.region.minX,$0.x),tile.region.maxX),
                                           y:min(max(tile.region.minY,$0.y),tile.region.maxY)) }
-            tile.addInk(InkCodec.stroke(points,pen:pen,width:width,ink:PKInk(pen.kind,color:tint)))
+            tile.addInk(InkCodec.stroke(points,pen:pen,width:width,ink:PKInk(pen.kind,color:tint)),from:observation)
         }
-        state = .ended
+        return true
     }
     override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent) {if tracking {tile?.abortLine()};state = .cancelled}
     override func reset() {
+        endRoute()
+        super.reset()
+    }
+    private func endRoute() {
         if tracking {
-            tile?.finishNumber()
+            tile?.finishNumber(observation)
             tracking=false
         }
-        super.reset()
+        observation=nil
         trail.removeFromSuperlayer()
         trail.isHidden=false
         trace.removeAllPoints()
         dots.removeAll(keepingCapacity:true)
     }
+    #if SIM_CHECK
+    // Inject only the sample sequence. Product target, match and release
+    // logic remain authoritative. This does not simulate UIKit arbitration.
+    func probe(_ points:[CGPoint],time:TimeInterval,id:ObjectIdentifier,
+               during:(InkMotion)->Void)->Bool {
+        guard let first=points.first,let last=points.last,
+              begin(first,time:time,tip:first,id:id),let observation else {return false}
+        defer {endRoute()}
+        for p in points.dropFirst() {observation.observe(p);add(p)}
+        during(observation)
+        return finish(last,time:time+0.09)
+    }
+    #endif
+}
+
+struct InkRecoverySnapshot {
+    let session:UUID
+    let scope:String
+    let page,version:Int
+    let tileID,canvasID:ObjectIdentifier
+    let attachment:Int
+    let generation:UInt64
+    let region:CGRect
+    let original:InkStack
+    let committed,displayed,pad:PKDrawing
+    let isolated:Bool
+    let frozen,routed,observed,pivots:PKDrawing
+    let pending,active:Bool
+    let waiting:Int
+    let conflicting,hasUnpublished:Bool
 }
 
 final class PaperTile: UIView, PKCanvasViewDelegate {
@@ -197,12 +244,17 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var contact:InkContact?
     private var awaitingInk=[InkContact]()
     private var motion:InkMotion?
-    private var startPoint:CGPoint?
     private var starts=[UUID:CGPoint]()
     private var checkedEmpty=Set<UUID>()
     // Only an overlap needs to retain evidence of a transient, unassigned
     // append. Never synthesize a drawing from these samples.
     private var observed=[PKStroke]()
+    private var provisional=[SourceKey:UUID]()
+    // At most one recently straightened path. An untracked pad can echo
+    // the initial segment when an undone pivot is replaced by new ink.
+    private var lastPivot:(raw:PKStroke,line:PKStroke)?
+    private var inputGeneration:UInt64=0
+    private var evidenceOverflow=false
     // A key narrows the search. It does not authorize removing a stroke.
     private struct SourceKey:Hashable {
         let date:Date
@@ -231,9 +283,42 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var cleared:Replacements?
     private var conflictingEcho=false
     private var deferredEraser=false
-    private var routedInk=[PKStroke]()
+    private var routedInk=[(stroke:PKStroke,source:InkMotion?)]()
     private var siblingChanged=false
     var pendingInk:Bool {contact != nil || !awaitingInk.isEmpty || conflictingEcho}
+    // Only for an explicit recovery operation. Do not drain, advance a
+    // contact, flatten marker-only layers, or serialize on the drawing path.
+    func recoverySnapshot()->InkRecoverySnapshot? {
+        guard let pad=canvas,let owner,let scope=owner.paper?.scope,
+              owner.tiles.contains(where:{$0 === self}) else {return nil}
+        let ink=pad.drawing
+        let busy=active || contact != nil || routed?.tracking==true
+        let held=awaitingInk.compactMap(\.pivot)
+        let hidden=isolated ? committed.strokes.filter{$0.ink.inkType != .marker}:[]
+        // Observations can be provisional. Counting their strokes is not
+        // evidence that every awaited final stroke has actually arrived.
+        let unknown=busy || !awaitingInk.isEmpty || evidenceOverflow || !observed.isEmpty
+        return InkRecoverySnapshot(session:owner.inkSession,scope:scope,page:page,
+            version:owner.versions[page] ?? 0,tileID:ObjectIdentifier(self),canvasID:ObjectIdentifier(pad),
+            attachment:serial,generation:inputGeneration,region:region,original:owner.sheetInk(page),
+            committed:committed,displayed:displayed,pad:ink,isolated:isolated,
+            frozen:PKDrawing(strokes:hidden),routed:PKDrawing(strokes:routedInk.map{$0.stroke}),
+            observed:PKDrawing(strokes:observed),pivots:PKDrawing(strokes:held),
+            pending:pendingInk,active:busy,waiting:awaitingInk.count,
+            conflicting:conflictingEcho,hasUnpublished:unknown)
+    }
+    func stillOwns(_ prior:InkRecoverySnapshot)->Bool {
+        guard prior.tileID==ObjectIdentifier(self),prior.attachment==serial,
+              prior.generation==inputGeneration,let now=recoverySnapshot(),
+              now.canvasID==prior.canvasID,now.session==prior.session,now.scope==prior.scope,
+              now.page==prior.page,now.region==prior.region,now.version==prior.version,
+              now.original==prior.original,now.isolated==prior.isolated,
+              now.pending==prior.pending,now.waiting==prior.waiting,now.active==prior.active,
+              now.conflicting==prior.conflicting,now.hasUnpublished==prior.hasUnpublished else {return false}
+        let a=[prior.committed,prior.displayed,prior.pad,prior.frozen,prior.routed,prior.observed,prior.pivots]
+        let b=[now.committed,now.displayed,now.pad,now.frozen,now.routed,now.observed,now.pivots]
+        return zip(a,b).allSatisfy {exactStrokes($0.0.strokes,$0.1.strokes[...])}
+    }
     // Read only at a save boundary. A motion alone does not own a stroke.
     var pendingSaveReason:SaveStatus.Reason? {
         if contact != nil {return .contact}
@@ -248,6 +333,10 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     var contactProbe:((InkMotion?,InkMotion?)->Void)?
     func beginNumberProbe() {active=true;owner?.penDidBegin(page)}
     func endNumberProbe() {finishNumber()}
+    func probeNumber(_ points:[CGPoint],time:TimeInterval,id:ObjectIdentifier,
+                     during:(InkMotion)->Void)->Bool {
+        routed?.probe(points,time:time,id:id,during:during) ?? false
+    }
     #endif
     private weak var clock:StrokeClock?
     private weak var routed:NumberGesture?
@@ -514,6 +603,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         pad.tool=owner.pens.pencil
         if isolated != owner.pens.isolateMarker {
             capture()
+            inputGeneration &+= 1
             isolated=owner.pens.isolateMarker
             display(committed)
         }
@@ -757,16 +847,22 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         replacedInk = .null
         committed=PKDrawing();displayed=PKDrawing();isolated=false
         frozen?.removeFromSuperview();frozen=nil
-        motion=nil;startPoint=nil;deferredEraser=false
+        motion=nil;deferredEraser=false
         starts.removeAll();checkedEmpty.removeAll();observed.removeAll();cleared=nil
+        provisional.removeAll();evidenceOverflow=false;lastPivot=nil
         corrections.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
         marks.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
         lastMark=[:]
     }
     func addInk(_ stroke:PKStroke) {
+        addInk(stroke,from:nil)
+    }
+    fileprivate func addInk(_ stroke:PKStroke,from source:InkMotion?) {
+        guard source?.published != true else {return}
+        inputGeneration &+= 1
         // A non-answer trace on a number is already an exact stroke. Defer
         // appending it rather than overwriting PencilKit's unpublished tail.
-        if pendingInk {routedInk.append(stroke);return}
+        if pendingInk {routedInk.append((stroke,source));return}
         var drawing=committed
         drawing.strokes.append(stroke)
         apply(drawing)
@@ -774,6 +870,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     }
     func apply(_ drawing:PKDrawing) {
         guard canvas != nil,committed != drawing else {return}
+        inputGeneration &+= 1
         // Two topic crops may share a PDF page. A sibling can commit while
         // this pad still owns an unpublished tail. Rebase that tail later.
         if pendingInk {siblingChanged=true;return}
@@ -882,18 +979,35 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         }
         pad.drawing=value
     }
-    func observeInk(at point:CGPoint)->InkMotion {
-        let observation=InkMotion(point)
+    func observeInk(at point:CGPoint,touchID:ObjectIdentifier?=nil,timestamp:TimeInterval=0)->InkMotion {
+        if let touchID,let motion,motion.touchID==touchID,motion.timestamp==timestamp {return motion}
+        inputGeneration &+= 1
+        let observation=InkMotion(point,touchID:touchID,timestamp:timestamp)
         motion=observation
-        startPoint=point
+        if contact?.motion==nil {contact?.motion=observation}
         return observation
     }
-    fileprivate func finishNumber(){
+    private func retireRoutedContact(_ observation:InkMotion) {
+        guard observation.routed,let canvas,observed.isEmpty,!conflictingEcho,
+              canvas.drawing==displayed || (canvas.drawing.strokes.isEmpty && displayed.strokes.isEmpty),
+              let i=awaitingInk.firstIndex(where:{$0.motion === observation}),
+              !awaitingInk[i].sawAppend,awaitingInk[i].pivot==nil else {return}
+        retire(i)
+    }
+    fileprivate func finishNumber(_ observation:InkMotion?=nil){
+        if let observation {
+            inputGeneration &+= 1
+            retireRoutedContact(observation)
+            if motion === observation {motion=nil}
+            if contact != nil || motion?.touchID != nil {return}
+        }
         active=false
         if pendingInk || cleared != nil {capture()}
+        finishWaiting()
         owner?.penDidEnd()
     }
     func cancelInk(_ observation:InkMotion) {
+        inputGeneration &+= 1
         observation.cancelled=true
         #if SIM_CHECK
         saveProbe?("cancel")
@@ -910,7 +1024,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         if !routedInk.isEmpty {
             let strokes=routedInk
             routedInk.removeAll()
-            for stroke in strokes {addInk(stroke)}
+            for item in strokes {addInk(item.stroke,from:item.source)}
         }
         if deferredEraser && !active {tune()}
     }
@@ -922,6 +1036,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             guard let self,let pad,self.canvas === pad,
                   self.awaitingInk.contains(where:{$0.id==id}) else {return}
             self.checkedEmpty.insert(id)
+            self.inputGeneration &+= 1
             #if SIM_CHECK
             self.saveProbe?("empty-check")
             #endif
@@ -929,6 +1044,7 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         }
     }
     private func retire(_ index:Int) {
+        inputGeneration &+= 1
         let id=awaitingInk.remove(at:index).id
         checkedEmpty.remove(id)
         starts[id]=nil
@@ -1028,36 +1144,155 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
                 input.motion != nil && input.motion?.cancelled != true &&
                 starts[input.id]==start && input.contains(stroke)
             }
-            if observing,let contact,let motion,!motion.cancelled,startPoint==start,contact.contains(stroke) {
+        if observing,let contact,let motion=contact.motion,!motion.cancelled,motion.start==start,contact.contains(stroke) {
                 matches.append(contact)
             }
             guard matches.count==1,used.insert(matches[0].id).inserted else {return false}
         }
         return true
     }
-    // Keep at most one witness per pending input plus one for an overflow.
+    // A moving contact may publish estimated points before its final path.
+    // Retain an ownership witness only while that contact is still down.
     // Never build an archive of callback snapshots while the pen is moving.
     private func rememberOverlap(_ added:[PKStroke]) {
-        let limit=awaitingInk.count+(contact==nil ? 1:2)
+        let limit=awaitingInk.count+8
         for stroke in added {
-            if observed.count>=limit {break}
-            if !observed.contains(where:{sameSource($0,stroke)}) {observed.append(stroke)}
+            if observed.contains(where:{sameSource($0,stroke)}) {continue}
+            let key=SourceKey(stroke)
+            if let input=contact,provisional[key]==input.id,
+               observed.contains(where:{SourceKey($0)==key && $0.mask==nil && stroke.mask==nil &&
+                   $0.ink.inkType==stroke.ink.inkType && $0.ink.color==stroke.ink.color}) {continue}
+            guard observed.count<limit else {evidenceOverflow=true;break}
+            observed.append(stroke)
+            if let input=contact,input.contains(stroke),input.motion != nil,
+               !awaitingInk.contains(where:{$0.contains(stroke)}) {
+                provisional[key]=input.id
+            }
         }
+    }
+    private func resetOverlap() {
+        observed.removeAll()
+        provisional.removeAll()
+        evidenceOverflow=false
+    }
+    // Only a provisional sample can be superseded. A missing final stroke,
+    // a change of brush or mask, or evidence from a retired generation stays
+    // unresolved. Never reconstruct pressure or a path from finger samples.
+    private func represented(_ old:PKStroke,in tail:[PKStroke])->Bool {
+        if tail.contains(where:{sameSource(old,$0)}) {return true}
+        guard let id=provisional[SourceKey(old)],!conflictingEcho,old.mask==nil,
+              let input=awaitingInk.first(where:{$0.id==id}),let sample=input.motion,
+              !sample.cancelled,!sample.routed,let a=old.path.first?.location.applying(old.transform)
+        else {return false}
+        let candidates=tail.filter { current in
+            guard current.mask==nil,old.ink.inkType==current.ink.inkType,old.ink.color==current.ink.color,
+                  input.contains(current),let b=current.path.first?.location.applying(current.transform)
+            else {return false}
+            let radius=3.4/input.zoom
+            guard hypot(a.x-sample.start.x,a.y-sample.start.y)<=radius,
+                  hypot(b.x-sample.start.x,b.y-sample.start.y)<=radius else {return false}
+            if SourceKey(old)==SourceKey(current) {return true}
+            // For a regenerated seed require the same birth, a unique
+            // owner and the same actual start, not just the ink colour.
+            return cleared==nil && old.path.creationDate==current.path.creationDate &&
+                a==sample.start && b==sample.start && awaitingInk.filter{$0.contains(current)}.count==1
+        }
+        return candidates.count==1
+    }
+    private func splitContact(_ tail:[PKStroke],input:InkContact)->Bool {
+        guard let sample=input.motion,sample.moved,!sample.cancelled,
+              !conflictingEcho,!siblingChanged,let first=tail.first else {return false}
+        let room=3.4/input.zoom
+        let extent=sample.extent.insetBy(dx:-room,dy:-room)
+        var tip=sample.start
+        var keys=Set<SourceKey>()
+        let witnessed=cleared==nil && input.liveParts.count==tail.count &&
+            (awaitingInk.count==1 ? zip(input.liveParts,tail).allSatisfy{sameSource($0.0,$0.1)} :
+                awaitingInk.first?.id==input.id && exactStrokes(input.liveParts,tail[...]))
+        for raw in tail {
+            guard input.marker==(raw.ink.inkType == .marker),raw.ink.inkType==first.ink.inkType,
+                  raw.ink.color==first.ink.color,keys.insert(SourceKey(raw)).inserted,
+                  input.contains(raw) || witnessed,
+                  let start=raw.path.first?.location.applying(raw.transform),
+                  let end=raw.path.last?.location.applying(raw.transform),
+                  hypot(start.x-tip.x,start.y-tip.y)<=room,
+                  raw.path.allSatisfy({extent.contains($0.location.applying(raw.transform))})
+            else {return false}
+            tip=end
+        }
+        return hypot(tip.x-sample.last.x,tip.y-sample.last.y)<=room &&
+            !displayed.strokes.contains(where:{keys.contains(SourceKey($0))})
+    }
+    private func prePivotEcho(_ tail:[PKStroke],input:InkContact)->[PKStroke]? {
+        // A different colour or an earlier date alone proves nothing.
+        // Require a proper control-point prefix of the retired gesture,
+        // including its timing, and an intact replacement ledger.
+        guard input.motion==nil,observed.isEmpty,!conflictingEcho,!siblingChanged,
+              let witness=lastPivot,let cleared,cleared.session==owner?.inkSession,
+              cleared.removed[SourceKey(witness.line)]?.contains(where:{exactStroke($0,witness.line)})==true,
+              tail.allSatisfy({$0.path.creationDate<=input.began}) else {return nil}
+        let raw=witness.raw
+        let kept=tail.filter { s in
+            guard s.mask==nil,s.ink.inkType==raw.ink.inkType,s.transform==raw.transform,
+                  s.path.count>=3,s.path.count<raw.path.count else {return true}
+            return !zip(s.path,raw.path).allSatisfy {
+                $0.0.location==$0.1.location && $0.0.timeOffset==$0.1.timeOffset
+            }
+        }
+        guard kept.count==1,let candidate=kept.first,
+              tail.filter({$0.ink.color==candidate.ink.color}).count==1,
+              tail.allSatisfy({$0.path.creationDate<=candidate.path.creationDate}) else {return nil}
+        return kept
     }
     // Return a prefix of contacts and the corresponding strokes in contact
     // order. A clock can expose a conflict, but cannot by itself reverse ink.
-    private func delivery(_ tail:[PKStroke])->[(InkContact,PKStroke)]? {
-        if awaitingInk.count==1 && observed.isEmpty {
-            // Retain the legacy untracked pad's stale-prefix rule. A tracked
-            // movement or any overlapping publication must reconcile in full.
-            guard tail.count==1 || awaitingInk[0].motion==nil else {rememberOverlap(tail);return nil}
+    private func delivery(_ tail:[PKStroke])->[(InkContact,[PKStroke])]? {
+        if awaitingInk.count==1 {
             let input=awaitingInk[0]
+            guard observed.allSatisfy({represented($0,in:tail)}),!evidenceOverflow else {return nil}
+            var group=tail
+            if tail.count>1 && !splitContact(tail,input:input) {
+                guard let kept=prePivotEcho(tail,input:input)
+                else {rememberOverlap(tail);return nil}
+                group=kept
+            }
             retire(0)
-            return [(input,tail[tail.count-1])]
+            resetOverlap()
+            return [(input,group)]
+        }
+        // liveParts is recorded only when there was no earlier wait. A
+        // witnessed split must never supply one FIFO slot per component.
+        let parts=awaitingInk[0].liveParts
+        if tail.count>awaitingInk.count || !parts.isEmpty {
+            guard !evidenceOverflow,observed.allSatisfy({represented($0,in:tail)})
+            else {rememberOverlap(tail);return nil}
+            var groups=Array(repeating:[PKStroke](),count:awaitingInk.count)
+            if !parts.isEmpty {
+                let prefix=tail.prefix(parts.count)
+                guard prefix.count==parts.count,zip(parts,prefix).allSatisfy({sameSource($0.0,$0.1)}),
+                      !prefix.contains(where:{ raw in awaitingInk.dropFirst().contains(where:{$0.contains(raw)}) })
+                else {rememberOverlap(tail);return nil}
+                groups[0]=Array(prefix)
+            }
+            for raw in tail.dropFirst(parts.count) {
+                let owners=awaitingInk.indices.filter{awaitingInk[$0].contains(raw)}
+                guard owners.count==1,let index=owners.first,parts.isEmpty || index != 0
+                else {rememberOverlap(tail);return nil}
+                groups[index].append(raw)
+            }
+            // The first split alone can arrive before the next real stroke.
+            // Otherwise require the entire partition, as for timed splits.
+            let count=parts.count==tail.count ? 1:awaitingInk.count
+            guard (0..<count).allSatisfy({splitContact(groups[$0],input:awaitingInk[$0])})
+            else {rememberOverlap(tail);return nil}
+            let result=Array(zip(awaitingInk.prefix(count),groups))
+            for i in (0..<count).reversed() {retire(i)}
+            resetOverlap()
+            return result
         }
         rememberOverlap(tail)
-        guard tail.count<=awaitingInk.count,
-              observed.allSatisfy({ old in tail.contains(where:{sameSource(old,$0)}) }) else {return nil}
+        guard !evidenceOverflow,tail.count<=awaitingInk.count,
+              observed.allSatisfy({represented($0,in:tail)}) else {return nil}
         var matches=[Int:PKStroke]()
         let full=tail.count==awaitingInk.count
         for (i,stroke) in tail.enumerated() {
@@ -1084,11 +1319,11 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             matches[index]=stroke
         }
         guard let last=matches.keys.max() else {return nil}
-        var ordered=[(InkContact,PKStroke)]()
+        var ordered=[(InkContact,[PKStroke])]()
         for i in 0...last {
             let input=awaitingInk[i]
             if let raw=matches[i] {
-                ordered.append((input,raw))
+                ordered.append((input,[raw]))
             } else if input.sawAppend || input.pivot != nil ||
                       (input.motion?.cancelled != true && (input.expectsStroke ||
                           (input.motion != nil && !checkedEmpty.contains(input.id)))) {
@@ -1096,17 +1331,19 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             }
         }
         for _ in 0...last {retire(0)}
-        observed.removeAll()
+        resetOverlap()
         return ordered
     }
     func canvasViewDidBeginUsingTool(_ canvasView:PKCanvasView) {
         guard canvasView === canvas else {return}
+        inputGeneration &+= 1
         placement=nil
         abortLine()
         active=true
         lastErase=owner?.pens.mode == .write && owner?.pens.tool == .eraser
         if let owner,owner.pens.mode == .write,!lastErase {
             contact=InkContact(owner.pens,zoom:owner.effectiveScale)
+            contact?.motion=motion
             #if SIM_CHECK
             if contactProbe != nil {contact?.observedStart=motion}
             #endif
@@ -1120,10 +1357,12 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     }
     func canvasViewDrawingDidChange(_ canvasView:PKCanvasView) {
         guard canvasView === canvas else {return}
+        inputGeneration &+= 1
         if !active {capture();return}
         // A stationary dot can have a real sample before lift. A callback
         // for an older contact alone is not evidence for the current one.
-        guard !awaitingInk.isEmpty || contact?.sawAppend==false else {return}
+        guard !awaitingInk.isEmpty || contact?.sawAppend==false ||
+              (contact != nil && canvasView.drawing.strokes.count>displayed.strokes.count+1) else {return}
         var value=canvasView.drawing.strokes
         let replay=stripReplays(&value)
         let count=value.count-displayed.strokes.count
@@ -1132,16 +1371,29 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             guard exactStrokes(displayed.strokes,value.dropLast(count)),
                   ownedAppend(value.suffix(count),observing:true) else {return}
         }
-        if !awaitingInk.isEmpty {
-            rememberOverlap(Array(value.suffix(count)))
+        if let earlier=awaitingInk.first {
+            let tail=Array(value.suffix(count))
+            rememberOverlap(tail)
+            // Components already seen together under the previous tool-down
+            // are not evidence of a new append. Keep every observation and
+            // any earlier veto. Only delivery can accept the complete group.
+            if count>awaitingInk.count,count<=earlier.liveParts.count,
+               exactStrokes(tail,earlier.liveParts.prefix(count)) {return}
+        } else if count>1 && count<=8 && cleared==nil && !conflictingEcho {
+            contact?.liveParts=Array(value.suffix(count))
         }
         if count>awaitingInk.count {contact?.sawAppend=true}
     }
     func canvasViewDidEndUsingTool(_ canvasView:PKCanvasView) {
         guard canvasView === canvas else {return}
+        inputGeneration &+= 1
         active=false
         if var finished=contact {
-            finished.motion=motion
+            // Unidentified legacy observations can only signal that a
+            // publication is missing. A routed touch has its own identity.
+            if finished.motion==nil || (finished.motion?.touchID==nil && motion?.touchID==nil) {
+                finished.motion=motion
+            }
             #if SIM_CHECK
             contactProbe?(finished.observedStart,finished.motion)
             #endif
@@ -1150,14 +1402,16 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             finished.pivot=takeLine()
             // The final drawing can precede its delegate. Never shrink the
             // queue on cancellation before inspecting that publication.
-            if motion?.cancelled != true || finished.sawAppend || finished.pivot != nil ||
+            if finished.motion?.cancelled != true || finished.sawAppend || finished.pivot != nil ||
                !observed.isEmpty || canvasView.drawing.strokes.count>displayed.strokes.count {
+                if !finished.liveParts.isEmpty {rememberOverlap(finished.liveParts)}
                 awaitingInk.append(finished)
-                starts[finished.id]=startPoint
+                starts[finished.id]=finished.motion?.start
+                if let sample=finished.motion {retireRoutedContact(sample)}
             }
+            if motion === finished.motion {motion=nil}
             contact=nil
-        }
-        motion=nil;startPoint=nil
+        } else if routed?.tracking != true {motion=nil}
         #if SIM_CHECK
         saveProbe?("end")
         #endif
@@ -1224,7 +1478,8 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         // append if PencilKit first reports an older, equal or shorter revision.
         if !awaitingInk.isEmpty && added<=0 {settleEmpty(on:canvas);return}
         releaseInkPreview()
-        if !awaitingInk.isEmpty && !active && added>0 {
+        let delivering = !awaitingInk.isEmpty && !active && added>0
+        if delivering {
             #if SIM_CHECK
             if inkTouchKind == .direct,let stroke=result.strokes.last,!stroke.path.isEmpty {
                 let sample=stroke.path[stroke.path.count/2]
@@ -1242,6 +1497,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             }
             #endif
             let overlap=awaitingInk.count>1 || !observed.isEmpty
+            if added>awaitingInk.count || !observed.isEmpty {
+                guard exactStrokes(displayed.strokes,result.strokes.dropLast(added)) else {return}
+            }
             guard let ordered=delivery(Array(result.strokes.suffix(added))) else {return}
             #if SIM_CHECK
             saveProbe?("append")
@@ -1249,13 +1507,18 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             let rebase=siblingChanged
             siblingChanged=false
             var strokes=(rebase ? owner.sheetInk(page).drawing:displayed).strokes
-            let total=strokes.count+ordered.count
-            for (input,raw) in ordered {
-                let straight=input.finish(raw)
+            for (index,delivery) in ordered.enumerated() {
+                let (input,group)=delivery
+                input.motion?.published=true
+                let straight=group.count==1 ? input.finish(group[0]):nil
+                if let pivot=input.pivot,straight != nil,let raw=group.first,raw.path.count<=4096 {
+                    lastPivot=(raw,pivot)
+                } else {lastPivot=nil}
                 if added==1 && straight==nil && !rebase && !overlap && !snapped {break}
-                strokes.append(straight ?? raw)
+                if let straight {strokes.append(straight)}
+                else {strokes.append(contentsOf:group)}
                 snapped=true
-                if strokes.count<total {
+                if index+1<ordered.count {
                     // One undo entry per contact, even for a shared callback.
                     var partial=result
                     partial.strokes=strokes
@@ -1273,6 +1536,15 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         committed=updated
         if snapped {replaceDrawing(result,on:canvas);canvas.setNeedsDisplay()}
         owner.didDraw(page:page,value:committed,origin:self)
+        // An older publication can block both number reset and PK end.
+        // Recheck only the routed prefix, now against the committed pad.
+        if delivering {
+            while let sample=awaitingInk.first?.motion,sample.routed,!sample.published {
+                let count=awaitingInk.count
+                retireRoutedContact(sample)
+                if awaitingInk.count==count {break}
+            }
+        }
         settleEmpty(on:canvas)
         finishWaiting()
     }

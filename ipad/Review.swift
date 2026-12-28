@@ -1,6 +1,67 @@
 import UIKit
 import PencilKit
 
+// In-memory authority for one decision. The file contains neither this
+// authority nor the host/session identifiers. A copy never authorizes exit.
+struct PendingInkReview {
+    let issue:SaveIssue?
+    let exitGeneration:UInt64?
+    let versions:[Int:Int]
+    let marks:[String:Pick]
+    let acknowledged:UInt64
+    let disconnected,failed:Bool
+    let tiles:[InkRecoverySnapshot]
+}
+
+// A support copy only. Keep the source rows and each native alternative,
+// including unassigned observations, separate from normal InkPage writes.
+struct PendingInkFile:Encodable {
+    struct Native:Encodable {
+        let data:Data
+        let tools:[Int?]
+        let tags:[[Int]]?
+        let legacyWidths:[Int:CGFloat]
+        init(_ stack:InkStack) throws {
+            let drawing=stack.drawing
+            tools=drawing.strokes.map(InkBrush.code)
+            tags=stack.rows
+            legacyWidths=stack.tags.compactMapValues(\.legacyWidth)
+            if tools.isEmpty {data=Data();return}
+            let bytes=drawing.dataRepresentation()
+            guard !bytes.isEmpty,try PKDrawing(data:bytes).strokes.count==tools.count else {throw InkSaveFailure.restore}
+            data=bytes
+        }
+    }
+    struct Tile:Encodable {
+        let page:Int,region:CGRect,isolated:Bool,pending:Bool,waiting:Int,conflicting:Bool,hasUnpublished:Bool
+        let layers:[String:Int],drawings:[Native]
+        init(_ snapshot:InkRecoverySnapshot) throws {
+            page=snapshot.page;region=snapshot.region;isolated=snapshot.isolated
+            pending=snapshot.pending;waiting=snapshot.waiting
+            conflicting=snapshot.conflicting;hasUnpublished=snapshot.hasUnpublished
+            var values=[snapshot.original.drawing],names=["original":0]
+            for (label,value) in [("committed",snapshot.committed),("displayed",snapshot.displayed),
+                ("pad",snapshot.pad),("frozen",snapshot.frozen),("routed",snapshot.routed),
+                ("observed",snapshot.observed),("pivots",snapshot.pivots)] {
+                if let index=values.firstIndex(of:value) {names[label]=index}
+                else {names[label]=values.count;values.append(value)}
+            }
+            layers=names
+            drawings=try values.enumerated().map { i,d in
+                try Native(i==0 ? snapshot.original:InkStack(d))
+            }
+        }
+    }
+    let kind="Yu-study-unconfirmed-ink-v1"
+    let source:[InkPage],marks:[String:Pick],otherPages:[Int:Native],tiles:[Tile]
+    init(_ snapshots:[InkRecoverySnapshot],marks:[String:Pick],source:[InkPage],others:[Int:InkStack]) throws {
+        self.source=source
+        self.marks=marks
+        otherPages=try others.mapValues {try Native($0)}
+        tiles=try snapshots.map {try Tile($0)}
+    }
+}
+
 extension BoardController {
     func offerRound(){
         guard let s=paper,!s.topic,s.locked,presentedViewController==nil else {return}
@@ -154,9 +215,160 @@ extension BoardController {
         a.addAction(UIAlertAction(title:"서재 다시 열기",style:.destructive){[weak self] _ in self?.exit("close")})
         present(a,animated:true)
     }
+    // Read every live tile in one main-actor turn, before any call to capture.
+    // Multiple crops of one page may hold different native drawings.
+    func pendingInkReview()->PendingInkReview? {
+        guard !busy,!penActive,hasPendingInk,let paper else {return nil}
+        let live=tiles.filter(\.live)
+        let snapshots=live.compactMap{$0.recoverySnapshot()}
+        guard snapshots.count==live.count,snapshots.contains(where:{$0.pending}) else {return nil}
+        guard !snapshots.contains(where:{$0.active}) else {return nil}
+        return PendingInkReview(issue:connection.saveIssue,exitGeneration:connection.saveIssue?.exitGeneration,
+            versions:versions,marks:paper.marks,
+            acknowledged:connection.acknowledged,disconnected:disconnected,failed:connection.failure != nil,tiles:snapshots)
+    }
+    func ownsPendingInk(_ review:PendingInkReview)->Bool {
+        guard entry != .leaving,onExit != nil,!penActive,hasPendingInk,safeSave==nil,batchPreparation==nil,
+              disconnected==review.disconnected,review.failed==(connection.failure != nil),
+              connection.saveIssue === review.issue,connection.acknowledged==review.acknowledged,
+              versions==review.versions,paper?.marks==review.marks,
+              UIApplication.shared.applicationState == .active else {return false}
+        if !disconnected {
+            if review.failed {guard connection.ownsBoard(self) else {return false}}
+            else {
+                guard connection.canRecheck(self),encoding.isEmpty,!connection.pending,
+                      !connection.sendingSave,!connection.retainedFailure else {return false}
+            }
+        }
+        let live=tiles.filter(\.live)
+        guard live.count==review.tiles.count else {return false}
+        return zip(live,review.tiles).allSatisfy { tile,snapshot in
+            !snapshot.active && snapshot.session==inkSession && snapshot.scope==paper?.scope &&
+            tile.stillOwns(snapshot)
+        }
+    }
+    func ownsPendingExit(_ review:PendingInkReview)->Bool {
+        guard let generation=review.exitGeneration,connection.saveIssue?.exitGeneration==generation else {return false}
+        return ownsPendingInk(review)
+    }
+    func canDeclinePendingInk(_ review:PendingInkReview)->Bool {
+        guard let issue=review.issue,issue.blockedByInk,issue.persistent,
+              !review.disconnected,!review.failed else {return false}
+        return ownsPendingExit(review)
+    }
+    func offerPendingInk()->Bool {
+        guard presentedViewController==nil,viewIfLoaded?.window != nil,
+              connection.saveIssue?.persistent==true,connection.saveIssue?.blockedByInk==true,
+              let review=pendingInkReview(),canDeclinePendingInk(review) else {return false}
+        let missing=review.tiles.contains{$0.hasUnpublished}
+        let note=missing ? "아직 도착하지 않은 획은 파일에 담기지 않아요.":"확인된 원본과 화면 필기를 구분해 담아요."
+        let alert=UIAlertController(title:"마지막 필기를 아직 확인하지 못했어요",
+            message:"화면을 유지하거나 필기와 답안을 별도 파일로 보관할 수 있어요. \(note) 이 파일은 앱에서 불러올 수 없어요. 보관해도 채점하거나 닫지 않아요.",preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"화면 유지",style:.cancel))
+        alert.addAction(UIAlertAction(title:"필기와 답안 별도 보관",style:.default){ [weak self] _ in
+            self?.exportPendingInk(review)
+        })
+        alert.addAction(UIAlertAction(title:"마지막 저장 상태로 나가기",style:.destructive){ [weak self] _ in
+            guard let self else {return}
+            guard !self.busy,self.canDeclinePendingInk(review) else {self.pendingInkChanged();return}
+            let confirm=UIAlertController(title:"저장되지 않은 필기를 포기할까요?",
+                message:"확인하지 못한 필기와 아직 도착하지 않은 획은 사라져요. 별도 파일도 자동으로 만들지 않아요. 이미 저장된 기록만 남기고 채점 없이 나가요.",preferredStyle:.alert)
+            confirm.addAction(UIAlertAction(title:"취소",style:.cancel))
+            confirm.addAction(UIAlertAction(title:"포기하고 나가기",style:.destructive){ [weak self] _ in
+                self?.declinePendingInk(review)
+            })
+            self.present(confirm,animated:true)
+        })
+        present(alert,animated:true)
+        return true
+    }
+    private func pendingInkChanged(){
+        guard entry != .leaving,!busy,!disconnected else {return}
+        bar.refresh()
+        notify("이전 확인이 만료되어 화면을 유지했어요. 다시 확인해 주세요.")
+    }
+    // This call belongs only to the second, destructive confirmation. Ask the
+    // host to acknowledge the existing FIFO, never to grade or discard a scope.
+    func declinePendingInk(_ review:PendingInkReview) {
+        guard !busy,let issue=review.issue,let scope=paper?.scope,!scope.isEmpty,
+              canDeclinePendingInk(review) else {pendingInkChanged();return}
+        setBusy(true,"마지막 저장 기록 확인 중",keepSelection:true)
+        checkingSave=issue
+        let deadline=DispatchTime.now()+6
+        let command=Task { [weak self,connection] in
+            let current: @MainActor ()->Bool = { [weak self] in
+                guard let self,self.checkingSave === issue,!Task.isCancelled else {return false}
+                return self.canDeclinePendingInk(review) && DispatchTime.now()<deadline
+            }
+            do {
+                var stamp:UInt64?
+                if current() {stamp=try await connection.flush(scope,current:current)}
+                if stamp==review.acknowledged,current() {
+                    self?.exit("close")
+                    return
+                }
+            } catch {
+                // An actual bridge rejection still has its normal retry and
+                // explicitly confirmed recovery path. Do not invent a failure
+                // for a missing stroke, stale consent, or a cancelled task.
+                if current() {connection.retainRetryFailure(error)}
+            }
+            guard let self,!Task.isCancelled,self.checkingSave === issue else {return}
+            self.setBusy(false)
+            if self.connection.failure != nil {self.saveState()}
+            else {self.pendingInkChanged()}
+        }
+        acting=command
+        // Same bound as settleForDiscard. A lost reply can only withdraw this
+        // command, never authorize a leave or retire a pending stroke.
+        DispatchQueue.main.asyncAfter(deadline:deadline) { [weak self] in
+            guard let self,self.entry != .leaving,self.acting==command,self.checkingSave === issue else {return}
+            command.cancel()
+            self.setBusy(false)
+            self.notify("저장 응답을 받지 못해 화면을 유지했어요. 필기를 별도로 보관할 수 있어요.")
+        }
+    }
+    private func exportPendingInk(_ review:PendingInkReview) {
+        guard !busy,let s=paper,ownsPendingInk(review),
+              protectedInkPages.isSubset(of:Set(s.pages.map(\.page))) else {pendingInkChanged();return}
+        let covered=Set(review.tiles.map(\.page)).union(protectedInkPages)
+        // Unedited offscreen rows already exist in the ordered source.
+        let others=Dictionary(uniqueKeysWithValues:versions.keys.filter{!covered.contains($0)}.map{($0,sheetInk($0))})
+        setBusy(true,"필기 보관 파일 준비 중",keepSelection:true)
+        acting=Task { [weak self] in
+            do {
+                let url=try OutgoingFile.destination("Yu-study-unconfirmed-"+UUID().uuidString+".json")
+                try await Task.detached(priority:.userInitiated) { [snapshots=review.tiles,marks=review.marks] in
+                    let file=try PendingInkFile(snapshots,marks:marks,source:s.pages,others:others)
+                    try JSONEncoder().encode(file).write(to:url,options:[.atomic,.completeFileProtection])
+                }.value
+                guard let self,!Task.isCancelled,self.entry != .leaving,self.disconnected==review.disconnected else {
+                    try? FileManager.default.removeItem(at:url)
+                    return
+                }
+                self.setBusy(false)
+                guard self.presentedViewController==nil,self.ownsPendingInk(review) else {
+                    try? FileManager.default.removeItem(at:url)
+                    self.pendingInkChanged()
+                    return
+                }
+                // The picker may be cancelled. Never leave from this path.
+                self.present(UIDocumentPickerViewController(forExporting:[url],asCopy:true),animated:true)
+            } catch {
+                guard let self,!Task.isCancelled,self.disconnected==review.disconnected else {return}
+                self.setBusy(false)
+                self.notify("필기 파일을 만들지 못했어요. 화면과 기록은 그대로예요.")
+            }
+        }
+    }
     func shareRecovery(){
         guard !busy,!penActive,let s=paper,let geometry else {return}
-        for tile in tiles where tile.live {tile.capture()}
+        if !hasPendingInk {for tile in tiles where tile.live {tile.capture()}}
+        if hasPendingInk {
+            guard let review=pendingInkReview() else {notify("마지막 필기를 확인하지 못해 화면을 유지했어요.");return}
+            exportPendingInk(review)
+            return
+        }
         let protected=protectedInkPages
         guard protected.isSubset(of:Set(s.pages.map(\.page))) else {
             notify("보호된 쪽의 원본을 확인하지 못해 복구 파일을 만들지 않았어요. 화면을 유지해 주세요.")

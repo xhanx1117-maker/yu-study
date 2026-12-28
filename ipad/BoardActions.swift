@@ -5,7 +5,36 @@ import PencilKit
 final class SaveIssue {
     let first:SaveStatus.Reason
     var persistent=false
+    var blockedByInk=false
+    var exitGeneration:UInt64=0
     init(_ first:SaveStatus.Reason){self.first=first}
+}
+
+// Bind the second confirmation to the changes the user actually declined.
+// An already-sending FIFO item may finish, but not a different local edit.
+struct FailedSaveExit {
+    private let issue:SaveIssue
+    private let generation:UInt64
+    private let session:UUID
+    private let scope:String
+    private let versions:[Int:Int]
+    private let marks:[String:Pick]
+    private let pending:PendingInkReview?
+
+    @MainActor init?(_ board:BoardController,issue:SaveIssue) {
+        guard let paper=board.paper,board.connection.saveIssue === issue else {return nil}
+        let review=board.pendingInkReview()
+        guard !board.hasPendingInk || review != nil else {return nil}
+        self.issue=issue;generation=issue.exitGeneration;session=board.inkSession
+        scope=paper.scope;versions=board.versions;marks=paper.marks;pending=review
+    }
+    @MainActor func current(_ board:BoardController)->Bool {
+        guard board.connection.saveIssue === issue,issue.exitGeneration==generation,
+              board.inkSession==session,board.paper?.scope==scope,board.paper?.marks==marks,
+              board.versions==versions,board.safeSave==nil,UIApplication.shared.applicationState == .active
+        else {return false}
+        return pending.map(board.ownsPendingExit) ?? !board.hasPendingInk
+    }
 }
 
 struct SaveStatus {
@@ -25,7 +54,7 @@ struct SaveStatus {
         guard persistent else {return nil}
         switch current {
         case .retained:return "이전 저장 실패가 남아 있어요."
-        case .pen,.contact,.movement,.stroke,.pendingInk:return "마지막 입력을 확인하고 있어요."
+        case .pen,.contact,.movement,.stroke,.pendingInk:return "마지막 필기를 아직 확인하지 못했어요."
         case .encoding,.preparation,.queue,.checking:return "저장을 확인하고 있어요."
         case .disconnected:return "서재 연결이 끊겼어요."
         case .transition:return "이전 회차의 저장을 확인해 주세요."
@@ -215,6 +244,11 @@ extension BoardController {
                     guard board.connection.saveIssue === displayed.issue,board.onExit != nil,
                           board.connection.ownsBoard(board) else {return}
                     board.saveState(requested:true)
+                })
+            } else if displayed.persistent,displayed.issue.blockedByInk,hasPendingInk {
+                rows.append(menuAction("저장 문제 및 복구","exclamationmark.triangle"){ board in
+                    guard board.connection.saveIssue === displayed.issue else {return}
+                    if !board.offerPendingInk() {board.recheckSave(displayed)}
                 })
             }
         }
@@ -449,7 +483,7 @@ extension BoardController {
         return result
     }
     func didDraw(page:Int,value:PKDrawing,origin:PaperTile){
-        guard !disconnected,tiles.contains(where:{$0===origin}) else {return}
+        guard entry != .leaving,!disconnected,tiles.contains(where:{$0===origin}) else {return}
         let old=sheetInk(page)
         guard old.drawing != value else {return}
         if lasso.hasSelection {lasso.clear()}
@@ -524,10 +558,15 @@ extension BoardController {
     }
     func clearPage(){
         guard let s=paper,!penActive,!busy else {return}
+        guard connection.failure==nil else {saveState();return}
         let keys=s.topic ? Set(tiles.map(\.page)) : Set([activePage])
+        for tile in tiles where tile.live && (tile.pendingInk || keys.contains(tile.page)) {tile.capture()}
+        if hasPendingInk {
+            if !offerPendingInk() {notify("마지막 필기를 아직 확인하지 못해 지우지 않았어요.")}
+            return
+        }
         let used=keys.filter{drawings[$0]?.strokes.isEmpty==false}
         guard !used.isEmpty else {notify("지울 필기가 없어요.");return}
-        guard connection.failure==nil else {saveState();return}
         commitInk(Dictionary(uniqueKeysWithValues:used.map{($0,InkStack())}),accepted:{ [weak self] in
             self?.lasso.clear()
             self?.notify("필기만 지웠어요. 실행 취소로 되돌릴 수 있어요.")
@@ -831,11 +870,18 @@ extension BoardController {
         if paper?.scope==scope {queueClock()}
         for tile in tiles where tile.live {tile.capture()}
     }
+    private func recordBarrier(_ reason:SaveStatus.Reason) {
+        connection.recordIssue(reason)
+        guard let issue=connection.saveIssue else {return}
+        let pending=hasPendingInk && connection.failure==nil
+        if pending && issue.blockedByInk {issue.persistent=true}
+        issue.blockedByInk=pending
+    }
     func requireSettledInk(_ session:UUID,scope:String?) throws {
         guard !disconnected,inkSession==session,paper?.scope==scope,!penActive,!hasPendingInk,
               batchPreparation==nil,encoding.isEmpty,!connection.pending else {
             if !disconnected,inkSession==session,paper?.scope==scope {
-                connection.recordIssue(unsettledSave ?? .unknown)
+                recordBarrier(unsettledSave ?? .unknown)
             }
             throw StudyError("마지막 필기를 확인 중이에요. 잠시 후 다시 시도해 주세요.")
         }
@@ -854,7 +900,7 @@ extension BoardController {
         var confirmed=false
         defer {
             if owner==nil,current(),!Task.isCancelled {
-                if !confirmed {connection.recordIssue(firstMiss ?? unsettledSave ?? .confirmation)}
+                if !confirmed {recordBarrier(firstMiss ?? unsettledSave ?? .confirmation)}
                 else if !rechecking {connection.clearIssue()}
             }
         }
@@ -905,6 +951,10 @@ extension BoardController {
     }
 
     @objc func suspended(){
+        guard entry != .leaving else {return}
+        // Returning to the same drawing and ACK cannot renew a destructive
+        // choice. Leave the pending inputs and normal background drain intact.
+        if let issue=connection.saveIssue {issue.exitGeneration &+= 1}
         lasso.clear()
         stopExamTicks()
         questionClock.pause()
@@ -954,6 +1004,12 @@ extension BoardController {
         guard !disconnected,let status=saveStatus else {return false}
         bar.refresh()
         if connection.failure != nil && !issueVisible {saveState();return true}
+        if status.issue.blockedByInk,status.action == .recheck {
+            // A late publication can now take the normal grade barrier.
+            guard hasPendingInk else {return false}
+            recheckSave(status)
+            return true
+        }
         if status.action == .wait && connection.inkHandoff==nil {
             notifySave("저장 상태를 확인하고 있어요. 잠시만 기다려 주세요.")
             return true
@@ -1004,11 +1060,16 @@ extension BoardController {
         }
         let discardScope=paper?.scope
         a.addAction(UIAlertAction(title:"마지막 저장 상태로 나가기",style:.destructive){[weak self] _ in
-            guard let self else {return}
+            guard let self,self.connection.saveIssue === displayed.issue else {return}
+            guard let consent=FailedSaveExit(self,issue:displayed.issue) else {
+                self.notify("마지막 필기를 확인하지 못해 화면을 유지했어요.")
+                return
+            }
             let confirm=UIAlertController(title:"저장하지 못한 변경을 포기할까요?",message:"아직 저장되지 않은 필기와 답은 사라져요. 이미 저장된 변경은 유지돼요. PDF와 복구 JSON은 편집 가능한 백업이 아니에요.",preferredStyle:.alert)
             confirm.addAction(UIAlertAction(title:"취소",style:.cancel))
             confirm.addAction(UIAlertAction(title:"나가기",style:.destructive){[weak self] _ in
                 guard let self,let scope=discardScope,!scope.isEmpty,self.paper?.scope==scope,
+                      consent.current(self),
                       (self.connection.inkHandoff?.scope ?? scope)==scope,
                       !self.busy,!self.penActive,!self.disconnected,self.onExit != nil,
                       self.connection.failure != nil,!self.connection.discarding,self.connection.ownsBoard(self) else {return}
@@ -1016,6 +1077,7 @@ extension BoardController {
                 self.connection.settleForDiscard { [weak self] settled in
                     guard let self,!self.disconnected,self.onExit != nil else {return false}
                     guard settled,self.connection.ownsBoard(self),self.paper?.scope==scope,
+                          consent.current(self),
                           !self.penActive,self.connection.failure != nil else {
                         self.setBusy(false)
                         self.notify("저장 상태를 확인하지 못해 화면을 유지했어요.")
@@ -1049,6 +1111,12 @@ extension BoardController {
             return
         }
         if connection.saveIssue != nil {bar.refresh()}
+        if viewIfLoaded?.window != nil,connection.saveIssue?.blockedByInk==true,hasPendingInk {
+            if !offerPendingInk() {
+                notifySave("마지막 필기를 아직 확인하지 못했어요. ‘더 보기’에서 저장을 다시 확인해 주세요.")
+            }
+            return
+        }
         notifySave(reason(error))
     }
     func renderError(_ page:Int){
