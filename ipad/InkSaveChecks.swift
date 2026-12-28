@@ -178,6 +178,7 @@ extension StudyController {
         let good=source.sheetInk(1)
         let all=good.drawing.strokes+sliver.drawing.strokes+bad.drawing.strokes
         let mixedInk=InkStack(PKDrawing(strokes:all),rows:[[1,7,0],[2,8,1]])
+        try probeResidue(mixedInk,size:size)
         let full=try InkCodec.storagePage(mixedInk,page:1,size:size)
         let copy=InkCodec.decode(full,size:size)
         try check(full.strokes.count==1 && copy.strokes.count==3 && full.inkStack==mixedInk.rows &&
@@ -297,6 +298,195 @@ extension StudyController {
         await empty.acting?.value
         try check(!emptyQueue.pending && emptyBridge.events==["flush","flush"],
                   "undo after redo still cannot send a fabricated clear")
+    }
+}
+
+// Isolated codec probe. No board input, queued write or database is implied.
+// Keep the receipt independent of the original SIM trace and its ordering.
+private struct ResidueReceipt:Encodable {
+    let v=1,kind="synthetic-codec"
+    var ok=false,stage="start",steps=[String](),parts=[[Int]]()
+    var dx=0,maskRejected=false,residueRejected=false,clear=false
+
+    func save() throws {
+        let dir=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+        try JSONEncoder().encode(self).write(to:dir.appendingPathComponent("cycle10-ab.json"),options:.atomic)
+    }
+}
+
+extension StudyController {
+    private func probeResidue(_ mixed:InkStack,size:CGSize) throws {
+        var receipt=ResidueReceipt()
+        try receipt.save()
+
+        func read(_ state:InkStack,_ name:String,_ expected:[Int]) throws ->InkStack {
+            receipt.stage=name+".project"
+            let parts=InkCodec.project(state,size:size).parts
+            receipt.parts.append(parts)
+            guard parts==expected else {throw StudyError("unexpected projected parts "+name)}
+            receipt.stage=name+".store"
+            let page=try InkCodec.storagePage(state,page:1,size:size)
+            guard page.strokes.count==parts.reduce(0,+),page.inkStack==state.rows,
+                  page.inkBrush?.rows.map({$0[2]})==parts else {throw StudyError("codec metadata "+name)}
+            receipt.stage=name+".vectors"
+            if name=="partial" {
+                for (i,line) in page.strokes.enumerated() {
+                    guard line.points.count>=4,line.points.count.isMultiple(of:2) else {throw StudyError("short cut")}
+                    let xs=stride(from:0,to:line.points.count,by:2).map {CGFloat(line.points[$0])*size.width/10000}
+                    guard xs.allSatisfy({i.isMultiple(of:2) ? $0<228:$0>228}) else {throw StudyError("bridged cut")}
+                }
+            } else if name=="mixed" || name=="moved" {
+                guard let points=page.strokes.first?.points,points.count>=4,points.count.isMultiple(of:2),
+                      let diagonal=state.drawing.strokes.first,
+                      let end=diagonal.path.last?.location.applying(diagonal.transform),
+                      abs(CGFloat(points[points.count-2])*size.width/10000-end.x)<=size.width/20000+0.01 else {
+                    throw StudyError("unmoved portable diagonal")
+                }
+            }
+            receipt.stage=name+".open"
+            let restored=try InkCodec.openPage(page,size:size)
+            receipt.stage=name+".verify"
+            try InkArchive.verify(state.drawing.strokes,restored.drawing.strokes)
+            guard restored.rows==state.rows,InkCodec.project(restored,size:size).parts==parts else {
+                throw StudyError("restored parts or tags "+name)
+            }
+            return restored
+        }
+
+        func cuts() throws {
+            // One unmasked pen and marker. Model a vertical cut through both
+            // in paper units. The marker has its own origin and y scale.
+            receipt.stage="plain"
+            var pen=InkCodec.stroke([CGPoint(x:148,y:110),CGPoint(x:308,y:150)],pen:.black,width:5)
+            var marker=InkCodec.stroke([CGPoint(x:100,y:130),CGPoint(x:360,y:130)],pen:.yellow,width:16)
+            guard let outline=marker.mask else {throw StudyError("missing marker outline")}
+            marker.mask=nil
+            let plain=try read(InkStack(PKDrawing(strokes:[pen,marker])),"plain",[1,1])
+            guard plain.drawing.strokes.allSatisfy({$0.mask==nil}) else {throw StudyError("plain mask")}
+            receipt.steps.append("plain")
+
+            receipt.stage="partial"
+            let gap=CGRect(x:219,y:100,width:18,height:60)
+            let sides=UIBezierPath(rect:CGRect(x:140,y:100,width:79,height:60))
+            sides.append(UIBezierPath(rect:CGRect(x:237,y:100,width:80,height:60)))
+            pen.mask=sides
+            let cut=CGPath(rect:gap.applying(marker.transform.inverted()),transform:nil)
+            marker.mask=UIBezierPath(cgPath:outline.cgPath.subtracting(cut,using:.winding))
+            let input=InkStack(PKDrawing(strokes:[pen,marker]))
+            let restored=try read(input,"partial",[2,2])
+            for (i,s) in restored.drawing.strokes.enumerated() {
+                func kept(_ x:CGFloat)->Bool {
+                    let p=CGPoint(x:x,y:i==0 ? 130+(x-228)/4:130)
+                    return s.mask?.contains(p.applying(s.transform.inverted()))==true
+                }
+                guard kept(180),!kept(228),kept(276) else {throw StudyError("cut filled or lost")}
+            }
+            receipt.steps.append("partial")
+
+            receipt.stage="mask-loss"
+            var damaged=restored.drawing.strokes
+            damaged[1].mask=nil
+            do {
+                try InkArchive.verify(input.drawing.strokes,damaged)
+                throw StudyError("accepted missing cut mask")
+            } catch InkArchive.Fault.mask {receipt.maskRejected=true}
+            receipt.steps.append("mask-loss")
+        }
+
+        // Use the existing 25-point diagonal, not the masks' bounding boxes.
+        // Select afresh after every strict reopen, just as a new ticket must.
+        func selectFirst(_ state:InkStack) throws ->LassoPage {
+            guard let stroke=state.drawing.strokes.first,stroke.path.count==25,stroke.mask==nil else {
+                throw StudyError("missing controlled diagonal")
+            }
+            let window=InkWindow(page:1,region:CGRect(origin:.zero,size:size),origin:.zero)
+            let rect=stroke.lassoBounds.insetBy(dx:-6,dy:-6)
+            var page=LassoPage(state)
+            page.select(CGPath(rect:rect,transform:nil),window:window,options:LassoOptions(rectangle:true),tap:false)
+            guard page.rows.count==state.drawing.strokes.count,
+                  page.rows.indices.filter({page.rows[$0].picked})==[0] else {throw StudyError("unexpected selection")}
+            return page
+        }
+
+        func removeVisible() throws {
+            let original=try read(mixed,"mixed",[1,0,0])
+            receipt.steps.append("mixed")
+            receipt.stage="moved.select"
+            var selection=try selectFirst(original)
+            let shift=CGAffineTransform(translationX:-80,y:0)
+            guard selection.apply(.move(shift)) else {throw StudyError("move refused")}
+            let moved=try read(selection.base,"moved",[1,0,0])
+            var expected=original.drawing.strokes
+            let prior=expected[0]
+            expected[0].transform=prior.transform.concatenating(shift)
+            try InkArchive.verify(expected,moved.drawing.strokes)
+            let fresh=moved.drawing.strokes[0]
+            let a=prior.path[0].location.applying(prior.transform)
+            let b=fresh.path[0].location.applying(fresh.transform)
+            guard abs(b.x-a.x+80)<0.05,abs(b.y-a.y)<0.05,moved.rows==original.rows else {
+                throw StudyError("wrong moved coordinates or tags")
+            }
+            receipt.dx=Int((b.x-a.x).rounded())
+            receipt.steps.append("moved")
+
+            receipt.stage="residue.select"
+            var removal=try selectFirst(moved)
+            guard removal.apply(.remove) else {throw StudyError("removal refused")}
+            let residue=removal.base
+            receipt.stage="residue.verify"
+            try InkArchive.verify(Array(moved.drawing.strokes.dropFirst()),residue.drawing.strokes)
+            let parts=InkCodec.project(residue,size:size).parts
+            receipt.parts.append(parts)
+            guard parts==[0,0],residue.rows==[[0,7,0],[1,8,1]],
+                  residue.drawing.strokes.allSatisfy({$0.mask != nil}) else {throw StudyError("missing remnants")}
+            receipt.stage="residue.store"
+            do {
+                _=try InkCodec.storagePage(residue,page:1,size:size)
+                throw StudyError("residue accepted as clear")
+            } catch InkSaveFailure.projection {receipt.residueRejected=true}
+            receipt.steps.append("residue")
+        }
+
+        func clearOnly() throws {
+            receipt.stage="clear.select"
+            var last=try selectFirst(InkStack(PKDrawing(strokes:Array(mixed.drawing.strokes.prefix(1)))))
+            guard last.apply(.remove),last.base.drawing.strokes.isEmpty,last.base.tags.isEmpty else {
+                throw StudyError("last stroke survived")
+            }
+            receipt.stage="clear.store"
+            let parts=InkCodec.project(last.base,size:size).parts
+            receipt.parts.append(parts)
+            let blank=try InkCodec.storagePage(last.base,page:1,size:size)
+            let restored=try InkCodec.openPage(blank,size:size)
+            guard parts.isEmpty,blank.pencilKit=="",blank.strokes.isEmpty,blank.inkBrush==nil,
+                  blank.inkStack==nil,restored.drawing.strokes.isEmpty,restored.tags.isEmpty else {
+                throw StudyError("invalid clear")
+            }
+            receipt.clear=true
+            receipt.steps.append("clear")
+        }
+
+        // A failing cut must not hide the independent B and clear controls.
+        // Always report and rethrow the earliest failure, even after a later pass.
+        var first:(String,Error)?
+        for run in [cuts,removeVisible,clearOnly] {
+            do {try run()} catch {
+                if first==nil {
+                    var stage=receipt.stage
+                    if let failure=error as? InkSaveFailure {stage+="."+String(describing:failure)}
+                    if let fault=error as? InkArchive.Fault {stage+="."+InkArchive.label(fault)}
+                    first=(stage,error)
+                }
+            }
+        }
+        if let (stage,failure)=first {
+            receipt.stage=stage
+            do {try receipt.save()} catch {print("Could not record cycle10-ab failure at "+stage)}
+            throw failure
+        }
+        receipt.stage="complete"
+        receipt.ok=true
+        try receipt.save()
     }
 }
 #endif

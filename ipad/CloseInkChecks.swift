@@ -452,6 +452,166 @@ extension StudyController {
         try await board.flush(scope)
         try check(probe.log==["flush","ink1","flush"] && board.encoding.isEmpty && !queue.pending,
                   "new session owns its slot and final acknowledgement")
+        try await InjectedContactProbe().run(source)
+    }
+}
+
+// C isolates delegate ordering. This trace does not claim physical touches
+// or web database writes. Keep the baseline check stream independent.
+@MainActor private final class InjectedContactProbe:StudyBridge {
+    private var scope=""
+    private var requests=[String]()
+    private var saved:Data?
+    private var stage="setup"
+    private var steps=[String]()
+    private var blocked=0
+    private var restored=false
+
+    func call(_ ticket:String,_ operation:String,_ payload:[String:Any]) async throws ->String {
+        requests.append(operation)
+        guard ticket=="contact",payload["scope"] as? String == scope else {throw StudyError("C owner")}
+        switch operation {
+        case "mark":
+            guard payload["n"] as? Int == 1,let pick=payload["mark"] as? [String:Any],
+                  pick["choice"] as? Int == 2,pick["doubt"] as? Bool == false,pick["blue"] as? Bool == false
+            else {throw StudyError("C mark")}
+        case "ink":
+            guard saved==nil,stage=="late" else {throw StudyError("C unexpected ink")}
+            saved=try JSONSerialization.data(withJSONObject:payload)
+        case "flush":break
+        default:throw StudyError("C unexpected request")
+        }
+        return "ok"
+    }
+
+    private func record(_ board:BoardController,ok:Bool) throws {
+        let report:[String:Any]=[
+            "v":1,"kind":"injected-contact","ok":ok,"stage":stage,"steps":steps,
+            "blocked":blocked,"ink":requests.filter{$0=="ink"}.count,"grade":requests.filter{$0=="grade"}.count,
+            "pending":board.hasPendingInk,"restored":restored
+        ]
+        let docs=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+        try JSONSerialization.data(withJSONObject:report,options:.sortedKeys)
+            .write(to:docs.appendingPathComponent("cycle10-c.json"),options:.atomic)
+    }
+
+    func run(_ source:BoardController) async throws {
+        let b=BoardController(connection:BoardConnection("contact",self))
+        do {
+            try record(b,ok:false)
+            try await exercise(b,source)
+            stage="complete"
+            try record(b,ok:true)
+        } catch {
+            try? record(b,ok:false)
+            throw error
+        }
+    }
+
+    private func exercise(_ b:BoardController,_ source:BoardController) async throws {
+        guard var paper=source.paper,let pdf=source.renderer?.source,
+              let base=source.tiles.first(where:{$0.page==1}) else {throw StudyError("C fixture")}
+        scope=paper.scope
+        paper.locked=false;paper.graded=false;paper.pages=[];paper.marks=[:]
+        let tile=PaperTile(base.cut,base.size,[])
+        let renderer=PaperRenderer(pdf)
+        renderer.intercept={_,_,_ in DispatchWorkItem{}}
+        b.layoutBusy=true;b.entry = .rendering;b.onExit={_,_ in}
+        b.paper=paper;b.geometry=source.geometry;b.renderer=renderer;b.tiles=[tile]
+        tile.attach(b,renderer:renderer,drawing:PKDrawing(),scale:1)
+        defer {b.toastWork?.cancel();tile.detach()}
+        guard let pad=tile.canvas else {throw StudyError("C canvas")}
+        let session=b.inkSession,a=CGPoint(x:90,y:130),tip=CGPoint(x:90.01,y:130)
+        var expected=[String]()
+        @MainActor func requireBlank(pending:Bool) throws {
+            guard tile.canvas === pad,!b.penActive,tile.pendingInk==pending,b.hasPendingInk==pending,
+                  pad.drawing.strokes.isEmpty,b.sheetInk(1).drawing.strokes.isEmpty,
+                  b.versions.isEmpty,b.encoding.isEmpty,b.batchPreparation==nil,b.inkSession==session,
+                  b.paper?.scope==scope,b.paper?.picked==1,b.paper?[1].choice==2,b.recentEdits.count==1,
+                  b.canMark,b.onExit != nil,!b.connection.pending,b.connection.acknowledged==1,
+                  requests==expected else {throw StudyError("C blank state")}
+        }
+        @MainActor func emptyLift() throws ->InkMotion {
+            let motion=tile.observeInk(at:a)
+            tile.canvasViewDidBeginUsingTool(pad)
+            guard b.penActive && b.hasPendingInk else {throw StudyError("C begin")}
+            tile.canvasViewDidEndUsingTool(pad)
+            try requireBlank(pending:true)
+            return motion
+        }
+        stage="route"
+        let route=tile.observeInk(at:a)
+        route.observe(tip) // a routed choice has no PencilKit begin or end
+        b.answer(1,2,blue:false)
+        guard route.moved,!b.hasPendingInk else {throw StudyError("C route")}
+        try await b.flush(scope)
+        expected=["mark","flush"]
+        try requireBlank(pending:false)
+        steps.append(stage)
+
+        stage="empty"
+        _=try emptyLift()
+        try await b.flush(scope)
+        expected.append("flush")
+        try requireBlank(pending:false)
+        steps.append(stage)
+
+        stage="cancel"
+        let cancelled=try emptyLift()
+        cancelled.observe(tip)
+        tile.cancelInk(cancelled)
+        guard cancelled.moved,cancelled.cancelled,!b.hasPendingInk else {throw StudyError("C cancellation")}
+        try await b.flush(scope)
+        expected.append("flush")
+        try requireBlank(pending:false)
+        steps.append(stage)
+
+        // Same final movement after lift, before the empty-contact callback.
+        // No cancellation and no drawing yet.
+        for attempt in 1...3 {
+            stage="blocked\(attempt)"
+            if attempt==1 {
+                let motion=try emptyLift()
+                motion.observe(tip)
+                guard motion.moved,!motion.cancelled else {throw StudyError("C final movement")}
+                tile.detach()
+            }
+            try requireBlank(pending:true)
+            b.toast.text=nil
+            if attempt==2 {b.close()} else {b.grade()}
+            guard b.busy,let action=b.acting else {throw StudyError("C action not started")}
+            await action.value
+            try Task.checkCancellation()
+            guard b.toast.text=="저장 중 필기가 바뀌었어요. 입력을 마친 뒤 다시 시도해 주세요."
+            else {throw StudyError("C rejection")}
+            try requireBlank(pending:true)
+            blocked+=1
+            steps.append(stage)
+            try record(b,ok:false)
+        }
+
+        stage="late"
+        let stroke=InkCodec.stroke([a,CGPoint(x:103,y:150),CGPoint(x:111,y:132)],pen:b.pens.tool,width:b.pens.width)
+        var drawing=pad.drawing
+        drawing.strokes.append(stroke)
+        pad.drawing=drawing
+        tile.canvasViewDrawingDidChange(pad)
+        try await b.flush(scope)
+        try await b.flush(scope) // a second barrier must not resend the stroke
+        guard let saved,requests==expected+["ink","flush","flush"],b.connection.acknowledged==2,
+              b.connection.failure==nil,b.inkSession==session,b.paper?.scope==scope,b.paper?[1].choice==2,
+              b.versions==[1:1],b.recentEdits.count==2,!b.hasPendingInk,tile.canvas === pad
+        else {throw StudyError("C late save")}
+        try b.requireSettledInk(session,scope:scope)
+        let row=try JSONDecoder().decode(InkPage.self,from:saved)
+        guard row.page==1,row.strokes.count==1,row.inkBrush != nil else {throw StudyError("C row")}
+        let opened=try InkCodec.openPage(row,size:base.size)
+        try InkArchive.verify([stroke],b.sheetInk(1).drawing.strokes)
+        try InkArchive.verify([stroke],opened.drawing.strokes)
+        restored=true
+        tile.detach()
+        guard !tile.live,!b.hasPendingInk else {throw StudyError("C release")}
+        steps.append(stage)
     }
 }
 #endif
