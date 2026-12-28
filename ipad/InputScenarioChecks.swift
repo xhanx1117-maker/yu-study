@@ -8,6 +8,15 @@ extension StudyController {
     func runInputScenario(movingPages:(BoardController)->[Int]) async throws ->Bool {
         let args=ProcessInfo.processInfo.arguments
         guard args.contains("-FingerTests") else {return false}
+        if args.contains("-ContentEnglish") || args.contains("-ContentResume") {
+            let others=["-RecordedRounds","-RecordedResume","-RoundTests","-PairProbe","-LassoProbe","-SaveAlertProbe","-MovingInkProbe"]
+            guard args.contains("-ContentEnglish"),args.contains("-RouteProbe"),
+                  !others.contains(where:{args.contains($0)}),
+                  let key=ProcessInfo.processInfo.environment["CONTENT_RUN"],let run=UUID(uuidString:key)
+            else {throw StudyError("invalid English scenario")}
+            try await observeEnglish(run,resume:args.contains("-ContentResume"))
+            return true
+        }
         if args.contains("-RecordedRounds") {
             let resume=args.contains("-RecordedResume")
             let result=try await script("""
@@ -37,6 +46,104 @@ extension StudyController {
             try await observeInkMove(b,tile,paper,movingPages)
         }
         return true
+    }
+
+    // No begin(), skipChoice, forced scrolling or injected pen events. The UI
+    // runner opens the selected round and supplies every navigation and answer.
+    private func observeEnglish(_ run:UUID,resume:Bool) async throws {
+        let start=try await script("""
+            const probe=await import(new URL('check.js',document.baseURI).href);
+            return await probe.contentEnglish('\(run.uuidString)',\(resume));
+            """)
+        guard start=="ready" else {throw StudyError("English fixture")}
+        let deadline=ProcessInfo.processInfo.systemUptime+90
+        while !(presentedViewController is BoardController),ProcessInfo.processInfo.systemUptime<deadline {
+            try await Task.sleep(nanoseconds:65_000_000)
+        }
+        guard let b=presentedViewController as? BoardController else {throw StudyError("English reader")}
+        let area=b.paperArea
+        var phase="open"
+        defer {if phase != "complete" {area.accessibilityValue="c60-failed-"+phase}}
+        try await wait("English paper"){b.entry == .visible && !b.busy}
+        guard let paper=b.paper,paper.count==20,paper.sourceCount==4,b.tiles.map(\.page)==[1,2,3,4],
+              paper.targets.count==101,paper.pages.isEmpty,paper.locked==resume,paper.graded==resume
+        else {throw StudyError("English round identity")}
+        area.accessibilityIdentifier="paper"
+        b.pageBadge.accessibilityIdentifier="zoom"
+        let identity=String(decoding:try JSONEncoder().encode([paper.scope,paper.hash]),as:UTF8.self)
+        let status=try await script("return await window.englishAttach(...\(identity))")
+        func clean()->Bool {
+            b.paper?.scope==paper.scope && b.versions.isEmpty && !b.hasPendingInk && !b.penActive &&
+            b.drawings.values.allSatisfy{$0.strokes.isEmpty} &&
+            b.tiles.allSatisfy{$0.canvas?.drawing.strokes.isEmpty != false} && b.connection.failure==nil
+        }
+        func scored()->Bool {
+            guard let s=b.paper,s.locked,s.graded,s.recordedWrong==20,s.picked==1,s.flagged==0,
+                  s[1].choice==2,s[1].keys==[1],s[1].wrong,s[1].omitted != true else {return false}
+            return (2...20).allSatisfy{s[$0].choice==0 && s[$0].wrong && s[$0].omitted==true}
+        }
+        if resume {
+            guard status=="restored",clean(),scored() else {throw StudyError("English reopen")}
+            area.accessibilityValue="c60-restored"
+            phase="complete"
+            return
+        }
+        guard status=="armed",clean(),inkTouchKind == .direct,paper.marks.isEmpty,paper.startPage==4,b.activePage==4,
+              b.tiles.last?.imageReady==true,area.panGestureRecognizer.minimumNumberOfTouches==1
+        else {throw StudyError("English empty round")}
+        phase="hand"
+        area.accessibilityValue="c60-start"
+        func atRest()->Bool {!b.pinching && !area.isDragging && !area.isDecelerating && !area.isZooming}
+        func hand()->Bool {
+            b.pens.mode == .pan && b.tiles.allSatisfy{$0.canvas?.isUserInteractionEnabled != true}
+        }
+        try await waitForSaveGesture(b){hand() && atRest()}
+        guard b.activePage==4,clean() else {throw StudyError("English pan start")}
+        let fit=b.effectiveScale
+        phase="scroll"
+        area.accessibilityValue="c60-hand"
+        try await waitForSaveGesture(b){
+            hand() && atRest() && b.activePage==1 && area.contentOffset.y+area.contentInset.top<3 && b.tiles.first?.imageReady==true
+        }
+        guard clean(),b.paper?.picked==0 else {throw StudyError("English scroll changed input")}
+        phase="pinch"
+        area.accessibilityValue="c60-top"
+        try await waitForSaveGesture(b){hand() && atRest() && b.effectiveScale>fit*1.20}
+        let zoom=Int((100*b.effectiveScale/b.fitScale).rounded())
+        guard zoom>120,clean(),b.activePage==1 else {throw StudyError("English actual zoom")}
+        phase="write"
+        area.accessibilityValue="c60-zoom-\(zoom)"
+        try await waitForSaveGesture(b){
+            b.pens.mode == .write && b.pens.tool == .black && b.pens.automatic && atRest() && b.canMark
+        }
+        // Independent print coordinates, never the centre reported by a detected answer.
+        guard let tile=b.tiles.first,tile.live,tile.imageReady,tile.canvas?.isUserInteractionEnabled==true,
+              b.activePage==1,b.paper?.picked==0,clean() else {throw StudyError("English page visibility")}
+        let point=CGPoint(x:196*tile.size.width/600,y:142*tile.size.height/800)
+        let hit=AnswerGesture.target(tile.anchors,point,size:tile.size,scale:b.effectiveScale)
+        let local=CGPoint(x:point.x-tile.region.minX,y:point.y-tile.region.minY)
+        let p=tile.convert(local,to:area),box=area.bounds
+        guard hit?.n==1,hit?.choice==2,tile.bounds.contains(local),box.insetBy(dx:8,dy:8).contains(p),
+              let window=area.window,let tapped=window.hitTest(area.convert(p,to:window),with:nil),tapped.isDescendant(of:tile)
+        else {throw StudyError("English printed option outside visible paper")}
+        let dx=Int((10000*(p.x-box.minX)/box.width).rounded()),dy=Int((10000*(p.y-box.minY)/box.height).rounded())
+        phase="pick"
+        area.accessibilityValue="c60-target-\(dx)-\(dy)"
+        try await waitForSaveGesture(b){b.paper?.picked==1 && !b.penActive}
+        if b.hasPendingInk {phase="pick-pending-ink"}
+        guard clean(),b.paper?[1].choice==2,b.paper?.flagged==0,b.paper?.graded==false
+        else {throw StudyError("English printed answer")}
+        phase="grade"
+        area.accessibilityValue="c60-picked"
+        try await waitForSaveGesture(b){b.paper?.graded==true && !b.busy}
+        guard clean(),scored(),try await script("return await window.englishGraded()")=="graded"
+        else {throw StudyError("English committed grade")}
+        phase="close"
+        area.accessibilityValue="c60-graded"
+        try await waitForSaveGesture(b){b.viewIfLoaded?.window==nil}
+        guard try await script("return await window.englishClosed()")=="closed"
+        else {throw StudyError("English close")}
+        phase="complete"
     }
 
     // Read the actual committed archive, never the queue or the last JS reply.

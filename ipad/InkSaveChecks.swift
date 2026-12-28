@@ -314,21 +314,98 @@ private struct ResidueReceipt:Encodable {
     }
 }
 
+// Independent of the #59 receipt and the numbered assertions. A negative
+// control is recorded only after its own typed rejection has been checked.
+private final class MaskEvidence:Encodable {
+    let v=1,kind="synthetic-mask-codec"
+    var ok=false,first:String?,cases=[MaskObservation]()
+    var notReached=["plain","partial","mask-loss","mixed","moved","residue","clear",
+                    "islands.loss","islands.save","islands.resave","curve.loss","curve.save","curve.resave"]
+    func save() throws {
+        let dir=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+        try JSONEncoder().encode(self).write(to:dir.appendingPathComponent("cycle10-mask-first.json"),options:.atomic)
+    }
+    func failed(_ stage:String) {
+        guard first==nil else {return}
+        first=stage
+        do {try save()} catch {print("Could not preserve first mask observation")}
+    }
+    func measure<T>(_ name:String,negative:Bool=false,_ body:(MaskObservation) throws ->T) throws ->T {
+        guard let i=notReached.firstIndex(of:name) else {throw StudyError("duplicate mask observation")}
+        notReached.remove(at:i)
+        let item=MaskObservation(name)
+        cases.append(item)
+        do {
+            let value=try item.run {try body(item)}
+            item.result=negative ? "expected-rejection":"pass"
+            return value
+        } catch {
+            item.result="failure"
+            if item.fault==nil {
+                if let fault=error as? InkArchive.Fault {
+                    if case .mask = fault {item.fault="mask"}
+                    else {item.fault=InkArchive.label(fault)}
+                }
+                else if let failure=error as? InkSaveFailure {item.fault=String(describing:failure)}
+                else {item.fault=error is CancellationError ? "cancelled":"assertion"}
+            }
+            failed(name+"."+item.at)
+            throw error
+        }
+    }
+}
+
 extension StudyController {
     private func probeResidue(_ mixed:InkStack,size:CGSize) throws {
+        let proof=MaskEvidence()
+        var first:Error?
+        do {try proof.save()} catch {proof.failed("start");first=error}
+        do {try measureResidue(mixed,size:size,proof:proof)}
+        catch {proof.failed("residue-suite");if first==nil {first=error}}
+        // Each shape starts from a fresh stroke. A failed round trip never
+        // supplies the next fixture, and the original failure always wins.
+        for curved in [false,true] {
+            do {try probeCutEdges(curved,size:size,proof:proof)}
+            catch {
+                proof.failed(curved ? "curve":"islands")
+                if first==nil {first=error}
+            }
+        }
+        if let first {
+            do {try proof.save()} catch {print("Could not finalize mask failure")}
+            throw first
+        }
+        guard proof.notReached.isEmpty,proof.first==nil else {
+            proof.failed("incomplete")
+            throw StudyError("mask observations incomplete")
+        }
+        proof.ok=true
+        try proof.save()
+    }
+
+    private func measureResidue(_ mixed:InkStack,size:CGSize,proof:MaskEvidence) throws {
         var receipt=ResidueReceipt()
         try receipt.save()
 
         func read(_ state:InkStack,_ name:String,_ expected:[Int]) throws ->InkStack {
+            try proof.measure(name) { item in
+                try measured(state,name,expected,item)
+            }
+        }
+        func measured(_ state:InkStack,_ name:String,_ expected:[Int],_ item:MaskObservation) throws ->InkStack {
             receipt.stage=name+".project"
+            item.at="preproject"
             let parts=InkCodec.project(state,size:size).parts
+            item.parts=parts
             receipt.parts.append(parts)
             guard parts==expected else {throw StudyError("unexpected projected parts "+name)}
             receipt.stage=name+".store"
             let page=try InkCodec.storagePage(state,page:1,size:size)
+            item.at="metadata"
             guard page.strokes.count==parts.reduce(0,+),page.inkStack==state.rows,
                   page.inkBrush?.rows.map({$0[2]})==parts else {throw StudyError("codec metadata "+name)}
             receipt.stage=name+".vectors"
+            item.at="vectors"
             if name=="partial" {
                 for (i,line) in page.strokes.enumerated() {
                     guard line.points.count>=4,line.points.count.isMultiple(of:2) else {throw StudyError("short cut")}
@@ -344,8 +421,10 @@ extension StudyController {
                 }
             }
             receipt.stage=name+".open"
+            item.at="open"
             let restored=try InkCodec.openPage(page,size:size)
             receipt.stage=name+".verify"
+            item.at="reopened"
             try InkArchive.verify(state.drawing.strokes,restored.drawing.strokes)
             guard restored.rows==state.rows,InkCodec.project(restored,size:size).parts==parts else {
                 throw StudyError("restored parts or tags "+name)
@@ -386,10 +465,18 @@ extension StudyController {
             receipt.stage="mask-loss"
             var damaged=restored.drawing.strokes
             damaged[1].mask=nil
-            do {
-                try InkArchive.verify(input.drawing.strokes,damaged)
-                throw StudyError("accepted missing cut mask")
-            } catch InkArchive.Fault.mask {receipt.maskRejected=true}
+            try proof.measure("mask-loss",negative:true) { item in
+                item.at="injected"
+                item.source=MaskObservation.shapes(input.drawing.strokes)
+                item.bound=MaskObservation.shapes(damaged)
+                do {
+                    try InkArchive.verify(input.drawing.strokes,damaged)
+                    throw StudyError("accepted missing cut mask")
+                } catch InkArchive.Fault.mask {
+                    guard item.index==1,item.comparison=="missing" else {throw StudyError("wrong mask loss")}
+                    receipt.maskRejected=true
+                }
+            }
             receipt.steps.append("mask-loss")
         }
 
@@ -440,10 +527,17 @@ extension StudyController {
             guard parts==[0,0],residue.rows==[[0,7,0],[1,8,1]],
                   residue.drawing.strokes.allSatisfy({$0.mask != nil}) else {throw StudyError("missing remnants")}
             receipt.stage="residue.store"
-            do {
-                _=try InkCodec.storagePage(residue,page:1,size:size)
-                throw StudyError("residue accepted as clear")
-            } catch InkSaveFailure.projection {receipt.residueRejected=true}
+            try proof.measure("residue",negative:true) { item in
+                do {
+                    _=try InkCodec.storagePage(residue,page:1,size:size)
+                    throw StudyError("residue accepted as clear")
+                } catch InkSaveFailure.projection {
+                    guard item.at=="project",item.parts==[0,0],item.bound==nil else {
+                        throw StudyError("wrong residue rejection stage")
+                    }
+                    receipt.residueRejected=true
+                }
+            }
             receipt.steps.append("residue")
         }
 
@@ -456,11 +550,15 @@ extension StudyController {
             receipt.stage="clear.store"
             let parts=InkCodec.project(last.base,size:size).parts
             receipt.parts.append(parts)
-            let blank=try InkCodec.storagePage(last.base,page:1,size:size)
-            let restored=try InkCodec.openPage(blank,size:size)
-            guard parts.isEmpty,blank.pencilKit=="",blank.strokes.isEmpty,blank.inkBrush==nil,
-                  blank.inkStack==nil,restored.drawing.strokes.isEmpty,restored.tags.isEmpty else {
-                throw StudyError("invalid clear")
+            try proof.measure("clear") { item in
+                let blank=try InkCodec.storagePage(last.base,page:1,size:size)
+                guard item.at=="clear",item.source?.isEmpty==true else {throw StudyError("missing clear observation")}
+                item.at="open"
+                let restored=try InkCodec.openPage(blank,size:size)
+                guard parts.isEmpty,blank.pencilKit=="",blank.strokes.isEmpty,blank.inkBrush==nil,
+                      blank.inkStack==nil,restored.drawing.strokes.isEmpty,restored.tags.isEmpty else {
+                    throw StudyError("invalid clear")
+                }
             }
             receipt.clear=true
             receipt.steps.append("clear")
@@ -476,6 +574,7 @@ extension StudyController {
                     if let failure=error as? InkSaveFailure {stage+="."+String(describing:failure)}
                     if let fault=error as? InkArchive.Fault {stage+="."+InkArchive.label(fault)}
                     first=(stage,error)
+                    proof.failed(stage)
                 }
             }
         }
@@ -487,6 +586,111 @@ extension StudyController {
         receipt.stage="complete"
         receipt.ok=true
         try receipt.save()
+    }
+
+    // Three disconnected pieces left between two eraser passes. The two
+    // inputs independently exercise polygonal and cubic concave edges.
+    // This is not a claim about the path generated by a real PKEraserTool.
+    private func probeCutEdges(_ curved:Bool,size:CGSize,proof:MaskEvidence) throws {
+        let name=curved ? "curve":"islands"
+        let starts:[CGFloat]=[8,96,184]
+        func outline(omitMiddle:Bool=false)->UIBezierPath {
+            let p=UIBezierPath()
+            for (i,x) in starts.enumerated() where !omitMiddle || i != 1 {
+                let r=x+68
+                p.move(to:CGPoint(x:x,y:-6))
+                p.addLine(to:CGPoint(x:r,y:-6))
+                if curved {
+                    p.addCurve(to:CGPoint(x:r,y:6),controlPoint1:CGPoint(x:r-4,y:-2),controlPoint2:CGPoint(x:r-4,y:2))
+                } else {
+                    p.addLine(to:CGPoint(x:r-3,y:0))
+                    p.addLine(to:CGPoint(x:r,y:6))
+                }
+                p.addLine(to:CGPoint(x:x,y:6))
+                if curved {
+                    p.addCurve(to:CGPoint(x:x,y:-6),controlPoint1:CGPoint(x:x+4,y:2),controlPoint2:CGPoint(x:x+4,y:-2))
+                } else {
+                    p.addLine(to:CGPoint(x:x+3,y:0))
+                }
+                p.close()
+            }
+            return p
+        }
+        func assertCuts(_ stroke:PKStroke) throws {
+            guard let mask=stroke.mask else {throw StudyError("missing cut outline")}
+            for x in starts {
+                // At y=3 the left edge is x+1.5 on the polygon and
+                // x+2.25 on the cubic. Equal centre samples alone miss this.
+                guard mask.contains(CGPoint(x:x+34,y:0)),
+                      mask.contains(CGPoint(x:x+1.875,y:3)) == !curved,
+                      !mask.contains(CGPoint(x:x+1,y:0)),mask.contains(CGPoint(x:x+2.5,y:4)),
+                      !mask.contains(CGPoint(x:x+67,y:0)),mask.contains(CGPoint(x:x+65.5,y:4)) else {
+                    throw StudyError("lost concave edge")
+                }
+            }
+            for x:CGFloat in [86,174] {
+                for y:CGFloat in [-4,0,4] where mask.contains(CGPoint(x:x,y:y)) {
+                    throw StudyError("filled erased gap")
+                }
+            }
+        }
+        var stroke=InkCodec.stroke([CGPoint(x:100,y:130),CGPoint(x:360,y:130)],pen:.yellow,width:16)
+        stroke.mask=outline()
+        let root=InkStack(PKDrawing(strokes:[stroke]),rows:[[0,7,-1]])
+        let original=root.drawing.strokes
+
+        // Run both negative controls against the source, even when an
+        // unrelated archive round trip fails on this platform.
+        try proof.measure(name+".loss",negative:true) { item in
+            item.at="fixture"
+            item.source=MaskObservation.shapes(original)
+            guard original.count==1 else {throw StudyError("missing mask fixture")}
+            try assertCuts(original[0])
+            var damaged=original[0]
+            let bad=outline(omitMiddle:!curved)
+            if curved {bad.append(UIBezierPath(rect:CGRect(x:60,y:-1,width:54,height:2)))}
+            damaged.mask=bad
+            item.at="injected"
+            item.bound=MaskObservation.shapes([damaged])
+            guard let mask=damaged.mask,(curved ? mask.contains(CGPoint(x:86,y:0)) : !mask.contains(CGPoint(x:130,y:0))) else {
+                throw StudyError("mask injection not reached")
+            }
+            do {
+                try InkArchive.verify(original,[damaged])
+                throw StudyError("accepted changed mask")
+            } catch InkArchive.Fault.mask {
+                guard item.index==0,item.comparison != nil else {throw StudyError("missing loss observation")}
+            }
+        }
+        var source=root
+        for phase in ["save","resave"] {
+            let reopened=try proof.measure(name+"."+phase) { item -> InkStack in
+                let page=try InkCodec.storagePage(source,page:1,size:size)
+                item.at="vectors"
+                guard page.inkBrush?.rows==[[3,16000,3]],page.inkStack==root.rows,
+                      page.strokes.count==starts.count else {throw StudyError("missing portable cut")}
+                for (x,line) in zip(starts,page.strokes) {
+                    guard line.tool=="yellow",line.points.count==4,abs(line.width-16)<0.05 else {
+                        throw StudyError("wrong cut stroke")
+                    }
+                    let left=CGFloat(line.points[0])*size.width/10000-100
+                    let right=CGFloat(line.points[2])*size.width/10000-100
+                    guard left<x+34,right>x+34,left-line.width/2>x,right+line.width/2<x+68 else {
+                        throw StudyError("portable gap lost")
+                    }
+                }
+                item.at="open"
+                let read=try InkCodec.openPage(page,size:size)
+                item.at="root"
+                try InkArchive.verify(original,read.drawing.strokes)
+                guard let fresh=read.drawing.strokes.first,read.rows==root.rows,
+                      InkCodec.project(read,size:size).parts==[3] else {throw StudyError("wrong cut readback")}
+                item.at="gaps"
+                try assertCuts(fresh)
+                return read
+            }
+            source=reopened
+        }
     }
 }
 #endif

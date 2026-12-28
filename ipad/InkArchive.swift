@@ -13,16 +13,22 @@ enum InkArchive {
         #if SIM_CHECK
         let start=ProcessInfo.processInfo.systemUptime
         var bound:[PKStroke]?
+        let observation=MaskObservation.current
+        observation?.at="prepare"
         #endif
         let source=state.drawing.strokes
         let prepared:(strokes:[PKStroke],pinned:[Int])
         do {prepared=try Capsule.prepare(source)}
         catch Fault.mask {
             #if SIM_CHECK
+            observation?.fault="mask"
             record(reverse,"mask-lost preparation")
             #endif
             throw InkSaveFailure.restore
         }
+        #if SIM_CHECK
+        observation?.at="bytes"
+        #endif
         let snapshot=PKDrawing(strokes:prepared.strokes)
         let bytes=snapshot.dataRepresentation()
         guard !bytes.isEmpty else {throw InkSaveFailure.archive}
@@ -31,12 +37,23 @@ enum InkArchive {
         do {
             // Capture the typed source before reading the outgoing bytes. Only
             // this read of these bytes can use the associated interpretation.
+            #if SIM_CHECK
+            observation?.at="bind"
+            #endif
             let (brush,read)=try InkBrush.bind(state,parts:parts,bytes:bytes)
             #if SIM_CHECK
             bound=read.drawing.strokes
+            observation?.bound=MaskObservation.shapes(read.drawing.strokes)
+            observation?.at="verify"
             #endif
             try verify(source,read.drawing.strokes)
+            #if SIM_CHECK
+            observation?.at="confirm"
+            #endif
             try Capsule.confirm(source,read.drawing.strokes,prepared.pinned)
+            #if SIM_CHECK
+            observation?.at="reproject"
+            #endif
             if parts.contains(where:{$0 != 1}),InkCodec.project(read,size:size).parts != parts {
                 throw Fault.count
             }
@@ -48,6 +65,8 @@ enum InkArchive {
             return (bytes,brush)
         } catch let fault as Fault {
             #if SIM_CHECK
+            if case .mask = fault {observation?.fault="mask"}
+            else {observation?.fault=label(fault)}
             if case .mask = fault,let bound {
                 recordBoundMaskFailure(source,bound,reverse:reverse)
             }
@@ -67,9 +86,17 @@ enum InkArchive {
         #endif
     }
     static func verify(_ source:[PKStroke],_ restored:[PKStroke],step:Step = .next) throws {
+        #if SIM_CHECK
+        let observation=MaskObservation.current
+        #endif
         guard restored.count==source.count else {throw Fault.count}
         for i in source.indices {
             if i.isMultiple(of:64) {try Task.checkCancellation()}
+            #if SIM_CHECK
+            observation?.index=i
+            observation?.comparison=nil
+            observation?.drift=nil
+            #endif
             let input=source[i],output=restored[i]
             guard !input.path.isEmpty,!output.path.isEmpty else {throw Fault.path}
             let a=input.ink.inkType,b=output.ink.inkType
@@ -89,6 +116,16 @@ enum InkArchive {
         let drift:CGFloat?
         init(_ reason:String,_ accepted:Bool=false,_ drift:CGFloat?=nil) {
             self.reason=reason;self.accepted=accepted;self.drift=drift
+            #if SIM_CHECK
+            // Preserve the first comparison, not a later diagnostic replay
+            // made by recordBoundMaskFailure after the codec rejected it.
+            if let item=MaskObservation.current,item.fault==nil {
+                item.comparison=reason
+                item.checks.append(item.at+"."+String(item.index ?? -1)+"."+reason)
+                if let drift,drift.isFinite {item.drift=Double(drift)}
+                else {item.drift=nil}
+            }
+            #endif
         }
     }
 

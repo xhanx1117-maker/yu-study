@@ -1,6 +1,26 @@
 import UIKit
 import PencilKit
 
+// A single in-memory explanation, with no payload, error text or event history.
+final class SaveIssue {
+    let first:SaveStatus.Reason
+    var persistent=false
+    init(_ first:SaveStatus.Reason){self.first=first}
+}
+
+struct SaveStatus {
+    enum Reason {
+        case pen,contact,movement,stroke,pendingInk,encoding,preparation
+        case ownership,transition,queue,acknowledgement,revision
+        case conversion,write,retained,confirmation,checking,disconnected,unknown
+    }
+    enum Action {case wait,recheck,retry}
+    let first,current:Reason
+    let persistent,canReverse:Bool
+    let action:Action
+    fileprivate let issue:SaveIssue
+}
+
 private struct InkBatchRequest:Encodable {
     let scope:String
     let sequence:Int
@@ -540,24 +560,100 @@ extension BoardController {
         }
         return await withTaskCancellationHandler(operation:{await worker.value},onCancel:{worker.cancel()})
     }
-    func flush(_ scope:String) async throws {
+    private var unsettledSave:SaveStatus.Reason? {
+        if disconnected {return .disconnected}
+        if penActive {return .pen}
+        if batchPreparation != nil {return .preparation}
+        for tile in tiles where tile.live {
+            if let reason=tile.pendingSaveReason {return reason}
+        }
+        if !encoding.isEmpty {return .encoding}
+        if connection.sendingSave {return .queue}
+        if connection.inkHandoff != nil {return .transition}
+        if connection.retainedFailure {return .retained}
+        if connection.failure != nil {return connection.failedEdit==nil ? .write:.conversion}
+        if connection.pending {return .queue}
+        return nil
+    }
+
+    var saveStatus:SaveStatus? {
+        guard let issue=connection.saveIssue,paper != nil,entry != .leaving else {return nil}
+        let canStart = !busy && !penActive && !disconnected && batchPreparation==nil &&
+            onExit != nil && connection.canRecheck(self) &&
+            !(connection.sendingSave && connection.failure != nil)
+        let action:SaveStatus.Action = canStart ? (connection.failure==nil ? .recheck:.retry):.wait
+        let reverse=action == .retry && connection.failedEdit.flatMap{reversalTarget($0)} != nil
+        return SaveStatus(first:issue.first,current:unsettledSave ?? (busy ? .checking:.confirmation),
+                          persistent:issue.persistent,canReverse:reverse,action:action,issue:issue)
+    }
+
+    // A menu should pass its original status. Even another identical-looking
+    // rejection after a successful save or a new install owns a different issue.
+    func recheckSave(_ displayed:SaveStatus?=nil) {
+        guard let status=saveStatus,status.action != .wait,let scope=paper?.scope,
+              onExit != nil,connection.canRecheck(self) else {return}
+        if let displayed {
+            guard displayed.issue === status.issue,displayed.action==status.action else {return}
+        }
+        if status.action == .retry {retrySave(checking:status.issue);return}
+        let session=inkSession
+        setBusy(true,"저장 확인 중",keepSelection:true)
+        checkingSave=status.issue
+        acting=Task { [weak self] in
+            guard let self,self.checkingSave === status.issue else {return}
+            defer {if self.checkingSave === status.issue {self.setBusy(false)}}
+            guard self.inkSession==session,self.paper?.scope==scope,!self.disconnected else {return}
+            guard self.connection.saveIssue === status.issue,self.connection.canRecheck(self),
+                  self.connection.failure==nil,!self.penActive,!Task.isCancelled else {
+                self.setBusy(false)
+                if self.connection.failure != nil {self.saveState()}
+                return
+            }
+            do {
+                try await self.flush(scope,rechecking:true)
+                try self.requireSettledInk(session,scope:scope)
+                guard self.checkingSave === status.issue,self.connection.canRecheck(self) else {return}
+                self.connection.clearIssue()
+            } catch {
+                guard self.checkingSave === status.issue,self.inkSession==session,
+                      self.paper?.scope==scope,!self.disconnected else {return}
+                self.setBusy(false)
+                guard self.connection.canRecheck(self),!Task.isCancelled else {return}
+                status.issue.persistent=true
+                self.showError(error)
+            }
+        }
+    }
+
+    func flush(_ scope:String,rechecking:Bool=false) async throws {
         guard paper?.scope==scope,!disconnected else {throw StudyError("현재 시험지를 다시 확인해 주세요.")}
         captureForSave(scope)
-        try await drainSave(scope,session:inkSession,batchPreparation:batchPreparation)
+        try await drainSave(scope,session:inkSession,batchPreparation:batchPreparation,rechecking:rechecking)
     }
-    func retrySave(reversing edit:FailedInkEdit?=nil){
+    func retrySave(reversing edit:FailedInkEdit?=nil,checking:SaveIssue?=nil){
         guard let scope=paper?.scope,!disconnected,!busy,!penActive,
               connection.failure != nil,!connection.discarding else {return}
         if let edit,reversalTarget(edit)==nil {return}
         let session=inkSession
         setBusy(true,"저장 확인 중",keepSelection:true)
+        checkingSave=checking
         // A final PencilKit change can supersede the failed conversion.
         // Take it before restarting the FIFO, then use the normal close
         // barrier. Clearing a queue error alone is not a durable save.
         captureForSave(scope)
         let preparation=batchPreparation
         acting=Task { [weak self] in
-            guard let self,!self.disconnected,self.inkSession==session,self.paper?.scope==scope else {return}
+            guard let self else {return}
+            defer {if let checking,self.checkingSave === checking {self.setBusy(false)}}
+            guard !self.disconnected,self.inkSession==session,self.paper?.scope==scope else {return}
+            if let checking {
+                guard self.checkingSave === checking else {return}
+                guard self.connection.saveIssue === checking,self.connection.canRecheck(self),
+                      self.connection.failure != nil,!self.penActive,!Task.isCancelled else {
+                    self.setBusy(false)
+                    return
+                }
+            }
             if let edit {
                 do {try await self.reverseAndPin(edit)}
                 catch {
@@ -570,7 +666,12 @@ extension BoardController {
             }
             self.connection.retry()
             do {
-                try await self.drainSave(scope,session:session,batchPreparation:preparation)
+                try await self.drainSave(scope,session:session,batchPreparation:preparation,rechecking:checking != nil)
+                if checking != nil {
+                    try self.requireSettledInk(session,scope:scope)
+                    guard self.checkingSave === checking,self.connection.canRecheck(self) else {return}
+                    self.connection.clearIssue()
+                }
                 if self.connection.inkHandoff != nil {
                     try self.installRetake(session,scope:scope)
                     self.setBusy(false)
@@ -580,7 +681,11 @@ extension BoardController {
                 }
             } catch {
                 guard !self.disconnected,self.inkSession==session,self.paper?.scope==scope else {return}
+                if let checking {
+                    guard self.checkingSave === checking,self.connection.canRecheck(self) else {return}
+                }
                 self.connection.retainRetryFailure(error)
+                self.connection.saveIssue?.persistent=true
             }
             guard !self.disconnected,self.inkSession==session,self.paper?.scope==scope else {return}
             self.setBusy(false)
@@ -613,14 +718,29 @@ extension BoardController {
     func requireSettledInk(_ session:UUID,scope:String?) throws {
         guard !disconnected,inkSession==session,paper?.scope==scope,!penActive,!hasPendingInk,
               batchPreparation==nil,encoding.isEmpty,!connection.pending else {
+            if !disconnected,inkSession==session,paper?.scope==scope {
+                connection.recordIssue(unsettledSave ?? .unknown)
+            }
             throw StudyError("마지막 필기를 확인 중이에요. 잠시 후 다시 시도해 주세요.")
         }
     }
-    private func drainSave(_ scope:String,session:UUID,batchPreparation:Task<Void,Never>?,owner:UUID?=nil) async throws {
+    private func drainSave(_ scope:String,session:UUID,batchPreparation:Task<Void,Never>?,
+                           owner:UUID?=nil,rechecking:Bool=false) async throws {
         let retry=StudyError("저장 중 필기가 바뀌었어요. 입력을 마친 뒤 다시 시도해 주세요.")
         let current: @MainActor ()->Bool = {
             self.inkSession==session && self.paper?.scope==scope && !self.disconnected &&
+            (!rechecking || (self.checkingSave != nil && self.connection.canRecheck(self))) &&
             (owner==nil || self.safeSave?.owner==owner)
+        }
+        // Track only a failed foreground barrier. A transient miss followed
+        // by a stable acknowledgement is not a new failure. No polling log.
+        var firstMiss:SaveStatus.Reason?
+        var confirmed=false
+        defer {
+            if owner==nil,current(),!Task.isCancelled {
+                if !confirmed {connection.recordIssue(firstMiss ?? unsettledSave ?? .confirmation)}
+                else if !rechecking {connection.clearIssue()}
+            }
         }
         await batchPreparation?.value
         var remainingChecks=24
@@ -642,15 +762,28 @@ extension BoardController {
             for task in Array(encoding.values) {await task.value}
             try Task.checkCancellation()
             guard current(),self.batchPreparation==nil else {throw retry}
-            guard encoding.isEmpty,!hasPendingInk else {continue}
+            guard encoding.isEmpty,!hasPendingInk else {
+                if firstMiss==nil {firstMiss=unsettledSave}
+                continue
+            }
             let snapshot=versions
-            let stamp=try await connection.flush(scope,current:current)
+            let stamp=try await connection.flush(scope,current:current,deferred:{ reason in
+                if firstMiss==nil {firstMiss=reason}
+            })
             try Task.checkCancellation()
             guard current(),self.batchPreparation==nil,!penActive else {throw retry}
             if let failure=connection.failure {throw failure}
             for tile in tiles where tile.live {tile.capture()}
             if let stamp,stamp==connection.acknowledged,!connection.pending,
-               !hasPendingInk,encoding.isEmpty,versions==snapshot {return}
+               !hasPendingInk,encoding.isEmpty,versions==snapshot {
+                confirmed=true
+                return
+            }
+            if firstMiss==nil {
+                if versions != snapshot {firstMiss = .revision}
+                else if stamp != connection.acknowledged {firstMiss = .acknowledgement}
+                else {firstMiss=unsettledSave ?? .unknown}
+            }
         }
         throw retry
     }

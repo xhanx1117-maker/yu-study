@@ -141,6 +141,14 @@ struct BoardPage {
     }
 }
 
+// A recovery command must still belong to the presented board. The simulator
+// supplies its own isolated host with the same ticket and presentation checks.
+@MainActor protocol SaveRecheckHost:StudyBridge {
+    var activeTicket:String? {get}
+    var presentedViewController:UIViewController? {get}
+}
+extension StudyController:SaveRecheckHost {}
+
 // Writes are serialized even across rapid answer changes, ink and undo.
 // The queue retains the failing operation and never advances to a new scope
 // until the owner acknowledges all edits.
@@ -166,6 +174,19 @@ final class BoardConnection {
     private var discardWait:(id:UUID,deadline:DispatchTime,finish:(Bool)->Bool)?
     private(set) var failure: Error?
     var pending: Bool { task != nil || !actions.isEmpty || failure != nil }
+    // The FIFO's error latch is not proof that a write is still in flight.
+    private(set) var retainedFailure=false
+    private(set) var saveIssue:SaveIssue?
+    var sendingSave:Bool {task != nil || sending}
+    func recordIssue(_ reason:SaveStatus.Reason) {
+        if saveIssue==nil {saveIssue=SaveIssue(reason)}
+    }
+    func clearIssue(){saveIssue=nil}
+    func canRecheck(_ board:BoardController)->Bool {
+        guard !changingRound,!discarding,inkHandoff==nil,
+              let host=bridge as? SaveRecheckHost else {return false}
+        return host.activeTicket==ticket && host.presentedViewController === board
+    }
     var changed: (() -> Void)?
     var memo: (String,Data)?
     // A retake changes the JS store before its reply reaches the canvas.
@@ -245,7 +266,7 @@ final class BoardConnection {
     // empty drawing. Only an explicit retry can start this conversion again.
     func holdInk(_ error:StudyError,edit:FailedInkEdit?=nil,retry:@escaping @MainActor () async throws -> [String:Any]?) {
         actions.append(Action(method:"ink",args:[:],replace:nil,retryInk:retry,inkEdit:edit))
-        if failure==nil {failure=error}
+        if failure==nil {failure=error;recordIssue(.conversion)}
         changed?()
     }
     // Only an unsent conversion can be reversed. Never remove a pinned
@@ -352,6 +373,7 @@ final class BoardConnection {
                     if let left=self.drainLimit {self.drainLimit=left-1}
                 } catch {
                     self.failure=error
+                    self.recordIssue(next.retryInk==nil ? .write:.conversion)
                     // JS rejections arrive as StudyError. A WebKit exception
                     // cannot confirm that the writer ran its finally block.
                     settled=error is StudyError
@@ -368,27 +390,31 @@ final class BoardConnection {
     }
     func retry() {
         guard !discarding else {return}
+        retainedFailure=false
         failure=nil;pump()
     }
     // A retry may deliver the last write, yet fail its final flush. Keep
     // recovery available without replaying an already acknowledged action.
     func retainRetryFailure(_ error:Error) {
         guard failure==nil,!discarding else {return}
+        retainedFailure=true
+        recordIssue(.confirmation)
         failure=error
         changed?()
     }
-    @discardableResult func flush(_ scope:String,current: @MainActor ()->Bool = {true}) async throws ->UInt64? {
-        guard !changingRound else {return nil}
+    @discardableResult func flush(_ scope:String,current: @MainActor ()->Bool = {true},
+                                  deferred: (SaveStatus.Reason)->Void = {_ in}) async throws ->UInt64? {
+        guard !changingRound else {deferred(.transition);return nil}
         while let task {
             // Only a waiting save splits the pump. Later arrivals stay in
             // FIFO order but cannot extend this wait indefinitely.
             if drainLimit==nil {drainLimit=actions.count}
             await task.value
-            if self.task != nil {return nil}
+            if self.task != nil {deferred(.queue);return nil}
         }
         if let failure { throw failure }
         try Task.checkCancellation()
-        guard current() else {return nil}
+        guard current() else {deferred(.ownership);return nil}
         let stamp=acknowledged
         guard try await invoke("flush",["scope":scope])=="ok" else {
             throw StudyError("저장을 확인하지 못했어요. 다시 시도해 주세요.")

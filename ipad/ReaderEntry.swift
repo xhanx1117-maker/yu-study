@@ -73,6 +73,8 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var protectedInkPages=Set<Int>()
     var renderReported=false
     var busy=false
+    // Only the command that acquired busy may release it on a stale reply.
+    weak var checkingSave:SaveIssue?
     var hasAppeared=false
     var layoutBusy=false
     var lastBounds=CGRect.zero
@@ -98,7 +100,9 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var sharpWork:DispatchWorkItem?
     var toastWork:DispatchWorkItem?
     var safeSave:(owner:UUID,token:UIBackgroundTaskIdentifier)?
-    var inkSession=UUID()
+    var inkSession=UUID() {
+        didSet {if oldValue != inkSession {connection.clearIssue()}}
+    }
     var encoding=[Int:Task<Void,Never>]()
     var versions=[Int:Int]()
     var canMark:Bool { !busy && !disconnected && connection.failure==nil && paper?.locked==false }
@@ -228,6 +232,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         load("open")
     }
     func setBusy(_ value:Bool, _ message:String="",keepSelection:Bool=false){
+        checkingSave=nil
         if value {
             if !keepSelection {lasso.clear()}
             questionClock.pause()

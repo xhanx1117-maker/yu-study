@@ -1,6 +1,46 @@
 import UIKit
 import PencilKit
 
+#if SIM_CHECK
+// Installed only by one synchronous, synthetic codec call. The normal SIM
+// board, detached saves and device builds never supply an observation.
+final class MaskObservation:Encodable {
+    private static let key="study.sim.mask.case"
+    static var current:MaskObservation? {Thread.current.threadDictionary[key] as? MaskObservation}
+    let name:String
+    var at="input",result="started",fault:String?
+    var source:[[Int]]?,bound:[[Int]]?,parts:[Int]?,tags:Int?
+    var index:Int?,comparison:String?,drift:Double?
+    var checks=[String]()
+    init(_ name:String) {self.name=name}
+
+    func run<T>(_ body:() throws ->T) throws ->T {
+        let local=Thread.current.threadDictionary
+        guard local[Self.key]==nil else {throw StudyError("nested mask observation")}
+        local[Self.key]=self
+        defer {local.removeObject(forKey:Self.key)}
+        return try body()
+    }
+
+    // Per stroke: tool, path count, fill (-1 absent, 0 winding, 1 even-odd),
+    // contours, curve commands. Never retain coordinates, ids or PK data.
+    static func shapes(_ strokes:[PKStroke])->[[Int]] {
+        strokes.map { s in
+            var contours=0,curves=0
+            s.mask?.cgPath.applyWithBlock { item in
+                switch item.pointee.type {
+                case .moveToPoint:contours+=1
+                case .addCurveToPoint,.addQuadCurveToPoint:curves+=1
+                default:break
+                }
+            }
+            let fill=s.mask.map{$0.usesEvenOddFillRule ? 1:0} ?? -1
+            return [InkBrush.code(s) ?? 0,s.path.count,fill,contours,curves]
+        }
+    }
+}
+#endif
+
 // Only the failure stage leaves the worker. Do not log ink, page contents,
 // document identifiers, paths or the archive.
 enum InkSaveFailure:String,Error {
@@ -28,23 +68,43 @@ extension InkCodec {
     static func storagePage(_ state:InkStack,page:Int,size:CGSize,remaining:Int=48*1024*1024,
                             reverse:Bool?=nil) throws ->InkPage {
         let strokes=state.drawing.strokes
+        #if SIM_CHECK
+        let observation=MaskObservation.current
+        observation?.source=MaskObservation.shapes(strokes)
+        observation?.tags=state.tags.count
+        observation?.at="layers"
+        #endif
         guard strokes.count<=30000,state.tags.allSatisfy({i,tag in
             strokes.indices.contains(i) && (0...Int(Int32.max)).contains(tag.group) && (-1...1).contains(tag.layer)
         }) else {
             throw InkSaveFailure.layers
         }
         if strokes.isEmpty {
+            #if SIM_CHECK
+            observation?.at="clear"
+            observation?.parts=[]
+            #endif
             return InkPage(page:page,strokes:[],pencilKit:"")
         }
+        #if SIM_CHECK
+        observation?.at="path"
+        #endif
         guard size.width.isFinite,size.height.isFinite,size.width>0,size.height>0,
               strokes.allSatisfy({!$0.path.isEmpty}) else {throw InkSaveFailure.path}
 
         try Task.checkCancellation()
         let (lines,parts)=project(state,size:size)
+        #if SIM_CHECK
+        observation?.at="project"
+        observation?.parts=parts
+        #endif
         guard !lines.isEmpty else {throw InkSaveFailure.projection}
         guard lines.count<=30000 else {throw InkSaveFailure.limit}
         try Task.checkCancellation()
         let (data,brush)=try InkArchive.encode(state,parts:parts,size:size,remaining:remaining,reverse:reverse)
+        #if SIM_CHECK
+        observation?.at="payload"
+        #endif
         try Task.checkCancellation()
         let pk=data.base64EncodedString()
         guard !pk.isEmpty else {throw InkSaveFailure.archive}

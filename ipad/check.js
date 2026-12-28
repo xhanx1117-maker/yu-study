@@ -213,3 +213,150 @@ export async function workbookProbe(){
  await openWorkbook({id:sheet.id,signal});
  return JSON.stringify([sheet.refs.length,sheet.inkPaper.layout.pages]);
 }
+
+// A separate SIM-only rehearsal. The second launch must prove the first
+// launch closed successfully before even navigating to the stored paper.
+export async function contentEnglish(run,resume){
+ const {state,change,entries,transaction,hash,get}=await import('./proof-src/db.js');
+ const {validate}=await import('./proof-src/model.js');
+ const id='sample-content-english',storage='content-english-receipt';
+ const expect=(ok,reason)=>{if(!ok)throw Error('English check: '+reason)};
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const n20=Array.from({length:20},(_,i)=>i+1);
+ const [{digest,items},file]=await Promise.all([fetch('./english.json').then(r=>r.json()),fetch('./english.pdf').then(r=>r.blob())]);
+ expect(run&&items.length===20&&items[0].answer==='1'&&await hash(file)===digest,'fixture identity');
+ async function waitFor(read,reason){
+   const end=performance.now()+15000;
+   do{
+     const value=read();if(value)return value;
+     await new Promise(r=>setTimeout(r,60));
+   }while(performance.now()<end);
+   throw Error('English check: '+reason);
+ }
+ async function snapshot(){
+   const s=validate(await state()),d=s.documents.find(d=>d.id===id);
+   expect(d?.count===20&&d.hash===digest&&await hash(await get('files',digest))===digest,'saved PDF');
+   const rounds=s.sessions.filter(a=>a.doc===id);
+   expect(rounds.length===3&&new Set(rounds.map(a=>a.id)).size===3&&d.session===rounds[2].id,'three rounds');
+   const ink=await entries('pencil:1:');
+   const log=await transaction(['studyLog'],'readonly',({studyLog},read,done)=>read(studyLog.getAll(),done));
+   return rounds.map(a=>({round:a,ink:ink.filter(r=>r.attempt===a.id),
+     events:s.events.filter(r=>r.session===a.id),log:log.filter(r=>!r.removed&&r.session===a.id)}));
+ }
+ if(!resume){
+   const {markAnswers}=await import('./proof-src/ink-grade.js');
+   const {saveGrade}=await import('./proof-src/paper-grading.js');
+   const {openInk}=await import('./proof-src/ink-store.js');
+   const ids=[0,1,2].map(()=>crypto.randomUUID()),created=new Date().toISOString();
+   const keys={},sizes={},marks={18:{choice:1}};
+   let grade;
+   await change(s=>{
+     expect(!localStorage.getItem(storage)&&s.documents.every(d=>['sample-paper','sample-rounds'].includes(d.id)),'unexpected seed');
+     const doc={id,title:'영어 합성 연습',filename:'english.pdf',subject:'영어',type:'기출문제지',year:'2026',
+       exam:'국가직',grade:'9급',form:'B',count:20,countKnown:true,hash:digest,size:file.size,created,tags:'',
+       session:ids[2],page:4,scanned:true,detected:{}};
+     s.documents.push(doc);
+     items.forEach(({text,answer,regions},i)=>{
+       const number=i+1;
+       doc.detected[number]={text,regions};
+       s.questions.push({id:id+'#'+number,doc:id,number,text,regions,solution:{answer},theme:null,secondary:[]});
+       keys[number]=[Number(answer)];sizes[number]=number===19?5:4;
+     });
+     s.sessions.push(...ids.map(session=>({id:session,doc:id,date:created})));
+     const {ready,wrong,edits}=markAnswers(20,sizes,marks,keys,{scoreBlanks:true});
+     expect(ready&&wrong.length===20,'previous grade');
+     grade=saveGrade(s,doc,ids[0],wrong,{finish:true,edits,minutes:11}).revision;
+   },[[digest,file]]);
+   const first=await openInk(ids[0],digest),second=await openInk(ids[1],digest);
+   first.set(0,{count:20,grade,keys,marks});
+   first.set(1,{strokes:[{tool:'black',width:2,points:[3000,2000,5000,2100]}]});
+   second.set(0,{count:20,marks:{19:{choice:3,doubt:true}},
+     pace:{v:1,seconds:37,items:{19:{quality:'focus',seconds:37,choice:3,doubt:true}}}});
+   second.set(4,{strokes:[{tool:'sky',width:3,points:[4000,7400,7000,7500]}]});
+   await Promise.all([first.flush(),second.flush()]);
+ }
+ const prior=resume?JSON.parse(localStorage.getItem(storage)):null;
+ expect(!resume||prior?.run===run&&prior.hash===digest,'missing close receipt');
+ const initial=await snapshot(),[one,two,three]=initial;
+ expect(one.round.grading?.confirmed&&one.events.length===1&&one.events[0].number===18&&
+   one.log.filter(r=>r.kind==='solved').length===1&&one.ink.length===2&&one.ink[0].grade===one.round.grading.revision&&
+   one.ink[0].page===0&&one.ink[0].marks[18].choice===1&&one.ink[1].page===1&&one.ink[1].strokes.length===1&&
+   two.ink.length===2&&two.ink[0].page===0&&two.ink[0].pace.seconds===37&&two.ink[0].marks[19].choice===3&&
+   two.ink[0].marks[19].doubt&&two.ink[1].page===4&&two.ink[1].strokes.length===1&&!two.round.grading,'previous rounds');
+ if(resume)expect(same(initial,prior.saved),'relaunch changed stored rounds');
+ else expect(!three.round.grading&&!three.round.solvedAt&&!three.ink.length&&!three.events.length&&!three.log.length,'new round');
+ function verify(saved){
+   expect(same(saved.slice(0,2),initial.slice(0,2)),'previous rounds changed');
+   const [,,{round,ink,events,log}]=saved,g=round.grading,row=ink[0];
+   expect(round.id===three.round.id&&g?.confirmed&&round.solvedAt&&g.total===20&&same(g.wrong,n20)&&
+     g.details[1].choice===2&&n20.slice(1).every(n=>g.details[n].choice===0&&g.details[n].note==='미응답'),'grade or omissions');
+   expect(ink.length===1&&row.hash===digest&&row.page===0&&row.number===0&&row.count===20&&
+     g.revision&&row.grade===g.revision&&same(row.keys[1],[1])&&same(Object.keys(row.marks),['1'])&&
+     row.marks[1].choice===2&&!row.marks[1].doubt&&same(row.pace,g.pace),'answer or ink');
+   expect(events.length===1&&events[0].number===1&&events[0].q===id+'#1'&&
+     log.filter(r=>r.kind==='solved').length===1,'wrong event or duplicate completion');
+ }
+ if(resume)verify(initial);
+ let selected=0,opened=0;
+ document.addEventListener('click',e=>{
+   if(e.target.closest('.round-row[data-index="2"] .round-pick'))selected++;
+   if(e.target.closest('#pencil-toggle'))opened++;
+ },true);
+ // The reader and its panel can still be moving after the round list loads.
+ // Publish the UI signal only when the first real tap can target a settled button.
+ function roundButton(){
+   const button=document.querySelector('#app:not([inert]):not([aria-busy]) #reader-panel #grading:not([inert]) #round-trigger');
+   if(!button||button.disabled||document.querySelector('#sessions')?.value!==three.round.id)return;
+   for(const node of [button.closest('#app'),button.closest('#reader-panel')]){
+     if(node.getAnimations().some(a=>a.pending||a.playState==='running'))return;
+   }
+   return button;
+ }
+ const label=(button,name)=>button.setAttribute('aria-label',button.getAttribute('aria-label').split(' [c60-')[0]+' [c60-'+name+']');
+ const calls=[],dispatches=op=>calls.filter(c=>c.op===op);
+ const flushedBetween=(a,b)=>calls.slice(calls.indexOf(a)+1,calls.indexOf(b))
+   .some(c=>c.op==='flush'&&c.scope===three.round.id&&c.ok);
+ let graded;
+ window.englishAttach=async(scope,source)=>{
+   expect(scope===three.round.id&&source===digest&&selected===1&&opened===1,'selected scope');
+   if(resume){
+     expect(same(await snapshot(),initial),'reopening changed data');
+     return 'restored';
+   }
+   // Observe the original promise. Do not inject replies, delay or retry a write.
+   const send=window.yuStudyPadDispatch;
+   window.yuStudyPadDispatch=(token,op,data)=>{
+     const result=send(token,op,data);
+     const call={op,scope:data?.scope,n:data?.n,choice:data?.mark?.choice,action:data?.action};
+     calls.push(call);
+     result.then(reply=>{call.ok=!reply.startsWith('!:')},()=>{call.ok=false});
+     return result;
+   };
+   return 'armed';
+ };
+ window.englishGraded=async()=>{
+   graded=await snapshot();verify(graded);
+   const [pick]=dispatches('mark'),[grade]=dispatches('grade');
+   expect(dispatches('mark').length===1&&pick.n===1&&pick.choice===2&&pick.scope===three.round.id&&pick.ok&&
+     dispatches('grade').length===1&&grade.scope===three.round.id&&grade.ok&&flushedBetween(pick,grade),'submission order');
+   return 'graded';
+ };
+ window.englishClosed=async()=>{
+   await waitFor(()=>dispatches('leave')[0]?.ok!==undefined,'leave reply');
+   const saved=await snapshot();verify(saved);
+   expect(graded&&same(saved,graded)&&calls.every(c=>c.ok)&&dispatches('leave')[0].action==='paper'&&
+     ['mark','grade','leave'].every(op=>dispatches(op).length===1)&&flushedBetween(dispatches('grade')[0],dispatches('leave')[0])&&
+     !calls.some(c=>['ink','inkBatch','inkTail','fresh','ungrade'].includes(c.op)),'close or duplicate write');
+   const button=await waitFor(()=>document.querySelector('#pencil-toggle small')?.textContent==='1/20'&&roundButton(),'reader return');
+   localStorage.setItem(storage,JSON.stringify({run,hash:digest,saved}));
+   label(button,'closed');
+   return 'closed';
+ };
+ document.querySelector('[data-menu="1"]').click();
+ (await waitFor(()=>document.querySelector('[data-card] .material-title[data-doc="'+id+'"]'),'library')).click();
+ const button=await waitFor(()=>document.querySelector('#pg')?.max==='4'&&
+   (resume?document.querySelector('#pencil-toggle small')?.textContent==='1/20':document.querySelector('#pg').value==='4')&&
+   roundButton(),'round menu');
+ label(button,resume?'resume':'ready');
+ return 'ready';
+}

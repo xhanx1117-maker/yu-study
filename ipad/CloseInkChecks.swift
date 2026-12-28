@@ -453,6 +453,7 @@ extension StudyController {
         try check(probe.log==["flush","ink1","flush"] && board.encoding.isEmpty && !queue.pending,
                   "new session owns its slot and final acknowledgement")
         try await InjectedContactProbe().run(source)
+        try await DrainProbe().run(source)
     }
 }
 
@@ -611,6 +612,215 @@ extension StudyController {
         restored=true
         tile.detach()
         guard !tile.live,!b.hasPendingInk else {throw StudyError("C release")}
+        steps.append(stage)
+    }
+}
+
+// Only the bridge and input order are synthetic. Use the real save barrier,
+// FIFO, delayed encoder and board commands. Do not add to the baseline trace.
+@MainActor private final class DrainProbe:SaveRecheckHost {
+    var activeTicket:String?="drain"
+    weak var presentedViewController:UIViewController?
+    private var scope=""
+    private var calls=[String]()
+    private var changes=[Int]()
+    private var nested=false
+    private var rejectMark=false
+    private var onFlush:(@MainActor ()->Void)?
+    private var row:InkPage?
+    private var stage="setup"
+    private var steps=[String]()
+    private var reasons=[[String]]()
+
+    private func observe(_ status:SaveStatus) {
+        // These are closed enums. Never stringify an error or a payload.
+        reasons.append([String(describing:status.first),String(describing:status.current)])
+    }
+
+    func call(_ ticket:String,_ operation:String,_ payload:[String:Any]) async throws ->String {
+        calls.append(operation)
+        guard ticket==activeTicket,payload["scope"] as? String == scope,
+              let board=presentedViewController as? BoardController else {throw StudyError("drain owner")}
+        switch operation {
+        case "mark":
+            guard payload["n"] as? Int == 1,let pick=payload["mark"] as? [String:Any],
+                  pick["choice"] as? Int == 2 else {throw StudyError("drain mark")}
+            if rejectMark {rejectMark=false;throw StudyError("injected mark refusal")}
+        case "flush":
+            if !nested,!changes.isEmpty {
+                nested=true
+                defer {nested=false}
+                for _ in 0..<changes.removeFirst() {
+                    board.connection.send("mark",["scope":scope,"n":1,"mark":Pick(choice:2).dictionary],replace:"a1")
+                }
+                _=try await board.connection.flush(scope)
+            }
+            let send=onFlush
+            onFlush=nil
+            send?()
+        case "ink":
+            guard row==nil else {throw StudyError("duplicate late ink")}
+            row=try JSONDecoder().decode(InkPage.self,from:JSONSerialization.data(withJSONObject:payload))
+        default:throw StudyError("unexpected drain operation")
+        }
+        return "ok"
+    }
+
+    private func record(_ ok:Bool) throws {
+        let receipt:[String:Any]=["v":1,"kind":"synthetic-drain","ok":ok,"stage":stage,"steps":steps,"reasons":reasons,
+            "ink":calls.filter{$0=="ink"}.count,"grade":calls.filter{$0=="grade"}.count,
+            "leave":calls.filter{$0=="leave"}.count]
+        let docs=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+        try JSONSerialization.data(withJSONObject:receipt,options:.sortedKeys)
+            .write(to:docs.appendingPathComponent("cycle10-drain.json"),options:.atomic)
+    }
+
+    func run(_ source:BoardController) async throws {
+        try record(false)
+        do {
+            try await exercise(source)
+            stage="complete"
+            try record(true)
+        } catch {
+            try? record(false)
+            throw error
+        }
+    }
+
+    private func expectBlock(_ b:BoardController) async throws {
+        do {try await b.flush(scope)}
+        catch let error as StudyError where error.errorDescription=="저장 중 필기가 바뀌었어요. 입력을 마친 뒤 다시 시도해 주세요." {return}
+        throw StudyError("drain unexpectedly passed")
+    }
+
+    private func exercise(_ source:BoardController) async throws {
+        guard var paper=source.paper,let pdf=source.renderer?.source,
+              let base=source.tiles.first(where:{$0.page==1}) else {throw StudyError("drain fixture")}
+        scope=paper.scope
+        paper.pages=[];paper.marks=[:];paper.locked=false;paper.graded=false
+        let queue=BoardConnection("drain",self)
+        let b=BoardController(connection:queue)
+        presentedViewController=b
+        let tile=PaperTile(base.cut,base.size,[]),renderer=PaperRenderer(pdf)
+        renderer.intercept={_,_,_ in DispatchWorkItem{}}
+        b.layoutBusy=true;b.entry = .rendering;b.onExit={_,_ in}
+        b.paper=paper;b.geometry=source.geometry;b.renderer=renderer;b.tiles=[tile]
+        tile.attach(b,renderer:renderer,drawing:PKDrawing(),scale:1)
+        defer {onFlush=nil;tile.saveProbe=nil;b.toastWork?.cancel();tile.detach()}
+        guard let pad=tile.canvas else {throw StudyError("drain canvas")}
+        var events=[String]()
+        tile.saveProbe={events.append($0)}
+        let a=CGPoint(x:90,y:130)
+        @MainActor func lift()->InkMotion {
+            let motion=tile.observeInk(at:a)
+            tile.canvasViewDidBeginUsingTool(pad)
+            tile.canvasViewDidEndUsingTool(pad)
+            motion.observe(CGPoint(x:90.01,y:130))
+            return motion
+        }
+
+        stage="steady"
+        b.answer(1,2,blue:false)
+        changes=[3]
+        try await b.flush(scope)
+        guard b.saveStatus==nil,b.paper?[1].choice==2,queue.acknowledged==4,
+              calls==["mark","flush","mark","mark","mark","flush","flush"],
+              !b.hasPendingInk,b.versions.isEmpty else {throw StudyError("unstable normal pick")}
+        steps.append(stage)
+
+        stage="churn"
+        changes=[1,1,1]
+        try await expectBlock(b)
+        guard let old=b.saveStatus,old.first == .acknowledgement,old.current == .confirmation,
+              !old.persistent,old.action == .recheck,
+              queue.acknowledged==7,!queue.pending else {throw StudyError("drain approval changes")}
+        observe(old)
+        let before=calls
+        activeTicket=nil;b.recheckSave(old);activeTicket="drain"
+        b.disconnected=true;b.recheckSave(old);b.disconnected=false
+        b.penActive=true;b.recheckSave(old);b.penActive=false
+        guard !b.busy,calls==before else {throw StudyError("invalid recheck")}
+        changes=[1,1,1]
+        b.recheckSave(old)
+        guard b.busy,let task=b.acting,b.saveStatus?.action == .wait else {throw StudyError("missing recheck")}
+        b.recheckSave(old)
+        guard b.acting==task else {throw StudyError("overlapping recheck")}
+        await task.value
+        guard let retry=b.saveStatus,retry.persistent,retry.first==old.first,
+              !b.busy,queue.acknowledged==10 else {throw StudyError("missing persistent refusal")}
+        b.recheckSave(retry)
+        await b.acting?.value
+        guard b.saveStatus==nil,!b.busy,!queue.pending,queue.acknowledged==10 else {throw StudyError("approval recovery")}
+        steps.append(stage)
+
+        stage="retained"
+        rejectMark=true
+        queue.send("mark",["scope":scope,"n":1,"mark":Pick(choice:2).dictionary],replace:"a1")
+        do {try await b.flush(scope);throw StudyError("mark was not rejected")}
+        catch let error as StudyError where error.errorDescription=="injected mark refusal" {}
+        guard let rejected=b.saveStatus,rejected.first == .write,rejected.action == .retry,
+              !rejected.canReverse else {throw StudyError("missing queue refusal")}
+        let start=calls.count
+        var late:InkMotion?
+        onFlush={late=lift()}
+        b.recheckSave(rejected)
+        await b.acting?.value
+        guard let late,let live=b.saveStatus,b.hasPendingInk,live.current == .movement,live.first == .write,
+              queue.retainedFailure,queue.acknowledged==11 else {throw StudyError("missing current contact")}
+        observe(live)
+        tile.cancelInk(late)
+        try await expectBlock(b)
+        guard let held=b.saveStatus,held.first == .write,held.current == .retained,
+              held.action == .retry,held.persistent,!b.hasPendingInk,
+              Array(calls.dropFirst(start))==["mark","flush"] else {throw StudyError("lost retained reason")}
+        observe(held)
+        b.recheckSave(held)
+        await b.acting?.value
+        guard b.saveStatus==nil,!queue.pending,!queue.retainedFailure,
+              Array(calls.dropFirst(start))==["mark","flush","flush"] else {throw StudyError("replayed confirmed mark")}
+        steps.append(stage)
+
+        stage="late"
+        _=lift()
+        tile.detach()
+        try await expectBlock(b)
+        guard let waiting=b.saveStatus,waiting.first == .movement,waiting.current == .movement,
+              waiting.action == .recheck,tile.canvas === pad else {throw StudyError("contact escaped")}
+        observe(waiting)
+        b.recheckSave(old)
+        guard !b.busy else {throw StudyError("stale status")}
+        b.recheckSave(waiting)
+        guard b.busy else {throw StudyError("missing late check")}
+        let stroke=InkCodec.stroke([a,CGPoint(x:103,y:150),CGPoint(x:111,y:132)],pen:b.pens.tool,width:b.pens.width)
+        var drawing=pad.drawing
+        drawing.strokes.append(stroke)
+        pad.drawing=drawing
+        tile.canvasViewDrawingDidChange(pad)
+        guard let writing=b.saveStatus,writing.first == .movement,writing.current == .encoding,
+              writing.action == .wait else {throw StudyError("missing current encoder")}
+        observe(writing)
+        await b.acting?.value
+        guard let row,row.page==1,row.strokes.count==1,row.inkBrush != nil,b.saveStatus==nil,
+              b.versions==[1:1],b.paper?[1].choice==2,b.recentEdits.count==2,!queue.pending,
+              !b.hasPendingInk,!b.busy,queue.acknowledged==12,Array(calls.suffix(2))==["ink","flush"],
+              events.filter({$0 != "empty-check"})==["begin","end","cancel","begin","end","detach-held","append"]
+        else {throw StudyError("late save state")}
+        try InkArchive.verify([stroke],InkCodec.openPage(row,size:base.size).drawing.strokes)
+        steps.append(stage)
+
+        stage="session"
+        changes=[1,1,1]
+        try await expectBlock(b)
+        guard let previous=b.saveStatus else {throw StudyError("missing old issue")}
+        let sent=calls
+        let session=b.inkSession
+        onFlush={b.inkSession=UUID()}
+        b.recheckSave(previous)
+        await b.acting?.value
+        guard b.inkSession != session,!b.busy,b.saveStatus==nil else {throw StudyError("stale reply")}
+        b.recheckSave(previous)
+        guard b.saveStatus==nil,!b.busy,calls==sent+["flush"],b.onExit != nil,b.paper?.graded==false,
+              !calls.contains("grade"),!calls.contains("leave") else {throw StudyError("retired issue")}
         steps.append(stage)
     }
 }

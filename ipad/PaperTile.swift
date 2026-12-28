@@ -126,7 +126,12 @@ final class NumberGesture: UIGestureRecognizer {
            (host.canMark && !reading) || (reading && hit.choice==0) {
             if reading {
                 DispatchQueue.main.async { [weak host] in host?.openReading(hit.n) }
-            } else {host.answer(hit.n,hit.choice,blue:pen == .sky)}
+            } else {
+                host.answer(hit.n,hit.choice,blue:pen == .sky)
+                #if SIM_CHECK
+                tile.saveProbe?("number")
+                #endif
+            }
         }else{
             let points=dots.map { CGPoint(x:min(max(tile.region.minX,$0.x),tile.region.maxX),
                                           y:min(max(tile.region.minY,$0.y),tile.region.maxY)) }
@@ -197,6 +202,17 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     private var routedInk=[PKStroke]()
     private var siblingChanged=false
     var pendingInk:Bool {contact != nil || !awaitingInk.isEmpty}
+    // Read only at a save boundary. A motion alone does not own a stroke.
+    var pendingSaveReason:SaveStatus.Reason? {
+        if contact != nil {return .contact}
+        guard let first=awaitingInk.first else {return nil}
+        if first.sawAppend || first.pivot != nil {return .stroke}
+        return first.motion?.moved==true ? .movement:.pendingInk
+    }
+    #if SIM_CHECK
+    // Synthetic input monitors use event kinds only, never touch coordinates.
+    var saveProbe:((String)->Void)?
+    #endif
     private weak var clock:StrokeClock?
     private weak var routed:NumberGesture?
     private var guide:RulerPreview?
@@ -688,6 +704,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         if detaching || imageReady {dropDetail()} else {cancelDetail()}
     }
     func detach() {
+        #if SIM_CHECK
+        if live {saveProbe?(active || pendingInk ? "detach-held":"detach")}
+        #endif
         guard !active,!pendingInk else {return}
         serial+=1
         lowInterest=nil
@@ -832,6 +851,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
     func cancelInk(_ observation:InkMotion) {
         observation.cancelled=true
         awaitingInk.removeAll{$0.motion === observation}
+        #if SIM_CHECK
+        saveProbe?("cancel")
+        #endif
         finishWaiting()
     }
     private func finishWaiting(){
@@ -855,8 +877,14 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             guard let self,let pad,self.canvas === pad,
                   self.awaitingInk.contains(where:{$0.id==id}) else {return}
             if !self.active {self.capture()}
+            #if SIM_CHECK
+            self.saveProbe?("empty-check")
+            #endif
             guard let index=self.awaitingInk.firstIndex(where:{$0.id==id && !$0.expectsStroke}) else {return}
             self.awaitingInk.remove(at:index)
+            #if SIM_CHECK
+            self.saveProbe?("empty-retired")
+            #endif
             if !self.active,!self.pendingInk,pad.drawing != self.displayed,
                pad.drawing.strokes.count<=self.displayed.strokes.count {
                 self.replaceDrawing(self.displayed,on:pad)
@@ -876,6 +904,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             contact=nil
         }
         owner?.penDidBegin(page)
+        #if SIM_CHECK
+        saveProbe?("begin")
+        #endif
     }
     func canvasViewDrawingDidChange(_ canvasView:PKCanvasView) {
         guard canvasView === canvas else {return}
@@ -899,6 +930,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             contact=nil
         }
         motion=nil
+        #if SIM_CHECK
+        saveProbe?("end")
+        #endif
         capture()
         if let last=awaitingInk.last,!last.expectsStroke {checkEmptyContact(last.id,on:canvasView)}
         finishWaiting()
@@ -964,6 +998,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             }
             let contacts=Array(awaitingInk.prefix(count))
             awaitingInk.removeFirst(count)
+            #if SIM_CHECK
+            saveProbe?("append")
+            #endif
             let rebase=siblingChanged
             siblingChanged=false
             var strokes=(rebase ? owner.sheetInk(page).drawing:displayed).strokes

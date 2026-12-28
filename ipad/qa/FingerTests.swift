@@ -485,6 +485,113 @@ import XCTest
     func testRecordedRoundPortrait()throws{
         removeRecordedRound(portrait:true)
     }
+    func testContentEnglishResume()throws{
+        continueAfterFailure=false
+        let start=ProcessInfo.processInfo.systemUptime
+        func record(_ stage:String) {
+            print("content60",stage,"ms",Int((ProcessInfo.processInfo.systemUptime-start)*1000))
+        }
+        let web=app.webViews.firstMatch,sheet=app.scrollViews["paper"]
+        func round(_ stage:String)->XCUIElement {
+            let button=web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@ AND label ENDSWITH %@",
+                "풀이 회차 3회","[c60-"+stage+"]")).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout:45),"content60 round "+stage)
+            return button
+        }
+        func open(_ stage:String,_ name:String) {
+            round(stage).tap()
+            let row=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@","3회 ·")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout:6))
+            row.tap()
+            let launch=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@",name)).firstMatch
+            XCTAssertTrue(launch.waitForExistence(timeout:8))
+            launch.tap()
+        }
+        @discardableResult func signal(_ prefix:String)->String {
+            let match=NSPredicate(format:"value BEGINSWITH %@ OR value BEGINSWITH %@",prefix,"c60-failed-")
+            let event=XCTNSPredicateExpectation(predicate:match,object:sheet)
+            let result=XCTWaiter.wait(for:[event],timeout:18)
+            let value=sheet.exists ? (sheet.value as? String ?? ""):""
+            if value.hasPrefix("c60-failed-") {record(value)}
+            if result != .completed {
+                record("timeout-"+prefix+"-last-"+value)
+                if app.alerts.firstMatch.exists {record("active-alert-"+app.alerts.firstMatch.label)}
+            }
+            XCTAssertEqual(result,.completed,"content60 missing "+prefix)
+            XCTAssertTrue(value.hasPrefix(prefix),"content60 failed at "+prefix)
+            return value
+        }
+        app.launchEnvironment["CONTENT_RUN"]=UUID().uuidString
+        launchInput("-ContentEnglish")
+        record("synthetic-start")
+        open("ready","필기 풀이")
+        XCTAssertTrue(sheet.waitForExistence(timeout:18))
+        signal("c60-start")
+        XCTAssertTrue(app.frame.width>app.frame.height)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertTrue(app.buttons["답안판 · 0 / 20"].exists)
+        XCTAssertTrue((app.buttons["zoom"].value as? String)?.hasPrefix("4 / 4 ")==true)
+        record("round3-page4-empty")
+        shot("c60-start-four")
+        // The simulator routes direct touches to the pen. Pan with the
+        // visible hand tool first so scrolling cannot create a PK stroke.
+        app.buttons["손 도구"].tap()
+        signal("c60-hand")
+        for attempt in 1...5 {
+            sheet.swipeDown(velocity:.fast)
+            record("hand-swipe-"+String(attempt))
+            if (sheet.value as? String)=="c60-top" {break}
+        }
+        signal("c60-top")
+        XCTAssertTrue((app.buttons["zoom"].value as? String)?.hasPrefix("1 / 4 ")==true)
+        record("hand-page1")
+        let initial=percent()
+        XCTAssertGreaterThan(initial,0)
+        sheet.pinch(withScale:2.18,velocity:1.9)
+        let zoom=signal("c60-zoom-")
+        let actual=percent()
+        XCTAssertGreaterThan(actual,initial+20)
+        XCTAssertEqual(zoom,"c60-zoom-"+String(actual))
+        record("pinch-percent-"+String(actual))
+        app.buttons["펜"].tap()
+        let black=app.buttons["검정"]
+        if !black.isSelected {black.tap()}
+        let point=signal("c60-target-").split(separator:"-")
+        guard point.count==4,let x=Int(point[2]),let y=Int(point[3]),
+              (1..<10000).contains(x),(1..<10000).contains(y) else {return XCTFail("content60 print location")}
+        sheet.coordinate(withNormalizedOffset:CGVector(dx:CGFloat(x)/10000,dy:CGFloat(y)/10000)).tap()
+        signal("c60-picked")
+        XCTAssertTrue(app.buttons["답안판 · 1 / 20"].exists)
+        record("direct-pen-body-1-2-zero-ink")
+        shot("c60-body-two")
+        app.buttons["board-grade"].tap()
+        let prompt=app.alerts["미응답 19문항"]
+        XCTAssertTrue(prompt.waitForExistence(timeout:6))
+        XCTAssertTrue(prompt.buttons["2번부터 이어 풀기"].exists)
+        XCTAssertTrue(prompt.buttons["취소"].exists)
+        XCTAssertTrue(prompt.buttons["그대로 채점"].exists)
+        record("blanks-2-through-20")
+        shot("c60-blanks")
+        prompt.buttons["그대로 채점"].tap()
+        signal("c60-graded")
+        XCTAssertTrue(app.buttons["답안판 · 0점"].exists)
+        record("grade-committed-once-wrong20-event1")
+        app.buttons["board-close"].tap()
+        _=round("closed")
+        record("leave-acknowledged-prior-rounds-unchanged")
+        app.terminate()
+        app.launchArguments=app.launchArguments+["-ContentResume"]
+        app.launch()
+        open("resume","필기 보기 · 저장한 필기 답안 20문항 중 1개")
+        let review=app.alerts.buttons["기존 기록 보기"]
+        XCTAssertTrue(review.waitForExistence(timeout:18))
+        review.tap()
+        signal("c60-restored")
+        XCTAssertTrue(app.buttons["답안판 · 0점"].exists)
+        record("reopened-same-round-prior-rounds-unchanged")
+        shot("c60-reopen")
+        app.terminate()
+    }
     func testTimerControls()throws{
         continueAfterFailure=false
         app.launchArguments=["-FingerTests","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]

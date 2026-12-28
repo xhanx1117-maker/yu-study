@@ -79,7 +79,38 @@ await writeFile(where+'/rounds.pdf',roundBytes);
 await writeFile(where+'/rounds.json',JSON.stringify({digest:createHash('sha256').update(roundBytes).digest('hex'),
  items:items.map((row,i)=>({...row,regions:[{page:1+Math.floor(i/5),x:0.05,y:(65+142*(i%5))/800,w:0.9,h:132/800}]}))}));
 await writeFile(where+'/pencil-frame-map.json','{}');
-await writeFile(where+'/pencil-map.json',JSON.stringify({[digest]:anchors}));
+// Separate from the two-page demo and the recorded-round deletion fixture.
+// Coordinates are centres in the displayed 600 x 800 page, measured from the top.
+const english=await PDFDocument.create(),englishFont=await english.embedFont(StandardFonts.Helvetica);
+const positions=[],questions=[];
+for(let p=1;p<=4;p++){
+ const page=english.addPage([600,800]);
+ const print=(text,x,y,size=10)=>{
+  if(x+englishFont.widthOfTextAtSize(text,size)>580)throw Error('English fixture overflow');
+  page.drawText(text,{x,y:800-y,size,font:englishFont});
+ };
+ print('SIMULATOR   /   ENGLISH   /   SYNTHETIC     '+p+' / 4',48,32,13);
+ for(let j=0;j<5;j++){
+  const n=(p-1)*5+j+1,top=70+j*143,item=items[n-1];
+  const [title,body,...choices]=item.text.split('\n');
+  if(choices.length!==(n===19?5:4))throw Error('English fixture option count');
+  print(title,48,top+4,12);
+  print(body,65,top+22);
+  positions.push([n,0,p,55,top,14,12,600,800]);
+  for(const [index,text] of choices.entries()){
+   const x=196,y=top+56+index*16;
+   page.drawCircle({x,y:800-y,size:6,borderWidth:.7,borderColor:rgb(.09,.09,.09)});
+   print(String(index+1),x-2.5,y+3,9);
+   print(text.slice(2),x+13,y+3);
+   positions.push([n,index+1,p,x,y,12,12,600,800]);
+  }
+  questions.push({...item,regions:[{page:p,x:40/600,y:(top-10)/800,w:540/600,h:138/800}]});
+ }
+}
+const englishBytes=await english.save(),englishHash=createHash('sha256').update(englishBytes).digest('hex');
+await writeFile(where+'/english.pdf',englishBytes);
+await writeFile(where+'/english.json',JSON.stringify({digest:englishHash,items:questions}));
+await writeFile(where+'/pencil-map.json',JSON.stringify({[digest]:anchors,[englishHash]:positions}));
 
 // Targets are authored in unrotated PDF coordinates. No original exam or lookup data.
 const proof=await PDFDocument.create();
