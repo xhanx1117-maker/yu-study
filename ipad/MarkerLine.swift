@@ -9,6 +9,67 @@ enum MarkerLine {
         let dx=end.x-start.x,dy=end.y-start.y
         let length=hypot(dx,dy)
         guard length.isFinite,length>=max(16,min(24,width*0.95)),length*zoom>=16 else {return nil}
+        let line=chord(points,start:start,end:end,length:length,width:width,held:held)
+        if held {return line}
+        if let (a,b)=line,a.y==b.y {return line}
+        guard let row=quickRow(points,start:start,end:end,width:width) else {return line}
+        return (CGPoint(x:start.x,y:row),CGPoint(x:end.x,y:row))
+    }
+
+    // Only recover a long, single row missed by the chord test. Use paper
+    // distance along the text so a cluster of samples at lift has one vote.
+    private static func quickRow(_ points:[CGPoint],start:CGPoint,end:CGPoint,width:CGFloat)->CGFloat? {
+        let span=abs(end.x-start.x),dy=end.y-start.y
+        guard span>=80,points.count>=5,abs(dy)<=min(12,width*0.75,span*0.10) else {return nil}
+        let flick=abs(dy)>4
+        let direction:CGFloat=end.x>start.x ? 1 : -1
+        let step=span/8
+        var rows:[CGFloat]=[0]
+        var last:CGFloat=0,height:CGFloat=0,variation:CGFloat=0,low:CGFloat=0,high:CGFloat=0
+        var up:CGFloat=0,down:CGFloat=0,lifting=false
+        for p in points {
+            let x=(p.x-start.x)*direction,y=p.y-start.y
+            guard x>=last,x<=span,y.isFinite else {return nil}
+            // Allow half a point of jitter over a run, not per sample.
+            let advance=(x-last)*(flick ? 1.25:0.45)
+            up=max(0,up+(height-y)-advance)
+            down=max(0,down+(y-height)-advance)
+            guard max(up,down)<=0.5 else {return nil}
+            if flick {
+                // Require a sampled lift after the flat body, not a lone outlier.
+                if x<=7*step {guard abs(y)<=3 else {return nil}}
+                else if (0.2...0.8).contains(y/dy) {lifting=true}
+            }
+            low=min(low,y);high=max(high,y);variation+=abs(y-height)
+            while x>last && rows.count<8 {
+                let at=CGFloat(rows.count)*step
+                if at>x {break}
+                rows.append(height+(y-height)*((at-last)/(x-last)))
+            }
+            last=x;height=y
+        }
+        guard rows.count==8,high-low<=min(width,16,span*0.10) else {return nil}
+        if flick {
+            guard lifting,abs(rows[7])<=3,variation<=abs(dy)+5 else {return nil}
+            return start.y+rows.reduce(0,+)/8
+        }
+        // A broad bow spans the phrase. A V, a step or a second hump
+        // concentrates its turn or consumes extra vertical travel.
+        let bend=rows[4]-dy/2
+        guard abs(bend)>=4,variation<=2*abs(bend)+3 else {return nil}
+        rows.append(dy)
+        var previous:CGFloat=0
+        for i in 1...7 {
+            // A corner between sample positions splits its turn across both.
+            let turn=abs(rows[i-1]+rows[i+1]-2*rows[i])
+            guard turn<=abs(bend)*0.30,previous+turn<=abs(bend)*0.40 else {return nil}
+            previous=turn
+        }
+        return start.y+(low+high)/2
+    }
+
+    private static func chord(_ points:[CGPoint],start:CGPoint,end:CGPoint,length:CGFloat,width:CGFloat,held:Bool)->(CGPoint,CGPoint)? {
+        let dx=end.x-start.x,dy=end.y-start.y
         let c=dx/length,s=dy/length
         let allowance=min(length*0.115,13,max(4,width*0.44+length*0.024))
         let back=min(2.2,length*0.035)

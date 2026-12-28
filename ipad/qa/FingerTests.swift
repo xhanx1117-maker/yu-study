@@ -314,7 +314,14 @@ import XCTest
 
         // Use the real PencilKit bitmap eraser after a grouped selection.
         // Save via the top-right × and relaunch the very same attempt.
+        // Cross the same eraser path at (225,233), above the marker at y=253.
+        XCTAssertEqual(sheet.value as? String,"ink-3")
+        page(190,226).press(forDuration:0.12,thenDragTo:page(260,240))
         app.buttons["지우개"].tap();settle()
+        XCTAssertEqual(sheet.value as? String,"ink-4")
+        XCTAssertTrue(answer.isSelected)
+        let screen=app.frame
+        print("gap-pen-67",box.minX,box.minY,w,h,screen.width,screen.height,"190 226 260 240")
         shot("gap-original")
         page(225,225).press(forDuration:0.15,thenDragTo:page(225,278))
         settle(0.65)

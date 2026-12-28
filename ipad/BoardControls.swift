@@ -309,8 +309,14 @@ final class BoardBar:UIView {
         countdown.addAction(UIAction { [weak self] _ in self?.owner?.showTimerControls() },for:.touchUpInside)
         extra.showsMenuAsPrimaryAction=true
         extra.addAction(UIAction { [weak self] _ in
-            guard let self,let owner=self.owner,
-                  owner.connection.saveIssue != nil || self.hasSaveMenu else {return}
+            guard let self,let owner=self.owner else {return}
+            // Keep the menu on the board, away from a hidden text responder.
+            if !owner.busy,!owner.penActive,!owner.hasPendingInk,!owner.disconnected,
+               owner.presentedViewController==nil,let view=owner.viewIfLoaded,view.window != nil {
+                view.endEditing(true)
+                owner.becomeFirstResponder()
+            }
+            guard owner.connection.saveIssue != nil || self.hasSaveMenu else {return}
             self.refresh()
         },for:.menuActionTriggered)
         moveLeft.addAction(UIAction { [weak self] _ in self?.owner?.adjacent(-1) },for:.touchUpInside)

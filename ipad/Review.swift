@@ -82,9 +82,21 @@ extension BoardController {
     }
     func finish(){
         guard !busy,!penActive,let s=paper else {return}
+        if let settings=presentedViewController as? LassoSettings {
+            guard !settings.isBeingDismissed else {return}
+            let session=inkSession
+            settings.dismiss(animated:false){ [weak self] in
+                guard let self,self.inkSession==session,self.paper?.scope==s.scope,
+                      self.paper?.marks==s.marks,self.presentedViewController==nil else {return}
+                self.finish()
+            }
+            return
+        }
+        if lasso.hasSelection {lasso.clear()}
         if dock.shown {hideReading();if s.graded {return}}
         if s.graded {openReading();return}
         if s.locked {askNew();return}
+        if requestFailedSaveRecovery() {return}
         if explainUnresolvedSave() {return}
         guard s.picked>0 else {
             notify("아직 표시한 답이 없어요.")
@@ -104,7 +116,7 @@ extension BoardController {
             alert.addAction(UIAlertAction(title:"그대로 채점",style:.default){[weak self] _ in
                 guard let self,self.inkSession==session,self.paper?.scope==scope else {return}
                 self.resumeClock()
-                guard !self.explainUnresolvedSave() else {return}
+                guard !self.requestFailedSaveRecovery(),!self.explainUnresolvedSave() else {return}
                 guard self.paper?.marks==marks else {self.notify("답안이 바뀌었어요. 다시 확인해 주세요.");return}
                 self.grade()
             })
@@ -119,6 +131,7 @@ extension BoardController {
     }
     func grade(_ confirmed:[String:[Int]]=[:]){
         guard !busy,!penActive,let s=paper,!s.locked else {return}
+        if requestFailedSaveRecovery() {return}
         let session=inkSession
         setBusy(true,"답안과 필기 저장 확인 중")
         acting=Task { [weak self] in
@@ -142,6 +155,7 @@ extension BoardController {
                 }
                 questionClock=QuestionClock()
                 paper?.marks=marks;paper?.graded=true;paper?.locked=true
+                if lasso.hasSelection {lasso.clear()}
                 endExam()
                 paper?.canUngrade = !s.topic
                 paper?.manual=outcome.manual ?? []
@@ -167,6 +181,7 @@ extension BoardController {
         guard let s=paper else {exit(action);return}
         let session=inkSession
         remember()
+        if requestFailedSaveRecovery() {return}
         setBusy(true,"기록 저장 중")
         acting=Task { [weak self] in
             guard let self else {return}

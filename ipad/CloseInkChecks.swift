@@ -457,6 +457,7 @@ extension StudyController {
         try await ContactOrderProbe.run(source)
         try await InkOrderProbe().run(source)
         try await ContactFlowChecks().run()
+        try await RecoveryActionChecks().run(source,bad)
     }
 }
 

@@ -7,6 +7,9 @@ final class SaveIssue {
     var persistent=false
     var blockedByInk=false
     var exitGeneration:UInt64=0
+    #if SIM_CHECK
+    var recoveryRequest:(()->Void)?
+    #endif
     init(_ first:SaveStatus.Reason){self.first=first}
 }
 
@@ -669,7 +672,7 @@ extension BoardController {
             // navigation and backgrounding explicitly wait for the last one.
             try? await Task.sleep(nanoseconds:95_000_000)
             guard !Task.isCancelled else {return}
-            let result=await Self.singleInk(state,page:page,size:size,scope:scope)
+            let result=await Self.singleInk(state,page:page,size:size,scope:scope,initial:true)
             // Replacement cancels the previous task before taking its slot.
             // Only the owner clears it, including a stale result after install.
             guard !Task.isCancelled,let self else {return}
@@ -694,11 +697,14 @@ extension BoardController {
             }
         }
     }
-    private static func singleInk(_ state:InkStack,page:Int,size:CGSize,scope:String) async ->Result<[String:Any],StudyError> {
+    private static func singleInk(_ state:InkStack,page:Int,size:CGSize,scope:String,
+                                  initial:Bool=false) async ->Result<[String:Any],StudyError> {
         let worker=Task.detached(priority:.userInitiated) { () -> Result<[String:Any],StudyError> in
             autoreleasepool {
                 do {
-                    let value=try InkCodec.storagePage(state,page:page,size:size)
+                    let value=try SingleInkRecovery.checkedPage(initial:initial) {
+                        try autoreleasepool {try InkCodec.storagePage(state,page:page,size:size)}
+                    }
                     try Task.checkCancellation()
                     guard let pk=value.pencilKit,pk.isEmpty==value.strokes.isEmpty else {throw InkSaveFailure.archive}
                     var args:[String:Any]=["scope":scope,"page":page,"strokes":value.strokes.map(\.dictionary),"pencilKit":pk]
@@ -784,7 +790,7 @@ extension BoardController {
         captureForSave(scope)
         try await drainSave(scope,session:inkSession,batchPreparation:batchPreparation,rechecking:rechecking)
     }
-    func retrySave(reversing edit:FailedInkEdit?=nil,checking:SaveIssue?=nil){
+    func retrySave(reversing edit:FailedInkEdit?=nil,checking:SaveIssue?=nil,consent:FailedSaveExit?=nil){
         guard let scope=paper?.scope,!disconnected,!busy,!penActive,
               connection.failure != nil,!connection.discarding else {return}
         if let edit,reversalTarget(edit)==nil {return}
@@ -809,7 +815,7 @@ extension BoardController {
                 }
             }
             if let edit {
-                do {try await self.reverseAndPin(edit)}
+                do {try await self.reverseAndPin(edit,consent:consent)}
                 catch {
                     guard !self.disconnected,self.inkSession==session,self.paper?.scope==scope else {return}
                     self.setBusy(false)
@@ -844,11 +850,15 @@ extension BoardController {
             guard !self.disconnected,self.inkSession==session,self.paper?.scope==scope else {return}
             self.setBusy(false)
             self.saveState()
-            if let failure=self.connection.failure {self.notifySave(self.reason(failure))}
+            if let failure=self.connection.failure {
+                self.notifySave(self.saveStatus?.canReverse==true
+                    ? "저장되지 않았어요. 닫기에서 필기 변경 한 건만 되돌릴 수 있어요."
+                    : self.reason(failure))
+            }
             else if checking != nil {self.notify("저장을 확인했어요.")}
         }
     }
-    private func reverseAndPin(_ edit:FailedInkEdit) async throws {
+    private func reverseAndPin(_ edit:FailedInkEdit,consent:FailedSaveExit?) async throws {
         let stale=StudyError("필기 변경을 확인하지 못했어요.")
         guard let target=reversalTarget(edit),let geometry else {throw stale}
         var validated:[String:Any]?
@@ -859,6 +869,10 @@ extension BoardController {
         try Task.checkCancellation()
         // No suspension between replacing the blocked FIFO entry, updating
         // the actual drawing and transferring its reversible history item.
+        if let consent {
+            guard consent.current(self),connection.canRecheck(self) ||
+                  (connection.inkHandoff != nil && connection.ownsBoard(self)) else {throw stale}
+        }
         guard let current=reversalTarget(edit),current.index==target.index,current.state==target.state,
               connection.reverseConversion(edit,restoring:validated) else {throw stale}
         replaceInk(edit.page,target.state,displayOnly:true)
@@ -998,8 +1012,13 @@ extension BoardController {
         issueVisible=true
         return true
     }
-    // The submit button must not keep opening the omissions sheet when
-    // saving is the only available next step. Direct grade/close still flush.
+    // Explicit commands can reopen the same choices after dismissal. A
+    // passive callback must still respect the one-notice latch.
+    func requestFailedSaveRecovery()->Bool {
+        guard !disconnected,connection.failure != nil else {return false}
+        saveState(requested:true)
+        return true
+    }
     func explainUnresolvedSave()->Bool {
         guard !disconnected,let status=saveStatus else {return false}
         bar.refresh()
@@ -1041,11 +1060,23 @@ extension BoardController {
         // One automatic presentation per failed save. Returning from a picker,
         // becoming active or finishing a background drain isn't a new attempt.
         bar.refresh()
+        #if SIM_CHECK
+        if requested {connection.saveIssue?.recoveryRequest?()}
+        #endif
         guard viewIfLoaded?.window != nil,UIApplication.shared.applicationState == .active,
               let displayed=saveStatus,claimSaveNotice(requested:requested) else {return}
         let handoff=connection.inkHandoff != nil
-        let a=UIAlertController(title:"자동 저장이 멈췄어요",message:reason(failure)+"\n\n화면을 유지하고 다시 시도해 주세요. ‘더 보기’에서 저장 문제 및 복구를 다시 열 수 있어요. PDF는 표시된 내용만 담고, 복구 JSON은 앱에서 가져올 수 없어요.",preferredStyle:.alert)
+        let reversible=connection.failedEdit.flatMap { reversalTarget($0) != nil ? $0:nil }
+        let advice=reversible != nil
+            ? "답안과 다른 쪽은 그대로 두고 저장하지 못한 필기 변경 한 건만 되돌릴 수 있어요."
+            : "화면을 유지한 채 저장을 다시 시도할 수 있어요."
+        let a=UIAlertController(title:"자동 저장이 멈췄어요",message:reason(failure)+"\n\n"+advice+" 닫기를 눌러 다시 선택할 수 있어요. PDF는 표시된 내용만 담고, 복구 JSON은 앱에서 가져올 수 없어요.",preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"돌아가기",style:.cancel))
+        if let edit=reversible {
+            a.addAction(UIAlertAction(title:"\(edit.page)쪽 필기 변경 취소…",style:.default){[weak self] _ in
+                self?.confirmInkReversal(edit)
+            })
+        }
         a.addAction(UIAlertAction(title:"필기 PDF 저장",style:.default){[weak self] _ in self?.exportPDF()})
         a.addAction(UIAlertAction(title:"복구용 데이터 보관",style:.default){[weak self] _ in self?.shareRecovery()})
         let retry=UIAlertAction(title:"저장 다시 시도",style:.default){[weak self] _ in
@@ -1053,11 +1084,6 @@ extension BoardController {
         }
         retry.isEnabled=displayed.action != .wait || handoff
         a.addAction(retry)
-        if let edit=connection.failedEdit,reversalTarget(edit) != nil {
-            a.addAction(UIAlertAction(title:"\(edit.page)쪽 필기 변경 취소…",style:.default){[weak self] _ in
-                self?.confirmInkReversal(edit)
-            })
-        }
         let discardScope=paper?.scope
         a.addAction(UIAlertAction(title:"마지막 저장 상태로 나가기",style:.destructive){[weak self] _ in
             guard let self,self.connection.saveIssue === displayed.issue else {return}

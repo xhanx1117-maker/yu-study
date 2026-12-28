@@ -3,7 +3,7 @@ import {entries,hash} from './db.js';
 import {esc,guard,notice} from './ui.js';
 import {drillPrefix} from './ink-records.js';
 import {readDrills,recheckDrill} from './drill-preflight.js';
-import {practiceDraft,restorePractice} from './topic-practice.js';
+import {practiceDraft,practiceRef,restorePractice} from './topic-practice.js';
 import {savePractice} from './topic-practice-store.js';
 import {practiceRun} from './topic-practice-run.js';
 import {openMockReading} from './mock-reading.js';
@@ -20,18 +20,55 @@ async function unfinished(s,subject,origin){
   return all.filter(d=>(!subject||d.subject===subject)&&(!origin||origin===d.origin)&&!done.has(d.token));
 }
 
+function pendingPaper(archive,subject,origin,refs){
+  const candidates=origin==='next'?analysisArchive(archive):archive;
+  return recentPapers(candidates,subject,origin).find(({sheet,attempt})=>!attempt.confirmed&&sheet.practiceRunId&&
+    (origin!=='next'||attempt.board&&!attempt.gradedSubject&&!attempt.wrong.length&&!attempt.uncertain?.length)&&
+    sheet.refs.length===refs.length&&sheet.refs.every((r,i)=>r.number===refs[i].number&&r.doc===refs[i].doc));
+}
+
+function sameRound(a,b){
+  return !!a&&a.attempt.id===b.attempt.id&&a.attempt.revision===b.attempt.revision&&
+    a.sheet.id===b.sheet.id&&a.sheet.practiceRunId===b.sheet.practiceRunId&&a.sheet.hash===b.sheet.hash;
+}
+
+// Match the automatic opener, including its draft precedence. The explicit
+// list may instead lead with a different (even analysis-excluded) attempt.
+function reviewTarget(archive,subject,drafts,{refs,index}){
+  if(drafts.length){
+    const docs=new Map([...archive.documents,...index.virtual].map(d=>[d.id,d]));
+    if(refs.some(r=>docs.get(r.doc)?.subject!==subject))return;
+    const stable=JSON.stringify(refs.map(r=>(index.paperFor(docs.get(r.doc))?.id||r.doc)+'#'+r.number));
+    const draft=drafts.find(d=>signature(d)===stable);
+    if(draft){
+      if(draft.token&&draft.revision&&draft.refs.every((r,i)=>r.key===refs[i].doc+'#'+refs[i].number))return {draft};
+      return;
+    }
+  }
+  const pending=recentPapers(archive,subject,'next').find(r=>!r.attempt.confirmed);
+  if(!pending?.sheet.id||!pending.attempt.id||!pending.attempt.revision)return;
+  const paper=pendingPaper(archive,subject,'next',refs);
+  if(paper?.attempt===pending.attempt&&paper.sheet.id===pending.sheet.id)return {paper};
+}
+
 // Each drill has its own token. It cannot overwrite a themed exercise or
 // force the reader to discard another unfinished set to change subjects.
-export async function resumeDrills(container,{subject,origin,archive,openReader,refresh}){
+export async function resumeDrills(container,{subject,origin,archive,openReader,refresh,review}){
   if(!container)return;
   const drafts=await unfinished(archive,subject,origin);
   if(!container.isConnected)return;
   const recent=document.createElement('div');
   renderRecent(recent,archive,{subject,origin,refresh});
-  container.innerHTML=drafts.map((d,i)=>'<div class="drill-resume"><div><b>'+esc(d.title||d.subject)+'</b>'+
-    '<small>응답 '+Object.values(d.marks).filter(m=>m.choice).length+' / '+d.refs.length+'</small></div>'+
-    '<button data-resume-drill="'+i+'">이어 풀기</button><button data-forget-drill="'+i+'">지우기</button></div>').join('');
+  container.innerHTML=drafts.map((d,i)=>{
+    const title=d.title||d.subject;
+    const label=origin==='next'?'문항별 풀이'+(drafts.length>1?' '+(i+1):''):'';
+    const name=action=>label?' aria-label="'+esc([action,title,label].join(', '))+'"':'';
+    return '<div class="drill-resume"><div><b>'+esc(title)+'</b>'+
+      '<small>'+(label?label+' · ':'')+'응답 '+Object.values(d.marks).filter(m=>m.choice).length+' / '+d.refs.length+'</small></div>'+
+      '<button data-resume-drill="'+i+'"'+name('이어 풀기')+'>이어 풀기</button><button data-forget-drill="'+i+'"'+name('지우기')+'>지우기</button></div>';
+  }).join('');
   if(!recent.hidden)container.prepend(recent);
+  let target;
   container.onclick=guard(async e=>{
     const b=e.target.closest('button');
     if(!b)return;
@@ -39,18 +76,29 @@ export async function resumeDrills(container,{subject,origin,archive,openReader,
     const draft=drafts[Number(b.dataset.resumeDrill??b.dataset.forgetDrill)];
     if(!draft)return;
     if(b.hasAttribute('data-forget-drill')){
+      const row=b.closest('.drill-resume');
+      if(row.querySelector('[data-resume-drill]').disabled)return;
       if(!confirm('이 이어 풀기의 미제출 답안과 필기를 지울까요? 기존 점수와 원본은 유지돼요.'))return;
-      await savePractice(draft,draft.revision,'discard');
-      b.closest('.drill-resume')?.remove();
+      row.inert=true;
+      try{await savePractice(draft,draft.revision,'discard')}
+      finally{row.inert=false}
+      row.remove();
+      if(target?.draft===draft&&container.isConnected)await refresh({keepSubject:true});
       return;
     }
     b.disabled=true;
     try{await startDrill({draft,opener:b,archive,refresh,openReader,origin:draft.origin})}
     finally{b.disabled=false}
   });
+  if(review&&origin==='next')target=reviewTarget(archive,subject,drafts,review);
+  if(target){
+    const button=target.paper?recent.querySelector('[data-paper-do="resume"]'):
+      container.querySelector('[data-resume-drill="'+drafts.indexOf(target.draft)+'"]');
+    if(button)return {...target,button};
+  }
 }
 
-export async function startDrill({refs,preview,draft,archive,opener,title,refresh,openReader,origin,onStart,onUnavailable,offerNext=false}){
+export async function startDrill({refs,preview,draft,archive,opener,title,refresh,openReader,origin,onStart,onUnavailable,offerNext=false,expected}){
   const app=opener?.closest('#app');
   if(!app||!opener.isConnected||app.querySelector('.study-drill'))return;
   const savedY=window.scrollY;
@@ -75,16 +123,22 @@ export async function startDrill({refs,preview,draft,archive,opener,title,refres
     const existing=await unfinished(archive,subject,origin);
     draft=existing.find(d=>signature(d)===signature(seed));
   }
+  if(expected){
+    const prior=expected.draft;
+    const valid=prior?draft?.token===prior.token&&draft.revision===prior.revision:
+      !draft&&sameRound(pendingPaper(archive,subject,origin,preview.refs),expected.paper);
+    if(!valid){
+      await refresh({keepSubject:true});
+      return notice('풀이 기록이 바뀌었어요. 다시 선택해 주세요.');
+    }
+  }
   if(draft){
     const restored=restorePractice(draft,originals(items),subject);
     if(!restored||restored.length!==items.length)throw Error('열었던 문항이나 정답표가 바뀌었어요. 이전 답안은 보관했어요.');
   }else{
     draft=seed;
     // Match the recommendation's visible rounds. Explicit resume buttons still use the full archive.
-    const candidates=origin==='next'?analysisArchive(displayed):displayed;
-    const same=recentPapers(candidates,subject,origin).find(({sheet,attempt})=>!attempt.confirmed&&sheet.practiceRunId&&
-      (origin!=='next'||attempt.board&&!attempt.gradedSubject&&!attempt.wrong.length&&!attempt.uncertain?.length)&&
-      sheet.refs.length===items.length&&sheet.refs.every((r,i)=>r.number===items[i].number&&r.doc===items[i].doc.id));
+    const same=pendingPaper(displayed,subject,origin,items.map(practiceRef));
     if(origin==='next')resumePaper=same;
     else if(same)draft.token=same.sheet.practiceRunId;
   }

@@ -17,6 +17,15 @@ extension StudyController {
         return PKStroke(ink:ink,path:PKStrokePath(controlPoints:samples,creationDate:Date()),transform:t,mask:nil)
     }
     private func checkRow(_ stroke:PKStroke,_ points:[CGPoint],width:CGFloat) throws {
+        try verifyRow(stroke,points,width:width,assertion:check)
+    }
+    // Keep the original trace sequence. Extra cases use the same predicates
+    // and propagate failures without recording another success marker.
+    private func requireQuickRow(_ ok:Bool,_ what:String) throws {
+        if !ok {throw StudyError("Failed check: "+what)}
+    }
+    private func verifyRow(_ stroke:PKStroke,_ points:[CGPoint],width:CGFloat,
+                           assertion check:(Bool,String) throws -> Void) throws {
         guard let mask=stroke.mask,let first=points.first,let end=points.last else {throw StudyError("no marker strip")}
         let path=stroke.path.map{$0.location.applying(stroke.transform)}
         guard path.count>=2 else {throw StudyError("empty marker path")}
@@ -40,6 +49,7 @@ extension StudyController {
     }
     func checkMarkerLines() throws {
         let a=CGPoint(x:100,y:155)
+        try checkQuickRows(a)
         let phrase=[a,CGPoint(x:114,y:157),CGPoint(x:128,y:156)]
         let bow=[a,CGPoint(x:145,y:160),CGPoint(x:216,y:163),CGPoint(x:300,y:159),CGPoint(x:343,y:158)]
         let flick=[a,CGPoint(x:154,y:154),CGPoint(x:218,y:155),CGPoint(x:296,y:154),CGPoint(x:300,y:159)]
@@ -76,6 +86,44 @@ extension StudyController {
                     pivot.drag(tip)
                     guard pivot.start==a,pivot.tip==tip else {throw StudyError("marker pivot \(degree)")}
                 }
+            }
+        }
+    }
+
+    private func checkQuickRows(_ a:CGPoint) throws {
+        let end=CGPoint(x:226,y:165)
+        let lift=[a,CGPoint(x:130,y:156),CGPoint(x:170,y:155),CGPoint(x:212,y:155),CGPoint(x:219,y:158),end]
+        let arc=[a,CGPoint(x:150,y:165.5),CGPoint(x:200,y:169),CGPoint(x:250,y:165.5),CGPoint(x:300,y:155)]
+        let dense=Array(lift.dropLast())+Array(repeating:end,count:36)
+        let corner=[a,CGPoint(x:150,y:162),CGPoint(x:200,y:169),CGPoint(x:250,y:162),CGPoint(x:300,y:155)]
+        let offCentre=[a,CGPoint(x:144,y:162),CGPoint(x:188,y:169),CGPoint(x:244,y:162),CGPoint(x:300,y:155)]
+        let drop=[a,CGPoint(x:130,y:156),CGPoint(x:170,y:155),CGPoint(x:225,y:155),end]
+        var step=[a,CGPoint(x:150,y:155),CGPoint(x:200,y:155)]
+        for i in 0...25 {step.append(CGPoint(x:213,y:155+CGFloat(i)*0.4))}
+        step.append(end)
+        let rows=[a,CGPoint(x:158,y:155),CGPoint(x:160,y:174),CGPoint(x:220,y:174),CGPoint(x:260,y:175)]
+        for zoom:CGFloat in [0.6,2.22] {
+            for mm:CGFloat in [3.3,5.3] {
+                let width=mm/0.21
+                for path in [lift,arc,Array(arc.reversed())] {
+                    let stroke=markerPass(path)
+                    guard let line=StraightInk.finish(stroke,width:width,zoom:zoom,held:false,marker:true)
+                        else {throw StudyError("quick one-row highlight missed")}
+                    try verifyRow(line,path,width:width,assertion:requireQuickRow)
+                    try requireQuickRow(StraightInk.finish(stroke,width:width,zoom:zoom,held:false,marker:false)==nil,
+                                        "free marker stays free on a quick row")
+                }
+                guard let quick=MarkerLine.endpoints(lift,width:width,zoom:zoom,held:false),
+                      let cluster=MarkerLine.endpoints(dense,width:width,zoom:zoom,held:false)
+                    else {throw StudyError("missed marker lift")}
+                try requireQuickRow(quick.0==cluster.0 && quick.1==cluster.1 && abs(quick.0.y-a.y)<1,
+                                    "lift density cannot pull the body to the tip")
+                for path in [corner,offCentre,drop,step,rows] {
+                    try requireQuickRow(MarkerLine.endpoints(path,width:width,zoom:zoom,held:false)==nil,
+                                        "shallow corner, abrupt drop and two rows stay free")
+                }
+                try requireQuickRow(MarkerLine.endpoints(arc,width:width,zoom:zoom,held:true)==nil,
+                                    "new row recovery never acquires a pivot")
             }
         }
     }

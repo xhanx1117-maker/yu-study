@@ -69,6 +69,7 @@ struct InkBrush:Codable,Equatable {
         guard let raw=try? PKDrawing(data:bytes) else {throw InkArchive.Fault.decode}
         #if SIM_CHECK
         if MaskObservation.current?.at=="bind" {PartialMaskProbe.capture("raw",raw.strokes)}
+        PartialEraseChecks.observeRaw(raw.strokes)
         #endif
         var strokes=raw.strokes
         guard strokes.count==rows.count else {throw InkArchive.Fault.count}

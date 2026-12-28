@@ -2,7 +2,7 @@ import UIKit
 import PencilKit
 
 // Project the source with the same nib interpretation used to check the
-// outgoing bytes. One archive, one readback, no shared encoder lock.
+// outgoing bytes. One archive/read on the normal path, no shared encoder lock.
 enum InkArchive {
     enum Fault:Error {
         case decode,count,path,mask,geometry,brush
@@ -47,14 +47,32 @@ enum InkArchive {
             #if SIM_CHECK
             observation?.at="bind"
             #endif
-            let (brush,read)=try InkBrush.bind(state,parts:parts,bytes:bytes)
+            var (brush,read)=try InkBrush.bind(state,parts:parts,bytes:bytes)
+            var replacement:Data?
             #if SIM_CHECK
             bound=read.drawing.strokes
             PartialMaskProbe.capture("bound",read.drawing.strokes)
             observation?.bound=MaskObservation.shapes(read.drawing.strokes)
             observation?.at="verify"
             #endif
-            try verify(source,read.drawing.strokes)
+            do {try verify(source,read.drawing.strokes)}
+            catch Fault.mask {
+                #if SIM_CHECK
+                PartialEraseChecks.firstRejection(observation)
+                #endif
+                // Only our own freshly encoded bytes qualify. Never repair a
+                // received archive, direct verification or a missing mask.
+                guard let clean=try exactCopy(state,prepared,read,parts,remaining) else {
+                    throw Fault.mask
+                }
+                replacement=clean.0
+                brush=clean.1
+                read=clean.2
+                #if SIM_CHECK
+                PartialEraseChecks.recovered()
+                observation?.bound=MaskObservation.shapes(read.drawing.strokes)
+                #endif
+            }
             #if SIM_CHECK
             observation?.at="confirm"
             #endif
@@ -62,15 +80,15 @@ enum InkArchive {
             #if SIM_CHECK
             observation?.at="reproject"
             #endif
-            if parts.contains(where:{$0 != 1}),InkCodec.project(read,size:size).parts != parts {
-                throw Fault.count
+            if replacement != nil || parts.contains(where:{$0 != 1}) {
+                guard InkCodec.project(read,size:size).parts==parts else {throw Fault.count}
             }
             #if SIM_CHECK
             let elapsed=(ProcessInfo.processInfo.systemUptime-start)*1000
             let timing=String(format:" totalMs=%.3f",elapsed)
             record(reverse,"verified source \(summary(source)) bound \(summary(read.drawing.strokes)) v1"+timing)
             #endif
-            return (bytes,brush)
+            return (replacement ?? bytes,brush)
         } catch let fault as Fault {
             #if SIM_CHECK
             if case .mask = fault {observation?.fault="mask"}
@@ -82,6 +100,155 @@ enum InkArchive {
             record(reverse,"\(label(fault)) source \(summary(source)) snapshot \(summary(snapshot.strokes)) read \(raw)")
             #endif
             throw InkSaveFailure.restore
+        }
+    }
+
+    // A PK mask can lose a grid step between its getter and an archive read.
+    // Try one inverse step on a scratch stroke. This is an encoder proposal,
+    // never an acceptance tolerance. Every changed mask has to come back
+    // EXACTLY, including holes, vertices and fill rule, in raw and bound PK.
+    private static func exactCopy(_ state:InkStack,_ prepared:(strokes:[PKStroke],pinned:[Int]),
+                                  _ first:InkStack,_ parts:[Int],_ remaining:Int) throws
+                                  ->(Data,InkBrush,InkStack)? {
+        let source=state.drawing.strokes,read=first.drawing.strokes
+        guard source.count==read.count,source.count==prepared.strokes.count else {return nil}
+        let pinned=Set(prepared.pinned)
+        var copy=prepared.strokes,changed=[Int](),budget=16384
+        for i in source.indices {
+            if i.isMultiple(of:64) {try Task.checkCancellation()}
+            let a=source[i],b=read[i]
+            #if SIM_CHECK
+            PartialEraseChecks.phase("line")
+            #endif
+            guard a.ink.inkType==b.ink.inkType,!a.path.isEmpty,!b.path.isEmpty,
+                  equivalentLine(a,b,kind:a.ink.inkType) else {return nil}
+            if a.mask==nil && b.mask==nil {continue}
+            let check=compareMask(a,b)
+            if check.accepted {continue}
+            #if SIM_CHECK
+            PartialEraseChecks.phase("proposal")
+            #endif
+            guard check.reason=="boundary" || check.reason=="contour",
+                  !pinned.contains(i),let original=a.mask,let decoded=b.mask,
+                  let target=MaskCopy.inverse(original,decoded,budget:&budget) else {return nil}
+            var stroke=a
+            stroke.mask=target
+            guard let formed=stroke.mask else {return nil}
+            // The setter can itself round the proposed preimage. Measure
+            // that separate step, without iterating or moving the target.
+            if formed.cgPath != target.cgPath {
+                #if SIM_CHECK
+                PartialEraseChecks.phase("setter")
+                #endif
+                guard let input=MaskCopy.inverse(target,formed,budget:&budget) else {return nil}
+                stroke.mask=input
+            }
+            guard let candidate=stroke.mask,candidate.usesEvenOddFillRule==original.usesEvenOddFillRule,
+                  a.mask?.cgPath==original.cgPath else {return nil}
+            copy[i]=stroke
+            changed.append(i)
+        }
+        guard !changed.isEmpty else {return nil}
+        try Task.checkCancellation()
+        #if SIM_CHECK
+        PartialEraseChecks.phase("bytes")
+        #endif
+        let data=PKDrawing(strokes:copy).dataRepresentation()
+        guard !data.isEmpty,data.count<=remaining/4*3 else {return nil}
+        try Task.checkCancellation()
+        guard let raw=(try? PKDrawing(data:data))?.strokes,raw.count==source.count else {return nil}
+        let brush:InkBrush,reopened:InkStack
+        do {(brush,reopened)=try InkBrush.bind(state,parts:parts,bytes:data)}
+        catch is Fault {return nil}
+        let restored=reopened.drawing.strokes
+        guard restored.count==source.count else {return nil}
+        for i in changed {
+            #if SIM_CHECK
+            PartialEraseChecks.phase("exact")
+            #endif
+            guard let mask=source[i].mask,let x=raw[i].mask,let y=restored[i].mask,
+                  mask.usesEvenOddFillRule==x.usesEvenOddFillRule,
+                  mask.usesEvenOddFillRule==y.usesEvenOddFillRule,
+                  mask.cgPath==x.cgPath,mask.cgPath==y.cgPath,
+                  MaskCopy.sameFrame(source[i],restored[i],mask.cgPath) else {return nil}
+        }
+        #if SIM_CHECK
+        PartialEraseChecks.phase("verify")
+        #endif
+        do {try verify(source,restored)}
+        catch is Fault {return nil}
+        return (data,brush,reopened)
+    }
+
+    private enum MaskCopy {
+        // Equal local paths must also stay in the original paper frame.
+        static func sameFrame(_ a:PKStroke,_ b:PKStroke,_ path:CGPath)->Bool {
+            let box=path.boundingBoxOfPath
+            guard !box.isNull,!box.isInfinite,!box.isEmpty else {return false}
+            for x in [box.minX,box.maxX] {
+                for y in [box.minY,box.maxY] {
+                    let p=CGPoint(x:x,y:y),u=p.applying(a.transform),v=p.applying(b.transform)
+                    guard hypot(u.x-v.x,u.y-v.y)<=0.0005 else {return false}
+                }
+            }
+            return true
+        }
+        struct Command {
+            let type:CGPathElementType
+            let points:[CGPoint]
+        }
+        static func commands(_ path:CGPath,_ limit:Int)->[Command]? {
+            var result=[Command](),valid=true
+            path.applyWithBlock { item in
+                guard valid,result.count<limit else {valid=false;return}
+                let e=item.pointee,n:Int
+                switch e.type {
+                case .moveToPoint,.addLineToPoint:n=1
+                case .addQuadCurveToPoint:n=2
+                case .addCurveToPoint:n=3
+                case .closeSubpath:n=0
+                @unknown default:valid=false;return
+                }
+                result.append(Command(type:e.type,points:(0..<n).map{e.points[$0]}))
+            }
+            return valid ? result:nil
+        }
+        static func inverse(_ a:UIBezierPath,_ b:UIBezierPath,budget:inout Int)->UIBezierPath? {
+            guard a.usesEvenOddFillRule==b.usesEvenOddFillRule,!a.cgPath.isEmpty,!b.cgPath.isEmpty,
+                  let x=commands(a.cgPath,budget),let y=commands(b.cgPath,x.count),
+                  x.count==y.count else {return nil}
+            budget-=x.count
+            let path=CGMutablePath()
+            for (left,right) in zip(x,y) {
+                guard left.type==right.type,!Task.isCancelled else {return nil}
+                var p=[CGPoint]()
+                for (s,t) in zip(left.points,right.points) {
+                    let dx=s.x-t.x,dy=s.y-t.y
+                    #if SIM_CHECK
+                    PartialEraseChecks.delta(max(abs(dx),abs(dy)))
+                    #endif
+                    // The input can already have been rounded through Float.
+                    // This budget bounds proposals only. No drift is accepted.
+                    func grid(_ v:CGFloat,_ w:CGFloat)->CGFloat {
+                        0.01+min(0.0005,CGFloat(max(Float(v).ulp,Float(w).ulp))*2)
+                    }
+                    guard dx.isFinite,dy.isFinite,Float(s.x).isFinite,Float(s.y).isFinite,
+                          abs(dx)<=grid(s.x,t.x),abs(dy)<=grid(s.y,t.y)
+                        else {return nil}
+                    p.append(CGPoint(x:s.x+dx,y:s.y+dy))
+                }
+                switch left.type {
+                case .moveToPoint:path.move(to:p[0])
+                case .addLineToPoint:path.addLine(to:p[0])
+                case .addQuadCurveToPoint:path.addQuadCurve(to:p[1],control:p[0])
+                case .addCurveToPoint:path.addCurve(to:p[2],control1:p[0],control2:p[1])
+                case .closeSubpath:path.closeSubpath()
+                @unknown default:return nil
+                }
+            }
+            let mask=UIBezierPath(cgPath:path)
+            mask.usesEvenOddFillRule=a.usesEvenOddFillRule
+            return mask
         }
     }
 

@@ -13,13 +13,15 @@ export function clearPromptCache(){cache.clear()}
 export async function adminInstructions(doc,open,signal){
   const areas=officialPromptAreas(doc);
   if(areas.size)return {areas,prompts:new Map([...areas.keys()].map(n=>[n,officialSharedPrompt(doc,n)]))};
-  if(doc.hash&&cache.has(doc.hash))return cache.get(doc.hash);
+  const count=Number.isInteger(doc.count)&&doc.count>0?doc.count:300;
+  const key=doc.hash+'#'+count;
+  if(doc.hash&&cache.has(key))return cache.get(key);
   const pdf=await open();
-  const prompts=await officialSharedPrompts(pdf,{areas,signal});
+  const prompts=await officialSharedPrompts(pdf,{areas,signal,count});
   signal.throwIfAborted();
   const result={areas,prompts};
   if(doc.hash){
-    cache.set(doc.hash,result);
+    cache.set(key,result);
     if(cache.size>48)cache.delete(cache.keys().next().value);
   }
   return result;
@@ -60,11 +62,20 @@ export function readingRegions(doc,number,regions){
   return [{...lead,shared:true},...body];
 }
 
+// Check the retained image, not cached question text. Text extraction can
+// report a heading outside the selected crop, or miss one inside it.
+export function missingInstruction({number,regions},info){
+  const lead=info.areas.get(number);
+  if(!lead||regions.some(r=>r.page===lead.page&&r.x<=lead.x+.03&&r.x+r.w>=lead.x+lead.w-.01&&
+    r.y<=lead.y+lead.h*.25&&r.y+r.h>=lead.y+lead.h*.8))return;
+  return info.prompts.get(number);
+}
+
 export function withInstructions(row,info){
   if(!info?.areas.size)return row;
   const q=row.question;
   const regions=detachInstruction(q.regions,info.areas.values());
-  const instruction=info.prompts.get(q.number);
+  const instruction=missingInstruction({number:q.number,regions},info);
   if(!regions.length||regions.every(r=>r.shared))throw Error(row.doc.title+' · '+q.number+'번 본문 영역을 확인해 주세요.');
   const detached=instruction&&!regions.some(r=>r.shared);
   return {...row,instruction,passageLength:detached?undefined:row.passageLength,question:{...q,regions}};

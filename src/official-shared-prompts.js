@@ -71,10 +71,15 @@ function rowsOf(lines){
 
 // A missing separator is safe only for two explicit 문 labels. A numeric
 // pair alone can be an exhibit or a year, not a group of questions.
-const range=/^[※*]?\s*[\[【(]\s*(문(?:제|항)?)?\s*(\d{1,3})\s*\.?\s*([~∼–—-])?\s*(문(?:제|항)?)?\s*(\d{1,3})\s*\.?\s*[\]】)]\s*/u;
-const marker=/^(?:문(?:제|항)?\s*)?(\d{1,3})\s*[.)]/u;
+const range=/^[※*]?\s*[\[【(]\s*(문(?:제|항)?)?\s*(\d{1,3})\s*\.?\s*([~∼〜–—-])?\s*(문(?:제|항)?)?\s*(\d{1,3})\s*\.?\s*[\]】)]\s*/u;
+const marker=/^(?:문(?:제|항)?\s*)?(\d{1,3})\s*[.)](?!\d)/u;
 const clean=s=>s.normalize('NFKC').replace(/\s+/gu,' ').replace(/\s+([.)?])/gu,'$1').replace(/\(\s+/gu,'(').trim();
-export function sharedPromptsFromLines(pages,{areas=new Map()}={}){
+function instruction(text){
+  if(/^다음.{0,125}(?:고르시오\.?|고르면\?|것은\?)(?:\s*\(다툼[^()]{1,48}\))?$/u.test(text))return true;
+  // Test the compact form only. Keep the source wording, including negation.
+  return /^(?:밑줄친부분(?:중|에)|빈칸에)[가-힣]{1,45}것을고르시오\.?$/u.test(text.replace(/\s/gu,''));
+}
+export function sharedPromptsFromLines(pages,{areas=new Map(),count=300}={}){
   const prompts=new Map(),ambiguous=new Set();
   for(const [index,lines] of pages.entries()){
     const rows=rowsOf(lines);
@@ -82,21 +87,23 @@ export function sharedPromptsFromLines(pages,{areas=new Map()}={}){
       const start=clean(head.str),m=range.exec(start);
       if(!m||!m[3]&&!(m[1]&&m[4]))continue;
       const a=+m[2],b=+m[5];
-      if(a<1||b<=a||b>300)continue;
+      if(a<1||b<=a||b>300||b>count)continue;
       let prompt=start.slice(m[0].length),end=head,right=head.right,first;
       for(let j=i+1;j<rows.length;j++){
         const line=rows[j];
         if(line.base-end.base>2.2*head.h)break;
-        if(Math.abs(line.x-head.x)>.1)continue;
+        if((line.x<.5)!==(head.x<.5))continue;
+        if(Math.abs(line.x-head.x)>.1)break;
         const text=clean(line.str),number=marker.exec(text);
-        if(number){if(+number[1]===a)first=line;break}
+        if(number){if(+number[1]===a&&line.base>end.base+head.h*.5)first=line;break}
+        if(range.test(text)||instruction(clean(prompt))&&!/^[.(]/u.test(text))break;
         prompt+=' '+text;right=Math.max(right,line.right);end=line;
         if(prompt.length>170)break;
       }
       prompt=clean(prompt);
       // Keep shared reading passages, tables and case details as original
       // crops. Only detach an unambiguous instruction immediately above a body.
-      if(!first||!/^다음.{0,125}(?:고르시오\.?|고르면\?|것은\?)(?:\s*\(다툼[^()]{1,48}\))?$/u.test(prompt))continue;
+      if(!first||!instruction(prompt))continue;
       const x=Math.max(0,head.x-.026),y=Math.max(0,head.base-1.25*head.h);
       const area={page:index+1,x,y,w:Math.min(1,right+.008)-x,h:(end.base+first.base)/2-.35*head.h-y};
       for(let n=a;n<=b;n++){
@@ -110,7 +117,7 @@ export function sharedPromptsFromLines(pages,{areas=new Map()}={}){
   return prompts;
 }
 
-export async function officialSharedPrompts(pdf,{signal,areas}={}){
+export async function officialSharedPrompts(pdf,{signal,areas,count}={}){
   const {textContent}=await import('./pdf.js'),pages=[];
   for(let n=1;n<=pdf.numPages;n++){
     signal?.throwIfAborted();
@@ -126,5 +133,5 @@ export async function officialSharedPrompts(pdf,{signal,areas}={}){
       pages.push(lines);
     }finally{page.cleanup()}
   }
-  return sharedPromptsFromLines(pages,{areas});
+  return sharedPromptsFromLines(pages,{areas,count});
 }

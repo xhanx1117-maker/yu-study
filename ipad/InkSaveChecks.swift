@@ -213,6 +213,7 @@ extension StudyController {
         for late in [false,true] {
             try await PendingInkProbe().failedExit(source,bad,late:late,host:self)
         }
+        try PartialEraseChecks.run()
     }
 
     private func verifyProtectedRecovery(_ latest:InkStack,_ size:CGSize) throws {

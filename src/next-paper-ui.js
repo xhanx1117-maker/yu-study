@@ -136,6 +136,25 @@ function originalSelection(archive,{id,hash,subject,count,session}){
 }
 
 const nextVisits=new WeakMap();
+
+// Keep the saved row and its live response count. Use the recommendation's
+// preflight on the shared button, leaving other attempts and drafts alone.
+function combineReview(card,target,openReview){
+  const {button}=target,row=button.closest('.drill-resume');
+  const heading=card.querySelector('h3'),start=card.querySelector('[data-start-revisit]');
+  const title=row.querySelector('b').textContent;
+  // A separately named workbook keeps the review's verified size and time.
+  if((target.paper?.sheet.title||target.draft?.title)!==heading.textContent)button.textContent=start.textContent;
+  heading.textContent=title;
+  heading.after(row.querySelector('small'));
+  button.dataset.startRevisit='';
+  button.onclick=guard(e=>{e.stopPropagation();return openReview(button,target)});
+  start.replaceWith(button);
+  const forget=row.querySelector('[data-forget-drill]');
+  if(forget)button.after(forget);
+  row.firstElementChild.replaceChildren(card);
+}
+
 export async function mountNext(box,s,source,open,archive=null,restore={},remember,analysis,onGrade,cycle){
   const visitToken={};
   nextVisits.set(box,visitToken);
@@ -338,6 +357,17 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
         return cycle?cycle.launch(id,revisit&&!!actions[i]?.retry,selection):open(id);
       }finally{busy=false}
     }
+    async function openReview(b,expected){
+      if(busy||signal.aborted||!activeVisit())return;
+      const progress=b.closest('article').querySelector('.next-progress');
+      busy=true;b.disabled=true;progress.textContent='문항과 정답표 확인 중…';
+      try{
+        const {startDrill}=await import('./study-drill.js');
+        if(!b.isConnected||signal.aborted||!activeVisit())return;
+        await startDrill({refs:visit.refs,preview:visit.preview,archive:s,opener:b,title:source.subject+' · 기억 점검',
+          refresh,openReader:open,origin:'next',expected});
+      }finally{busy=false;b.disabled=false;progress.textContent=''}
+    }
     box.onclick=guard(async e=>{
       const b=e.target.closest('button');if(!b||busy||signal.aborted)return;
       if(b.id==='next-bring')return cycle.bring();
@@ -354,15 +384,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       }
       if(b.hasAttribute('data-start-revisit')&&visit){
         if(visit.type==='retake')return launchOriginal(b,visit,0,true);
-        const progress=b.closest('article').querySelector('.next-progress');
-        busy=true;b.disabled=true;progress.textContent='문항과 정답표 확인 중…';
-        try{
-          const {startDrill}=await import('./study-drill.js');
-          if(!b.isConnected)return;
-          await startDrill({refs:visit.refs,preview:visit.preview,archive:s,opener:b,title:source.subject+' · 기억 점검',
-            refresh,openReader:open,origin:'next'});
-        }finally{busy=false;b.disabled=false;progress.textContent=''}
-        return;
+        return openReview(b);
       }
       if(b.hasAttribute('data-quick-run')){
         const item=ranked[Number(b.dataset.quickRun)];
@@ -449,8 +471,15 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     const slot=box.querySelector('[data-drill-drafts]');
     // Bind the new controls immediately, then wait for the resume rows
     // before subject fallback and scroll restoration use the result.
-    if(remember)await import('./study-drill.js').then(({resumeDrills})=>resumeDrills(slot,{subject:source.subject,origin:'next',archive:s,openReader:open,refresh})).catch(()=>{});
+    const review=visit?.type==='review'&&visit.preview&&{refs:visit.preview.refs,index};
+    const start=review&&remember&&box.querySelector('[data-start-revisit]');
+    // Do not replace an opener while its preflight is in flight.
+    if(start)start.disabled=true;
+    const target=remember&&await import('./study-drill.js').then(({resumeDrills})=>resumeDrills(slot,
+      {subject:source.subject,origin:'next',archive:s,openReader:open,refresh,review})).catch(()=>{});
     if(signal.aborted||!activeVisit()||!slot.isConnected)return;
+    if(target)combineReview(box.querySelector('[data-revisit="review"]'),target,openReview);
+    else if(start)start.disabled=false;
     if(cycle)emphasizeAction(box,slot);
     restoreCards(box,cardKeys,opened);opened=undefined;
   }

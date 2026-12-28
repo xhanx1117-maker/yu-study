@@ -12,7 +12,7 @@ import {inspectPrintRow,printWarnings} from './print-review.js';
 import {regionVersion} from './exam-regions.js';
 import {loadPrintFont,printFont} from './print-font.js';
 import {workbookRowKey} from './workbook-selection.js';
-import {examSource,adminSubject,adminSettings,adminInstructions,withInstructions,clearPromptCache} from './admin-form.js';
+import {examSource,adminSubject,adminSettings,adminInstructions,withInstructions,missingInstruction,clearPromptCache} from './admin-form.js';
 import {paperCode} from './paper-code.js';
 import {officialPromptAreas} from './official-shared-prompts.js';
 import {printedColumn} from './print-columns.js';
@@ -142,7 +142,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     for(const group of groups.values()){
       const doc=group[0].doc;
       const repair=group.some(row=>needsRepair(regionRecord(doc,row.question)));
-      const check=adminSubject(doc.subject)&&!doc.generatedItem&&(reconstructed||filters.training||officialPromptAreas(doc).size>0);
+      const check=examSource(doc)&&(reconstructed||filters.training||officialPromptAreas(doc).size>0);
       if(!repair&&!check)continue;
       signal.throwIfAborted();
       const key=doc.hash+'#'+doc.count;
@@ -166,8 +166,9 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
     return {...row,question:{...row.question,regions:crop.regions||[],reviewed:crop.reviewed,regionVersion:crop.regionVersion,text:crop.text}};
   });
   if(resources)await (await import('./resource-store.js')).verifyPrintCrops(resources,unique,signal);
-  // Keep source verification, stored rectangles and answer references unchanged.
-  if(instructions.size)unique=unique.map(row=>withInstructions(row,instructions.get(row.doc.id)));
+  // Only the existing administrative form detaches edge bands. Leave reading
+  // crops intact, and never substitute a label for a required passage.
+  if(instructions.size)unique=unique.map(row=>adminSubject(row.doc.subject)?withInstructions(row,instructions.get(row.doc.id)):row);
   const checkPrint=options.mode!=='original'&&(reconstructed||filters.training||filters.blindMock);
   if(checkPrint)unique=unique.map(row=>{
     const issues=new Set(),detected=repaired.get(row.doc.id)||row.doc.detected;
@@ -182,6 +183,26 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
   const {numbering}=filters;
   if(numbering)checkSessionOrder(numbering,unique.map(row=>row.doc.subject));
   const position=serial=>sessionPosition(numbering,unique.length,serial);
+  // Inspect the final crops, including any shared reading restored by the
+  // print checks. Only combine adjacent selections from the very same band.
+  const headings=new Map();
+  for(let i=0;i<unique.length&&instructions.size;i++){
+    const row=unique[i],{doc}=row,info=instructions.get(doc.id);
+    if(!info)continue;
+    const text=missingInstruction(row.question,info);
+    if(!text)continue;
+    const key=regionId(doc.hash,info.areas.get(row.question.number));
+    let end=i;
+    while(examForm&&!row.printOccurrence&&end+1<unique.length){
+      const next=unique[end+1];
+      if(next.doc.id!==doc.id||next.printOccurrence||missingInstruction(next.question,info)!==text||
+        regionId(doc.hash,info.areas.get(next.question.number))!==key)break;
+      end++;
+    }
+    headings.set(i,end===i?{role:'instruction',text}:
+      {role:'exam',text:'['+(position(i+1)?.number||i+1)+'~'+(position(end+1)?.number||end+1)+'] '+text});
+    i=end;
+  }
   const items=[],appendix=[],shared=new Set();
   function register(doc,r,flags={}){
     const part={doc:doc.id,hash:doc.hash,region:checkedRegion(r),...flags};
@@ -237,7 +258,7 @@ export async function prepareWorkbook(archive,rows,filters,input,signal,progress
       labels.push({role:'topicSource',text});
     }
     if(passages?.has(i))labels.push({role:'exam',text:passages.get(i)});
-    if(row.instruction)labels.push({role:'instruction',text:row.instruction});
+    if(headings.has(i))labels.push(headings.get(i));
     if(options.sections&&(t?.id||'none')!==lastTheme){
       labels.unshift({role:'section',text:t?[t.number,t.title].filter(Boolean).join(' '):'테마 미분류'});lastTheme=t?.id||'none';
     }
