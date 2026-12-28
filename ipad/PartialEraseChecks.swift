@@ -12,6 +12,7 @@ enum PartialEraseChecks {
         var index:Int?,baseline=[String]()
         var localDelta:Double=0,setterDelta:Double=0
         var probe68=[String:[String:Double]]()
+        var steps69=[String]()
     }
     private final class Trial:Encodable {
         var rounds=[Round](),saved=0
@@ -21,6 +22,8 @@ enum PartialEraseChecks {
         let v=1,synthetic=true
         var cases=[String:Trial](),controls=[String:Bool](),ok=false
         var controls68=[String:Bool]()
+        var controls69=[String:Bool]()
+        var support69=[String:Bool]()
         var failure:String?
         func write() throws {
             let url=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
@@ -42,12 +45,8 @@ enum PartialEraseChecks {
         item.attempted=true
     }
     static func phase(_ step:String) {current?.repair=step}
-    static func delta(_ v:CGFloat) {
-        guard let item=current,v.isFinite else {return}
-        if item.repair=="setter" {item.setterDelta=max(item.setterDelta,Double(v))}
-        else {item.localDelta=max(item.localDelta,Double(v))}
-    }
     static func recovered() {current?.recovered=true;phase("matched")}
+    static func envelopeStep(_ name:String) {current?.steps69.append(name)}
     // Maximum absolute component in stroke-local coordinates after matching
     // rings. -1 is an inconclusive correspondence, never zero displacement.
     static func measure(_ i:Int,_ stage:String,_ target:[CGPoint],_ value:[CGPoint]?) {
@@ -60,10 +59,15 @@ enum PartialEraseChecks {
             }
         }
         row.probe68[String(i),default:[:]][stage]=maximum
+        if stage=="initial" {row.localDelta=max(row.localDelta,maximum)}
+        if stage=="restoredRaw" {row.setterDelta=max(row.setterDelta,maximum)}
     }
-    static func unmatched(_ i:Int,_ count:Int) {
-        guard let row=current else {return}
-        row.probe68[String(i),default:[:]]["unmatched"]=Double(count)
+    static func measureRestored(_ envelope:InkMaskEnvelope,_ stage:String,_ strokes:[PKStroke]) {
+        guard current != nil else {return}
+        for entry in envelope.entries {
+            let values=strokes[entry.index].mask.flatMap{entry.shape.aligned($0,exact:true)}
+            measure(entry.index,stage,entry.shape.points,values)
+        }
     }
 
     private static let size=CGSize(width:600,height:800)
@@ -152,11 +156,30 @@ enum PartialEraseChecks {
             throw error
         }
         row.stage="open"
-        let opened=try InkCodec.openPage(page,size:size)
+        let wire=try JSONEncoder().encode(page)
+        let received=try JSONDecoder().decode(InkPage.self,from:wire)
+        guard received.inkBrush==page.inkBrush,received.pencilKit==page.pencilKit,
+              received.inkStack==page.inkStack,received.page==4,
+              let value=received.pencilKit,let data=Data(base64Encoded:value),
+              InkMaskEnvelope.recognizes(data)==row.attempted else {throw StudyError("erase wire")}
+        let opened=try InkCodec.openPage(received,size:size)
         row.stage="mask"
         let strokes=opened.drawing.strokes
         try InkArchive.verify(input.drawing.strokes,strokes)
         try InkArchive.verify(initial.drawing.strokes,strokes)
+        if row.attempted {
+            guard row.steps69==["raw","regenerated","bound","raw","regenerated","bound","open"],
+                  !row.probe68.isEmpty else {throw StudyError("incomplete envelope verification")}
+            for key in Array(row.probe68.keys) {
+                guard let i=Int(key),strokes.indices.contains(i),
+                      let root=initial.drawing.strokes[i].mask,let shape=InkMaskAlignment(root),
+                      shape.matches(strokes[i]),
+                      row.probe68[key]?["restoredRaw"]==0,row.probe68[key]?["regenerated"]==0,
+                      row.probe68[key]?["finalBound"]==0 else {throw StudyError("reopened mask drift")}
+                row.probe68[key]?["wireOpen"]=0
+            }
+        }
+        row.steps69.append("wire")
         row.stage="parts"
         guard row.parts.count==minimum.count,zip(row.parts,minimum).allSatisfy({$0.0 >= $0.1}),
               let brush=page.inkBrush,!row.raw.isEmpty,row.raw.count==strokes.count,
@@ -239,6 +262,166 @@ enum PartialEraseChecks {
                     bezier.aligned(changed,exact:true)==nil,
                 "ambiguous":shape.aligned(outline([a,a]),exact:false)==nil]
     }
+    private static func envelopeControls() throws ->[String:Bool] {
+        let black=try fixture("black",nil),marker=try fixture("marker",nil)
+        var results=[String:Bool]()
+        var sample:InkPage?
+        for reverse in [false,true] {
+            let states=reverse ? [marker,black]:[black,marker]
+            var pages=[InkPage](),remaining=16*1024*1024
+            for (i,state) in states.enumerated() {
+                let page=try InkCodec.batchPage(state,page:i+1,size:size,reverse:reverse,remaining:remaining)
+                remaining-=page.pencilKit?.utf8.count ?? 0
+                pages.append(page)
+            }
+            let wire=try JSONEncoder().encode(pages)
+            let received=try JSONDecoder().decode([InkPage].self,from:wire)
+            guard received.count==2,wire.count<=16*1024*1024 else {throw StudyError("erase pair")}
+            for (i,page) in received.enumerated() {
+                let opened=try InkCodec.openPage(page,size:size)
+                guard page.page==i+1,page.pencilKit==pages[i].pencilKit,page.inkBrush==pages[i].inkBrush,
+                      opened.rows==states[i].rows else {throw StudyError("erase pair mismatch")}
+                try InkArchive.verify(states[i].drawing.strokes,opened.drawing.strokes)
+            }
+            if !reverse {sample=received[0]}
+            results[reverse ? "inverse":"forward"]=true
+        }
+        guard let page=sample,let ink=page.pencilKit,let data=Data(base64Encoded:ink),
+              InkMaskEnvelope.recognizes(data),let brush=page.inkBrush,
+              let source=black.drawing.strokes.first,let original=source.mask else {
+            throw StudyError("no real envelope readback")
+        }
+        // The old reader may throw or produce an empty PKDrawing. Neither
+        // may authorize a nonempty native row or hide the protected fallback.
+        results["legacyReject"]=(try? PKDrawing(data:data))?.strokes.isEmpty ?? true
+        let plain=InkStack(PKDrawing(strokes:[zigzag(.black,170)]))
+        let plainPage=try InkCodec.storagePage(plain,page:1,size:size)
+        guard let base=plainPage.pencilKit,let regular=Data(base64Encoded:base),
+              !InkMaskEnvelope.recognizes(regular) else {throw StudyError("ordinary PK changed")}
+        try InkArchive.verify(plain.drawing.strokes,InkCodec.openPage(plainPage,size:size).drawing.strokes)
+        results["ordinary"]=true
+        let support=try InkCodec.recoveryPage(black,page:1,size:size)
+        let copy=try JSONDecoder().decode(InkPage.self,from:JSONEncoder().encode(support))
+        let restored=try InkCodec.openPage(copy,size:size)
+        guard let shape=InkMaskAlignment(original),let first=restored.drawing.strokes.first else {
+            throw StudyError("no export mask")
+        }
+        results["recovery"]=shape.matches(first) && restored.rows==black.rows
+        func rejects(_ bytes:Data,_ binding:InkBrush?) throws ->Bool {
+            let bad=InkPage(page:page.page,strokes:page.strokes,pencilKit:bytes.base64EncodedString(),
+                            projection:2,inkStack:page.inkStack,inkBrush:binding)
+            do {_=try InkCodec.openPage(bad,size:size);return false}
+            catch is InkArchive.Fault {return true}
+        }
+        func rebound(_ bytes:Data) throws ->InkBrush {
+            InkBrush(v:1,sha256:try InkBrush.digest(brush.rows,bytes),rows:brush.rows)
+        }
+        func sealed(_ body:Data) throws ->Data {
+            var bytes=body
+            let seal=try InkBrush.digest(brush.rows,body)
+            bytes.append(contentsOf:seal.utf8)
+            return bytes
+        }
+        let body=Data(data.dropLast(64))
+        guard body.count>24 else {throw StudyError("short envelope")}
+        var version=body
+        version[11]=2
+        var over=body
+        over[12]=0xff
+        var tail=body
+        tail.append(0)
+        let short=Data(body.dropLast())
+        results["noBrush"]=try rejects(data,nil)
+        results["digest"]=try rejects(short,brush)
+        for (name,b) in [("version",version),("length",over),("truncated",short),("tail",tail)] {
+            let bytes=try sealed(b)
+            results[name]=try rejects(bytes,rebound(bytes))
+        }
+        // Wrong geometry with *both* digests rebuilt must fail against the
+        // actual native mask, even inside the scratch matching radius.
+        let shifted=UIBezierPath(cgPath:original.cgPath)
+        shifted.apply(CGAffineTransform(translationX:0.02,y:0))
+        guard let wrong=InkMaskAlignment(shifted) else {throw StudyError("no shifted control")}
+        let native=black.drawing.dataRepresentation()
+        let wrongShape=InkMaskEnvelope(entries:[.init(index:0,shape:wrong)])
+        let wrongIndex=InkMaskEnvelope(entries:[.init(index:1,shape:shape)])
+        for (name,wrapper) in [("shift",wrongShape),("index",wrongIndex)] {
+            let bytes=try wrapper.encoded(native,rows:brush.rows,remaining:16*1024*1024)
+            results[name]=try rejects(bytes,rebound(bytes))
+        }
+        do {
+            _=try wrongShape.encoded(native,rows:brush.rows,remaining:4*((native.count+2)/3))
+            results["limit"]=false
+        } catch InkSaveFailure.limit {results["limit"]=true}
+        return results
+    }
+    // Isolated fault at the final check, after real PK recovery and binding.
+    // Only this synchronous mixed export test can install the fault.
+    private static let supportKey="study.sim.erase69.support"
+    private final class SupportProbe {
+        var rejected=0
+        var original:Data?
+    }
+    private static var support:SupportProbe? {
+        Thread.current.threadDictionary[supportKey] as? SupportProbe
+    }
+    static func observeSupportSource(_ data:Data) {support?.original=data}
+    static func checkSupportBoundary() throws {
+        guard let probe=support else {return}
+        probe.rejected+=1
+        throw InkArchive.Fault.mask
+    }
+
+    private static func mixedSupport() throws ->[String:Bool] {
+        let input=try fixture("black",nil)
+        let other=InkStack(PKDrawing(strokes:[zigzag(.sky,185)]),rows:[[0,9,1]])
+        let kept=InkStack(PKDrawing(strokes:[zigzag(.red,245)]))
+        let protected=try InkCodec.storagePage(kept,page:3,size:size)
+        let old=InkPage(page:1,strokes:[],pencilKit:"")
+        let source=Paper(scope:"support",hash:String(repeating:"a",count:64),title:"SIM",subtitle:"",
+                         bytes:1,sourceCount:3,position:0,startPage:1,focus:0,topic:false,single:false,
+                         sizes:[4],targets:[],pages:[old,protected],frames:[],marks:["1":Pick(choice:2)],
+                         locked:false,graded:false,minutes:7,manual:[],recordedWrong:0)
+        let local=Thread.current.threadDictionary
+        guard local[supportKey]==nil,current==nil else {throw StudyError("nested export check")}
+        let probe=SupportProbe()
+        local[supportKey]=probe
+        defer {local.removeObject(forKey:supportKey)}
+        let saveRejected:Bool
+        do {
+            _=try InkCodec.storagePage(input,page:1,size:size)
+            throw StudyError("rejected support ink was writable")
+        } catch InkSaveFailure.restore {
+            saveRejected=probe.rejected==1
+            guard saveRejected else {throw StudyError("missed save rejection")}
+        }
+        var copy=source
+        copy.pages=try InkCodec.recoveryPages(source.pages,keeping:[3],
+            snapshots:[(1,input,size),(2,other,size),(3,InkStack(),size)])
+        let encoder=JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let exported=try JSONDecoder().decode(Paper.self,from:encoder.encode(copy))
+        guard let original=probe.original,
+              exported.pages.map(\.page)==[1,3,2],
+              let pk=exported.pages[0].pencilKit,let data=Data(base64Encoded:pk),
+              !InkMaskEnvelope.recognizes(data),
+              try PKDrawing(data:data).strokes.count==input.drawing.strokes.count else {
+            throw StudyError("support-only source not preserved")
+        }
+        let first=exported.pages[0],normal=exported.pages[2]
+        let reopened=try InkCodec.openPage(normal,size:size)
+        try InkArchive.verify(other.drawing.strokes,reopened.drawing.strokes)
+        let lines=InkCodec.project(input,size:size).lines
+        let visible=try encoder.encode(lines)
+        let preserved=try encoder.encode(protected)
+        return ["injected":probe.rejected==2,"saveRejected":saveRejected,"original":data==original,
+                "unbound":first.inkBrush==nil && first.inkStack==input.rows && first.projection==2,
+                "segments":try encoder.encode(first.strokes)==visible && !lines.isEmpty,
+                "other":normal.inkBrush != nil && reopened.rows==other.rows,
+                "protected":try encoder.encode(exported.pages[1])==preserved,
+                "answer":exported.marks==source.marks && exported.minutes==source.minutes]
+    }
+
     static func run() throws {
         var receipt=Receipt(),first:Error?,black:InkStack?
         try receipt.write()
@@ -283,6 +466,22 @@ enum PartialEraseChecks {
             }
         } catch {
             if first==nil {first=error;receipt.failure="controls68"}
+        }
+        do {
+            receipt.controls69=try envelopeControls()
+            guard receipt.controls69.count==14,receipt.controls69.values.allSatisfy({$0}) else {
+                throw StudyError("envelope control")
+            }
+        } catch {
+            if first==nil {first=error;receipt.failure="controls69"}
+        }
+        do {
+            receipt.support69=try mixedSupport()
+            guard receipt.support69.count==8,receipt.support69.values.allSatisfy({$0}) else {
+                throw StudyError("incomplete mixed support export")
+            }
+        } catch {
+            if first==nil {first=error;receipt.failure="support69"}
         }
         receipt.ok=first==nil
         try receipt.write()

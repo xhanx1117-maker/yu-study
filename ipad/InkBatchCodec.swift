@@ -108,13 +108,33 @@ extension InkCodec {
         try Task.checkCancellation()
         let pk=data.base64EncodedString()
         guard !pk.isEmpty else {throw InkSaveFailure.archive}
-        return InkPage(page:page,strokes:lines,pencilKit:pk,inkStack:state.rows,inkBrush:brush)
+        let result=InkPage(page:page,strokes:lines,pencilKit:pk,inkStack:state.rows,inkBrush:brush)
+        if InkMaskEnvelope.recognizes(data) {
+            try confirmEnvelope(result,state,size,parts)
+        }
+        return result
+    }
+
+    private static func confirmEnvelope(_ page:InkPage,_ state:InkStack,_ size:CGSize,_ parts:[Int]) throws {
+        do {
+            // Use the same base64, manifest, PK reader, tag restoration and
+            // projection checks as a newly installed paper before sending.
+            let again=try openPage(page,size:size)
+            try InkArchive.verify(state.drawing.strokes,again.drawing.strokes)
+            guard again.rows==state.rows,page.inkBrush?.rows.map({$0[2]})==parts
+                else {throw InkArchive.Fault.count}
+            #if SIM_CHECK
+            try PartialEraseChecks.checkSupportBoundary()
+            PartialEraseChecks.envelopeStep("open")
+            #endif
+        } catch is InkArchive.Fault {throw InkSaveFailure.restore}
     }
 
     // Never turn a display fallback into a new archive. Keep the exact
     // ordered source rows (including duplicates) and any unmounted pages.
     static func recoveryPages(_ source:[InkPage],keeping protected:Set<Int>,
                               snapshots:[(Int,InkStack,CGSize)]) throws ->[InkPage] {
+        try Task.checkCancellation()
         guard protected.isSubset(of:Set(source.map(\.page))) else {throw InkSaveFailure.restore}
         var current=[Int:InkPage]()
         for (page,state,size) in snapshots where !protected.contains(page) {
@@ -130,12 +150,14 @@ extension InkCodec {
         for page in current.keys.sorted() where !used.contains(page) {
             if let latest=current[page] {rows.append(latest)}
         }
+        try Task.checkCancellation()
         return rows
     }
 
     // Export only. A support file can retain a native page even if no
     // portable segment exists. It is never submitted as a normal ink write.
     static func recoveryPage(_ state:InkStack,page:Int,size:CGSize) throws ->InkPage {
+        try Task.checkCancellation()
         let drawing=state.drawing
         guard !drawing.strokes.isEmpty else {
             return InkPage(page:page,strokes:[],pencilKit:"",projection:2)
@@ -152,9 +174,39 @@ extension InkCodec {
         }
         // A support file still keeps undecidable native bytes. Never claim a
         // verified binding or a successful normal save for those bytes.
+        let binding:(InkBrush,InkStack)?
+        do {binding=try InkBrush.bind(state,parts:parts,bytes:data)}
+        catch is InkArchive.Fault {binding=nil}
         var brush:InkBrush?
-        if let (candidate,read)=try? InkBrush.bind(state,parts:parts,bytes:data),
-           (try? InkArchive.verify(drawing.strokes,read.drawing.strokes)) != nil {brush=candidate}
+        if let (candidate,read)=binding {
+            do {
+                try InkArchive.verify(drawing.strokes,read.drawing.strokes)
+                brush=candidate
+            } catch InkArchive.Fault.mask {
+                do {
+                    #if SIM_CHECK
+                    PartialEraseChecks.observeSupportSource(data)
+                    #endif
+                    let (encoded,bound)=try InkArchive.encode(state,parts:parts,size:size,
+                                                              remaining:48*1024*1024,reverse:nil)
+                    let result=InkPage(page:page,strokes:lines,pencilKit:encoded.base64EncodedString(),
+                                       projection:2,inkStack:state.rows,inkBrush:bound)
+                    try confirmEnvelope(result,state,size,parts)
+                    try Task.checkCancellation()
+                    return result
+                } catch InkSaveFailure.restore {
+                    // Only the optional boundary repair failed. Preserve the
+                    // original count-checked bytes for support, never the
+                    // rejected envelope or its manifest. No normal ACK.
+                    brush=nil
+                }
+            } catch is InkArchive.Fault {
+                // Retain the existing support-only raw payload without a
+                // verified manifest for unrelated, undecidable legacy ink.
+                brush=nil
+            }
+        }
+        try Task.checkCancellation()
         return InkPage(page:page,strokes:lines,pencilKit:data.base64EncodedString(),
                        projection:2,inkStack:state.rows,inkBrush:brush)
     }

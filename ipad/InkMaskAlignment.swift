@@ -48,8 +48,8 @@ struct InkMaskAlignment {
         guard points.allSatisfy({Float($0.x).isFinite && Float($0.y).isFinite}) else {return nil}
     }
 
-    // A neighbourhood is used only to track scratch vertices. The final
-    // archive and its nib-bound read both use zero, on every coordinate.
+    // A neighbourhood is used only to relate the embedded native mask.
+    // The restored and nib-bound masks require zero on every coordinate.
     func aligned(_ mask:UIBezierPath,exact:Bool)->[CGPoint]? {
         guard mask.usesEvenOddFillRule==evenOdd,
               let other=Self(mask,limit:points.count),other.points.count==points.count,
@@ -115,99 +115,65 @@ struct InkMaskAlignment {
         return result
     }
 
-    // One isolated PK round trip for all rejected strokes, never a loop
-    // re-encoding the page. A per-axis match is only a proposed preimage.
-    // No independence of axes, vertices or strokes is assumed at acceptance.
-    struct Search {
-        private struct Job {
-            let index:Int,shape:InkMaskAlignment,range:Range<Int>
+    // Persist directed commands, never a sampled outline or raster. An edge
+    // carries its start point and 0/1/2 controls, ending at the next start.
+    func write(to writer:inout InkMaskEnvelope.Writer) {
+        writer.byte(evenOdd ? 1:0)
+        writer.count(rings.count)
+        for ring in rings {
+            writer.byte(ring.implicit ? 1:0)
+            writer.count(ring.edges.count)
+            for edge in ring.edges {
+                writer.byte(UInt8(edge.count))
+                for p in edge {writer.scalar(p.x);writer.scalar(p.y)}
+            }
         }
-        private var jobs=[Job](),samples=[PKStroke](),inputs=[[CGPoint]]()
-        private var capacity=16384,pathLimit=65536
-        private var identified=true
-        init() {}
+    }
 
-        mutating func add(_ index:Int,_ a:PKStroke,_ b:PKStroke,_ prior:PKStroke?) throws ->Bool {
-            guard jobs.count<64,a.path.count<=pathLimit,let x=a.mask,let y=b.mask,
-                  let shape=InkMaskAlignment(x,limit:capacity) else {return false}
-            capacity-=shape.points.count;pathLimit-=a.path.count
-            let start=samples.count
-            let observed=shape.aligned(y,exact:false)
-            #if SIM_CHECK
-            PartialEraseChecks.measure(index,"initial",shape.points,observed)
-            #endif
-            // Cover both signed truncation and rounding without relying on
-            // either. Even a perfect setter result cannot authorize a save.
-            for step:CGFloat in [0.005,-0.005,0.015,-0.015,0.025,-0.025,0] {
-                try Task.checkCancellation()
-                func centre(_ v:CGFloat)->CGFloat {
-                    if step==0 {return v}
-                    let base=(v*100).rounded()/100
-                    return base+(v<0 ? -step:step)
+    init(reading reader:inout InkMaskEnvelope.Reader,remaining:inout Int) throws {
+        evenOdd=try reader.flag()
+        let count=try reader.count(1...128)
+        var all=[CGPoint](),list=[Ring]()
+        for _ in 0..<count {
+            var ring=Ring()
+            ring.implicit=try reader.flag()
+            let edges=try reader.count(2...16384)
+            guard edges<=remaining else {throw InkArchive.Fault.mask}
+            for _ in 0..<edges {
+                let n=Int(try reader.byte())
+                guard (1...3).contains(n),n<=remaining else {throw InkArchive.Fault.mask}
+                remaining-=n
+                var edge=[CGPoint]()
+                for _ in 0..<n {
+                    let x=try reader.scalar(),y=try reader.scalar()
+                    edge.append(CGPoint(x:x,y:y))
                 }
-                let p=shape.points.map{CGPoint(x:centre($0.x),y:centre($0.y))}
-                var stroke=a
-                stroke.mask=shape.path(p)
-                #if SIM_CHECK
-                if step==0.005 {
-                    let formed=stroke.mask.flatMap{shape.aligned($0,exact:false)}
-                    PartialEraseChecks.measure(index,"centreSetter",shape.points,formed)
-                }
-                #endif
-                samples.append(stroke);inputs.append(p)
+                ring.edges.append(edge)
+                all.append(contentsOf:edge)
             }
-            if let prior {
-                samples.append(prior);inputs.append([])
-            }
-            jobs.append(Job(index:index,shape:shape,range:start..<samples.count))
-            if observed==nil {identified=false}
-            return true
+            guard !ring.implicit || ring.edges.last?.count==1 else {throw InkArchive.Fault.mask}
+            list.append(ring)
         }
+        rings=list
+        points=all
+    }
 
-        func resolve(_ source:[PKStroke],_ copy:inout [PKStroke]) throws ->Bool {
-            try Task.checkCancellation()
-            guard !samples.isEmpty else {return false}
-            let bytes=PKDrawing(strokes:samples).dataRepresentation()
-            try Task.checkCancellation()
-            guard !bytes.isEmpty,let decoded=(try? PKDrawing(data:bytes))?.strokes,
-                  decoded.count==samples.count else {return false}
-            var complete=true
-            for job in jobs {
-                try Task.checkCancellation()
-                let shape=job.shape,target=shape.points
-                var input=target,found=[Int](repeating:0,count:target.count)
-                var whole:PKStroke?
-                for i in job.range {
-                    let result=decoded[i].mask.flatMap{shape.aligned($0,exact:false)}
-                    #if SIM_CHECK
-                    if i==job.range.lowerBound {
-                        PartialEraseChecks.measure(job.index,"centreRaw",target,result)
-                    }
-                    #endif
-                    guard let values=result else {continue}
-                    if values==target {whole=samples[i];break}
-                    guard !inputs[i].isEmpty else {continue}
-                    for k in target.indices {
-                        if (found[k] & 1)==0,values[k].x==target[k].x {
-                            input[k].x=inputs[i][k].x;found[k] |= 1
-                        }
-                        if (found[k] & 2)==0,values[k].y==target[k].y {
-                            input[k].y=inputs[i][k].y;found[k] |= 2
-                        }
-                    }
-                }
-                let missing=whole==nil ? found.reduce(0){$0 + 2 - $1.nonzeroBitCount}:0
-                #if SIM_CHECK
-                PartialEraseChecks.unmatched(job.index,missing)
-                #endif
-                if let whole {copy[job.index]=whole}
-                else if missing==0 {
-                    var s=source[job.index]
-                    s.mask=shape.path(input)
-                    copy[job.index]=s
-                } else {complete=false}
-            }
-            return identified && complete
+    func matches(_ stroke:PKStroke)->Bool {
+        guard let mask=stroke.mask else {return false}
+        return aligned(mask,exact:true) != nil
+    }
+
+    func restoring(_ stroke:PKStroke) throws ->PKStroke {
+        guard stroke.mask != nil else {throw InkArchive.Fault.mask}
+        if matches(stroke) {return stroke}
+        // Only a setter input. Never store rounded coordinates in the attachment.
+        func centre(_ v:CGFloat)->CGFloat {
+            (v*100).rounded()/100+(v<0 ? -0.005:0.005)
         }
+        let input=points.map{CGPoint(x:centre($0.x),y:centre($0.y))}
+        var copy=stroke
+        copy.mask=path(input)
+        guard matches(copy) else {throw InkArchive.Fault.mask}
+        return copy
     }
 }

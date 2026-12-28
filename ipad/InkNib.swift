@@ -66,7 +66,16 @@ struct InkBrush:Codable,Equatable {
               rows.allSatisfy({$0.count==3 && (0...3).contains($0[0]) &&
                     (1...1_000_000_000).contains($0[1]) && (0...30000).contains($0[2])}),
               rows.reduce(0,{$0+$1[2]})==segments,segments<=30000 else {throw InkArchive.Fault.count}
-        guard let raw=try? PKDrawing(data:bytes) else {throw InkArchive.Fault.decode}
+        let raw:PKDrawing,envelope:InkMaskEnvelope?
+        if InkMaskEnvelope.recognizes(bytes) {
+            let (inside,attachment)=try InkMaskEnvelope.decode(bytes,rows:rows)
+            raw=try attachment.restoring(inside,rows:rows)
+            envelope=attachment
+        } else {
+            guard let drawing=try? PKDrawing(data:bytes) else {throw InkArchive.Fault.decode}
+            raw=drawing
+            envelope=nil
+        }
         #if SIM_CHECK
         if MaskObservation.current?.at=="bind" {PartialMaskProbe.capture("raw",raw.strokes)}
         PartialEraseChecks.observeRaw(raw.strokes)
@@ -95,7 +104,23 @@ struct InkBrush:Codable,Equatable {
             }
             guard Self.code(s)==r[0],abs(Self.width(s)-w)<=0.05 else {throw InkArchive.Fault.brush}
         }
+        if let envelope {
+            // Changing .pen back to .monoline can quantize a second time.
+            // Apply the saved contour last, without modifying the PK data.
+            for item in envelope.entries {
+                strokes[item.index]=try item.shape.restoring(strokes[item.index])
+            }
+        }
         var result=InkStack(changed ? PKDrawing(strokes:strokes):raw)
+        if let envelope {
+            let output=result.drawing.strokes
+            guard output.count==rows.count else {throw InkArchive.Fault.count}
+            try envelope.confirm(output)
+            #if SIM_CHECK
+            PartialEraseChecks.measureRestored(envelope,"finalBound",output)
+            PartialEraseChecks.envelopeStep("bound")
+            #endif
+        }
         result.tags=old
         return result
     }
@@ -121,7 +146,8 @@ extension InkCodec {
             guard page.projection==nil || page.projection==2 else {throw InkArchive.Fault.brush}
             state=try brush.opening(bytes,segments:page.strokes.count)
         } else {
-            guard let raw=try? PKDrawing(data:bytes),!raw.strokes.isEmpty else {throw InkArchive.Fault.decode}
+            guard !InkMaskEnvelope.recognizes(bytes),let raw=try? PKDrawing(data:bytes),
+                  !raw.strokes.isEmpty else {throw InkArchive.Fault.decode}
             state=InkStack(page.projection != 2 && !legacy.isIdentity ? raw.transformed(using:legacy):raw)
         }
         let strokes=state.drawing.strokes
@@ -140,7 +166,7 @@ extension InkCodec {
         // No redraw for the common bound one-line case. Recheck the split
         // when rows would otherwise allow a neighbour to donate a segment.
         let old=page.inkBrush==nil && strokes.contains(where:{$0.ink.inkType == .pen})
-        let split=page.inkBrush?.rows.contains(where:{$0[2] != 1}) == true
+        let split=InkMaskEnvelope.recognizes(bytes) || page.inkBrush?.rows.contains(where:{$0[2] != 1}) == true
         let projection=(old || split) ? project(state,size:size):nil
         if split,projection?.parts != page.inkBrush?.rows.map({$0[2]}) {throw InkArchive.Fault.count}
         var start=0
