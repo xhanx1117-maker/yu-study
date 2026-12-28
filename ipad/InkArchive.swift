@@ -104,7 +104,7 @@ enum InkArchive {
     }
 
     // A PK mask can lose a grid step between its getter and an archive read.
-    // Try one inverse step on a scratch stroke. This is an encoder proposal,
+    // Probe bounded scratch masks in one archive. This is an encoder proposal,
     // never an acceptance tolerance. Every changed mask has to come back
     // EXACTLY, including holes, vertices and fill rule, in raw and bound PK.
     private static func exactCopy(_ state:InkStack,_ prepared:(strokes:[PKStroke],pinned:[Int]),
@@ -114,6 +114,7 @@ enum InkArchive {
         guard source.count==read.count,source.count==prepared.strokes.count else {return nil}
         let pinned=Set(prepared.pinned)
         var copy=prepared.strokes,changed=[Int](),budget=16384
+        var search=InkMaskAlignment.Search()
         for i in source.indices {
             if i.isMultiple(of:64) {try Task.checkCancellation()}
             let a=source[i],b=read[i]
@@ -130,26 +131,18 @@ enum InkArchive {
             #endif
             guard check.reason=="boundary" || check.reason=="contour",
                   !pinned.contains(i),let original=a.mask,let decoded=b.mask,
-                  let target=MaskCopy.inverse(original,decoded,budget:&budget) else {return nil}
-            var stroke=a
-            stroke.mask=target
-            guard let formed=stroke.mask else {return nil}
-            // The setter can itself round the proposed preimage. Measure
-            // that separate step, without iterating or moving the target.
-            if formed.cgPath != target.cgPath {
-                #if SIM_CHECK
-                PartialEraseChecks.phase("setter")
-                #endif
-                guard let input=MaskCopy.inverse(target,formed,budget:&budget) else {return nil}
-                stroke.mask=input
-            }
-            guard let candidate=stroke.mask,candidate.usesEvenOddFillRule==original.usesEvenOddFillRule,
-                  a.mask?.cgPath==original.cgPath else {return nil}
-            copy[i]=stroke
+                  original.usesEvenOddFillRule==decoded.usesEvenOddFillRule else {return nil}
+            let prior=MaskCopy.singleStep(a,original,decoded,budget:&budget)
+            guard try search.add(i,a,b,prior),a.mask?.cgPath==original.cgPath else {return nil}
             changed.append(i)
         }
         guard !changed.isEmpty else {return nil}
+        #if SIM_CHECK
+        PartialEraseChecks.phase("probe")
+        #endif
+        let matched=try search.resolve(source,&copy)
         try Task.checkCancellation()
+        guard matched else {return nil}
         #if SIM_CHECK
         PartialEraseChecks.phase("bytes")
         #endif
@@ -162,16 +155,23 @@ enum InkArchive {
         catch is Fault {return nil}
         let restored=reopened.drawing.strokes
         guard restored.count==source.count else {return nil}
+        var exact=true
         for i in changed {
             #if SIM_CHECK
             PartialEraseChecks.phase("exact")
             #endif
             guard let mask=source[i].mask,let x=raw[i].mask,let y=restored[i].mask,
-                  mask.usesEvenOddFillRule==x.usesEvenOddFillRule,
-                  mask.usesEvenOddFillRule==y.usesEvenOddFillRule,
-                  mask.cgPath==x.cgPath,mask.cgPath==y.cgPath,
-                  MaskCopy.sameFrame(source[i],restored[i],mask.cgPath) else {return nil}
+                  let shape=InkMaskAlignment(mask) else {return nil}
+            let rawMatch=shape.aligned(x,exact:true),boundMatch=shape.aligned(y,exact:true)
+            #if SIM_CHECK
+            PartialEraseChecks.measure(i,"finalRaw",shape.points,rawMatch ?? shape.aligned(x,exact:false))
+            PartialEraseChecks.measure(i,"finalBound",shape.points,boundMatch ?? shape.aligned(y,exact:false))
+            #endif
+            if rawMatch==nil || boundMatch==nil ||
+                !MaskCopy.sameFrame(source[i],raw[i],mask.cgPath) ||
+                !MaskCopy.sameFrame(source[i],restored[i],mask.cgPath) {exact=false}
         }
+        guard exact else {return nil}
         #if SIM_CHECK
         PartialEraseChecks.phase("verify")
         #endif
@@ -181,6 +181,25 @@ enum InkArchive {
     }
 
     private enum MaskCopy {
+        // Keep the previous measured setter candidate in the same probe.
+        static func singleStep(_ a:PKStroke,_ original:UIBezierPath,_ decoded:UIBezierPath,
+                               budget:inout Int)->PKStroke? {
+            guard let target=inverse(original,decoded,budget:&budget) else {return nil}
+            var stroke=a
+            stroke.mask=target
+            guard let formed=stroke.mask else {return nil}
+            if formed.cgPath != target.cgPath {
+                #if SIM_CHECK
+                PartialEraseChecks.phase("setter")
+                #endif
+                guard let input=inverse(target,formed,budget:&budget) else {return nil}
+                stroke.mask=input
+            }
+            guard let candidate=stroke.mask,candidate.usesEvenOddFillRule==original.usesEvenOddFillRule
+                else {return nil}
+            return stroke
+        }
+
         // Equal local paths must also stay in the original paper frame.
         static func sameFrame(_ a:PKStroke,_ b:PKStroke,_ path:CGPath)->Bool {
             let box=path.boundingBoxOfPath

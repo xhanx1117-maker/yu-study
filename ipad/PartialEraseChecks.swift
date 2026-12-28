@@ -11,6 +11,7 @@ enum PartialEraseChecks {
         var source=[[Int]](),raw=[[Int]](),bound=[[Int]](),parts=[Int]()
         var index:Int?,baseline=[String]()
         var localDelta:Double=0,setterDelta:Double=0
+        var probe68=[String:[String:Double]]()
     }
     private final class Trial:Encodable {
         var rounds=[Round](),saved=0
@@ -19,6 +20,7 @@ enum PartialEraseChecks {
     private struct Receipt:Encodable {
         let v=1,synthetic=true
         var cases=[String:Trial](),controls=[String:Bool](),ok=false
+        var controls68=[String:Bool]()
         var failure:String?
         func write() throws {
             let url=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
@@ -46,6 +48,23 @@ enum PartialEraseChecks {
         else {item.localDelta=max(item.localDelta,Double(v))}
     }
     static func recovered() {current?.recovered=true;phase("matched")}
+    // Maximum absolute component in stroke-local coordinates after matching
+    // rings. -1 is an inconclusive correspondence, never zero displacement.
+    static func measure(_ i:Int,_ stage:String,_ target:[CGPoint],_ value:[CGPoint]?) {
+        guard let row=current else {return}
+        var maximum:Double = -1
+        if let value,value.count==target.count {
+            maximum=0
+            for (p,q) in zip(target,value) {
+                maximum=max(maximum,Double(abs(p.x-q.x)),Double(abs(p.y-q.y)))
+            }
+        }
+        row.probe68[String(i),default:[:]][stage]=maximum
+    }
+    static func unmatched(_ i:Int,_ count:Int) {
+        guard let row=current else {return}
+        row.probe68[String(i),default:[:]]["unmatched"]=Double(count)
+    }
 
     private static let size=CGSize(width:600,height:800)
     private static func zigzag(_ pen:Pen,_ y:CGFloat)->PKStroke {
@@ -181,6 +200,45 @@ enum PartialEraseChecks {
                 "island":rejects([shard],[hole]),"count":rejects([cut,cut],[cut]),
                 "width":rejects([pen],[wide]),"tool":rejects([cut],[other])]
     }
+    private static func alignmentControls() throws ->[String:Bool] {
+        let a=[CGPoint(x:80,y:100),CGPoint(x:170,y:100),CGPoint(x:165,y:220),CGPoint(x:80,y:220)]
+        let b=[CGPoint(x:230,y:100),CGPoint(x:410,y:100),CGPoint(x:410,y:220),CGPoint(x:230,y:220)]
+        func outline(_ rings:[[CGPoint]])->UIBezierPath {
+            let path=UIBezierPath()
+            for ring in rings {
+                path.move(to:ring[0])
+                for p in ring.dropFirst() {path.addLine(to:p)}
+                path.close()
+            }
+            return path
+        }
+        let mask=outline([a,b])
+        guard let shape=InkMaskAlignment(mask) else {throw StudyError("no control shape")}
+        var corner=a
+        corner[2].x+=0.02
+        let rotated=Array(a.dropFirst())+[a[0]]
+        let delta=outline([a,b])
+        delta.apply(CGAffineTransform(translationX:0.02,y:0))
+        var s=zigzag(.black,150)
+        s.mask=mask
+        var moved=s
+        moved.mask=delta
+        var refused=false
+        do {try InkArchive.verify([s],[moved])}
+        catch InkArchive.Fault.mask {refused=true}
+        let curve=UIBezierPath()
+        curve.move(to:a[0]);curve.addCurve(to:a[1],controlPoint1:a[2],controlPoint2:a[3]);curve.close()
+        let changed=UIBezierPath()
+        changed.move(to:a[0]);changed.addCurve(to:a[1],controlPoint1:corner[2],controlPoint2:a[3]);changed.close()
+        guard let bezier=InkMaskAlignment(curve) else {throw StudyError("no control curve")}
+        return ["rotation":shape.aligned(outline([b,rotated]),exact:true)==shape.points,
+                "reverse":shape.aligned(outline([Array(a.reversed()),b]),exact:true)==nil,
+                "corner":shape.aligned(outline([corner,b]),exact:true)==nil,
+                "translation":refused && shape.aligned(delta,exact:true)==nil,
+                "control":bezier.aligned(curve,exact:true)==bezier.points &&
+                    bezier.aligned(changed,exact:true)==nil,
+                "ambiguous":shape.aligned(outline([a,a]),exact:false)==nil]
+    }
     static func run() throws {
         var receipt=Receipt(),first:Error?,black:InkStack?
         try receipt.write()
@@ -217,6 +275,14 @@ enum PartialEraseChecks {
             }
         } catch {
             if first==nil {first=error;receipt.failure="controls"}
+        }
+        do {
+            receipt.controls68=try alignmentControls()
+            guard receipt.controls68.count==6,receipt.controls68.values.allSatisfy({$0}) else {
+                throw StudyError("erase alignment control")
+            }
+        } catch {
+            if first==nil {first=error;receipt.failure="controls68"}
         }
         receipt.ok=first==nil
         try receipt.write()
