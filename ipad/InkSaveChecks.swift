@@ -855,6 +855,175 @@ final class PartialMaskProbe {
     private var outputError:Error?
     private var stage="start"
 
+    // Live decisions and cold, independent probes must never impersonate
+    // each other. Only the real synchronous save/reopen populates observe().
+    private final class EdgeEvidence {
+        typealias Cut=InkArchive.CutStandard
+        private var fields=Fields(),first:String?
+        private var missing=["verify","reopened","geometry","zero","source","direction","controls"]
+        private func reached(_ phase:String) {missing.removeAll{$0==phase}}
+        func fail(_ code:String) {if first==nil {first=code}}
+        private func record(_ name:String,_ test:Bool) {
+            fields[name]=test
+            if !test {fail(name)}
+        }
+        var passed:Bool {first==nil && missing.isEmpty}
+        func receipt(_ complete:Bool)->[String:Any] {
+            var row=fields
+            row["v"]=1;row["ok"]=complete && passed;row["notReached"]=missing
+            if let first {row["first"]=first}
+            return row
+        }
+        func observe(_ name:String,_ code:String,_ upper:CGFloat?) {
+            guard name=="verify" || name=="reopened",fields[name]==nil else {return}
+            reached(name)
+            var row:Fields=["code":code]
+            if let upper,upper.isFinite,upper>0,upper<=0.0105 {row["upper"]=Double(upper)}
+            else {fail(name+"."+code)}
+            fields[name]=row
+        }
+
+        // Even a mismatched P0 can be round-tripped here for diagnosis.
+        // No experimental output is written to the page or reference cache.
+        private func replay(_ planes:Cut,_ axis:[CGPoint],_ length:CGFloat,_ width:CGFloat,
+                            _ x:CGPath,_ y:CGPath)->Fields {
+            let built=planes.construct(x,axis,length,width)
+            var row:Fields=["initial":built.initial,"selected":built.selected,
+                            "dx":built.dx.map{Double($0)},"code":built.code]
+            if let corrected=built.corrected {row["corrected"]=corrected}
+            func reject(_ name:String) {
+                if row["code"] as? String=="ok" {row["code"]=name}
+            }
+            guard let seed=built.stroke,let seedMask=seed.mask else {reject("seed");return row}
+            let start = !seedMask.usesEvenOddFillRule && seedMask.cgPath==x
+            row["p0"]=start
+            if !start {reject("p0")}
+            do {
+                let read=try PartialMaskProbe.raw(seed)
+                let same=read.mask?.usesEvenOddFillRule==false && read.mask?.cgPath==y
+                let line=Cut.sameLine(seed,read)
+                row["p1"]=same;row["line"]=line
+                if !same {reject("p1")}
+                if !line {reject("line")}
+                let second=try PartialMaskProbe.raw(read)
+                let shape=read.mask != nil && second.mask?.cgPath==read.mask?.cgPath &&
+                    second.mask?.usesEvenOddFillRule==false && read.mask?.usesEvenOddFillRule==false
+                let attributes=Cut.sameAttributes(read,second)
+                let fixed=Cut.fixed(read,second)
+                row["p2Shape"]=shape;row["p2Attributes"]=attributes;row["fixed"]=fixed
+                if !shape {reject("p2Shape")}
+                if !attributes {reject("p2Attributes")}
+                if !fixed {reject("fixed")}
+            } catch {reject(row["p1"]==nil ? "readP1":"readP2")}
+            return row
+        }
+
+        private func walk(_ name:String,_ result:Cut.Coverage?) {
+            guard let result else {fields[name]=["complete":false];return}
+            let row:Fields=["complete":true,"maximum":Double(result.maximum),"intervals":result.intervals]
+            fields[name]=row
+        }
+
+        func inspect(_ stages:[String:PKStroke]) {
+            defer {controls(stages)}
+            guard let root=stages["setter"],let read=stages["bound"] ?? stages["raw"],
+                  let x=root.mask?.cgPath,let y=read.mask?.cgPath else {fail("source");return}
+            reached("direction")
+            let positive=InkArchive.compareMask(root,read)
+            let inverse=InkArchive.compareMask(read,root,step:.inverse)
+            record("positive",positive.accepted && positive.reason=="split-standard")
+            record("inverse",inverse.accepted && inverse.reason=="split-standard")
+            record("reverseRejected",!InkArchive.compareMask(read,root).accepted)
+
+            reached("geometry")
+            record("line",Cut.sameLine(root,read))
+            guard let (length,width)=Cut.size(root),let (l,w)=Cut.size(read) else {
+                record("dimensions",false);return
+            }
+            record("dimensions",abs(l-length)<=0.0005 && abs(w-width)<=0.0005)
+            guard let a=Cut(x,length:length,width:width) else {record("topology",false);return}
+            for name in ["zero","source"] {
+                reached(name)
+                let axis=name=="zero" ? [CGPoint.zero,CGPoint(x:length,y:0)]:Cut.axis(root)
+                let row=replay(a,axis,length,width,x,y)
+                fields[name]=row
+                if name=="source",row["code"] as? String != "ok" {fail("source.reference")}
+            }
+            guard let b=Cut(y,length:length,width:width) else {record("topology",false);return}
+            let u=root.transform,v=read.transform
+            let box=x.normalized(using:.winding).boundingBoxOfPath
+            let budget=min(CGFloat(0.0005),CGFloat(Float(max(1,box.width,box.height)).ulp)*4)
+            let face=InkArchive.Capsule.Delta(a.faces,b.faces,u,v).d
+            fields["budget"]=Double(budget)
+            if face.isFinite {fields["faceUpper"]=Double(face)}
+            record("topology",a.rings.count==2 && b.rings.count==2 &&
+                   root.mask?.usesEvenOddFillRule==false && read.mask?.usesEvenOddFillRule==false)
+            record("faces",a.faces==b.faces && face<=budget)
+            record("gap",a.gap>2*budget && a.gap==b.gap)
+            let direct=a.direct(b,u,v)
+            if direct.isFinite {fields["direct"]=Double(direct)}
+            let forward=Cut.partition(a.rings,b.rings,u,v),reverse=Cut.partition(b.rings,a.rings,v,u)
+            walk("forward",forward);walk("reverse",reverse)
+            let mode:String,upper:CGFloat
+            if direct<=0.0105 {
+                mode="direct";upper=direct
+            } else if let forward,let reverse {
+                mode="partition";upper=max(forward.maximum,reverse.maximum)
+            } else {fail("coverage");return}
+            fields["mode"]=mode;fields["upper"]=Double(upper)
+            guard upper>0,upper<=0.0105 else {fail("limit");return}
+            for name in ["verify","reopened"] {
+                guard let row=fields[name] as? Fields,row["code"] as? String==mode,
+                      row["upper"] as? Double==Double(upper) else {fail(name+".upper");continue}
+            }
+        }
+
+        private func controls(_ stages:[String:PKStroke]) {
+            reached("controls")
+            var tests=[String:Bool]()
+            let a=[CGPoint(x:6,y:-2),CGPoint(x:6,y:2),CGPoint(x:3,y:2),CGPoint(x:0,y:2),
+                   CGPoint(x:-2,y:0),CGPoint(x:0,y:-2)]
+            let b=a.map{CGPoint(x:16-$0.x,y:$0.y)}
+            func bounded(_ left:[CGPoint])->Bool {
+                guard let f=Cut.partition([a,b],[left,b],.identity,.identity),
+                      let r=Cut.partition([left,b],[a,b],.identity,.identity) else {return false}
+                return max(f.maximum,r.maximum)<=0.0105
+            }
+            var slide=a
+            slide[2].x+=1
+            tests["slide"]=InkArchive.Capsule.Delta(a,slide,.identity,.identity).d>0.0105 && bounded(slide)
+            var extra=a
+            extra.insert(CGPoint(x:4,y:2),at:2)
+            tests["subdivision"]=extra.count==a.count+1 && bounded(extra)
+            var spike=a
+            spike[4].x-=0.02
+            let high=Cut.partition([a,b],[spike,b],.identity,.identity)
+            tests["overshoot"]=high.map{$0.maximum>0.0105}==true && !bounded(spike)
+            tests["reversed"] = !bounded(Array(a.reversed()))
+            var cross=a
+            cross.swapAt(2,5)
+            let path=PartialMaskProbe.rebuild([cross,b])
+            let clean=PartialMaskProbe.rebuild([a,b])
+            tests["crossing"]=Cut(clean.cgPath,length:16,width:6) != nil &&
+                Cut(path.cgPath,length:16,width:6)==nil && !bounded(cross)
+            if let read=stages["raw"] {
+                var changed=read
+                changed.transform=read.transform.translatedBy(x:1,y:0)
+                tests["attributes"]=changed.transform != read.transform && !Cut.sameAttributes(read,changed) &&
+                    !Cut.fixed(read,changed) && !InkArchive.compareMask(read,changed).accepted
+            }
+            fields["controls"]=tests
+            if tests.count != 6 || tests.values.contains(false) {fail("controls")}
+        }
+    }
+    private let edges=EdgeEvidence()
+
+    static func captureEdge(_ code:String,_ upper:CGFloat?) {
+        guard let item=MaskObservation.current,item.name=="partial",item.index==1,
+              item.fault==nil,let probe=current else {return}
+        probe.edges.observe(item.at,code,upper)
+    }
+
     // Keep the independent split proof separate from the older convex report.
     // A missing comparison, batch attempt or generation cannot imply success.
     fileprivate final class SplitEvidence {
@@ -926,9 +1095,15 @@ final class PartialMaskProbe {
             // Verify full paths first, then account for every corresponding
             // end vertex in paper units. No nearest-point sample is a bound.
             let cap=InkArchive.compareMask(cut,read)
-            let d=zip(a.rings,b.rings).map { pair in
+            let direct=zip(a.rings,b.rings).map { pair in
                 InkArchive.Capsule.Delta(pair.0,pair.1,cut.transform,read.transform).d
             }.max()
+            let d:CGFloat?
+            if let direct,direct<=0.0105 {d=direct}
+            else if let f=Cut.partition(a.rings,b.rings,cut.transform,read.transform),
+                    let r=Cut.partition(b.rings,a.rings,read.transform,cut.transform) {
+                d=max(f.maximum,r.maximum)
+            } else {d=nil}
             let known=cap.accepted && cap.reason=="split-standard" && cap.drift==d && x.cgPath != y.cgPath
             standard["caps"]=require(known && (d ?? .infinity)<=0.0105,"caps")
             for name in ["verifyDrift","reopenedDrift"] where distances[name] != d.map({ Double($0) }) {failure(name)}
@@ -1050,6 +1225,7 @@ final class PartialMaskProbe {
                          "notReached":missing]
         if let issue {data["first"]=issue}
         data["split63"]=split.receipt(complete)
+        data["split64"]=edges.receipt(complete)
         do {
             let dir=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
             try JSONSerialization.data(withJSONObject:data,options:.sortedKeys)
@@ -1405,6 +1581,7 @@ final class PartialMaskProbe {
     func finish(size:CGSize,first:String?) throws {
         issue=first
         measureOriginal()
+        edges.inspect(stages)
         save()
         guard input.count==2 else {
             split.failure("missing-source")
@@ -1445,6 +1622,12 @@ final class PartialMaskProbe {
             if issue==nil {issue="split63"}
             save()
             if failure==nil {failure=StudyError("independent split marker proof")}
+        }
+        if !edges.passed {
+            edges.fail("incomplete")
+            if issue==nil {issue="split64"}
+            save()
+            if failure==nil {failure=StudyError("split marker edge certificate")}
         }
         if let failure {throw failure}
         if let outputError {throw outputError}

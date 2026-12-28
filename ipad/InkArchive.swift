@@ -580,11 +580,16 @@ enum InkArchive {
         // second independent native write is already fixed, including the
         // editable line attributes. Dates and archive IDs are not geometry.
         static func fixed(_ a:PKStroke,_ b:PKStroke)->Bool {
+            guard let x=a.mask,let y=b.mask,!x.usesEvenOddFillRule,!y.usesEvenOddFillRule,
+                  x.cgPath==y.cgPath else {return false}
+            return sameAttributes(a,b)
+        }
+
+        static func sameAttributes(_ a:PKStroke,_ b:PKStroke)->Bool {
             guard a.ink.inkType == .marker,b.ink.inkType == .marker,
                   let u=a.ink.color.inkComponents,let v=b.ink.color.inkComponents,
                   u.rgb==v.rgb,u.alpha==v.alpha,a.transform==b.transform,
-                  a.path.count==2,b.path.count==2,let x=a.mask,let y=b.mask,
-                  !x.usesEvenOddFillRule,!y.usesEvenOddFillRule,x.cgPath==y.cgPath else {return false}
+                  a.path.count==2,b.path.count==2 else {return false}
             for (p,q) in zip(a.path,b.path) {
                 guard p.location==q.location,p.size==q.size,p.opacity==q.opacity,
                       p.force==q.force,p.azimuth==q.azimuth,p.altitude==q.altitude,
@@ -592,6 +597,14 @@ enum InkArchive {
             }
             return true
         }
+
+        #if SIM_CHECK
+        static func size(_ s:PKStroke)->(CGFloat,CGFloat)? {Capsule.dimensions(s)}
+        static func sameLine(_ a:PKStroke,_ b:PKStroke)->Bool {
+            a.ink.inkType == .marker && b.ink.inkType == .marker &&
+                InkArchive.equivalentLine(a,b,kind:.marker)
+        }
+        #endif
 
         private final class Reference:NSObject {
             let start,read:CGPath
@@ -603,31 +616,186 @@ enum InkArchive {
             return cache
         }()
 
-        private func matches(_ original:CGPath,_ copy:CGPath,length:CGFloat,width:CGFloat)->Bool {
-            let key=[length,width,faces[0].x,faces[2].x].map{String(Double($0).bitPattern)}
-                .joined(separator:"/") as NSString
-            if let ref=Self.cache.object(forKey:key) {return original==ref.start && copy==ref.read}
-            guard !Task.isCancelled else {return false}
-            var seed=InkCodec.stroke([.zero,CGPoint(x:length,y:0)],pen:.yellow,width:width)
-            guard let outline=seed.mask?.cgPath else {return false}
-            let cut=CGRect(x:faces[0].x,y:-width,width:gap,height:2*width)
-            let path=outline.subtracting(CGPath(rect:cut,transform:nil),using:.winding)
-            seed.mask=UIBezierPath(cgPath:path)
-            guard let x=seed.mask,!x.usesEvenOddFillRule,x.cgPath==original else {return false}
+        // Both cut corners are anchors. Match the face itself and walk the
+        // remaining arc from the lower corner all the way back to the upper.
+        // Arc knots are strictly increasing. Their union splits BOTH walks
+        // wherever either walk turns, so every interval is linear on each
+        // side and its endpoint maximum bounds the entire interval.
+        struct Walk {
+            let points:Ring
+            let knots:[CGFloat]
+            init?(_ ring:Ring,_ frame:CGAffineTransform) {
+                guard (3...40).contains(ring.count) else {return nil}
+                let p=(Array(ring.dropFirst())+[ring[0]]).map{$0.applying(frame)}
+                var cumulative:[CGFloat]=[0]
+                var length:CGFloat=0
+                for i in 1..<p.count {
+                    let d=hypot(p[i].x-p[i-1].x,p[i].y-p[i-1].y)
+                    guard d>0,d.isFinite,length+d>length else {return nil}
+                    length+=d
+                    cumulative.append(length)
+                }
+                guard length.isFinite else {return nil}
+                points=p
+                knots=cumulative.map{$0/length}
+            }
+            func at(_ i:Int,_ t:CGFloat)->CGPoint? {
+                guard i>0,i<points.count,knots[i-1]<t,t<=knots[i] else {return nil}
+                if t==knots[i] {return points[i]}
+                let ratio=(t-knots[i-1])/(knots[i]-knots[i-1])
+                guard ratio>0,ratio<1 else {return nil}
+                let a=points[i-1],b=points[i]
+                return CGPoint(x:a.x+(b.x-a.x)*ratio,y:a.y+(b.y-a.y)*ratio)
+            }
+        }
+
+        struct Coverage {
+            var maximum:CGFloat=0
+            var intervals=0
+            mutating func include(_ p:CGPoint,_ q:CGPoint)->Bool {
+                let d=hypot(p.x-q.x,p.y-q.y)
+                guard d.isFinite else {return false}
+                maximum=max(maximum,d)
+                intervals+=1
+                return true
+            }
+        }
+        static func partition(_ left:[Ring],_ right:[Ring],_ u:CGAffineTransform,
+                              _ v:CGAffineTransform)->Coverage? {
+            guard left.count==2,right.count==2 else {return nil}
+            var result=Coverage()
+            for (a,b) in zip(left,right) {
+                guard !Task.isCancelled,let x=Walk(a,u),let y=Walk(b,v),
+                      result.include(x.points[0],y.points[0]) else {return nil}
+                var i=1,j=1
+                while i<x.knots.count && j<y.knots.count {
+                    let t=min(x.knots[i],y.knots[j])
+                    guard let p=x.at(i,t),let q=y.at(j,t),result.include(p,q) else {return nil}
+                    if t==x.knots[i] {i+=1}
+                    if t==y.knots[j] {j+=1}
+                }
+                guard i==x.knots.count,j==y.knots.count else {return nil}
+                // The last endpoint and points[0] also cover the fixed face.
+            }
+            return result
+        }
+
+        func direct(_ other:Self,_ u:CGAffineTransform,_ v:CGAffineTransform)->CGFloat {
+            var d:CGFloat=0
+            for (p,q) in zip(rings,other.rings) {d=max(d,Capsule.Delta(p,q,u,v).d)}
+            return d
+        }
+
+        // The construction depends only on the source frame, physical width
+        // and source section planes. It never sees an output path. Account
+        // once for measured quantization of a plane by the native setter;
+        // do not search for another gap, estimate caps or edit the input.
+        struct Seed {
+            var initial=false
+            var corrected:Bool?
+            var dx=[CGFloat]()
+            var selected="none"
+            var stroke:PKStroke?
+            var code="outline"
+        }
+        func construct(_ original:CGPath,_ axis:Ring,_ length:CGFloat,_ width:CGFloat)->Seed {
+            var result=Seed()
+            let line=InkCodec.stroke(axis,pen:.yellow,width:width)
+            guard let outline=line.mask?.cgPath else {return result}
+            func cut(_ left:CGFloat,_ right:CGFloat)->PKStroke {
+                var seed=line
+                let rect=CGRect(x:left,y:-width,width:right-left,height:2*width)
+                let path=outline.subtracting(CGPath(rect:rect,transform:nil),using:.winding)
+                seed.mask=UIBezierPath(cgPath:path)
+                return seed
+            }
+            let l=faces[0].x,r=faces[2].x
+            let initial=cut(l,r)
+            result.stroke=initial
+            result.code="initialMask"
+            guard let x=initial.mask,!x.usesEvenOddFillRule else {return result}
+            result.initial=x.cgPath==original
+            if result.initial {
+                result.selected="initial";result.dx=[0,0];result.code="ok"
+                return result
+            }
+            result.code="initialPlanes"
+            guard let formed=Self(x.cgPath,length:length,width:width) else {return result}
+            let dl=l-formed.faces[0].x,dr=r-formed.faces[2].x
+            result.dx=[dl,dr]
+            let quantum:CGFloat=0.01+max(length,width).ulp*4
+            result.code="planeDelta"
+            guard (dl != 0 || dr != 0),abs(dl)<=quantum,abs(dr)<=quantum,
+                  l+dl>0,l+dl<r+dr,r+dr<length,!Task.isCancelled else {return result}
+            let adjusted=cut(l+dl,r+dr)
+            result.stroke=adjusted
+            result.code="correctedMask"
+            guard let y=adjusted.mask,!y.usesEvenOddFillRule else {return result}
+            result.corrected=y.cgPath==original
+            guard result.corrected==true else {return result}
+            result.selected="corrected";result.code="ok"
+            return result
+        }
+
+        static func axis(_ stroke:PKStroke)->Ring {
+            [stroke.path[0].location.applying(stroke.transform),
+             stroke.path[1].location.applying(stroke.transform)]
+        }
+
+        private func matchFailure(_ original:CGPath,_ copy:CGPath,_ source:PKStroke,
+                                  _ length:CGFloat,_ width:CGFloat)->String? {
+            let endpoints=Self.axis(source)
+            guard !Task.isCancelled else {return "cancelled"}
+            let parameters=[length,width,faces[0].x,faces[2].x,endpoints[0].x,endpoints[0].y,
+                            endpoints[1].x,endpoints[1].y]
+            guard parameters.allSatisfy({$0.isFinite && abs($0)<=1_000_000}) else {return "axis"}
+            let key=parameters.map{String(Double($0).bitPattern)}.joined(separator:"/") as NSString
+            if let ref=Self.cache.object(forKey:key) {
+                guard original==ref.start else {return "cachedP0"}
+                return copy==ref.read ? nil:"cachedP1"
+            }
+            let built=construct(original,endpoints,length,width)
+            guard built.code=="ok",let seed=built.stroke,let x=seed.mask else {return built.code}
             func read(_ s:PKStroke)->PKStroke? {
                 guard !Task.isCancelled else {return nil}
                 let bytes=PKDrawing(strokes:[s]).dataRepresentation()
                 guard let page=try? PKDrawing(data:bytes),page.strokes.count==1 else {return nil}
                 return page.strokes.first
             }
-            guard let first=read(seed),let y=first.mask,!y.usesEvenOddFillRule,
-                  y.cgPath==copy,InkArchive.equivalentLine(seed,first,kind:.marker),
-                  let second=read(first),Self.fixed(first,second),
-                  let p0=x.cgPath.copy(),let p1=y.cgPath.copy() else {return false}
-            // Only immutable, independently generated paths. No page, stroke,
-            // image or input/output bytes retained, even on a cache miss.
+            guard let first=read(seed) else {return "readP1"}
+            guard first.ink.inkType == .marker,let y=first.mask,!y.usesEvenOddFillRule,
+                  y.cgPath==copy else {return "p1"}
+            guard InkArchive.equivalentLine(seed,first,kind:.marker) else {return "line"}
+            guard let second=read(first) else {return "readP2"}
+            guard Self.fixed(first,second) else {return "fixedP2"}
+            guard let p0=x.cgPath.copy(),let p1=y.cgPath.copy() else {return "cacheCopy"}
             Self.cache.setObject(Reference(p0,p1),forKey:key)
-            return true
+            return nil
+        }
+
+        private static func evaluate(_ a:PKStroke,_ b:PKStroke,_ x:CGPath,_ y:CGPath,
+                                     _ budget:CGFloat)->(code:String,upper:CGFloat?) {
+            guard let (length,width)=Capsule.dimensions(a) else {return ("sourceSize",nil)}
+            guard let (l,w)=Capsule.dimensions(b) else {return ("readSize",nil)}
+            guard abs(l-length)<=0.0005,abs(w-width)<=0.0005 else {return ("size",nil)}
+            guard let s=Self(x,length:length,width:width) else {return ("sourceTopology",nil)}
+            guard let t=Self(y,length:length,width:width) else {return ("readTopology",nil)}
+            guard s.gap>2*budget,s.gap==t.gap else {return ("gap",nil)}
+            guard s.faces==t.faces else {return ("planes",nil)}
+            let u=a.transform,v=b.transform
+            guard Capsule.Delta(s.faces,t.faces,u,v).d<=budget else {return ("faceUpper",nil)}
+            let direct=s.direct(t,u,v)
+            let mode:String,upper:CGFloat
+            if direct<=0.0105 {
+                mode="direct";upper=direct
+            } else {
+                guard let forward=partition(s.rings,t.rings,u,v) else {return ("forwardWalk",nil)}
+                guard let reverse=partition(t.rings,s.rings,v,u) else {return ("reverseWalk",nil)}
+                mode="partition";upper=max(forward.maximum,reverse.maximum)
+                guard upper<=0.0105 else {return ("walkLimit",nil)}
+            }
+            if let reason=s.matchFailure(x,y,a,length,width) {return (reason,nil)}
+            return (mode,upper)
         }
 
         static func proof(_ a:PKStroke,_ b:PKStroke,_ x:CGPath,_ y:CGPath,
@@ -636,20 +804,11 @@ enum InkArchive {
             if case .inverse = step {return proof(b,a,y,x,budget,.next)}
             if case .fromStart(let n)=step,!(1...4).contains(n) {return nil}
             #endif
-            guard let (length,width)=Capsule.dimensions(a),let (l,w)=Capsule.dimensions(b),
-                  abs(l-length)<=0.0005,abs(w-width)<=0.0005,
-                  let s=Self(x,length:length,width:width),let t=Self(y,length:length,width:width),
-                  s.gap>2*budget,s.faces==t.faces,s.rings.map(\.count)==t.rings.map(\.count),
-                  Capsule.Delta(s.faces,t.faces,a.transform,b.transform).d<=budget else {return nil}
-            // Face-first alignment gives a bijection on all linear edges,
-            // including closing edges. The existing capsule ceiling is only
-            // a veto; matching the complete independent P0/P1 is mandatory.
-            var drift:CGFloat=0
-            for (p,q) in zip(s.rings,t.rings) {
-                drift=max(drift,Capsule.Delta(p,q,a.transform,b.transform).d)
-            }
-            guard drift<=0.0105,s.matches(x,y,length:length,width:width) else {return nil}
-            return drift
+            let result=evaluate(a,b,x,y,budget)
+            #if SIM_CHECK
+            PartialMaskProbe.captureEdge(result.code,result.upper)
+            #endif
+            return result.upper
         }
     }
 
