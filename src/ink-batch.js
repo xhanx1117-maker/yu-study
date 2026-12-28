@@ -1,4 +1,4 @@
-import {validInkStack,draftStorageKey,removedInkKey,keyOf,verifyBrushPages} from './ink-records.js';
+import {validInkStack,draftStorageKey,removedInkKey,keyOf,verifyBrushPages,needsBrushCheck} from './ink-records.js';
 import {usableStroke} from './ink-model.js';
 import {transaction} from './db.js';
 import {revisionKey} from './study-store.js';
@@ -20,18 +20,18 @@ export function decodeBatch(raw){
 }
 function parse(s,data,wireChecked){
   const {sequence,members,pages}=data;
-  if(data.inkBrush!==undefined||!Number.isSafeInteger(sequence)||sequence<1||!Array.isArray(members)||members.length<2||
+  if(data.inkBrush!==undefined||data.inkMask!==undefined||!Number.isSafeInteger(sequence)||sequence<1||!Array.isArray(members)||members.length<2||
      !Array.isArray(pages)||pages.length!==members.length||(!wireChecked&&new TextEncoder().encode(JSON.stringify(data)).length>limit))throw invalid();
   const byPage=new Map(pages.map(p=>[p.page,p]));
   return members.map((page,i)=>{
     const p=byPage.get(page);
     if(!p||!Number.isSafeInteger(page)||page<1||(i&&page<=members[i-1])||!s.writablePage(page))throw invalid();
-    const {strokes,pencilKit,inkStack,inkBrush}=p;
+    const {strokes,pencilKit,inkStack,inkBrush,inkMask}=p;
     if(inkBrush!==undefined&&p.projection!==undefined&&p.projection!==2)throw invalid();
     if(!Array.isArray(strokes)||strokes.length>30000||!strokes.every(usableStroke)||!validInkStack(inkStack,pencilKit)||
        typeof pencilKit!=='string'||!!strokes.length!==!!pencilKit||!/^[A-Za-z0-9+/]*={0,2}$/.test(pencilKit)||pencilKit.length%4)throw invalid();
     return {page,strokes,projection:2,...(pencilKit?{pencilKit}:{}),...(inkStack?{inkStack}:{}),
-      ...(inkBrush!==undefined?{inkBrush}:{})};
+      ...(inkBrush!==undefined?{inkBrush}:{}),...(inkMask!==undefined?{inkMask}:{})};
   });
 }
 
@@ -48,7 +48,7 @@ export async function receiveBatch(s,data,wireChecked=false){
     // Validate before reserving a sequence or retrying a failed prerequisite.
     const snapshot=structuredClone(rows);
     for(const row of snapshot)store.assertWritable(row.page,row);
-    if(snapshot.some(r=>r.inkBrush!==undefined))await verifyBrushPages(snapshot);
+    if(snapshot.some(needsBrushCheck))await verifyBrushPages(snapshot);
     if(!live())throw conflict();
     s.lastBatch={sequence,store,rows:snapshot,done:false};
   }

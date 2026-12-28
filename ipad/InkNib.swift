@@ -11,12 +11,26 @@ struct InkBrush:Codable,Equatable {
 
     var dictionary:[String:Any] {["v":v,"sha256":sha256,"rows":rows]}
 
-    static func digest(_ rows:[[Int]],_ bytes:Data) throws ->String {
+    static func digest(_ rows:[[Int]],_ bytes:Data,continuation:(Data,Data)?=nil) throws ->String {
         var hash=SHA256()
         hash.update(data:Data("inkBrush-v1\n".utf8))
         hash.update(data:try JSONEncoder().encode(rows))
         hash.update(data:Data([10]))
         hash.update(data:bytes)
+        if let (pk,entries)=continuation {
+            hash.update(data:pk)
+            hash.update(data:entries)
+        }
+        return hash.finalize().map{String(format:"%02x",Int($0))}.joined()
+    }
+
+    static func maskDigest(_ rows:[[Int]],pk:Data,mask:Data) throws ->String {
+        var hash=SHA256()
+        hash.update(data:Data("inkBrush-v2\n".utf8))
+        hash.update(data:try JSONEncoder().encode(rows))
+        hash.update(data:Data("\n\(pk.count)\n".utf8))
+        hash.update(data:pk)
+        hash.update(data:mask)
         return hash.finalize().map{String(format:"%02x",Int($0))}.joined()
     }
 
@@ -55,20 +69,27 @@ struct InkBrush:Codable,Equatable {
 
     // Only the exact bytes covered by this manifest may take the platform's
     // raw monoline -> pen transition. Never infer a nib from pixel coverage.
-    func opening(_ bytes:Data,segments:Int) throws ->InkStack {
-        guard v==1,sha256.utf8.count==64,(1...30000).contains(rows.count),
-              rows.allSatisfy({$0.count==3}),try Self.digest(rows,bytes)==sha256 else {throw InkArchive.Fault.brush}
-        return try readBound(bytes,segments:segments)
+    func opening(_ bytes:Data,segments:Int,mask:Data?=nil) throws ->InkStack {
+        guard sha256.utf8.count==64,(1...30000).contains(rows.count),
+              rows.allSatisfy({$0.count==3}) else {throw InkArchive.Fault.brush}
+        try Task.checkCancellation()
+        if let mask {
+            guard v==2,try Self.maskDigest(rows,pk:bytes,mask:mask)==sha256 else {throw InkArchive.Fault.brush}
+        } else {
+            guard v==1,try Self.digest(rows,bytes)==sha256 else {throw InkArchive.Fault.brush}
+        }
+        return try readBound(bytes,segments:segments,mask:mask)
     }
 
-    private func readBound(_ bytes:Data,segments:Int) throws ->InkStack {
-        guard v==1,!bytes.isEmpty,(1...30000).contains(rows.count),
+    private func readBound(_ bytes:Data,segments:Int,mask:Data?=nil) throws ->InkStack {
+        guard v==(mask==nil ? 1:2),!bytes.isEmpty,!InkMaskEnvelope.recognizes(bytes),
+              (1...30000).contains(rows.count),
               rows.allSatisfy({$0.count==3 && (0...3).contains($0[0]) &&
                     (1...1_000_000_000).contains($0[1]) && (0...30000).contains($0[2])}),
               rows.reduce(0,{$0+$1[2]})==segments,segments<=30000 else {throw InkArchive.Fault.count}
         let raw:PKDrawing,envelope:InkMaskEnvelope?
-        if InkMaskEnvelope.recognizes(bytes) {
-            let (inside,attachment)=try InkMaskEnvelope.decode(bytes,rows:rows)
+        if let mask {
+            let (inside,attachment)=try InkMaskEnvelope.decode(mask,pk:bytes,rows:rows)
             raw=try attachment.restoring(inside,rows:rows)
             envelope=attachment
         } else {
@@ -127,26 +148,44 @@ struct InkBrush:Codable,Equatable {
 }
 
 extension InkCodec {
+    // Decode only canonical base64 for the new pair. Check the padding bits
+    // without allocating a second copy of either potentially large string.
+    private static func canonical(_ text:String,_ data:Data)->Bool {
+        guard !data.isEmpty,text.utf8.count==4*((data.count+2)/3) else {return false}
+        let tail=(data.count-1)%3+1
+        return text.utf8.suffix(4).elementsEqual(data.suffix(tail).base64EncodedString().utf8)
+    }
+
     // A bad binding never falls back to a writable portable reconstruction.
     // Old archives are rendered as stored. Only carry a legacy pen's width
     // when its actual, ordered vector pieces identify the corresponding path.
     static func openPage(_ page:InkPage,size:CGSize,legacy:CGAffineTransform = .identity) throws ->InkStack {
         guard page.page>0,size.width.isFinite,size.height.isFinite,size.width>0,size.height>0 else {throw InkArchive.Fault.geometry}
+        guard (page.inkBrush?.v==2)==(page.inkMask != nil) else {throw InkArchive.Fault.brush}
         guard let value=page.pencilKit,!value.isEmpty else {
             guard page.inkBrush==nil,page.inkStack?.isEmpty != false else {throw InkArchive.Fault.brush}
             let flat=displayOnly(page,size:size,legacy:legacy)
             guard flat.strokes.count==page.strokes.count else {throw InkArchive.Fault.count}
             return InkStack(flat)
         }
-        guard value.utf8.count<=48*1024*1024,let bytes=Data(base64Encoded:value) else {
+        let limit=48*1024*1024
+        guard value.utf8.count<=limit,
+              (page.inkMask?.utf8.count ?? 0)<=min(InkMaskEnvelope.maxMaskChars,limit-value.utf8.count),
+              let bytes=Data(base64Encoded:value),!InkMaskEnvelope.recognizes(bytes) else {
             throw InkArchive.Fault.decode
         }
         var state:InkStack
         if let brush=page.inkBrush {
             guard page.projection==nil || page.projection==2 else {throw InkArchive.Fault.brush}
-            state=try brush.opening(bytes,segments:page.strokes.count)
+            var mask:Data?
+            if let encoded=page.inkMask {
+                guard canonical(value,bytes),let decoded=Data(base64Encoded:encoded),
+                      canonical(encoded,decoded) else {throw InkArchive.Fault.decode}
+                mask=decoded
+            }
+            state=try brush.opening(bytes,segments:page.strokes.count,mask:mask)
         } else {
-            guard !InkMaskEnvelope.recognizes(bytes),let raw=try? PKDrawing(data:bytes),
+            guard let raw=try? PKDrawing(data:bytes),
                   !raw.strokes.isEmpty else {throw InkArchive.Fault.decode}
             state=InkStack(page.projection != 2 && !legacy.isIdentity ? raw.transformed(using:legacy):raw)
         }
@@ -166,7 +205,7 @@ extension InkCodec {
         // No redraw for the common bound one-line case. Recheck the split
         // when rows would otherwise allow a neighbour to donate a segment.
         let old=page.inkBrush==nil && strokes.contains(where:{$0.ink.inkType == .pen})
-        let split=InkMaskEnvelope.recognizes(bytes) || page.inkBrush?.rows.contains(where:{$0[2] != 1}) == true
+        let split=page.inkMask != nil || page.inkBrush?.rows.contains(where:{$0[2] != 1}) == true
         let projection=(old || split) ? project(state,size:size):nil
         if split,projection?.parts != page.inkBrush?.rows.map({$0[2]}) {throw InkArchive.Fault.count}
         var start=0

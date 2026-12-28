@@ -1,14 +1,16 @@
 import UIKit
 import PencilKit
 
-// Only the failed boundary lane writes this payload. The existing v1 brush
-// digest covers the entire payload. The inner seal ties the ordered rows,
-// original PK data, stroke indices and exact commands together even if a
-// damaged payload is subsequently rebound. Neither digest authenticates a user.
+// The attachment never goes to PencilKit. Its seal covers the original
+// header + PK + entries layout, but the wire stores the PK only once.
 struct InkMaskEnvelope {
     private static let magic=Data([0,0x59,0x53,0x4d,0x41,0x53,0x4b,0xff])
     private static let limit=36*1024*1024
     private static let sealSize=64
+    private static let headerSize=24
+    // One header and seal, 64 entries with up to 128 rings each, at
+    // most one edge opcode per stored point. Matches the web reader.
+    static let maxMaskChars:Int=4*((24+64*(9+128*5)+16384*17+64+2)/3)
     static func recognizes(_ data:Data)->Bool {data.starts(with:magic)}
 
     struct Writer {
@@ -55,43 +57,49 @@ struct InkMaskEnvelope {
     }
     let entries:[Entry]
 
+    // Hash in pieces so the old combined buffer need never exist.
+    static func seal(_ body:Data,pk:Data,rows:[[Int]]) throws ->String {
+        guard body.count>=headerSize else {throw InkArchive.Fault.decode}
+        return try InkBrush.digest(rows,body.prefix(headerSize),continuation:(pk,body.dropFirst(headerSize)))
+    }
+
     // Big endian: magic / version / PK length / stroke count / entry count /
-    // original PK / ordered (index, closed mask) pairs / independent seal.
+    // ordered (index, closed mask) pairs / independent seal.
     func encoded(_ pk:Data,rows:[[Int]],remaining:Int) throws ->Data {
         guard !pk.isEmpty,!Self.recognizes(pk),(1...30000).contains(rows.count),
               (1...64).contains(entries.count) else {throw InkArchive.Fault.mask}
-        let maxBytes=min(Self.limit,max(0,remaining)/4*3)
-        guard pk.count<=maxBytes else {throw InkSaveFailure.limit}
+        let maxChars=min(Self.limit/3*4,max(0,remaining))
+        guard pk.count<=Self.limit else {throw InkSaveFailure.limit}
+        let pkChars=4*((pk.count+2)/3)
+        guard pkChars<=maxChars else {throw InkSaveFailure.limit}
         var writer=Writer(data:Self.magic)
         writer.count(1);writer.count(pk.count);writer.count(rows.count);writer.count(entries.count)
-        writer.data.append(pk)
         for item in entries {
             try Task.checkCancellation()
             writer.count(item.index)
             item.shape.write(to:&writer)
         }
-        guard writer.data.count+Self.sealSize<=maxBytes else {throw InkSaveFailure.limit}
-        let seal=try InkBrush.digest(rows,writer.data)
+        guard writer.data.count+Self.sealSize<=min(Self.maxMaskChars,maxChars-pkChars)/4*3
+            else {throw InkSaveFailure.limit}
+        let seal=try Self.seal(writer.data,pk:pk,rows:rows)
         writer.data.append(contentsOf:seal.utf8)
         return writer.data
     }
 
-    // Only after the v1 manifest has been checked. No partial parse or
+    // Only after the v2 manifest has been checked. No partial parse or
     // fallback to an editable drawing from a corrupt or unrecognized version.
-    static func decode(_ data:Data,rows:[[Int]]) throws ->(PKDrawing,InkMaskEnvelope) {
-        guard recognizes(data),data.count<=limit,data.count>magic.count+16+sealSize,
+    static func decode(_ data:Data,pk:Data,rows:[[Int]]) throws ->(PKDrawing,InkMaskEnvelope) {
+        guard !pk.isEmpty,!recognizes(pk),pk.count<=limit,recognizes(data),
+              data.count<=limit-pk.count,data.count>headerSize+sealSize,
               (1...30000).contains(rows.count) else {throw InkArchive.Fault.decode}
         let body=data.dropLast(sealSize)
-        let seal=try InkBrush.digest(rows,body)
+        let seal=try Self.seal(body,pk:pk,rows:rows)
         guard data.suffix(sealSize).elementsEqual(seal.utf8) else {throw InkArchive.Fault.brush}
         var reader=Reader(data:body,offset:body.startIndex+magic.count)
         _=try reader.count(1...1)
-        let length=try reader.count(1...limit)
+        _=try reader.count(pk.count...pk.count)
         _=try reader.count(rows.count...rows.count)
         let n=try reader.count(1...min(rows.count,64))
-        guard length<body.endIndex-reader.offset else {throw InkArchive.Fault.decode}
-        let start=reader.offset
-        reader.offset+=length
         var entries=[Entry](),previous = -1,budget=16384
         for _ in 0..<n {
             try Task.checkCancellation()
@@ -102,8 +110,7 @@ struct InkMaskEnvelope {
             previous=i
         }
         guard reader.offset==body.endIndex else {throw InkArchive.Fault.decode}
-        let pk=body.subdata(in:start..<(start+length))
-        guard !recognizes(pk),let raw=try? PKDrawing(data:pk),
+        guard let raw=try? PKDrawing(data:pk),
               raw.strokes.count==rows.count else {throw InkArchive.Fault.decode}
         return (raw,InkMaskEnvelope(entries:entries))
     }

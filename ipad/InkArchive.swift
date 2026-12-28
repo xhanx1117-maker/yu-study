@@ -9,7 +9,7 @@ enum InkArchive {
         case kind(PKInkingTool.InkType,PKInkingTool.InkType)
     }
 
-    static func encode(_ state:InkStack,parts:[Int],size:CGSize,remaining:Int,reverse:Bool?) throws ->(Data,InkBrush) {
+    static func encode(_ state:InkStack,parts:[Int],size:CGSize,remaining:Int,reverse:Bool?) throws ->(pk:Data,brush:InkBrush,mask:Data?) {
         #if SIM_CHECK
         let start=ProcessInfo.processInfo.systemUptime
         var bound:[PKStroke]?
@@ -48,7 +48,7 @@ enum InkArchive {
             observation?.at="bind"
             #endif
             var (brush,read)=try InkBrush.bind(state,parts:parts,bytes:bytes)
-            var replacement:Data?
+            var attachment:Data?
             #if SIM_CHECK
             bound=read.drawing.strokes
             PartialMaskProbe.capture("bound",read.drawing.strokes)
@@ -63,7 +63,7 @@ enum InkArchive {
                 // Only our own freshly encoded bytes qualify. Never repair a
                 // received archive, direct verification or a missing mask.
                 let clean=try preserving(state,prepared.pinned,read,bytes,brush,remaining)
-                replacement=clean.0
+                attachment=clean.0
                 brush=clean.1
                 read=clean.2
                 #if SIM_CHECK
@@ -78,15 +78,15 @@ enum InkArchive {
             #if SIM_CHECK
             observation?.at="reproject"
             #endif
-            if replacement != nil || parts.contains(where:{$0 != 1}) {
+            if attachment != nil || parts.contains(where:{$0 != 1}) {
                 guard InkCodec.project(read,size:size).parts==parts else {throw Fault.count}
             }
             #if SIM_CHECK
             let elapsed=(ProcessInfo.processInfo.systemUptime-start)*1000
             let timing=String(format:" totalMs=%.3f",elapsed)
-            record(reverse,"verified source \(summary(source)) bound \(summary(read.drawing.strokes)) v1"+timing)
+            record(reverse,"verified source \(summary(source)) bound \(summary(read.drawing.strokes)) v\(brush.v)"+timing)
             #endif
-            return (replacement ?? bytes,brush)
+            return (bytes,brush,attachment)
         } catch let fault as Fault {
             #if SIM_CHECK
             if case .mask = fault {observation?.fault="mask"}
@@ -132,12 +132,12 @@ enum InkArchive {
         guard !entries.isEmpty else {throw Fault.mask}
         let envelope=InkMaskEnvelope(entries:entries)
         let rows=manifest.rows
-        let data=try envelope.encoded(bytes,rows:rows,remaining:remaining)
-        let brush=InkBrush(v:1,sha256:try InkBrush.digest(rows,data),rows:rows)
+        let mask=try envelope.encoded(bytes,rows:rows,remaining:remaining)
+        let brush=InkBrush(v:2,sha256:try InkBrush.maskDigest(rows,pk:bytes,mask:mask),rows:rows)
         #if SIM_CHECK
         PartialEraseChecks.phase("envelope")
         #endif
-        let restored=try brush.opening(data,segments:rows.reduce(0){$0+$1[2]})
+        let restored=try brush.opening(bytes,segments:rows.reduce(0){$0+$1[2]},mask:mask)
         let output=restored.drawing.strokes
         try envelope.confirm(output)
         try verify(source,output)
@@ -146,7 +146,7 @@ enum InkArchive {
             guard let mask=source[i].mask,sameFrame(source[i],output[i],mask.cgPath)
                 else {throw Fault.mask}
         }
-        return (data,brush,restored)
+        return (mask,brush,restored)
     }
 
     private static func sameFrame(_ a:PKStroke,_ b:PKStroke,_ path:CGPath)->Bool {

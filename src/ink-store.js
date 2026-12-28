@@ -19,7 +19,8 @@ function assertWritable(record,next){
   if(!record?.inkBrush)return;
   const clear=next?.projection===2&&!next.pencilKit&&next.strokes?.length===0&&!next.inkBrush;
   if(!clear&&!next?.inkBrush)throw Error('이 쪽의 펜 정보를 보존하려면 iPad 필기 화면에서 편집해 주세요.');
-  if(record.pencilKit===next.pencilKit&&record.inkBrush.sha256!==next.inkBrush?.sha256)throw changed();
+  if(record.pencilKit===next.pencilKit&&
+     (record.inkBrush.sha256!==next.inkBrush?.sha256||record.inkMask!==next.inkMask))throw changed();
 }
 function update(record,data){
   assertWritable(record,data);

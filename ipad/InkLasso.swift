@@ -253,13 +253,13 @@ private final class LassoTrace:UIGestureRecognizer {
             guard let original=owner.drawings[key],!original.strokes.isEmpty else {continue}
             var slice=pages[key] ?? LassoPage(owner.sheetInk(key))
             // openPage already verified the binding on entry. Never treat
-            // a protected fallback or an unbound old page as a mixed v1.
+            // a protected fallback or an unbound old page as a mixed page.
             // After local edits use the current rows, not stale part counts.
             var mixedSize:CGSize?
             if original.strokes.count>1,!owner.protectedInkPages.contains(key),let paper=owner.paper {
                 let source=paper.pages.first{$0.page==key}
                 let edited=owner.versions[key] != nil
-                if let brush=source?.inkBrush,brush.v==1,edited || brush.rows.contains(where:{$0.last==0}) {
+                if let brush=source?.inkBrush,brush.v==1 || brush.v==2,edited || brush.rows.contains(where:{$0.last==0}) {
                     mixedSize=tile.size
                 } else if source==nil && edited {
                     mixedSize=tile.size

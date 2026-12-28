@@ -87,6 +87,7 @@ private struct InkBatchRequest:Encodable {
                 try InkCodec.batchPage(state,page:page,size:size,reverse:reverse,remaining:remaining)
             }
             remaining -= row.pencilKit?.utf8.count ?? 0
+            remaining -= row.inkMask?.utf8.count ?? 0
             rows.append(row)
         }
         let request=InkBatchRequest(scope:scope,sequence:sequence,members:rows.map(\.page),pages:rows)
@@ -710,6 +711,7 @@ extension BoardController {
                     var args:[String:Any]=["scope":scope,"page":page,"strokes":value.strokes.map(\.dictionary),"pencilKit":pk]
                     if let rows=value.inkStack {args["inkStack"]=rows}
                     if let brush=value.inkBrush {args["inkBrush"]=brush.dictionary}
+                    if let mask=value.inkMask {args["inkMask"]=mask}
                     return .success(args)
                 } catch let failure as InkSaveFailure {return .failure(failure.message(page:page))}
                 catch {return .failure(StudyError("필기 저장이 중단됐어요. 다시 시도해 주세요."))}

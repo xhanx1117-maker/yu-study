@@ -101,16 +101,19 @@ extension InkCodec {
         guard !lines.isEmpty else {throw InkSaveFailure.projection}
         guard lines.count<=30000 else {throw InkSaveFailure.limit}
         try Task.checkCancellation()
-        let (data,brush)=try InkArchive.encode(state,parts:parts,size:size,remaining:remaining,reverse:reverse)
+        let (data,brush,mask)=try InkArchive.encode(state,parts:parts,size:size,remaining:remaining,reverse:reverse)
         #if SIM_CHECK
         observation?.at="payload"
         #endif
         try Task.checkCancellation()
         let pk=data.base64EncodedString()
         guard !pk.isEmpty else {throw InkSaveFailure.archive}
-        let result=InkPage(page:page,strokes:lines,pencilKit:pk,inkStack:state.rows,inkBrush:brush)
-        if InkMaskEnvelope.recognizes(data) {
+        guard (brush.v==2)==(mask != nil) else {throw InkSaveFailure.restore}
+        let result=InkPage(page:page,strokes:lines,pencilKit:pk,inkStack:state.rows,inkBrush:brush,
+                           inkMask:mask?.base64EncodedString())
+        if mask != nil {
             try confirmEnvelope(result,state,size,parts)
+            try Task.checkCancellation()
         }
         return result
     }
@@ -187,10 +190,11 @@ extension InkCodec {
                     #if SIM_CHECK
                     PartialEraseChecks.observeSupportSource(data)
                     #endif
-                    let (encoded,bound)=try InkArchive.encode(state,parts:parts,size:size,
+                    let (encoded,bound,mask)=try InkArchive.encode(state,parts:parts,size:size,
                                                               remaining:48*1024*1024,reverse:nil)
                     let result=InkPage(page:page,strokes:lines,pencilKit:encoded.base64EncodedString(),
-                                       projection:2,inkStack:state.rows,inkBrush:bound)
+                                       projection:2,inkStack:state.rows,inkBrush:bound,
+                                       inkMask:mask?.base64EncodedString())
                     try confirmEnvelope(result,state,size,parts)
                     try Task.checkCancellation()
                     return result

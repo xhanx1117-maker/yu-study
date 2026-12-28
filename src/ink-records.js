@@ -64,10 +64,20 @@ export function validInkStack(entries,archive){
 }
 // The brush table follows native strokes, not one row per visible segment.
 // A marker can leave narrower side bands after a partial erasure.
-function validBrush({page,pencilKit,projection,strokes,inkStack,inkBrush:b}){
+// The old experimental wrapper is never a raw PencilKit archive. Match
+// the first eight bytes even when followed by more data in the last quartet.
+const wrapped=pk=>typeof pk==='string'&&/^AFlTTUFTS\/[89+/]/.test(pk);
+export const needsBrushCheck=r=>r.inkBrush!==undefined||r.inkMask!==undefined||wrapped(r.pencilKit);
+const maskLimit=4*Math.ceil((24+64*(9+128*5)+16384*17+64)/3);
+const base64=s=>typeof s==='string'&&s.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(s);
+function validBrush({page,pencilKit,projection,strokes,inkStack,inkBrush:b,inkMask}){
+  if(!tuple(b)||Object.keys(b).length!==3||(b.v!==1&&b.v!==2))return false;
+  if(b.v===2){
+    if(typeof inkMask!=='string'||inkMask.length>maskLimit||!base64(inkMask)||!wrapped(inkMask))return false;
+  }else if(inkMask!==undefined)return false;
   if(!between(page,1,100000)||projection!==2||typeof pencilKit!=='string'||!pencilKit||
-     pencilKit.length>48*1024*1024||pencilKit.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(pencilKit)||
-     !tuple(b)||b.v!==1||Object.keys(b).length!==3||typeof b.sha256!=='string'||!/^[0-9a-f]{64}$/.test(b.sha256)||
+     pencilKit.length+(inkMask?.length||0)>48*1024*1024||wrapped(pencilKit)||!base64(pencilKit)||
+     typeof b.sha256!=='string'||!/^[0-9a-f]{64}$/.test(b.sha256)||
      !Array.isArray(b.rows)||!between(b.rows.length,1,30000)||!Array.isArray(strokes)||!between(strokes.length,1,30000)||
      !validInkStack(inkStack,pencilKit)||inkStack?.at(-1)?.[0]>=b.rows.length)return false;
   let i=0;
@@ -88,42 +98,115 @@ const invalidBrush=()=>Error('필기 원본과 펜 정보가 일치하지 않아
 // No digest work inside a live IndexedDB transaction.
 const verified=new WeakMap();
 export function requireBrush(row){
-  if(row.inkBrush!==undefined&&(!row.pencilKit||verified.get(row.inkBrush)!==row.pencilKit))throw invalidBrush();
+  if(!needsBrushCheck(row))return;
+  const saved=verified.get(row.inkBrush);
+  if(!saved||saved.pk!==row.pencilKit||saved.mask!==row.inkMask)throw invalidBrush();
 }
-export async function verifyBrush(row){
-  if(row.inkBrush===undefined)return;
-  if(!validBrush(row))throw invalidBrush();
-  const {inkBrush:b,pencilKit:pk}=row;
-  for(const r of b.rows)Object.freeze(r);
-  Object.freeze(b.rows);Object.freeze(b);
-  const prefix=new TextEncoder().encode('inkBrush-v1\n'+JSON.stringify(b.rows)+'\n');
-  const length=pk.length/4*3-(pk.endsWith('==')?2:pk.endsWith('=')?1:0);
-  const data=new Uint8Array(prefix.length+length);
-  data.set(prefix);
+const byteLength=s=>s.length/4*3-(s.endsWith('==')?2:s.endsWith('=')?1:0);
+function decode(s,bytes){
   // Check padding bits on both paths. Older WebViews decode in bounded chunks.
-  if(btoa(atob(pk.slice(-4)))!==pk.slice(-4))throw invalidBrush();
-  const bytes=data.subarray(prefix.length);
+  if(btoa(atob(s.slice(-4)))!==s.slice(-4))throw invalidBrush();
   if(bytes.setFromBase64){
-    const result=bytes.setFromBase64(pk);
-    if(result.read!==pk.length||result.written!==length)throw invalidBrush();
+    const result=bytes.setFromBase64(s);
+    if(result.read!==s.length||result.written!==bytes.length)throw invalidBrush();
   }else{
-    for(let i=0;i<pk.length;i+=65536){
-      const raw=atob(pk.slice(i,i+65536));
+    for(let i=0;i<s.length;i+=65536){
+      const raw=atob(s.slice(i,i+65536));
       for(let j=0;j<raw.length;j++)bytes[i/4*3+j]=raw.charCodeAt(j);
     }
   }
-  const digest=await crypto.subtle.digest('SHA-256',data);
-  if([...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('')!==b.sha256)throw invalidBrush();
-  verified.set(b,pk);
+}
+// Same big-endian framing and shared point budget as InkMaskEnvelope.
+// Keep exact shape slices only while checking one page or a late append.
+function readMask({inkMask,inkBrush,pencilKit}){
+  const bytes=new Uint8Array(byteLength(inkMask));
+  decode(inkMask,bytes);
+  const end=bytes.length-64,count=inkBrush.rows.length,entries=new Map();
+  if(end<=24)throw invalidBrush();
+  const view=new DataView(bytes.buffer,0,end);
+  let at=8,budget=16384,last=-1;
+  function read(size,lo,hi){
+    if(at+size>end)throw invalidBrush();
+    const value=size===1?view.getUint8(at):view.getUint32(at);
+    if(!between(value,lo,hi))throw invalidBrush();
+    at+=size;
+    return value;
+  }
+  const length=byteLength(pencilKit);
+  read(4,1,1);read(4,length,length);read(4,count,count);
+  const n=read(4,1,Math.min(64,count));
+  for(let i=0;i<n;i++){
+    last=read(4,last+1,count-1);
+    const start=at;
+    read(1,0,1);
+    const rings=read(4,1,128);
+    for(let j=0;j<rings;j++){
+      const implicit=read(1,0,1),edges=read(4,2,budget);
+      for(let k=0;k<edges;k++){
+        const points=read(1,1,implicit&&k===edges-1?1:3);
+        if(points>budget||at+points*16>end)throw invalidBrush();
+        budget-=points;
+        for(let t=0;t<2*points;t++,at+=8)if(!Number.isFinite(Math.fround(view.getFloat64(at))))throw invalidBrush();
+      }
+    }
+    entries.set(last,bytes.subarray(start,at));
+  }
+  if(at!==end)throw invalidBrush();
+  return {bytes,entries};
+}
+// A late tail can shift an existing stroke's index, never change its shape.
+export function keepsMasks(before,row,index){
+  if(before.inkMask===undefined&&row.inkMask===undefined)return true;
+  requireBrush(before);requireBrush(row);
+  const next=row.inkMask===undefined?new Map():readMask(row).entries;
+  next.delete(index);
+  if(before.inkMask===undefined)return !next.size;
+  const prior=readMask(before).entries;
+  if(next.size!==prior.size)return false;
+  for(const [i,bytes] of prior){
+    const other=next.get(i>=index?i+1:i);
+    if(other?.length!==bytes.length||!bytes.every((v,j)=>v===other[j]))return false;
+  }
+  return true;
+}
+async function digest(data){
+  const bytes=await crypto.subtle.digest('SHA-256',data);
+  return [...new Uint8Array(bytes)].map(n=>n.toString(16).padStart(2,'0')).join('');
+}
+export async function verifyBrush(row){
+  if(!needsBrushCheck(row))return;
+  if(!validBrush(row))throw invalidBrush();
+  const {inkBrush:b,pencilKit:pk,inkMask}=row;
+  for(const r of b.rows)Object.freeze(r);
+  Object.freeze(b.rows);Object.freeze(b);
+  const mask=b.v===2?readMask(row).bytes:undefined;
+  const encoder=new TextEncoder(),rows=JSON.stringify(b.rows),length=byteLength(pk);
+  const v1=encoder.encode('inkBrush-v1\n'+rows+'\n');
+  const prefix=mask?encoder.encode('inkBrush-v2\n'+rows+'\n'+length+'\n'):v1;
+  const data=new Uint8Array(prefix.length+length+(mask?.length||0));
+  // Decode the PK once. Reuse the same buffer for the inner seal and v2.
+  const start=v1.length+(mask?24:0);
+  decode(pk,data.subarray(start,start+length));
+  if(mask){
+    data.set(v1);data.set(mask.subarray(0,24),v1.length);
+    data.set(mask.subarray(24,-64),start+length);
+    const seal=await digest(data.subarray(0,v1.length+length+mask.length-64));
+    if(!mask.subarray(-64).every((c,i)=>c===seal.charCodeAt(i)))throw invalidBrush();
+    data.copyWithin(prefix.length,start,start+length);
+    data.set(mask,prefix.length+length);
+  }
+  data.set(prefix);
+  if(await digest(data)!==b.sha256)throw invalidBrush();
+  verified.set(b,{pk,mask:inkMask});
 }
 export async function verifyBrushPages(rows){
-  for(const row of rows||[])if(row.inkBrush!==undefined)await verifyBrush(row);
+  for(const row of rows||[])if(needsBrushCheck(row))await verifyBrush(row);
 }
 export function validRecord(row){
   if(!row||!token(row.attempt)||typeof row.hash!=='string'||!/^[a-f0-9]{64}$/.test(row.hash)||
     !between(row.number,0,300)||!between(row.page,0,100000)||!token(row.revision)||!stamp(row.updated)||
     !Array.isArray(row.parents)||row.parents.length>128||!row.parents.every(token))return false;
-  if(row.inkBrush!==undefined)return validBrush(row);
+  if(needsBrushCheck(row))return validBrush(row);
   if(row.page)return validInkStack(row.inkStack,row.pencilKit)&&(row.pencilKit===undefined||typeof row.pencilKit==='string'&&row.pencilKit.length<=48*1024*1024&&/^[A-Za-z0-9+/]*={0,2}$/.test(row.pencilKit))&&Array.isArray(row.strokes)&&row.strokes.length<=30000&&row.strokes.every(usableStroke);
   if(row.inkStack!==undefined||row.number||!validPicks(row.marks)||!between(row.count,1,300)||!validPace(row.pace,row.count))return false;
   if(row.manual!==undefined&&(!row.grade||!Array.isArray(row.manual)||!row.manual.length||
@@ -311,13 +394,14 @@ export function restorePencil(meta,read,next,pencil,merge,remap,priorSheets){
       const bound=old&&(old.inkBrush!==undefined||row.inkBrush!==undefined);
       const changed=()=>Error('같은 회차의 펜 정보가 달라 병합을 중단했어요. 양쪽 백업을 보관해 주세요.');
       const equalRevision=old?.revision===row.revision;
-      if(old?.inkBrush!==undefined&&!validBrush(old))throw changed();
+      if(old&&needsBrushCheck(old)&&!validBrush(old))throw changed();
       if(!old||!equalRevision&&row.parents.includes(old.revision)){
         if(old?.inkBrush&&!row.inkBrush&&(row.pencilKit||row.strokes.length))throw changed();
-        if(old?.inkBrush&&old.pencilKit===row.pencilKit&&old.inkBrush.sha256!==row.inkBrush?.sha256)throw changed();
+        if(old?.inkBrush&&old.pencilKit===row.pencilKit&&
+          (old.inkBrush.sha256!==row.inkBrush?.sha256||old.inkMask!==row.inkMask))throw changed();
         meta.put(row,key);
       }else if(equalRevision?bound:!old.parents.includes(row.revision)){
-        if(bound&&(row.pencilKit!==old.pencilKit||old.inkBrush?.sha256!==row.inkBrush?.sha256||
+        if(bound&&(row.pencilKit!==old.pencilKit||old.inkMask!==row.inkMask||old.inkBrush?.sha256!==row.inkBrush?.sha256||
           JSON.stringify(row.inkBrush?.rows)!==JSON.stringify(old.inkBrush?.rows)))throw changed();
         // Never combine conflicting answers or resurrect an erased stroke.
         if(JSON.stringify(row.strokes??row.marks)!==JSON.stringify(old.strokes??old.marks))

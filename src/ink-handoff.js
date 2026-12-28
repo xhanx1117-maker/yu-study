@@ -1,6 +1,6 @@
 import {same} from './ink-batch.js';
 import {usableStroke} from './ink-model.js';
-import {validInkStack,verifyBrush} from './ink-records.js';
+import {validInkStack,verifyBrush,needsBrushCheck,keepsMasks} from './ink-records.js';
 
 const stopped=()=>Error('이전 회차의 마지막 필기를 확인하지 못했어요. 화면에서 필기를 보관해 주세요.');
 
@@ -27,6 +27,7 @@ function addedBrush(before,row,cut){
   if(!b)return !a;
   const index=cut??(b.length-1),added=b[index];
   if(!added||!added[0]||added[2]!==row.strokes.length-(before.strokes?.length||0))return false;
+  if(!keepsMasks(before,row,index))return false;
   if(a)return b.length===a.length+1&&a.every((r,i)=>same(r,b[i+(i>=index?1:0)]));
   if(!before.strokes?.length)return b.length===1;
   // A legacy front position is usable only with a one-to-one projection.
@@ -88,18 +89,18 @@ export async function carryInk(s,op,data,active){
     h.verified=true;
     return 'ok';
   }
-  const {page,strokes,pencilKit,inkStack,inkBrush}=data;
+  const {page,strokes,pencilKit,inkStack,inkBrush,inkMask}=data;
   if(op!=='inkTail'||!Number.isSafeInteger(page)||page<1||page>h.count||!s.writablePage(page)||
      typeof pencilKit!=='string'||!pencilKit||pencilKit.length>48*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(pencilKit)||
      !Array.isArray(strokes)||!strokes.length||strokes.length>30000||!strokes.every(usableStroke)||
      !validInkStack(inkStack,pencilKit))throw stopped();
   const row=structuredClone({page,strokes,pencilKit,projection:2,...(inkStack?{inkStack}:{}),
-    ...(inkBrush!==undefined?{inkBrush}:{})});
+    ...(inkBrush!==undefined?{inkBrush}:{}),...(inkMask!==undefined?{inkMask}:{})});
   if(inkBrush!==undefined&&data.projection!==undefined&&data.projection!==2)throw stopped();
   if(h.plan){
     if(!same(row,h.row))throw stopped();
   }else{
-    if(inkBrush!==undefined)await verifyBrush(row);
+    if(needsBrushCheck(row))await verifyBrush(row);
     if(!live())throw stopped();
     h.store.assertWritable(page,row);
     const before=h.store.get(page),lines=before.strokes||[];
