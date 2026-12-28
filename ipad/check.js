@@ -55,7 +55,7 @@ export async function seed(){
 }
 // Disposable simulator only. Observe the product reader, modal and real IDB.
 // Do not call seed() when relaunching to verify a completed deletion.
-export async function recordedRounds(reenter){
+export async function recordedRounds(reenter,landscapeRun=''){
  const {initial,validate}=await import('./proof-src/model.js');
  const {state,change,entries,transaction,hash,get}=await import('./proof-src/db.js');
  const {saveGrade}=await import('./proof-src/paper-grading.js');
@@ -81,6 +81,11 @@ export async function recordedRounds(reenter){
      ink:(await entries('pencil:1:')).map(r=>[r.attempt,r.page,r.revision,r.marks||r.strokes]),
      log:log.filter(r=>!r.removed&&r.doc===id).map(r=>[r.session,r.kind,r.id]),
      removed:(s.removedPaperRounds||[]).map(r=>[r.id,r.hash]),memo:s.questions[0].memo};
+ }
+ if(landscapeRun){
+   const key='check-recorded-landscape-run';
+   expect((localStorage.getItem(key)===landscapeRun)===reenter,'unexpected landscape restart');
+   if(!reenter)localStorage.setItem(key,landscapeRun);
  }
  if(!reenter){
    const [{items,digest},blob]=await Promise.all([fetch('./rounds.json').then(r=>r.json()),fetch('./rounds.pdf').then(r=>r.blob())]);
@@ -123,11 +128,39 @@ export async function recordedRounds(reenter){
  expect(target&&new Set(before.ids).size===3,'prior receipt');
  const after={...before,current:before.ids[1],ids:before.ids.slice(0,2),grades:before.grades.slice(0,2),removed:[[target,before.hash]]};
  for(const key of ['events','ink','log'])after[key]=before[key].filter(row=>row[0]!==target);
+ let firstLoss='',guarded,opens=0;
+ function lost(reason){
+   if(firstLoss)return;
+   firstLoss=reason;
+   if(guarded?.isConnected)guarded.setAttribute('aria-label','[round-lost-'+reason+']');
+   console.error('recorded round lost',reason);
+   window.webkit?.messageHandlers?.yuPad?.postMessage({action:'roundProbeLoss',reason}).catch(()=>{});
+ }
+ function stillCurrent(){
+   const select=document.querySelector('#sessions');
+   return guarded?.isConnected&&document.querySelector('#round-trigger')===guarded&&
+     select?.value===target&&select.options.length===3&&select.selectedIndex===2;
+ }
+ function readyToTap(button){
+   const root=button.closest('#app'),panel=button.closest('#reader-panel');
+   if(document.hidden||!root||!panel||button.disabled||button.closest('[inert]')||root.hasAttribute('aria-busy'))return false;
+   if([root,panel].some(node=>node.getAnimations().some(a=>a.pending||a.playState==='running')))return false;
+   const {x,y,width,height}=button.getBoundingClientRect();
+   return width>0&&height>0&&[x,y,width,height].every(Number.isFinite)&&
+     button.contains(document.elementFromPoint(x+width/2,y+height/2));
+ }
  const verify=async (name,expected)=>{
    const opener=await waitFor(()=>document.querySelector('#sessions')?.value===expected.current&&
      !document.querySelector('#modal[open]')&&document.querySelector('#grading:not([inert]) #round-trigger'));
    expect(equal(await snapshot(),expected),name+' persistence');
    expect(document.querySelector('#sessions').options.length===expected.ids.length,'wrong round count');
+   if(landscapeRun){
+     await waitFor(()=>{
+       expect(!firstLoss&&opener.isConnected&&document.querySelector('#sessions')?.value===expected.current,'reader changed');
+       return readyToTap(opener);
+     });
+     if(name==='ready'||name==='cancelled')guarded=opener;
+   }
    const timing=window.roundTapTimings?.length?' tap-ms '+window.roundTapTimings.join(','):'';
    opener.setAttribute('aria-label',opener.getAttribute('aria-label').split(' [check-')[0]+' [check-'+name+']'+timing);
  };
@@ -142,6 +175,19 @@ export async function recordedRounds(reenter){
  if(reenter){localStorage.removeItem(receipt);return 'reopened'}
  const timings=[];
  let swipe,down,actions=0,choices=0;
+ if(landscapeRun){
+   // Freeze the first departure. Never navigate back, reseed, or manufacture a tap.
+   const checkRoute=()=>{if(guarded&&!stillCurrent())lost('route')};
+   const route=new MutationObserver(checkRoute);
+   route.observe(document.body,{childList:true,subtree:true});
+   window.addEventListener('pagehide',()=>{if(guarded)lost('pagehide')},{once:true});
+   document.addEventListener('change',checkRoute,true);
+   document.addEventListener('click',e=>{
+     if(!guarded||!e.target.closest('#round-trigger'))return;
+     if(!e.isTrusted||!stillCurrent()||!guarded.contains(e.target)||opens!==choices)lost('tap');
+     else opens++;
+   },true);
+ }
  // Capture only. The real delete control must receive a separate physical tap.
  document.addEventListener('pointerup',e=>{
    if(e.isTrusted&&e.target.closest('.round-row[data-index="2"] .round-pick'))swipe=e.timeStamp;
@@ -158,9 +204,13 @@ export async function recordedRounds(reenter){
    if(!e.target.closest('#modal [data-delete-round],#modal [data-cancel-round]'))return;
    const confirming=!!e.target.closest('[data-delete-round]');
    choices++;
+   if(landscapeRun&&(firstLoss||!stillCurrent()||opens!==choices||!e.isTrusted)){
+     lost('confirmation');return;
+   }
    const valid=actions===choices&&timings.length===choices&&choices===(confirming?2:1)&&
      document.querySelector('#modal[open] h2')?.textContent.includes('3회');
-   if(!valid)return;
+   if(!valid){if(landscapeRun)lost('confirmation');return}
+   if(confirming)guarded=null;
    // Wait for the product's dialog close handler and asynchronous transaction.
    document.querySelector('#modal').addEventListener('close',()=>{
      requestAnimationFrame(()=>verify(confirming?'deleted':'cancelled',confirming?after:before)

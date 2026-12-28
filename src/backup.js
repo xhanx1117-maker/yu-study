@@ -348,8 +348,12 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
           const ids=new Map(current.sessions.map(a=>[a.id,a.doc]));
           for(const row of incoming.removedPaperRounds)if(ids.has(row.id))forgotten.push({...row,doc:ids.get(row.id)});
         }
+        // mergeRecords mutates current. Keep the prior IDs to check only
+        // newly adopted worksheets against drafts already on this device.
+        const priorSheets=merge&&incoming.worksheets?.some(w=>w.practiceRunId)
+          ?new Set(current.worksheets?.map(w=>w.id)):null;
         const next=merge?mergeRecords(current,incoming,choices,remap,proofs):reconcilePurged(incoming,current.purgedAttempts);
-        restorePencil(meta,read,next,pencil,merge);
+        restorePencil(meta,read,next,pencil,merge,remap,priorSheets);
         for(const r of next.removedPaperRounds||[])eraseRoundInk(meta,r);
         if(merge&&recall)read(meta.get(recallKey),v=>meta.put(mergeRecall(v,recall,remap,choices),recallKey));
         if(!merge){

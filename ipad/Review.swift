@@ -24,20 +24,33 @@ extension BoardController {
         if dock.shown {hideReading();if s.graded {return}}
         if s.graded {openReading();return}
         if s.locked {askNew();return}
+        if explainUnresolvedSave() {return}
         guard s.picked>0 else {
             notify("아직 표시한 답이 없어요.")
             if let n=s.firstMissing {jump(n,fold:true)}
             return
         }
         if let n=s.firstMissing {
+            guard presentedViewController==nil else {return}
+            let session=inkSession,scope=s.scope,marks=s.marks
             questionClock.pause()
             let alert=UIAlertController(title:"미응답 \(s.count-s.picked)문항",message:"지금 채점하면 빈 답은 오답으로 기록돼요.",preferredStyle:.alert)
             let resume=UIAlertAction(title:"\(n)번부터 이어 풀기",style:.default){[weak self] _ in
-                self?.resumeClock();self?.jump(n,fold:true)
+                guard let self,self.inkSession==session,self.paper?.scope==scope else {return}
+                self.resumeClock();self.jump(n,fold:true)
             }
             alert.addAction(resume);alert.preferredAction=resume
-            alert.addAction(UIAlertAction(title:"그대로 채점",style:.default){[weak self] _ in self?.resumeClock();self?.grade()})
-            alert.addAction(UIAlertAction(title:"취소",style:.cancel){[weak self] _ in self?.resumeClock()})
+            alert.addAction(UIAlertAction(title:"그대로 채점",style:.default){[weak self] _ in
+                guard let self,self.inkSession==session,self.paper?.scope==scope else {return}
+                self.resumeClock()
+                guard !self.explainUnresolvedSave() else {return}
+                guard self.paper?.marks==marks else {self.notify("답안이 바뀌었어요. 다시 확인해 주세요.");return}
+                self.grade()
+            })
+            alert.addAction(UIAlertAction(title:"취소",style:.cancel){[weak self] _ in
+                guard let self,self.inkSession==session,self.paper?.scope==scope else {return}
+                self.resumeClock()
+            })
             present(alert,animated:true)
             return
         }
@@ -46,12 +59,13 @@ extension BoardController {
     func grade(_ confirmed:[String:[Int]]=[:]){
         guard !busy,!penActive,let s=paper,!s.locked else {return}
         let session=inkSession
-        setBusy(true,"정답표 대조 중")
+        setBusy(true,"답안과 필기 저장 확인 중")
         acting=Task { [weak self] in
             guard let self else {return}
             do {
                 try await flush(s.scope)
                 try requireSettledInk(session,scope:s.scope)
+                block.update("정답표 대조 중",canCancel:false)
                 let answers=(1...s.count).map{s[$0].choice}
                 let response=try await connection.invoke("grade",["scope":s.scope,"answers":answers,"confirmations":confirmed,"minutes":s.minutes])
                 let outcome=try JSONDecoder().decode(Grading.self,from:Data(response.utf8))

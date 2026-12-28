@@ -19,11 +19,15 @@ extension StudyController {
         }
         if args.contains("-RecordedRounds") {
             let resume=args.contains("-RecordedResume")
+            let key=ProcessInfo.processInfo.environment["ROUND_LANDSCAPE_RUN"]
+            let run=key.flatMap {UUID(uuidString:$0)}
+            let landscape=args.contains("-RecordedLandscape")
+            guard !roundHostLost,(landscape ? run != nil : key==nil) else {throw StudyError("recorded reader restarted")}
             let result=try await script("""
                 const probe=await import(new URL('check.js',document.baseURI).href);
-                return await probe.recordedRounds(\(resume));
+                return await probe.recordedRounds(\(resume),'\(run?.uuidString ?? "")');
                 """)
-            guard result==(resume ? "reopened":"ready") else {throw StudyError("round entry")}
+            guard !roundHostLost,result==(resume ? "reopened":"ready") else {throw StudyError("round entry")}
             note("touch","recorded rounds "+result)
             return true
         }
@@ -93,17 +97,40 @@ extension StudyController {
         else {throw StudyError("English empty round")}
         phase="hand"
         area.accessibilityValue="c60-start"
-        func atRest()->Bool {!b.pinching && !area.isDragging && !area.isDecelerating && !area.isZooming}
+        func atRest()->Bool {!b.pinching && !area.isTracking && !area.isDragging && !area.isDecelerating && !area.isZooming}
         func hand()->Bool {
             b.pens.mode == .pan && b.tiles.allSatisfy{$0.canvas?.isUserInteractionEnabled != true}
         }
         try await waitForSaveGesture(b){hand() && atRest()}
         guard b.activePage==4,clean() else {throw StudyError("English pan start")}
         let fit=b.effectiveScale
-        phase="scroll"
-        area.accessibilityValue="c60-hand"
+        // A new sequence number acknowledges a settled movement, not a touch request.
+        // Page 1 can still have most of its heading above the visible rect.
+        func remaining()->CGFloat {area.contentOffset.y+area.contentInset.top}
+        for step in 0..<5 {
+            let start=remaining(),height=area.bounds.height
+            phase="scroll-\(step)"
+            guard hand(),clean(),start.isFinite,height.isFinite,start>=3,height>0,b.paper?.picked==0
+            else {throw StudyError("English invalid scroll state")}
+            area.accessibilityValue="c60-hand-\(step)-\(Int(height.rounded()))-\(Int(start.rounded()))"
+            var moved=false
+            try await waitForSaveGesture(b){
+                if !hand() || !clean() || b.paper?.picked != 0 {return true}
+                if !atRest() || abs(remaining()-start)>1 {moved=true}
+                return moved && atRest()
+            }
+            guard hand(),clean(),b.paper?.picked==0,area.bounds.height==height,
+                  remaining().isFinite,remaining() > -3,remaining()<start-1 else {
+                phase="scroll-no-progress-\(step)"
+                throw StudyError("English scroll stalled or changed input")
+            }
+            if remaining()<3 {break}
+        }
+        phase="scroll-limit-\(Int(remaining().rounded()))"
+        guard remaining()<3 else {throw StudyError("English heading still above viewport")}
+        phase="first-image"
         try await waitForSaveGesture(b){
-            hand() && atRest() && b.activePage==1 && area.contentOffset.y+area.contentInset.top<3 && b.tiles.first?.imageReady==true
+            hand() && atRest() && b.activePage==1 && remaining()<3 && b.tiles.first?.imageReady==true
         }
         guard clean(),b.paper?.picked==0 else {throw StudyError("English scroll changed input")}
         phase="pinch"

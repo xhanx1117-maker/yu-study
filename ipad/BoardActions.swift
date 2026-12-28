@@ -19,6 +19,23 @@ struct SaveStatus {
     let persistent,canReverse:Bool
     let action:Action
     fileprivate let issue:SaveIssue
+
+    // A past rejection is not evidence that a stroke is still arriving.
+    var menuHint:String? {
+        guard persistent else {return nil}
+        switch current {
+        case .retained:return "이전 저장 실패가 남아 있어요."
+        case .pen,.contact,.movement,.stroke,.pendingInk:return "마지막 입력을 확인하고 있어요."
+        case .encoding,.preparation,.queue,.checking:return "저장을 확인하고 있어요."
+        case .disconnected:return "서재 연결이 끊겼어요."
+        case .transition:return "이전 회차의 저장을 확인해 주세요."
+        case .conversion where canReverse:return "저장하지 못한 필기 한 건만 되돌릴 수 있어요."
+        case .write:return "마지막 저장 요청이 실패했어요."
+        case .confirmation where first == .acknowledgement || first == .revision:
+            return "저장 확인 중 기록이 바뀌었어요."
+        default:return "저장 완료를 확인하지 못했어요."
+        }
+    }
 }
 
 private struct InkBatchRequest:Encodable {
@@ -163,12 +180,43 @@ extension BoardController {
         }
         return UIMenu(title:"",children:options)
     }
-    func actions()->UIMenu{
+    // Keep the status the user saw. Never look up a replacement command for
+    // an old menu, even when the new failure has exactly the same wording.
+    private func saveCommand(_ displayed:SaveStatus)->UIAction {
+        let handoff=connection.inkHandoff != nil
+        let retry=connection.failure != nil
+        let title=retry ? "저장 다시 시도":"저장 다시 확인"
+        let item=menuAction(title,"arrow.clockwise",disabled:displayed.action == .wait && !handoff) {
+            $0.runSaveCommand(displayed,handoff:handoff)
+        }
+        item.subtitle=displayed.menuHint
+        return item
+    }
+    private func runSaveCommand(_ displayed:SaveStatus,handoff:Bool){
+        guard !busy,!penActive,!disconnected,!connection.discarding,onExit != nil,
+              entry != .leaving,connection.saveIssue === displayed.issue else {return}
+        if handoff {
+            // A previously requested retake must keep its original tail permit.
+            guard let tail=connection.inkHandoff,tail.scope==paper?.scope,
+                  connection.ownsBoard(self) else {return}
+            retrySave()
+        } else {
+            recheckSave(displayed)
+        }
+    }
+    func actions()->UIMenu { actions(showing:saveStatus) }
+    func actions(showing displayed:SaveStatus?)->UIMenu{
         guard let s=paper else {return UIMenu(children:[])}
         var rows=[UIMenuElement]()
-        if connection.failure != nil {
-            rows.append(menuAction("저장 문제 및 복구","exclamationmark.triangle"){ $0.saveState(requested:true) })
-            rows.append(menuAction("저장 다시 시도","arrow.clockwise"){ $0.retrySave() })
+        if let displayed {
+            rows.append(saveCommand(displayed))
+            if connection.failure != nil {
+                rows.append(menuAction("저장 문제 및 복구","exclamationmark.triangle"){ board in
+                    guard board.connection.saveIssue === displayed.issue,board.onExit != nil,
+                          board.connection.ownsBoard(board) else {return}
+                    board.saveState(requested:true)
+                })
+            }
         }
         if !s.locked {
             rows.append(menuAction("선지 번호로 답 입력","checkmark.circle",active:pens.automatic){ $0.setLink(!$0.pens.automatic) })
@@ -407,8 +455,47 @@ extension BoardController {
         if lasso.hasSelection {lasso.clear()}
         commitInk([page:old.replacing(value)],fromCanvas:true)
     }
-    // A lasso crossing a page boundary is one undoable user action.
-    @discardableResult func commitInk(_ states:[Int:InkStack],fromCanvas:Bool=false,rejected:(()->Void)?=nil,accepted:(()->Void)?=nil)->Bool {
+    // These entry points have disjoint argument labels. Page clearing, canvas
+    // writes and rejection-only callers must not inherit an open selection.
+    @discardableResult func commitInk(_ states:[Int:InkStack],fromCanvas:Bool=false)->Bool {
+        stageInk(states,fromCanvas:fromCanvas)
+    }
+    @discardableResult func commitInk(_ states:[Int:InkStack],rejected:@escaping ()->Void)->Bool {
+        stageInk(states,rejected:rejected)
+    }
+    @discardableResult func commitInk(_ states:[Int:InkStack],accepted:@escaping ()->Void)->Bool {
+        stageInk(states,accepted:accepted)
+    }
+    // InkLasso.edit owns this call. Never fall back to an unrelated page
+    // edit when a selection has expired or cannot be identified.
+    @discardableResult func commitInk(_ states:[Int:InkStack],rejected:@escaping ()->Void,
+                                      accepted:@escaping ()->Void)->Bool {
+        guard states.count>1 else {return stageInk(states,rejected:rejected,accepted:accepted)}
+        guard let scope=paper?.scope else {rejected();return false}
+        let selection=LassoPreparation(session:inkSession,scope:scope,revision:lasso.revision,pages:Set(states.keys))
+        guard ownsSelection(selection) else {rejected();return false}
+        return stageInk(states,selection:selection,rejected:rejected,accepted:accepted)
+    }
+    private struct LassoPreparation {
+        let session:UUID
+        let scope:String
+        let revision:Int
+        let pages:Set<Int>
+    }
+    private func ownsSelection(_ selection:LassoPreparation)->Bool {
+        // Preparing a batch intentionally disables gestures. Check the
+        // original board, ticket and selected sources even while busy.
+        guard !disconnected,entry != .leaving,onExit != nil,connection.canRecheck(self),
+              inkSession==selection.session,paper?.scope==selection.scope,
+              lasso.owner === self,lasso.revision==selection.revision,lasso.fragment != nil,
+              lasso.pages.count==selection.pages.count else {return false}
+        return selection.pages.allSatisfy { page in
+            guard let selected=lasso.pages[page] else {return false}
+            return selected.hasSelection && selected.base==sheetInk(page)
+        }
+    }
+    private func stageInk(_ states:[Int:InkStack],fromCanvas:Bool=false,selection:LassoPreparation?=nil,
+                          rejected:(()->Void)?=nil,accepted:(()->Void)?=nil)->Bool {
         guard fromCanvas || !hasPendingInk else {rejected?();return false}
         guard !disconnected,let geometry,!states.isEmpty,
               states.keys.allSatisfy({$0>0 && $0<geometry.pages.count}) else {return false}
@@ -429,7 +516,7 @@ extension BoardController {
         }
         guard !edits.isEmpty else {return false}
         if edits.count>1 && (busy || penActive || connection.failure != nil) {return false}
-        applyEdit(edits,forward:true,rejected:rejected){ [weak self] in
+        applyEdit(edits,forward:true,selection:selection,rejected:rejected){ [weak self] in
             self?.push(.pen(edits))
             accepted?()
         }
@@ -446,7 +533,8 @@ extension BoardController {
             self?.notify("필기만 지웠어요. 실행 취소로 되돌릴 수 있어요.")
         })
     }
-    private func applyEdit(_ changes:[InkChange],forward:Bool,rejected:(()->Void)?=nil,accepted:@escaping ()->Void) {
+    private func applyEdit(_ changes:[InkChange],forward:Bool,selection:LassoPreparation?=nil,
+                           rejected:(()->Void)?=nil,accepted:@escaping ()->Void) {
         guard let scope=paper?.scope,let geometry,!changes.isEmpty else {return}
         let edits=changes.sorted{$0.page<$1.page}
         if edits.count==1 {
@@ -464,11 +552,29 @@ extension BoardController {
         setBusy(true,"여러 쪽 필기 확인 중",keepSelection:true)
         acting=Task { [weak self] in
             guard let self else {return}
-            defer {self.batchPreparation=nil}
+            let preparation=self.batchPreparation
+            defer {if self.batchPreparation==preparation {self.batchPreparation=nil}}
+            @MainActor func rejectExpiredSelection()->Bool {
+                guard let selection else {return false}
+                let current=preparation != nil && self.batchPreparation==preparation && self.acting==preparation
+                if current && self.ownsSelection(selection) {return false}
+                if current {
+                    self.setBusy(false)
+                    // A separate FIFO failure can have arrived while the alert
+                    // was deferred by this batch. Do not hide that failure.
+                    if self.connection.failure != nil,self.inkSession==selection.session,
+                       self.paper?.scope==selection.scope,self.connection.canRecheck(self) {
+                        self.saveState()
+                    }
+                }
+                rejected?()
+                return true
+            }
             do {
                 // Do not serialize the same live PencilKit revision on two workers.
                 // Its single-page save must enter the FIFO before the edit.
                 for task in Array(self.encoding.values) {await task.value}
+                if rejectExpiredSelection() {return}
                 try Task.checkCancellation()
                 guard !self.disconnected,!self.hasPendingInk,self.paper?.scope==scope,self.versions==startVersions,
                       self.encoding.isEmpty else {throw StudyError("필기가 바뀌어 이번 편집을 적용하지 않았어요.")}
@@ -485,11 +591,17 @@ extension BoardController {
                 try Task.checkCancellation()
                 guard !self.disconnected,!self.hasPendingInk,self.paper?.scope==scope,self.versions==startVersions,
                       self.encoding.isEmpty else {throw StudyError("필기가 바뀌어 이번 편집을 적용하지 않았어요.")}
+                // No suspension from the final ownership check through the
+                // enqueue, page replacements, history and lasso acceptance.
+                if rejectExpiredSelection() {return}
                 try self.connection.enqueueBatch(json,sequence:sequence)
                 for (page,state,_) in snapshots {self.replaceInk(page,state,displayOnly:true)}
                 self.setBusy(false)
                 accepted()
             } catch {
+                // A failed preparation can also complete after the user left
+                // the selection. Only the current edit may present its error.
+                if rejectExpiredSelection() {return}
                 self.setBusy(false)
                 rejected?()
                 if !self.disconnected {self.showError(error)}
@@ -614,6 +726,9 @@ extension BoardController {
                 try self.requireSettledInk(session,scope:scope)
                 guard self.checkingSave === status.issue,self.connection.canRecheck(self) else {return}
                 self.connection.clearIssue()
+                self.setBusy(false)
+                self.bar.refresh()
+                self.notify("저장을 확인했어요.")
             } catch {
                 guard self.checkingSave === status.issue,self.inkSession==session,
                       self.paper?.scope==scope,!self.disconnected else {return}
@@ -690,7 +805,8 @@ extension BoardController {
             guard !self.disconnected,self.inkSession==session,self.paper?.scope==scope else {return}
             self.setBusy(false)
             self.saveState()
-            if let failure=self.connection.failure {self.notify(self.reason(failure))}
+            if let failure=self.connection.failure {self.notifySave(self.reason(failure))}
+            else if checking != nil {self.notify("저장을 확인했어요.")}
         }
     }
     private func reverseAndPin(_ edit:FailedInkEdit) async throws {
@@ -832,6 +948,26 @@ extension BoardController {
         issueVisible=true
         return true
     }
+    // The submit button must not keep opening the omissions sheet when
+    // saving is the only available next step. Direct grade/close still flush.
+    func explainUnresolvedSave()->Bool {
+        guard !disconnected,let status=saveStatus else {return false}
+        bar.refresh()
+        if connection.failure != nil && !issueVisible {saveState();return true}
+        if status.action == .wait && connection.inkHandoff==nil {
+            notifySave("저장 상태를 확인하고 있어요. 잠시만 기다려 주세요.")
+            return true
+        }
+        guard bar.promptedSave !== status.issue else {return true}
+        bar.promptedSave=status.issue
+        notifySave(connection.failure==nil ? "더 보기에서 ‘저장 다시 확인’을 눌러 주세요.":
+                                             "더 보기에서 ‘저장 다시 시도’를 눌러 주세요.")
+        return true
+    }
+    private func notifySave(_ text:String){
+        guard toast.isHidden || toast.alpha==0 || toast.text != text else {return}
+        notify(text)
+    }
     func saveState(requested:Bool=false){
         // Let an active stroke finish before pausing input. Never discard it.
         if !penActive && !busy {paperArea.isUserInteractionEnabled = connection.failure==nil}
@@ -839,20 +975,28 @@ extension BoardController {
             // retry() clears failure to let the pump run. Keep the notice
             // latched through the final flush, including a failed retry.
             guard !busy else {return}
-            if issueVisible || bar.detail.text=="저장 확인 필요" {issueVisible=false;bar.refresh()}
+            if issueVisible || bar.hasSaveMenu || connection.saveIssue != nil {
+                issueVisible=false
+                bar.refresh()
+            }
             return
         }
         // Refresh the recovery menu even if another sheet is still dismissing.
         // One automatic presentation per failed save. Returning from a picker,
         // becoming active or finishing a background drain isn't a new attempt.
-        if bar.detail.text != "저장 확인 필요" {bar.refresh()}
+        bar.refresh()
         guard viewIfLoaded?.window != nil,UIApplication.shared.applicationState == .active,
-              claimSaveNotice(requested:requested) else {return}
+              let displayed=saveStatus,claimSaveNotice(requested:requested) else {return}
+        let handoff=connection.inkHandoff != nil
         let a=UIAlertController(title:"자동 저장이 멈췄어요",message:reason(failure)+"\n\n화면을 유지하고 다시 시도해 주세요. ‘더 보기’에서 저장 문제 및 복구를 다시 열 수 있어요. PDF는 표시된 내용만 담고, 복구 JSON은 앱에서 가져올 수 없어요.",preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"돌아가기",style:.cancel))
         a.addAction(UIAlertAction(title:"필기 PDF 저장",style:.default){[weak self] _ in self?.exportPDF()})
         a.addAction(UIAlertAction(title:"복구용 데이터 보관",style:.default){[weak self] _ in self?.shareRecovery()})
-        a.addAction(UIAlertAction(title:"저장 다시 시도",style:.default){[weak self] _ in self?.retrySave()})
+        let retry=UIAlertAction(title:"저장 다시 시도",style:.default){[weak self] _ in
+            self?.runSaveCommand(displayed,handoff:handoff)
+        }
+        retry.isEnabled=displayed.action != .wait || handoff
+        a.addAction(retry)
         if let edit=connection.failedEdit,reversalTarget(edit) != nil {
             a.addAction(UIAlertAction(title:"\(edit.page)쪽 필기 변경 취소…",style:.default){[weak self] _ in
                 self?.confirmInkReversal(edit)
@@ -899,8 +1043,13 @@ extension BoardController {
         #if SIM_CHECK
         print("board",String(describing:error))
         #endif
-        if let failure=connection.failure {notify(reason(failure));saveState();return}
-        notify(reason(error))
+        if connection.failure != nil {
+            saveState()
+            if issueVisible && presentedViewController==nil { _=explainUnresolvedSave() }
+            return
+        }
+        if connection.saveIssue != nil {bar.refresh()}
+        notifySave(reason(error))
     }
     func renderError(_ page:Int){
         if !renderReported {renderReported=true;notify("\(page)쪽을 불러오지 못했어요. 원본을 확인해 주세요.")}

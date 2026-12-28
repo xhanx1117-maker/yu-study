@@ -276,6 +276,8 @@ final class BoardBar:UIView {
     let finish=uiButton("채점")
     let countdown=ExamTimeButton(frame:.zero)
     let extra=uiButton("","ellipsis",label:"더 보기")
+    weak var promptedSave:SaveIssue?
+    private(set) var hasSaveMenu=false
     let dismissButton=uiButton("","xmark",label:"필기 풀이 닫기")
     let rule=UIView()
     let moveLeft=uiButton("","chevron.left",label:"이전 문항")
@@ -306,6 +308,11 @@ final class BoardBar:UIView {
         finish.addAction(UIAction { [weak self] _ in self?.owner?.finish() },for:.touchUpInside)
         countdown.addAction(UIAction { [weak self] _ in self?.owner?.showTimerControls() },for:.touchUpInside)
         extra.showsMenuAsPrimaryAction=true
+        extra.addAction(UIAction { [weak self] _ in
+            guard let self,let owner=self.owner,
+                  owner.connection.saveIssue != nil || self.hasSaveMenu else {return}
+            self.refresh()
+        },for:.menuActionTriggered)
         moveLeft.addAction(UIAction { [weak self] _ in self?.owner?.adjacent(-1) },for:.touchUpInside)
         moveRight.addAction(UIAction { [weak self] _ in self?.owner?.adjacent(1) },for:.touchUpInside)
         position.addAction(UIAction { [weak self] _ in self?.owner?.togglePanel() },for:.touchUpInside)
@@ -365,7 +372,8 @@ final class BoardBar:UIView {
         if topic != paper.topic {topic=paper.topic;setNeedsLayout()}
         name.text=paper.title
         let scored=paper.graded && owner.showResults
-        let status=owner.connection.failure != nil
+        let displayed=owner.saveStatus
+        let status=owner.connection.failure != nil || displayed?.persistent==true
         let blank=paper.marks.values.filter{$0.omitted==true && $0.wrong}.count
         let answer=scored ? "정답 \(paper.count-paper.recordedWrong)  ·  오답 \(paper.recordedWrong-blank)"+(blank>0 ? "  ·  미응답 \(blank)":""):paper.subtitle
         detail.text=status ? "저장 확인 필요":answer
@@ -376,10 +384,16 @@ final class BoardBar:UIView {
         position.setTitle("\(paper.position+1)/\(paper.count)",for:.normal)
         moveLeft.isEnabled=paper.position>0;moveRight.isEnabled=paper.position+1<paper.count
         finish.setTitle(paper.graded ? "해설" : paper.locked ? "새 회차":"채점",for:.normal)
-        finish.accessibilityLabel=paper.graded ? "문항 해설":paper.locked ? "새 회차":"전체 채점 완료"
+        finish.accessibilityLabel=paper.graded ? "문항 해설":paper.locked ? "새 회차":"채점"
         countdown.isHidden=paper.locked
         showExam(owner.exam)
-        extra.menu=owner.actions()
+        if (extra.accessibilityValue != nil) != status {
+            extra.symbol(status ? "exclamationmark.circle":"ellipsis")
+        }
+        extra.accessibilityValue=status ? "저장 확인 필요":nil
+        hasSaveMenu=displayed != nil
+        if !hasSaveMenu {promptedSave=nil}
+        extra.menu=owner.actions(showing:displayed)
         setNeedsLayout()
         applyCount()
     }

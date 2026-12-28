@@ -420,22 +420,55 @@ import XCTest
         let suffix=portrait ? "portrait":"landscape"
         XCUIDevice.shared.orientation = portrait ? .portrait:.landscapeRight
         app.launchArguments=["-FingerTests","-RecordedRounds","-AppleLanguages","(ko)","-AppleLocale","ko_KR"]
+        if !portrait {
+            app.launchArguments.append("-RecordedLandscape")
+            app.launchEnvironment["ROUND_LANDSCAPE_RUN"]=UUID().uuidString
+        }
         app.launch()
-        defer {app.terminate()}
         let web=app.webViews.firstMatch
+        let hostLoss=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","round-host-")).firstMatch
+        func intact(_ stage:String)->Bool {
+            guard !portrait,hostLoss.exists else {return true}
+            print("round-lifecycle",stage,hostLoss.identifier)
+            return false
+        }
+        defer {
+            if app.state == .runningForeground {_=intact("exit")}
+            app.terminate()
+        }
         func active(_ number:Int,_ stage:String)->XCUIElement {
             let item=web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@ AND label CONTAINS %@",
                 "풀이 회차 "+String(number)+"회","[check-"+stage+"]")).firstMatch
-            XCTAssertTrue(item.waitForExistence(timeout:45),stage)
-            XCTAssertEqual(web.frame.height>web.frame.width,portrait)
+            // Wake on a sticky native failure even if the reader no longer exists.
+            let probe=portrait ? item:app.descendants(matching:.any).matching(NSPredicate(
+                format:"(label BEGINSWITH %@ AND label CONTAINS %@) OR identifier BEGINSWITH %@",
+                "풀이 회차 "+String(number)+"회","[check-"+stage+"]","round-host-")).firstMatch
+            let appeared=probe.exists || probe.waitForExistence(timeout:45)
+            XCTAssertTrue(intact(stage),"recorded reader navigation "+stage)
+            XCTAssertTrue(appeared && item.exists,stage)
+            let frame=web.frame
+            XCTAssertEqual(frame.height>frame.width,portrait)
             print("recorded-round",suffix,stage,item.label)
             return item
         }
         let confirm=web.buttons["영구 삭제"]
         func prompt(_ trigger:XCUIElement){
+            if !portrait {
+                // Revalidate the actual button after the required screenshot.
+                // An old match can have no hit point by the time a tap is sent.
+                guard intact("before-menu"),trigger.exists else {return XCTFail("recorded reader departed")}
+                let box=trigger.frame
+                guard box.minX.isFinite,box.minY.isFinite,box.width.isFinite,box.height.isFinite,
+                      !box.isEmpty,box.intersects(web.frame),trigger.isHittable else {
+                    return XCTFail("recorded menu lost its hit point")
+                }
+                print("round-menu-hit",box)
+            }
             trigger.tap()
             let row=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@", "3회 ·")).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout:6))
+            let opened=row.exists || row.waitForExistence(timeout:6)
+            XCTAssertTrue(intact("after-menu"),"recorded reader navigation during menu tap")
+            XCTAssertTrue(opened)
             let from=row.coordinate(withNormalizedOffset:CGVector(dx:0.8,dy:0.5))
             let to=row.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.5))
             let remove=web.buttons["3회 삭제"]
@@ -456,6 +489,7 @@ import XCTest
         _=active(2,"deleted")
         XCTAssertFalse(confirm.exists)
         shot("round-"+suffix+"-deleted")
+        XCTAssertTrue(intact("before-relaunch"),"recorded reader navigation before relaunch")
         app.terminate()
         app.launchArguments=app.launchArguments+["-RecordedResume"]
         app.launch()
@@ -478,6 +512,7 @@ import XCTest
         XCTAssertFalse(confirm.exists)
         XCTAssertFalse(added.exists)
         shot("round-"+suffix+"-blank")
+        XCTAssertTrue(intact("blank"),"recorded reader navigation after reopening")
     }
     func testRecordedRoundLandscape()throws{
         removeRecordedRound(portrait:false)
@@ -495,20 +530,23 @@ import XCTest
         func round(_ stage:String)->XCUIElement {
             let button=web.buttons.matching(NSPredicate(format:"label BEGINSWITH %@ AND label ENDSWITH %@",
                 "풀이 회차 3회","[c60-"+stage+"]")).firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout:45),"content60 round "+stage)
+            XCTAssertTrue(button.exists || button.waitForExistence(timeout:45),"content60 round "+stage)
             return button
         }
         func open(_ stage:String,_ name:String) {
             round(stage).tap()
             let row=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@","3회 ·")).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout:6))
+            XCTAssertTrue(row.exists || row.waitForExistence(timeout:6))
             row.tap()
             let launch=web.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@",name)).firstMatch
-            XCTAssertTrue(launch.waitForExistence(timeout:8))
+            XCTAssertTrue(launch.exists || launch.waitForExistence(timeout:8))
             launch.tap()
         }
-        @discardableResult func signal(_ prefix:String)->String {
-            let match=NSPredicate(format:"value BEGINSWITH %@ OR value BEGINSWITH %@",prefix,"c60-failed-")
+        @discardableResult func signal(_ prefix:String,orTop:Bool=false)->String {
+            func reached(_ value:String)->Bool {value.hasPrefix(prefix) || (orTop && value=="c60-top")}
+            if sheet.exists,let current=sheet.value as? String,reached(current) {return current}
+            let match=NSPredicate(format:"value BEGINSWITH %@ OR value == %@ OR value BEGINSWITH %@",
+                                  prefix,orTop ? "c60-top":prefix,"c60-failed-")
             let event=XCTNSPredicateExpectation(predicate:match,object:sheet)
             let result=XCTWaiter.wait(for:[event],timeout:18)
             let value=sheet.exists ? (sheet.value as? String ?? ""):""
@@ -518,7 +556,7 @@ import XCTest
                 if app.alerts.firstMatch.exists {record("active-alert-"+app.alerts.firstMatch.label)}
             }
             XCTAssertEqual(result,.completed,"content60 missing "+prefix)
-            XCTAssertTrue(value.hasPrefix(prefix),"content60 failed at "+prefix)
+            XCTAssertTrue(reached(value),"content60 failed at "+prefix)
             return value
         }
         app.launchEnvironment["CONTENT_RUN"]=UUID().uuidString
@@ -536,13 +574,27 @@ import XCTest
         // The simulator routes direct touches to the pen. Pan with the
         // visible hand tool first so scrolling cannot create a PK stroke.
         app.buttons["손 도구"].tap()
-        signal("c60-hand")
+        var progress=signal("c60-hand-0-")
+        var lastDistance:CGFloat?
         for attempt in 1...5 {
-            sheet.swipeDown(velocity:.fast)
+            let fields=progress.split(separator:"-")
+            guard fields.count==5,Int(fields[2])==attempt-1,let h=Int(fields[3]),let distance=Int(fields[4]),
+                  h>0,distance>=3 else {return XCTFail("missing scroll measurement "+progress)}
+            let remaining=CGFloat(distance)
+            if let lastDistance {XCTAssertLessThan(remaining,lastDistance)}
+            lastDistance=remaining
+            // A default fast swipe traversed only 200 points on the 728-point
+            // viewport. Use the clear central lane and shorten the final pull.
+            let span=min(CGFloat(0.82),max(0.22,remaining/CGFloat(h)))
+            let from=sheet.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5-span/2))
+            let to=sheet.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5+span/2))
+            print("english-scroll",attempt,h,distance,span)
+            from.press(forDuration:0.05,thenDragTo:to,withVelocity:.fast,thenHoldForDuration:0)
             record("hand-swipe-"+String(attempt))
-            if (sheet.value as? String)=="c60-top" {break}
+            progress=signal("c60-hand-\(attempt)-",orTop:true)
+            if progress=="c60-top" {break}
         }
-        signal("c60-top")
+        XCTAssertEqual(progress,"c60-top")
         XCTAssertTrue((app.buttons["zoom"].value as? String)?.hasPrefix("1 / 4 ")==true)
         record("hand-page1")
         let initial=percent()
@@ -550,6 +602,7 @@ import XCTest
         sheet.pinch(withScale:2.18,velocity:1.9)
         let zoom=signal("c60-zoom-")
         let actual=percent()
+        print("english-zoom",initial,actual,zoom)
         XCTAssertGreaterThan(actual,initial+20)
         XCTAssertEqual(zoom,"c60-zoom-"+String(actual))
         record("pinch-percent-"+String(actual))

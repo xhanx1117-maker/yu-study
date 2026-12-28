@@ -133,7 +133,8 @@ export function validRecord(row){
     token(row.grade)&&tuple(row.keys)&&Object.entries(row.keys).every(([n,v])=>between(+n,1,row.count)&&
       Array.isArray(v)&&v.length>0&&v.length<=5&&v.every(k=>between(k,1,5))));
 }
-const validSubject=s=>s==='행정학'||s==='행정법';
+const practiceSubjects=['행정학','행정법'];
+const validSubject=s=>practiceSubjects.includes(s);
 export function checkPencilBackup(pencil){
   const fail=()=>{throw Error('필기 또는 답안의 백업 형식을 확인해 주세요.')};
   if(pencil===undefined)return;
@@ -197,8 +198,108 @@ function stackSignature(entries=[]){
   }
   return JSON.stringify(tags);
 }
-export function restorePencil(meta,read,next,pencil,merge){
-  if(!merge)clearPencil(meta);
+const draftConflict=()=>Error('이어 풀기 기록이 달라 병합을 중단했어요. 양쪽 백업을 보관해 주세요.');
+
+// Revision and cursor changes alone don't change who owns an answer. Drafts
+// have no parent chain, so never infer a winner from a different revision.
+function samePractice(a,b){
+  const picks=(x,y)=>(x.choice??0)===(y.choice??0)&&!!x.doubt===!!y.doubt;
+  const rows=(x,y,test)=>Object.keys(x).length===Object.keys(y).length&&
+    Object.entries(x).every(([k,v])=>Object.hasOwn(y,k)&&test(v,y[k]));
+  return a.subject===b.subject&&a.origin===b.origin&&
+    a.refs.length===b.refs.length&&a.refs.every((x,i)=>{
+      const y=b.refs[i];
+      return x.key===y.key&&x.stable===y.stable&&x.content===y.content&&x.answers===y.answers&&x.size===y.size;
+    })&&rows(a.marks,b.marks,(x,y)=>picks(x,y)&&!!x.blue===!!y.blue&&!!x.pencil===!!y.pencil)&&
+    a.pace?.seconds===b.pace?.seconds&&rows(a.pace?.items||{},b.pace?.items||{},(x,y)=>
+      picks(x,y)&&x.seconds===y.seconds&&x.quality===y.quality&&!!x.assisted===!!y.assisted);
+}
+
+function mergePractice(meta,read,next,pencil,remap,priorSheets){
+  const drafts=pencil?.drafts||[];
+  if(!drafts.length&&!priorSheets)return;
+  const sheets=new Map(),adopted=new Map();
+  for(const sheet of next.worksheets||[]){
+    const token=sheet.practiceRunId;
+    if(!token)continue;
+    sheets.set(token,sheet);
+    if(priorSheets&&!priorSheets.has(sheet.id))adopted.set(token,sheet);
+  }
+  if(!drafts.length&&!adopted.size)return;
+  const pages=new Map();
+  for(const row of pencil?.rows||[])if(row.number){
+    if(!pages.has(row.attempt))pages.set(row.attempt,[]);
+    pages.get(row.attempt).push(row);
+  }
+  // A finished run supersedes its draft. A token alone cannot transfer ink
+  // to a different source question, even if the worksheet number matches.
+  let docs,papers;
+  function checkSheet(sheet,draft,ink,mapping){
+    docs??=new Map(next.documents.map(d=>[d.id,d]));
+    const refs=new Map(),sources=new Set();
+    for(const {doc,number} of sheet.refs){
+      const d=docs.get(doc);
+      if(!d||d.subject!==draft.subject)continue;
+      refs.set(doc+'#'+number,d);
+      if(d.officialPaperId)refs.set(d.officialPaperId+'#'+number,d);
+      sources.add(d.hash+'#'+number);
+    }
+    for(const row of ink)if(!sources.has(row.hash+'#'+row.number))throw draftConflict();
+    // Marks are zero-based, clock samples are one-based. Unanswered items
+    // without any activity may legitimately be absent from a partial grade.
+    const active=new Set(Object.keys(draft.marks).map(Number));
+    for(const n of Object.keys(draft.pace?.items||{}))active.add(Number(n)-1);
+    for(const i of active){
+      const {key,stable,content}=draft.refs[i],at=key.lastIndexOf('#');
+      const id=at>0&&mapping?.get(key.slice(0,at));
+      const doc=refs.get(id?id+key.slice(at):key)||refs.get(stable);
+      if(!doc)throw draftConflict();
+      if(content&&content!==doc.hash){
+        papers??=new Map((next.officialPapers||[]).map(p=>[p.id,p]));
+        const paper=papers.get(doc.officialPaperId||stable.slice(0,stable.lastIndexOf('#')));
+        if(paper?.contentHash!==content||(!doc.officialPaperId&&paper.pdfHash!==doc.hash))throw draftConflict();
+      }
+    }
+  }
+  // Check both key families without loading unrelated drills or their ink.
+  const owners=new Map(),pending=new Map(),keys=new Set(practiceSubjects.map(s=>practicePrefix+s));
+  for(const token of adopted.keys())keys.add(drillPrefix+token);
+  for(const draft of drafts){
+    if(owners.has(draft.token))throw draftConflict();
+    const key=draftStorageKey(draft),sheet=sheets.get(draft.token),ink=pages.get(draft.token)||[];
+    owners.set(draft.token,key);
+    keys.add(drillPrefix+draft.token);
+    if(sheet){checkSheet(sheet,draft,ink,remap);continue}
+    pending.set(key,draft);
+  }
+  for(const key of keys)read(meta.get(key),old=>{
+    if(old&&owners.has(old.token)&&owners.get(old.token)!==key)throw draftConflict();
+    if(old&&adopted.has(old.token)){
+      // A new sheet hides an existing draft even in a ZIP without pencil.
+      // Read only keys for this token. Local refs already use local IDs.
+      const prefix=inkPrefix+encodeURIComponent(old.token)+':';
+      read(meta.getAllKeys(IDBKeyRange.bound(prefix,prefix+'\uffff')),stored=>{
+        const ink=[...(pages.get(old.token)||[])];
+        for(const k of stored){
+          const [hash,number]=k.slice(prefix.length).split(':');
+          if(+number)ink.push({hash,number:+number});
+        }
+        checkSheet(adopted.get(old.token),old,ink);
+      });
+    }
+    const draft=pending.get(key);
+    if(!draft)return;
+    if(!old){meta.put(draft,key);return}
+    // Keeping the local draft must not strand the incoming rows. The
+    // surrounding archive transaction rolls back all other writes too.
+    if(old.token===draft.token){
+      if(!samePractice(old,draft))throw draftConflict();
+    }else if(pages.has(draft.token)||Object.keys(draft.marks).length||draft.pace)throw draftConflict();
+  });
+}
+export function restorePencil(meta,read,next,pencil,merge,remap,priorSheets){
+  if(merge)mergePractice(meta,read,next,pencil,remap,priorSheets);
+  else clearPencil(meta);
   if(!pencil)return;
   const exists=existingScopes(next,pencil.drafts);
   for(const row of pencil.rows){
@@ -231,10 +332,8 @@ export function restorePencil(meta,read,next,pencil,merge){
     if(!merge)meta.put(r,key);
     else read(meta.get(key),v=>{if(!v||Date.parse(v.updated)<Date.parse(r.updated))meta.put(r,key)});
   }
-  for(const row of pencil.drafts){
+  if(!merge)for(const row of pencil.drafts){
     if(next.worksheets?.some(w=>w.practiceRunId===row.token))continue;
-    const key=draftStorageKey(row);
-    if(!merge)meta.put(row,key);
-    else read(meta.get(key),old=>{if(!old)meta.put(row,key)});
+    meta.put(row,draftStorageKey(row));
   }
 }

@@ -191,6 +191,7 @@ extension StudyController {
         narrow.select(path,window:window,options:LassoOptions(),tap:false)
         try check(narrow.rows.contains(where:{$0.picked}) && narrow.rows.contains(where:{!$0.picked}),"nonrectangular loop clips rather than using its bounding box")
         try proveEnclosedMarker()
+        try await proveCutOwnership(b)
         // The same action spanning the gutter takes exactly one undo.
         if let second=b.tiles.dropFirst().first,second.page != id {
             let oldSecond=b.sheetInk(second.page)

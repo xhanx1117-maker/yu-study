@@ -67,6 +67,9 @@ struct InkBrush:Codable,Equatable {
                     (1...1_000_000_000).contains($0[1]) && (0...30000).contains($0[2])}),
               rows.reduce(0,{$0+$1[2]})==segments,segments<=30000 else {throw InkArchive.Fault.count}
         guard let raw=try? PKDrawing(data:bytes) else {throw InkArchive.Fault.decode}
+        #if SIM_CHECK
+        if MaskObservation.current?.at=="bind" {PartialMaskProbe.capture("raw",raw.strokes)}
+        #endif
         var strokes=raw.strokes
         guard strokes.count==rows.count else {throw InkArchive.Fault.count}
         var old=[Int:InkTag]()

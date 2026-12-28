@@ -109,6 +109,10 @@ final class InkMotion {
 struct InkContact {
     let id=UUID()
     var motion:InkMotion?
+    #if SIM_CHECK
+    // The synthetic ordering probe owns its inputs. Never extend their lifetime.
+    weak var observedStart:InkMotion?
+    #endif
     var sawAppend=false
     var expectsStroke:Bool {sawAppend || pivot != nil || motion?.moved==true}
     let width,zoom:CGFloat

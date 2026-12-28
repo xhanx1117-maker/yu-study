@@ -45,6 +45,17 @@ private final class LassoTrace:UIGestureRecognizer {
     #if SIM_CHECK
     var movingPages:[Int] {lifts.filter{$0.attached && !$0.landed}.map(\.page).sorted()}
     var landedPages:[Int] {lifts.filter{$0.attached && $0.landed}.map(\.page).sorted()}
+    // Only the isolated cut fixture installs a sink. Never touch the system
+    // pasteboard or the app's shared fragment cache in that fixture.
+    var cutSink:((InkFragment,Data)->Void)?
+    private(set) var cutRejections=0
+    func replaceCutSelectionForCheck(with page:Int) {
+        guard owner?.batchPreparation != nil,let slice=pages[page],let scope else {return}
+        clear()
+        self.scope=scope
+        pages[page]=slice
+        updateSelection(handles:true)
+    }
     #endif
     private let menu=LassoStrip(frame:.zero)
     private var detail:LassoPanel?
@@ -241,7 +252,20 @@ private final class LassoTrace:UIGestureRecognizer {
             let key=tile.page
             guard let original=owner.drawings[key],!original.strokes.isEmpty else {continue}
             var slice=pages[key] ?? LassoPage(owner.sheetInk(key))
-            slice.select(path,window:InkWindow(tile),options:options,tap:tap)
+            // openPage already verified the binding on entry. Never treat
+            // a protected fallback or an unbound old page as a mixed v1.
+            // After local edits use the current rows, not stale part counts.
+            var mixedSize:CGSize?
+            if original.strokes.count>1,!owner.protectedInkPages.contains(key),let paper=owner.paper {
+                let source=paper.pages.first{$0.page==key}
+                let edited=owner.versions[key] != nil
+                if let brush=source?.inkBrush,brush.v==1,edited || brush.rows.contains(where:{$0.last==0}) {
+                    mixedSize=tile.size
+                } else if source==nil && edited {
+                    mixedSize=tile.size
+                }
+            }
+            slice.select(path,window:InkWindow(tile),options:options,tap:tap,mixedSize:mixedSize)
             if slice.hasSelection {pages[key]=slice}
         }
         updateSelection(handles:tap)
@@ -387,6 +411,9 @@ private final class LassoTrace:UIGestureRecognizer {
         (constraints ?? LassoMotion(pages,pivot:pivot)).transform(from:start,to:end)
     }
     func edit(_ command:LassoPage.Edit) {
+        edit(command,cut:nil)
+    }
+    private func edit(_ command:LassoPage.Edit,cut:InkFragment?) {
         guard valid,fragment != nil,let owner else {clear();return}
         var next=pages
         for page in pages.keys {
@@ -397,13 +424,33 @@ private final class LassoTrace:UIGestureRecognizer {
             }
         }
         guard next.values.allSatisfy({$0.rows.count<=30000}) else {owner.notify("한 페이지에 담을 수 있는 필기 수를 넘었어요.");return}
+        guard let geometry=owner.geometry else {return}
+        guard LassoPage.canProject(next,sizes:geometry.pages) else {
+            if dragging {restorePreview();reposition()}
+            owner.notify("남은 필기 조각까지 감싸 다시 선택해 주세요.")
+            return
+        }
+        let png:Data?
+        if let cut {
+            guard let data=cut.image(scale:3).pngData() else {owner.notify("필기를 복사하지 못했어요.");return}
+            png=data
+        } else {png=nil}
         let stamp=revision
         owner.commitInk(next.mapValues(\.base),rejected:{ [weak self] in
+            #if SIM_CHECK
+            if cut != nil,self?.cutSink != nil {self?.cutRejections += 1}
+            #endif
             guard let self,self.revision==stamp,self.dragging else {return}
             self.restorePreview()
             self.reposition()
         },accepted:{ [weak self] in
             guard let self,self.revision==stamp else {return}
+            #if SIM_CHECK
+            if let cut,let png,let sink=self.cutSink {sink(cut,png)}
+            else if let cut,let png {Self.publish(cut,png:png)}
+            #else
+            if let cut,let png {Self.publish(cut,png:png)}
+            #endif
             self.landPreview(next)
             self.pages=next
             self.updateSelection(handles:true)
@@ -427,11 +474,15 @@ private final class LassoTrace:UIGestureRecognizer {
             owner.notify("원본을 확인할 수 없는 쪽이 있어 복사하거나 잘라내지 않았어요.")
             return
         }
+        if cutting {edit(.remove,cut:fragment);return}
         guard let png=fragment.image(scale:3).pngData() else {owner.notify("필기를 복사하지 못했어요.");return}
+        Self.publish(fragment,png:png)
+        clear()
+    }
+    private static func publish(_ fragment:InkFragment,png:Data) {
         let pasteboard=UIPasteboard.general
         pasteboard.setItems([["public.png":png]],options:[.localOnly:true])
         Self.stored=(pasteboard.changeCount,fragment)
-        if cutting {edit(.remove)}else {clear()}
     }
     func paste() {
         guard valid,let owner,let point=pastePoint,let clip=Self.clip,
@@ -441,6 +492,12 @@ private final class LassoTrace:UIGestureRecognizer {
         guard !added.isEmpty,slice.rows.count+added.count<=30000 else {clear();return}
         slice.rows.append(contentsOf:added)
         slice.base=InkStack.assembled(slice.rows)
+        // A copied native-only strip can be valid beside a normal line,
+        // yet impossible to save on an otherwise blank destination.
+        guard let geometry=owner.geometry,LassoPage.canProject([tile.page:slice],sizes:geometry.pages) else {
+            owner.notify("이 조각만 붙여 넣을 수 없어요. 다른 필기와 함께 선택해 주세요.")
+            return
+        }
         guard owner.commitInk([tile.page:slice.base]) else {clear();return}
         pastePoint=nil
         pages=[tile.page:slice]

@@ -35,6 +35,35 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private(set) var activeTicket: String?
     #if SIM_CHECK
     var didTest = false
+    // Process-local so a replacement controller cannot erase the first loss.
+    // An explicit UI test relaunch starts a fresh process.
+    private static var roundStarts=0
+    private static var roundLoss:String?
+    private var observingRound:Bool {
+        let args=ProcessInfo.processInfo.arguments
+        return args.contains("-FingerTests") && args.contains("-RecordedRounds") && args.contains("-RecordedLandscape")
+    }
+    var roundHostLost:Bool {observingRound && Self.roundLoss != nil}
+    private func observeRoundHost(_ event:String,loss:Bool=false) {
+        guard observingRound else {return}
+        if event=="connect" {Self.roundStarts+=1}
+        if Self.roundLoss==nil && (loss || Self.roundStarts>1) {
+            Self.roundLoss=(event=="connect" && attempt==0) ? "controller":event
+        }
+        let stamp="round-host-\(Self.roundLoss ?? "intact")-\(Self.roundStarts)-\(event)"
+        if roundHostLost {
+            // Visible in the failure hierarchy even if the page has gone away.
+            view.window?.accessibilityIdentifier=stamp
+            web.accessibilityIdentifier=stamp
+        }
+        note("touch",stamp)
+    }
+    func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!) {
+        observeRoundHost("navigation",loss:didTest)
+    }
+    func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) {
+        observeRoundHost("finished")
+    }
     #endif
 
     override func viewDidLoad() {
@@ -117,10 +146,16 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
             stack.centerYAnchor.constraint(equalTo: cover.centerYAnchor),stack.widthAnchor.constraint(lessThanOrEqualTo: cover.widthAnchor, multiplier: 0.8)])
     }
     @objc private func activated() {
+        #if SIM_CHECK
+        observeRoundHost(failed ? "active-after-failure":"active")
+        #endif
         if failed && presentedViewController == nil { connect() }
     }
     @objc private func connect() {
         guard activeTicket == nil else { return }
+        #if SIM_CHECK
+        observeRoundHost("connect")
+        #endif
         finished = false
         failed = false
         attempt += 1
@@ -171,6 +206,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
     private func fail(_ reason: String) {
         #if SIM_CHECK
+        observeRoundHost("load-failed",loss:true)
         print("Boot failure", reason)
         note("boot",reason)
         web.evaluateJavaScript("[location.href,isSecureContext,typeof crypto.subtle,typeof crypto.randomUUID,typeof navigator.locks,typeof indexedDB,document.body?.innerText.slice(0,120)]") { [weak self] result,error in
@@ -190,6 +226,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let c = cover
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.17, animations: { c.alpha = 0 }) { _ in c.isHidden = c.alpha == 0 }
         #if SIM_CHECK
+        observeRoundHost("ready",loss:didTest)
         if !didTest { didTest = true; runChecks() }
         #endif
     }
@@ -210,6 +247,9 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        #if SIM_CHECK
+        observeRoundHost("wk-terminated",loss:true)
+        #endif
         openFile = nil
         if activeTicket != nil {
             NotificationCenter.default.post(name: .studyHostLost, object: self)
@@ -266,6 +306,15 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
               let body = message.body as? [String:Any], let op = body["action"] as? String else {
             reply(nil,"허용되지 않은 요청이에요."); return
         }
+        #if SIM_CHECK
+        // A same-document departure may remove the original AX button entirely.
+        if op=="roundProbeLoss",observingRound,let reason=body["reason"] as? String,
+           ["route","pagehide","tap","confirmation"].contains(reason) {
+            observeRoundHost("reader-"+reason,loss:true)
+            reply("observed",nil)
+            return
+        }
+        #endif
         do {
             switch op {
             case "startup":

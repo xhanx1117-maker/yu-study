@@ -17,6 +17,9 @@ enum InkArchive {
         observation?.at="prepare"
         #endif
         let source=state.drawing.strokes
+        #if SIM_CHECK
+        PartialMaskProbe.capture("drawing",source)
+        #endif
         let prepared:(strokes:[PKStroke],pinned:[Int])
         do {prepared=try Capsule.prepare(source)}
         catch Fault.mask {
@@ -28,8 +31,12 @@ enum InkArchive {
         }
         #if SIM_CHECK
         observation?.at="bytes"
+        PartialMaskProbe.capture("prepared",prepared.strokes)
         #endif
         let snapshot=PKDrawing(strokes:prepared.strokes)
+        #if SIM_CHECK
+        PartialMaskProbe.capture("snapshot",snapshot.strokes)
+        #endif
         let bytes=snapshot.dataRepresentation()
         guard !bytes.isEmpty else {throw InkSaveFailure.archive}
         guard bytes.count<=remaining/4*3 else {throw InkSaveFailure.limit}
@@ -43,6 +50,7 @@ enum InkArchive {
             let (brush,read)=try InkBrush.bind(state,parts:parts,bytes:bytes)
             #if SIM_CHECK
             bound=read.drawing.strokes
+            PartialMaskProbe.capture("bound",read.drawing.strokes)
             observation?.bound=MaskObservation.shapes(read.drawing.strokes)
             observation?.at="verify"
             #endif
@@ -173,6 +181,9 @@ enum InkArchive {
         if let delta,delta<=budget {return MaskCheck("normalized",true,delta)}
         if let proof=Capsule.proof(a,b,step) {return MaskCheck("capsule",true,proof.d)}
         if let delta {return MaskCheck("boundary",false,delta)}
+        if !rule,!other,let d=SplitMarker.proof(a,b,x,y,left,right,budget) {
+            return MaskCheck("split-convex",true,d)
+        }
         return MaskCheck("contour")
     }
 
@@ -232,7 +243,7 @@ enum InkArchive {
             return Array(points[start...])+Array(points[..<start])
         }
 
-        private static func dimensions(_ s:PKStroke)->(CGFloat,CGFloat)? {
+        fileprivate static func dimensions(_ s:PKStroke)->(CGFloat,CGFloat)? {
             guard s.ink.inkType == .marker,s.path.count==2 else {return nil}
             let t=s.transform,p=s.path[0],q=s.path[1]
             guard abs(hypot(t.a,t.b)-1)<0.00001,abs(t.c+1.55*t.b)<0.00001,
@@ -357,6 +368,144 @@ enum InkArchive {
             #endif
             }
             return delta
+        }
+    }
+
+    // A single straight cut can leave two disjoint convex ends. A different
+    // start vertex or traversal must not turn a nearest-vertex sample into a
+    // tolerance. This fallback never reconstructs a missing corner or gap.
+    struct SplitMarker {
+        typealias Ring=[CGPoint]
+        let rings:[Ring] // axial order; each starts on its upper cut corner
+        let faces:Ring
+        let transform:CGAffineTransform
+        let length,width:CGFloat
+
+        init?(_ stroke:PKStroke,_ path:CGPath) {
+            guard let (span,diameter)=Capsule.dimensions(stroke),
+                  stroke.mask?.usesEvenOddFillRule==false else {return nil}
+            var loops=[Ring](),points=Ring(),valid=true
+            path.applyWithBlock { item in
+                guard valid else {return}
+                let e=item.pointee
+                switch e.type {
+                case .moveToPoint where points.isEmpty && loops.count<2,
+                     .addLineToPoint where !points.isEmpty && points.count<24:
+                    let p=e.points[0]
+                    guard p.x.isFinite,p.y.isFinite,abs(p.x)<=span+diameter,abs(p.y)<=diameter else {
+                        valid=false;return
+                    }
+                    points.append(p)
+                case .closeSubpath where !points.isEmpty:
+                    if points.first==points.last {points.removeLast()}
+                    guard points.count>=5 else {valid=false;return}
+                    loops.append(points);points=[]
+                default:valid=false
+                }
+            }
+            guard valid,points.isEmpty,loops.count==2 else {return nil}
+            if loops[0][0].x>loops[1][0].x {loops.swapAt(0,1)}
+            var cuts=Ring()
+            for side in 0...1 {
+                var r=loops[side]
+                // Every other point strictly on the same side of every edge:
+                // reject backtracking, holes, self-intersections and notches.
+                let n=r.count
+                var sign:Bool?
+                for i in r.indices {
+                    let j=(i+1)%n,p=r[i],q=r[j]
+                    for k in r.indices where k != i && k != j {
+                        let v=r[k]
+                        let d=(q.x-p.x)*(v.y-p.y)-(q.y-p.y)*(v.x-p.x)
+                        guard abs(d)>1e-9 else {return nil}
+                        if let sign,sign != (d>0) {return nil}
+                        sign=d>0
+                    }
+                }
+                if sign==false {r.reverse()}
+                let edge=side==0 ? r.map(\.x).max():r.map(\.x).min()
+                guard let edge,edge>0,edge<span else {return nil}
+                let face=r.filter{$0.x==edge}.sorted{$0.y<$1.y}
+                guard face.count==2,face[0].y<0,face[1].y>0,
+                      face[0].y==r.map(\.y).min(),face[1].y==r.map(\.y).max(),
+                      let start=r.firstIndex(of:face[0]) else {return nil}
+                let cap=r.filter{$0.x != edge}
+                guard cap.allSatisfy({side==0 ? $0.x<=0:$0.x>=span}),
+                      cap.contains(where:{$0.y==face[0].y}),cap.contains(where:{$0.y==face[1].y}) else {return nil}
+                cuts+=face
+                loops[side]=Array(r[start...])+Array(r[..<start])
+            }
+            guard cuts[1].x<cuts[2].x,cuts[0].y==cuts[2].y,cuts[1].y==cuts[3].y else {return nil}
+            let t=stroke.transform
+            guard abs(t.tx)<=1_000_000,abs(t.ty)<=1_000_000 else {return nil}
+            rings=loops;faces=cuts;transform=t;length=span;width=diameter
+        }
+
+        // For a convex target, distance to its filled set is convex. Its
+        // maximum on a source polygon occurs at a vertex. Measure each pair
+        // separately: the union across the cut is not convex.
+        private static func directed(_ vertices:Ring,_ target:Ring,_ roundoff:CGFloat)->CGFloat {
+            var maximum:CGFloat=0
+            for p in vertices {
+                var inside=true,best=CGFloat.infinity
+                for i in target.indices {
+                    let a=target[i],b=target[(i+1)%target.count]
+                    let dx=b.x-a.x,dy=b.y-a.y,x=p.x-a.x,y=p.y-a.y
+                    let square=dx*dx+dy*dy
+                    guard square>roundoff*roundoff else {return .infinity}
+                    if dx*y-dy*x<=roundoff*sqrt(square) {inside=false}
+                    let t=min(1,max(0,(dx*x+dy*y)/square))
+                    best=min(best,hypot(x-t*dx,y-t*dy))
+                }
+                if !inside {maximum=max(maximum,best)}
+            }
+            return maximum
+        }
+
+        struct Measurement {
+            let distances:[CGFloat]
+            let face,roundoff:CGFloat
+            var upper:CGFloat {max(face,distances.max() ?? .infinity)+roundoff}
+        }
+
+        func measure(_ other:Self)->Measurement {
+            let u=transform,v=other.transform
+            let scale=max(1,length+width,other.length+other.width,abs(u.tx),abs(u.ty),abs(v.tx),abs(v.ty))
+            let margin=scale*CGFloat.ulpOfOne*128
+            var distances=[CGFloat]()
+            for (x,y) in zip(rings,other.rings) {
+                let a=x.map{$0.applying(u)},b=y.map{$0.applying(v)}
+                distances.append(Self.directed(a,b,margin))
+                distances.append(Self.directed(b,a,margin))
+            }
+            let face=Capsule.Delta(faces,other.faces,u,v).d
+            return Measurement(distances:distances,face:face,roundoff:margin)
+        }
+
+        // Independent of either rounded end. Rebuild only a reference, never
+        // the outgoing stroke. A sequence of small changes must also stay
+        // within the original budget of this fixed shape.
+        func reference()->PKStroke? {
+            var ref=InkCodec.stroke([.zero,CGPoint(x:length,y:0)],pen:.yellow,width:width)
+            guard let outline=ref.mask else {return nil}
+            let gap=CGRect(x:faces[0].x,y:-width,width:faces[2].x-faces[0].x,height:2*width)
+            ref.mask=UIBezierPath(cgPath:outline.cgPath.subtracting(CGPath(rect:gap,transform:nil),using:.winding))
+            ref.transform=transform
+            return ref
+        }
+
+        static func proof(_ a:PKStroke,_ b:PKStroke,_ x:CGPath,_ y:CGPath,
+                          _ left:CGPath,_ right:CGPath,_ budget:CGFloat)->CGFloat? {
+            guard let s=Self(a,x),let t=Self(b,y),s.faces==t.faces,
+                  s.length==t.length,s.width==t.width,
+                  s.rings.map(\.count)==t.rings.map(\.count),
+                  s.faces[2].x-s.faces[0].x>2*budget,
+                  Self(a,left)?.rings==s.rings,Self(b,right)?.rings==t.rings else {return nil}
+            let upper=s.measure(t).upper
+            guard upper<=budget,let ref=s.reference(),let path=ref.mask?.cgPath,
+                  let root=Self(ref,path),root.faces==s.faces,root.rings.map(\.count)==s.rings.map(\.count),
+                  root.measure(s).upper<=budget,root.measure(t).upper<=budget else {return nil}
+            return upper
         }
     }
 

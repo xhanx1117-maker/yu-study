@@ -34,7 +34,80 @@ struct InkWindow {
     var frame:CGRect {region.applying(shift)}
 }
 
+extension InkStack {
+    // The v1 projection is per native stroke. A nonempty unmasked path
+    // always emits a run. Only consult the real projector for masked rows,
+    // stopping at the first run. No PK archive or page-wide vector copy.
+    func hasLassoLine(size:CGSize)->Bool {
+        let strokes=drawing.strokes
+        if strokes.contains(where:{$0.mask==nil && !$0.path.isEmpty}) {return true}
+        return strokes.enumerated().contains { i,s in
+            s.hasLassoLine(size:size,tag:tags[i])
+        }
+    }
+}
+
 extension PKStroke {
+    fileprivate func hasLassoLine(size:CGSize,tag:InkTag?)->Bool {
+        var one=InkStack(PKDrawing(strokes:[self]))
+        one.tags[0]=tag
+        return !InkCodec.project(one,size:size).lines.isEmpty
+    }
+
+    // A missing portable segment is NOT evidence of empty ink. For an
+    // otherwise unselectable straight side remnant prove containment of
+    // the *entire* original fill. Never clip it, widen it or invent an axis.
+    fileprivate func enclosedSideInk(_ outline:CGPath,in region:CGRect)->Bool {
+        guard let mask,path.count>=2,let a=path.first,let b=path.last,
+              ink.inkType == .marker || ink.inkType == .monoline,
+              (ink.color.inkComponents?.alpha ?? 0)>0,a.opacity>0,b.opacity>0,
+              a.size==b.size,a.size.width==a.size.height,a.size.width>0 else {return false}
+        let t=transform,sx=hypot(t.a,t.b),sy=hypot(t.c,t.d)
+        let width=InkBrush.width(self)
+        guard sx.isFinite,sy.isFinite,t.tx.isFinite,t.ty.isFinite,sx>0,sy>0,
+              t.a*t.d-t.b*t.c>0.000001,abs(t.a*t.c+t.b*t.d)<0.0001*sx*sy,
+              abs(sy/sx-(ink.inkType == .marker ? 1.55:1))<0.001,
+              Pen(ink).limits.contains(width) else {return false}
+        let start=a.location.applying(t),end=b.location.applying(t)
+        let length=hypot(end.x-start.x,end.y-start.y)
+        guard length.isFinite,length>1 else {return false}
+        let c=(end.x-start.x)/length,s=(end.y-start.y)/length
+        var axis=CGAffineTransform(a:c,b:-s,c:s,d:c,tx:-c*start.x-s*start.y,ty:s*start.x-c*start.y)
+        // HeldLine also inserts intermediate controls along the ruler.
+        // Endpoints alone must never certify a bend or a backtrack.
+        var previous = -CGFloat.infinity
+        for point in path {
+            let p=point.location.applying(t).applying(axis)
+            guard point.size==a.size,point.opacity>0,p.x.isFinite,p.x>previous,abs(p.y)<0.001 else {return false}
+            previous=p.x
+        }
+        var matrix=t
+        guard let paper=mask.cgPath.copy(using:&matrix),let aligned=paper.copy(using:&axis) else {return false}
+        // Both ends and the entire width must be in the straight body.
+        // Uncertain edge contact is deliberately not a new hit.
+        let body=aligned.boundingBoxOfPath,box=paper.boundingBoxOfPath
+        guard !body.isEmpty,body.minX>0,body.maxX<length,
+              max(abs(body.minY),abs(body.maxY))<width/2,
+              region.contains(box),outline.boundingBoxOfPath.contains(box) else {return false}
+        let rule:CGPathFillRule=mask.usesEvenOddFillRule ? .evenOdd:.winding
+        let filled=paper.normalized(using:rule)
+        let centre=CGPath(rect:CGRect(x:0,y:-0.01,width:length,height:0.02),transform:nil)
+        guard !filled.isEmpty,!filled.boundingBoxOfPath.isEmpty,
+              aligned.normalized(using:rule).intersection(centre,using:.winding).isEmpty else {return false}
+        let loop=outline.normalized(using:.evenOdd)
+        let edge=outline.copy(strokingWithWidth:0.02,lineCap:.round,lineJoin:.round,miterLimit:1)
+        guard !loop.isEmpty,filled.subtracting(loop,using:.winding).isEmpty,
+              filled.intersection(edge,using:.winding).isEmpty else {return false}
+        // Check raw contour starts too. A minute detached island must not
+        // disappear outside the loop through Boolean path normalization.
+        var enclosed=true
+        paper.applyWithBlock { element in
+            if element.pointee.type == .moveToPoint,
+               !outline.contains(element.pointee.points[0],using:.evenOdd) {enclosed=false}
+        }
+        return enclosed
+    }
+
     var lassoBounds:CGRect {
         if let mask {return renderBounds.intersection(mask.cgPath.boundingBoxOfPath.applying(transform))}
         return renderBounds
@@ -120,15 +193,18 @@ struct LassoPage {
     var rows:[InkStack.Entry]
     init(_ source:InkStack){base=source;rows=source.entries()}
     var hasSelection:Bool {rows.contains(where:{$0.picked})}
-    mutating func select(_ shape:CGPath,window:InkWindow,options:LassoOptions,tap:Bool){
+    mutating func select(_ shape:CGPath,window:InkWindow,options:LassoOptions,tap:Bool,mixedSize:CGSize?=nil){
         var inverse=window.shift.inverted()
         guard let local=shape.copy(using:&inverse) else {return}
         var next=[InkStack.Entry]()
         next.reserveCapacity(rows.count)
         var hitGroup=0
+        var hasLine:Bool?
+        let intact=mixedSize != nil && rows.count==base.drawing.strokes.count
+        let bounds=local.boundingBoxOfPath
         for var row in rows {
-            if !row.picked,options.accepts(row.stroke),
-               let pieces=row.stroke.split(at:local,in:window.region,allowRemnant:!tap) {
+            guard !row.picked,options.accepts(row.stroke) else {next.append(row);continue}
+            if let pieces=row.stroke.split(at:local,in:window.region,allowRemnant:!tap) {
                 if !tap {
                     if let rest=pieces.outside {
                         var kept=row;kept.stroke=rest
@@ -138,6 +214,13 @@ struct LassoPage {
                 }
                 row.placement=window
                 if tap {hitGroup=row.tag.group}
+            } else if intact,!tap,let size=mixedSize,row.tag.legacyWidth==nil,
+                      (0...Int(Int32.max)).contains(row.tag.group),(-1...1).contains(row.tag.layer),
+                      row.stroke.mask != nil,bounds.intersects(row.stroke.lassoBounds),
+                      row.stroke.enclosedSideInk(local,in:window.region),
+                      !row.stroke.hasLassoLine(size:size,tag:row.tag) {
+                if hasLine==nil {hasLine=base.hasLassoLine(size:size)}
+                if hasLine==true {row.placement=window}
             }
             next.append(row)
         }
@@ -149,10 +232,27 @@ struct LassoPage {
                 let same=hitGroup>0 && row.tag.group==hitGroup
                 let match=(i==last || same) && options.accepts(row.stroke) &&
                     window.region.contains(row.stroke.lassoBounds)
-                next[i].placement=match ? window:nil
+                // A group tap is not an outline around its side remnants.
+                if match,same,!row.picked,let size=mixedSize,row.stroke.mask != nil,
+                   !row.stroke.hasLassoLine(size:size,tag:row.tag) {
+                    next[i].placement=nil
+                } else {next[i].placement=match ? window:nil}
             }
         }
         rows=next
+    }
+
+    // Check the staged result, including pages no longer on screen. Empty
+    // means an explicit clear. Nonempty PK with zero lines cannot be v1.
+    static func canProject(_ staged:[Int:LassoPage],sizes:[CGSize])->Bool {
+        staged.allSatisfy { page,slice in
+            guard page>0,sizes.indices.contains(page),
+                  slice.rows.count==slice.base.drawing.strokes.count else {return false}
+            if slice.rows.isEmpty {return slice.base.tags.isEmpty}
+            let size=sizes[page]
+            return size.width.isFinite && size.height.isFinite && size.width>0 && size.height>0 &&
+                slice.base.hasLassoLine(size:size)
+        }
     }
 
     enum Edit {

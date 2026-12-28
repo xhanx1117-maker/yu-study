@@ -454,6 +454,8 @@ extension StudyController {
                   "new session owns its slot and final acknowledgement")
         try await InjectedContactProbe().run(source)
         try await DrainProbe().run(source)
+        try await ContactOrderProbe.run(source)
+        try await InkOrderProbe().run(source)
     }
 }
 
@@ -822,6 +824,613 @@ extension StudyController {
         guard b.saveStatus==nil,!b.busy,calls==sent+["flush"],b.onExit != nil,b.paper?.graded==false,
               !calls.contains("grade"),!calls.contains("leave") else {throw StudyError("retired issue")}
         steps.append(stage)
+    }
+}
+
+// Same input boundary as the two preceding probes. The numbered choice is
+// synthetic. A foreign reference documents an ordering risk, never a licence
+// to drop an unpublished stroke or a claim about hardware callback order.
+@MainActor private final class ContactOrderProbe:StudyBridge {
+    private enum Order:String,CaseIterable {
+        case endCancel="end-cancel",cancelEnd="cancel-end"
+        case beforeChoice="before-choice",afterChoice="after-choice"
+        case otherTile="other-tile",late
+    }
+    private final class Row:Encodable {
+        let name:String
+        var foreign:Int?,blocked:Int?,restored:Int?
+        var mark=0,ink=0,grade=0,leave=0
+        init(_ name:String){self.name=name}
+    }
+    private struct Receipt:Encodable {
+        let v=1,kind="synthetic-contact-order"
+        var complete=false,first:String?
+        var notReached=Order.allCases.map(\.rawValue)
+        var cases=[Row]()
+        func save() throws {
+            let docs=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            try JSONEncoder().encode(self).write(to:docs.appendingPathComponent("cycle10-contact.json"),options:.atomic)
+        }
+    }
+
+    private let row:Row
+    private let scope:String
+    private var stage="setup"
+    private var calls=[String]()
+    private var saved:InkPage?
+    private init(_ row:Row,scope:String){self.row=row;self.scope=scope}
+
+    static func run(_ source:BoardController) async throws {
+        var receipt=Receipt()
+        try receipt.save()
+        for order in Order.allCases {
+            let row=Row(order.rawValue)
+            let probe=ContactOrderProbe(row,scope:source.paper?.scope ?? "")
+            receipt.notReached.removeFirst()
+            receipt.cases.append(row)
+            do {
+                try Task.checkCancellation()
+                try await probe.exercise(order,source)
+            } catch {
+                receipt.first=row.name+"."+probe.stage
+                try? receipt.save()
+                throw error
+            }
+        }
+        receipt.complete=true
+        try receipt.save()
+    }
+
+    func call(_ ticket:String,_ operation:String,_ payload:[String:Any]) async throws ->String {
+        calls.append(operation)
+        switch operation {
+        case "mark":row.mark+=1
+        case "ink":row.ink+=1
+        case "grade":row.grade+=1
+        case "leave":row.leave+=1
+        default:break
+        }
+        guard ticket=="contact-order",payload["scope"] as? String == scope else {throw StudyError("contact owner")}
+        switch operation {
+        case "mark":
+            guard row.mark==1,payload["n"] as? Int == 1,let pick=payload["mark"] as? [String:Any],
+                  pick["choice"] as? Int == 2,pick["blue"] as? Bool == false,pick["doubt"] as? Bool == false
+            else {throw StudyError("contact mark")}
+        case "ink":
+            guard stage=="late",saved==nil else {throw StudyError("unexpected contact write")}
+            saved=try JSONDecoder().decode(InkPage.self,from:JSONSerialization.data(withJSONObject:payload))
+        case "flush":break
+        default:throw StudyError("unexpected contact request")
+        }
+        return "ok"
+    }
+
+    private func exercise(_ order:Order,_ source:BoardController) async throws {
+        guard var paper=source.paper,!scope.isEmpty,let pdf=source.renderer?.source,
+              let base=source.tiles.first(where:{$0.page==1}) else {throw StudyError("contact fixture")}
+        paper.locked=false;paper.graded=false;paper.pages=[];paper.marks=[:]
+        let queue=BoardConnection("contact-order",self),b=BoardController(connection:queue)
+        let tile=PaperTile(base.cut,base.size,[])
+        let target=order == .otherTile ? PaperTile(base.cut,base.size,[]):tile
+        let renderer=PaperRenderer(pdf)
+        renderer.intercept={_,_,_ in DispatchWorkItem{}}
+        var exits=0
+        b.layoutBusy=true;b.entry = .rendering;b.onExit={_,_ in exits+=1}
+        b.paper=paper;b.geometry=source.geometry;b.renderer=renderer
+        b.tiles=target === tile ? [tile]:[tile,target]
+        for t in b.tiles {t.attach(b,renderer:renderer,drawing:PKDrawing(),scale:1)}
+        defer {
+            b.toastWork?.cancel()
+            for t in b.tiles {
+                t.contactProbe=nil
+                if t.live {t.detach()}
+            }
+        }
+        guard let pad=tile.canvas,let secondPad=target.canvas,
+              (secondPad !== pad)==(order == .otherTile) else {throw StudyError("contact canvas")}
+        let session=b.inkSession
+        let point=CGPoint(x:90,y:130),tip=CGPoint(x:90.01,y:130)
+        let foreign=order == .beforeChoice || order == .afterChoice
+        let pending=foreign || order == .late
+
+        stage="order"
+        let a=tile.observeInk(at:point)
+        var next:InkMotion?
+        var ends=0,matched=false
+        tile.contactProbe={ [weak b] start,end in
+            ends+=1
+            guard let start,let end else {return}
+            self.row.foreign=start === end ? 0:1
+            let cancelled=order != .endCancel && order != .late
+            let picked=order == .afterChoice || order == .otherTile
+            let expectedEnd:InkMotion?=foreign ? next:a
+            matched=start === a && end === expectedEnd &&
+                start.cancelled==cancelled && end.cancelled==(cancelled && !foreign) &&
+                start.moved==(order == .late) && end.moved==pending &&
+                b?.paper?.picked==(picked ? 1:0)
+        }
+        tile.canvasViewDidBeginUsingTool(pad)
+        guard b.penActive,tile.pendingInk else {throw StudyError("contact start")}
+        if order == .late {a.observe(tip)}
+        if order == .endCancel || order == .late {tile.canvasViewDidEndUsingTool(pad)}
+        if order != .late {
+            guard tile.pendingInk else {throw StudyError("early contact retirement")}
+            tile.cancelInk(a)
+            guard a.cancelled,tile.pendingInk==(order != .endCancel)
+            else {throw StudyError("wrong cancellation boundary")}
+        }
+        if order == .cancelEnd {tile.canvasViewDidEndUsingTool(pad)}
+        let route=target.observeInk(at:point)
+        next=route
+        route.observe(tip)
+        if order == .beforeChoice {tile.canvasViewDidEndUsingTool(pad)}
+        b.answer(1,2,blue:false)
+        if order == .afterChoice || order == .otherTile {tile.canvasViewDidEndUsingTool(pad)}
+        guard ends==1,matched,row.foreign==(foreign ? 1:0),a.cancelled==(order != .late),
+              route.moved,!route.cancelled,!b.penActive,pad.drawing.strokes.isEmpty,
+              b.recentEdits.count==1,case .pick(1,let before,let after)=b.recentEdits[0],
+              before==Pick(),after==Pick(choice:2) else {throw StudyError("wrong contact binding")}
+
+        stage="barrier"
+        do {
+            try await b.flush(scope)
+            row.blocked=0
+        } catch let error as StudyError where error.errorDescription=="저장 중 필기가 바뀌었어요. 입력을 마친 뒤 다시 시도해 주세요." {
+            row.blocked=1
+        }
+        guard row.blocked==(pending ? 1:0),tile.pendingInk==pending,b.hasPendingInk==pending,
+              b.versions.isEmpty,b.encoding.isEmpty,b.sheetInk(1).drawing.strokes.isEmpty,
+              queue.acknowledged==1,!queue.pending,calls==(pending ? ["mark"]:["mark","flush"])
+        else {throw StudyError("contact barrier")}
+        if pending {
+            tile.detach()
+            guard tile.canvas === pad,let issue=b.saveStatus,
+                  issue.first == .movement,issue.current == .movement else {throw StudyError("lost live contact")}
+            stage="late"
+            let stroke=InkCodec.stroke([point,CGPoint(x:103,y:150),CGPoint(x:111,y:132)],pen:b.pens.tool,width:b.pens.width)
+            var drawing=pad.drawing
+            drawing.strokes.append(stroke)
+            pad.drawing=drawing
+            tile.canvasViewDrawingDidChange(pad)
+            try await b.flush(scope)
+            stage="restore"
+            guard let saved,saved.page==1,saved.strokes.count==1,saved.inkBrush != nil,
+                  b.versions==[1:1],b.recentEdits.count==2,case .pen(let edits)=b.recentEdits[1],
+                  edits.count==1,edits[0].page==1,edits[0].before.drawing.strokes.isEmpty,
+                  edits[0].after==b.sheetInk(1) else {throw StudyError("late contact edit")}
+            try InkArchive.verify([stroke],b.sheetInk(1).drawing.strokes)
+            let opened=try InkCodec.openPage(saved,size:base.size)
+            try InkArchive.verify([stroke],opened.drawing.strokes)
+            row.restored=opened.drawing.strokes.count
+        } else {
+            guard saved==nil,b.recentEdits.count==1 else {throw StudyError("phantom contact")}
+            row.restored=0
+        }
+        stage="confirm"
+        try await b.flush(scope)
+        try b.requireSettledInk(session,scope:scope)
+        let expected=pending ? ["mark","ink","flush","flush"]:["mark","flush","flush"]
+        guard calls==expected,row.mark==1,row.ink==(pending ? 1:0),row.restored==row.ink,
+              row.grade==0,row.leave==0,exits==0,queue.acknowledged==(pending ? 2:1),
+              b.paper?[1].choice==2,b.paper?.picked==1,b.paper?.graded==false,
+              b.saveStatus==nil,b.futureEdits.isEmpty,!b.hasPendingInk,!queue.pending
+        else {throw StudyError("contact final state")}
+        for t in b.tiles {t.detach()}
+        guard b.tiles.allSatisfy({!$0.live}) else {throw StudyError("contact detach")}
+    }
+}
+
+// Keep the controller, save barrier, history, encoder and PK archive live.
+// Only contact order and the independent 20-answer bridge are synthetic.
+@MainActor private final class InkOrderProbe:StudyBridge {
+    private let plan=["number","empty","late","reverse","ambiguous","cancel","clear","redraw","undo","flush"]
+    private var steps=[String]()
+    private var stage="setup"
+    private var calls=[String]()
+    private var saved=[InkPage]()
+    private let scope="order62"
+
+    private func record(first:String?=nil) throws {
+        let reached=steps.count+(plan.contains(stage) ? 1:0)
+        var report:[String:Any]=["v":1,"kind":"synthetic-ink-order","stage":stage,
+            "ok":stage=="complete" && first==nil,"steps":steps,"notReached":Array(plan.dropFirst(reached))]
+        if let first {report["first"]=first}
+        let docs=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+        try JSONSerialization.data(withJSONObject:report,options:.sortedKeys)
+            .write(to:docs.appendingPathComponent("cycle10-order62.json"),options:.atomic)
+    }
+    private func begin(_ name:String) throws {
+        if stage != "setup" {steps.append(stage)}
+        guard steps==Array(plan.prefix(steps.count)),name==(plan.dropFirst(steps.count).first ?? "complete")
+        else {throw StudyError("order62 sequence")}
+        stage=name
+        try record()
+    }
+    func call(_ ticket:String,_ operation:String,_ payload:[String:Any]) async throws ->String {
+        calls.append(operation)
+        guard ticket==scope,payload["scope"] as? String==scope else {throw StudyError("order62 scope")}
+        switch operation {
+        case "mark":
+            guard payload["n"] as? Int==1,let mark=payload["mark"] as? [String:Any],
+                  mark["choice"] as? Int==2,mark["blue"] as? Bool==false,mark["doubt"] as? Bool==false
+            else {throw StudyError("order62 mark")}
+        case "ink":
+            let row=try JSONDecoder().decode(InkPage.self,from:JSONSerialization.data(withJSONObject:payload))
+            guard row.page==1 else {throw StudyError("order62 page")}
+            saved.append(row)
+        case "flush":break
+        case "grade":
+            guard stage=="number",let values=payload["answers"] as? [Int],
+                  values==[2]+Array(repeating:0,count:19) else {throw StudyError("order62 answers")}
+            var marks=["1":Pick(choice:2)]
+            for n in 2...20 {marks[String(n)]=Pick(wrong:true,omitted:true)}
+            let outcome=Grading(marks:marks,wrong:Array(2...20),missing:nil,pending:nil,manual:nil)
+            return String(decoding:try JSONEncoder().encode(outcome),as:UTF8.self)
+        default:throw StudyError("order62 unexpected request")
+        }
+        return "ok"
+    }
+    func run(_ source:BoardController) async throws {
+        do {
+            try record()
+            for name in plan.prefix(7) {
+                try Task.checkCancellation()
+                try begin(name)
+                calls=[];saved=[]
+                try await exercise(source)
+            }
+            try begin("complete")
+        } catch {
+            try? record(first:stage)
+            throw error
+        }
+    }
+    private func exercise(_ source:BoardController) async throws {
+        guard let pdf=source.renderer?.source,let base=source.tiles.first(where:{$0.page==1})
+        else {throw StudyError("order62 fixture")}
+        let queue=BoardConnection(scope,self),b=BoardController(connection:queue)
+        let renderer=PaperRenderer(pdf),tile=PaperTile(base.cut,base.size,[])
+        renderer.intercept={_,_,_ in DispatchWorkItem{}}
+        b.layoutBusy=true;b.entry = .rendering;b.onExit={_,_ in}
+        b.paper=Paper(scope:scope,hash:String(repeating:"a",count:64),title:"",subtitle:"",
+                      bytes:1,sourceCount:1,position:0,startPage:1,focus:1,topic:false,single:false,
+                      sizes:Array(repeating:4,count:20),targets:[],pages:[],frames:[],marks:[:],
+                      locked:false,graded:false,minutes:0,manual:[],recordedWrong:0)
+        b.geometry=source.geometry;b.renderer=renderer;b.tiles=[tile]
+        tile.attach(b,renderer:renderer,drawing:PKDrawing(),scale:1)
+        defer {
+            b.toastWork?.cancel()
+            tile.saveProbe=nil
+            if tile.live {tile.detach()}
+        }
+        guard let pad=tile.canvas,b.pens.mode == .write,b.pens.tool != .eraser else {throw StudyError("order62 pad")}
+        let session=b.inkSession
+        let p=CGPoint(x:90,y:130),q=CGPoint(x:210,y:158),end=CGPoint(x:142,y:140)
+        let path=[p,CGPoint(x:115,y:147),end]
+        let pen=b.pens.tool,width=b.pens.width
+        var checks=0,retired=0
+        tile.saveProbe={event in
+            if event=="empty-check" {checks+=1}
+            if event=="empty-retired" {retired+=1}
+        }
+        @MainActor func lift(_ points:[CGPoint],transient:Bool=false)->(InkMotion,PKStroke) {
+            let motion=tile.observeInk(at:points[0])
+            tile.canvasViewDidBeginUsingTool(pad)
+            if let last=points.last {motion.observe(last)}
+            let raw=InkCodec.stroke(points,pen:pen,width:width)
+            if transient {
+                let before=pad.drawing
+                var next=before
+                next.strokes.append(raw)
+                pad.drawing=next
+                tile.canvasViewDrawingDidChange(pad)
+                pad.drawing=before
+            }
+            tile.canvasViewDidEndUsingTool(pad)
+            return (motion,raw)
+        }
+        @MainActor func publish(_ strokes:[PKStroke]) {
+            var value=pad.drawing
+            value.strokes=strokes
+            pad.drawing=value
+            tile.canvasViewDrawingDidChange(pad)
+        }
+        @MainActor func checked(version:Int=0) async throws {
+            // Only a callback advances this test. Missing it is a failure.
+            for _ in 0..<100 where checks==0 {try await Task.sleep(nanoseconds:10_000_000)}
+            guard checks==1,retired==0,b.hasPendingInk,b.versions.count==(version==0 ? 0:1),
+                  (b.versions[1] ?? 0)==version else {throw StudyError("order62 empty check")}
+        }
+        @MainActor func held() async throws {
+            let before=calls
+            for grade in [true,false] {
+                if grade {b.grade()} else {b.close()}
+                guard b.busy,let work=b.acting else {throw StudyError("order62 command")}
+                await work.value
+                guard !b.busy,b.hasPendingInk,b.onExit != nil,b.paper?.locked==false,b.paper?[1].choice==2,
+                      b.versions.isEmpty,b.recentEdits.count==1,queue.failure==nil,b.saveStatus != nil,calls==before
+                else {throw StudyError("order62 escaped barrier")}
+            }
+            tile.detach()
+            guard tile.canvas === pad else {throw StudyError("order62 lost pad")}
+        }
+        @MainActor func verify(_ expected:[PKStroke],_ version:Int) async throws {
+            guard !b.hasPendingInk,!b.penActive,b.versions==[1:version] else {throw StudyError("order62 unresolved")}
+            try await b.flush(scope)
+            try b.requireSettledInk(session,scope:scope)
+            guard b.saveStatus==nil,b.paper?[1].choice==2,let row=saved.last,
+                  row.strokes.count==expected.count,(row.inkBrush==nil)==expected.isEmpty
+            else {throw StudyError("order62 save")}
+            try InkArchive.verify(expected,b.sheetInk(1).drawing.strokes)
+            try InkArchive.verify(expected,pad.drawing.strokes)
+            if expected.isEmpty {
+                guard row.pencilKit=="" else {throw StudyError("order62 blank")}
+            } else {
+                try InkArchive.verify(expected,InkCodec.openPage(row,size:base.size).drawing.strokes)
+            }
+        }
+
+        tile.beginNumberProbe()
+        let route=tile.observeInk(at:p)
+        route.observe(q)
+        b.answer(1,2,blue:false)
+        tile.endNumberProbe()
+        guard !tile.pendingInk,b.paper?.picked==1,b.paper?[1].choice==2 else {throw StudyError("order62 number")}
+        if stage=="number" {
+            b.grade()
+            await b.acting?.value
+            guard b.paper?.graded==true,b.paper?.locked==true,b.paper?.picked==1,b.paper?.recordedWrong==19,
+                  b.paper?[1].choice==2,!b.busy,b.versions.isEmpty else {throw StudyError("order62 grade")}
+            b.close()
+            await b.acting?.value
+            guard b.entry == .leaving,b.onExit==nil,calls==["mark","flush","grade","flush"],
+                  queue.acknowledged==1,!queue.pending,!tile.pendingInk,checks==0 else {throw StudyError("order62 leave")}
+            return
+        }
+        try await b.flush(scope)
+        guard calls==["mark","flush"] else {throw StudyError("order62 mark order")}
+
+        let (first,a)=lift(path)
+        if stage=="clear" {
+            publish([a])
+            try await verify([a],1)
+            b.clearPage()
+            try await verify([],2)
+            let afterClear=calls
+            publish([a])
+            try await verify([],2)
+            guard calls==afterClear+["flush"],saved.count==2,b.recentEdits.count==3 else {throw StudyError("order62 echo")}
+            try begin("redraw")
+            let (_,same)=lift(path)
+            publish([a,same])
+            try await verify([same],3)
+            guard pad.drawing.strokes.first?.path.creationDate==same.path.creationDate,
+                  same.path.creationDate != a.path.creationDate else {throw StudyError("order62 redraw identity")}
+            publish([same,a])
+            guard b.versions==[1:3],pad.drawing.strokes.count==1 else {throw StudyError("order62 repeat echo")}
+            b.clearPage()
+            try await verify([],4)
+            let (_,other)=lift([q,end])
+            publish([other,same])
+            try await verify([other],5)
+            try begin("undo")
+            b.travel(redo:false)
+            try await verify([],6)
+            b.travel(redo:false)
+            try await verify([same],7)
+            guard b.futureEdits.count==2,b.recentEdits.count==4 else {throw StudyError("order62 history")}
+            try begin("flush")
+            let before=calls
+            try await b.flush(scope)
+            try b.requireSettledInk(session,scope:scope)
+            guard saved.count==7,calls==before+["flush"],queue.acknowledged==8,b.paper?.picked==1,
+                  b.versions==[1:7],!queue.pending else {throw StudyError("order62 replay")}
+
+            // X is the explicitly restored stroke. Commit Y mixed with X,
+            // then Z, before replaying both older snapshots without a touch.
+            b.clearPage()
+            try await verify([],8)
+            let (_,y)=lift(path)
+            publish([same,y])
+            try await verify([y],9)
+            let (_,z)=lift([q,end])
+            publish([y,z])
+            try await verify([y,z],10)
+            let latest=b.sheetInk(1)
+            for old in [[same,y],[y,same]] {
+                let sent=calls
+                publish(old)
+                try await verify([y,z],10)
+                guard b.sheetInk(1)==latest,b.recentEdits.count==7,b.futureEdits.isEmpty,
+                      calls==sent+["flush"],saved.count==10,queue.acknowledged==11
+                else {throw StudyError("order62 stale prefix")}
+            }
+            // Z alone is not the earlier prefix. Do not approve a replacement
+            // or overwrite the disputed pad before a coherent readback.
+            let sent=calls
+            publish([same,z])
+            do {try await b.flush(scope);throw StudyError("order62 mixed approval")}
+            catch let error as StudyError where error.errorDescription=="저장 중 필기가 바뀌었어요. 입력을 마친 뒤 다시 시도해 주세요." {}
+            guard b.hasPendingInk,b.sheetInk(1)==latest,b.versions==[1:10],
+                  b.recentEdits.count==7,calls==sent else {throw StudyError("order62 mixed overwrite")}
+            try InkArchive.verify([same,z],pad.drawing.strokes)
+            publish([same,y])
+            guard b.hasPendingInk,b.sheetInk(1)==latest,calls==sent else {throw StudyError("order62 stale release")}
+            publish([y,z])
+            try await verify([y,z],10)
+            let (_,w)=lift(path)
+            publish([y,same])
+            guard b.hasPendingInk,b.sheetInk(1)==latest,b.versions==[1:10],
+                  calls==sent+["flush"] else {throw StudyError("order62 lost pending input")}
+            publish([y,z,w])
+            try await verify([y,z,w],11)
+            // A real eraser can still remove that exact suffix without X.
+            b.pens.tool = .eraser
+            tile.tune()
+            tile.canvasViewDidBeginUsingTool(pad)
+            publish([y,z])
+            tile.canvasViewDidEndUsingTool(pad)
+            b.pens.tool=pen
+            tile.tune()
+            try await verify([y,z],12)
+            b.travel(redo:false)
+            try await verify([y,z,w],13)
+            guard b.recentEdits.count==8,b.futureEdits.count==1,saved.count==13,
+                  queue.acknowledged==14,b.paper?[1].choice==2 else {throw StudyError("order62 edit after echo")}
+            // A replay cannot become an append just because an eraser made
+            // the current page shorter. Exercise the real capture and FIFO.
+            @MainActor func erase(_ keep:[PKStroke],_ version:Int) async throws {
+                b.pens.tool = .eraser
+                tile.tune()
+                tile.canvasViewDidBeginUsingTool(pad)
+                publish(keep)
+                tile.canvasViewDidEndUsingTool(pad)
+                b.pens.tool=pen
+                tile.tune()
+                try await verify(keep,version)
+            }
+            @MainActor func replay(_ live:[PKStroke],_ past:[PKStroke],_ version:Int,waiting:Bool=false) throws {
+                let state=b.sheetInk(1),edits=b.recentEdits.count,future=b.futureEdits.count
+                let priorCalls=calls,ack=queue.acknowledged
+                var middle=past
+                middle.insert(same,at:past.count/2)
+                for stale in [[same]+past,past+[same],middle,past] {
+                    publish(stale)
+                    tile.capture()
+                    guard tile.pendingInk==waiting,b.hasPendingInk==waiting,b.versions==[1:version],
+                          b.sheetInk(1)==state,b.recentEdits.count==edits,b.futureEdits.count==future,
+                          b.encoding.isEmpty,calls==priorCalls,queue.acknowledged==ack,
+                          saved.count==version,!queue.pending else {throw StudyError("order62 erased replay")}
+                    try InkArchive.verify(live,pad.drawing.strokes)
+                }
+            }
+            try await erase([y,w],14)
+            try replay([y,w],[y,z,w],14)
+            publish([same,w,z,y])
+            guard b.hasPendingInk,b.versions==[1:14] else {throw StudyError("order62 reordered owner")}
+            publish([y,w])
+            try await verify([y,w],14)
+            b.travel(redo:false)
+            try await verify([y,z,w],15)
+            try await erase([z,w],16)
+            try replay([z,w],[y,z,w],16)
+            b.travel(redo:false)
+            try await verify([y,z,w],17)
+            try await erase([y],18)
+            try replay([y],[y,z],18)
+            let (cancelled,_)=lift(path)
+            try replay([y],[y,z],18,waiting:true)
+            tile.cancelInk(cancelled)
+            try await verify([y],18)
+            try await erase([],19)
+            try replay([],[y],19)
+            let (_,next)=lift(path)
+            try replay([],[y],19,waiting:true)
+            publish([same,y,next])
+            try await verify([next],20)
+            try replay([next],[y,next],20)
+            // A sibling owns a different pad, even on the same PDF page.
+            let sibling=PaperTile(base.cut,base.size,[])
+            b.tiles.append(sibling)
+            sibling.attach(b,renderer:renderer,drawing:b.sheetInk(1).drawing,scale:1)
+            defer {sibling.detach()}
+            guard let peer=sibling.canvas else {throw StudyError("order62 peer")}
+            b.clearPage()
+            try await verify([],21)
+            let (_,fresh)=lift(path)
+            var old=peer.drawing
+            old.strokes=[next]
+            peer.drawing=old
+            sibling.canvasViewDrawingDidChange(peer)
+            tile.canvasViewDrawingDidChange(peer)
+            try replay([],[a,y,z,w,next],21,waiting:true)
+            guard !sibling.pendingInk,peer.drawing.strokes.isEmpty else {throw StudyError("order62 crossed pads")}
+            publish([fresh,next,same])
+            try await verify([fresh],22)
+            try InkArchive.verify([fresh],peer.drawing.strokes)
+            b.travel(redo:false)
+            try await verify([],23)
+            try replay([],[fresh,next],23)
+            b.travel(redo:true)
+            try await verify([fresh],24)
+            // A never-owned extension cannot use the next contact as its
+            // ticket. A coherent readback permits that contact's real append.
+            let unknown=InkCodec.stroke([q,end],pen:pen,width:width)
+            publish([fresh,same,unknown])
+            guard b.hasPendingInk,b.versions==[1:24] else {throw StudyError("order62 unowned append")}
+            publish([fresh])
+            try await verify([fresh],24)
+            let (_,valid)=lift(path)
+            let original=b.sheetInk(1),history=b.recentEdits.count,requests=calls
+            publish([fresh,same,unknown])
+            guard tile.pendingInk,b.versions==[1:24] else {throw StudyError("order62 borrowed wait")}
+            let earlier=PKStrokePath(controlPoints:Array(valid.path),creationDate:Date(timeIntervalSinceReferenceDate:1))
+            let twin=PKStroke(ink:valid.ink,path:earlier,transform:valid.transform,mask:valid.mask,randomSeed:valid.randomSeed)
+            publish([fresh,twin,same])
+            guard b.hasPendingInk,b.sheetInk(1)==original,b.versions==[1:24],b.recentEdits.count==history,
+                  calls==requests,b.encoding.isEmpty,queue.acknowledged==25,!queue.pending
+            else {throw StudyError("order62 borrowed generation")}
+            publish([same,fresh,valid])
+            try await verify([fresh,valid],25)
+            guard saved.count==25,queue.acknowledged==26,b.paper?[1].choice==2,
+                  !sibling.pendingInk,!queue.pending else {throw StudyError("order62 final owner")}
+            tile.detach()
+            guard !tile.live else {throw StudyError("order62 detach")}
+            return
+        }
+
+        let (second,dot)=lift([stage=="ambiguous" ? p:q],transient:stage=="reverse")
+        if stage=="empty" {tile.beginNumberProbe()}
+        if stage=="cancel" {publish([dot])}
+        try await checked()
+        switch stage {
+        case "empty":
+            publish([a])
+            guard b.hasPendingInk,b.penActive else {throw StudyError("order62 active")}
+            tile.endNumberProbe()
+            guard retired==1 else {throw StudyError("order62 stranded empty")}
+            try await verify([a],1)
+        case "ambiguous":
+            // Same origin, same timestamp outside both intervals. Neither
+            // observed path may be consumed using the other contact's switch.
+            func undated(_ raw:PKStroke)->PKStroke {
+                let path=PKStrokePath(controlPoints:Array(raw.path),creationDate:Date(timeIntervalSinceReferenceDate:1))
+                return PKStroke(ink:raw.ink,path:path,transform:raw.transform,mask:raw.mask,randomSeed:raw.randomSeed)
+            }
+            let outside=undated(dot)
+            publish([outside])
+            guard b.hasPendingInk,b.versions.isEmpty else {throw StudyError("order62 outside")}
+            publish([outside,undated(a)])
+            try await held()
+            guard retired==0,saved.isEmpty else {throw StudyError("order62 borrowed contact")}
+        case "cancel":
+            tile.cancelInk(first)
+            try await verify([dot],1)
+            guard b.recentEdits.count==2,retired==0 else {throw StudyError("order62 exact cancel")}
+            checks=0
+            let (aborted,_)=lift(path)
+            _=lift([q])
+            try await checked(version:1)
+            tile.cancelInk(aborted)
+            guard !b.hasPendingInk,retired==1 else {throw StudyError("order62 cancel behind dot")}
+            try await verify([dot],1)
+            guard saved.count==1 else {throw StudyError("order62 phantom save")}
+        case "late","reverse":
+            if stage=="reverse" {
+                publish([a])
+                tile.cancelInk(second)
+            } else {publish([dot])}
+            try await held()
+            publish(stage=="late" ? [a,dot]:[dot,a])
+            try await verify([a,dot],2)
+            guard saved.count==1,b.recentEdits.count==3,retired==0 else {throw StudyError("order62 pair")}
+            b.travel(redo:false)
+            try await verify([a],3)
+            b.travel(redo:true)
+            try await verify([a,dot],4)
+            guard saved.count==3,b.futureEdits.isEmpty else {throw StudyError("order62 redo")}
+        default:throw StudyError("order62 scenario")
+        }
     }
 }
 #endif

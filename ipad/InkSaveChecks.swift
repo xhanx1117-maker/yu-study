@@ -207,6 +207,7 @@ extension StudyController {
         shifted.inkBrush=InkBrush(v:1,sha256:try InkBrush.digest(shiftedRows,data),rows:shiftedRows)
         guard (try? InkCodec.openPage(shifted,size:size))==nil else {throw StudyError("borrowed a neighbour's segment")}
         try await verifyFailedEditReversal(paper,geometry,good,sliver,bad)
+        try await SaveMenuProbe().run(paper)
     }
 
     private func verifyProtectedRecovery(_ latest:InkStack,_ size:CGSize) throws {
@@ -301,6 +302,142 @@ extension StudyController {
     }
 }
 
+// Detached board, real menu actions and save barrier. Keep this receipt
+// independent of the existing numbered assertions and codec diagnostics.
+@MainActor private final class SaveMenuProbe:SaveRecheckHost {
+    var activeTicket:String?="save-menu"
+    weak var presentedViewController:UIViewController?
+    private var scope=""
+    private var reject=true
+    private var calls=[String]()
+    private var exits=0
+
+    private struct MenuReceipt:Encodable {
+        let v=1,kind="synthetic-ux61"
+        var ok=false,stage="normal",steps=[String]()
+        var recheckStarts:Int?,staleStarts:Int?,grade:Int?,exit:Int?
+        var answerKept:Bool?,menuCleared:Bool?,accessibilityCleared:Bool?
+        func save() throws {
+            let dir=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            try JSONEncoder().encode(self).write(to:dir.appendingPathComponent("cycle10-ux61.json"),options:.atomic)
+        }
+    }
+    private var menuReceipt=MenuReceipt()
+
+    func call(_ ticket:String,_ operation:String,_ payload:[String:Any]) async throws ->String {
+        calls.append(operation)
+        guard ticket==activeTicket,payload["scope"] as? String==scope else {throw StudyError("save menu owner")}
+        if operation=="flush" {return reject ? "unconfirmed":"ok"}
+        guard operation=="mark",payload["n"] as? Int==1,
+              let pick=payload["mark"] as? [String:Any],pick["choice"] as? Int==2 else {
+            throw StudyError("unexpected save menu operation")
+        }
+        return "ok"
+    }
+
+    func run(_ paper:Paper) async throws {
+        try menuReceipt.save()
+        do {
+            try await exercise(paper)
+            menuReceipt.stage="complete"
+            menuReceipt.ok=true
+            try menuReceipt.save()
+        } catch {
+            menuReceipt.ok=false
+            try? menuReceipt.save()
+            throw error
+        }
+    }
+
+    private func commands(_ b:BoardController)->[UIAction] {
+        let titles=["저장 다시 확인","저장 다시 시도","저장 문제 및 복구"]
+        return (b.bar.extra.menu?.children ?? []).compactMap{$0 as? UIAction}.filter{titles.contains($0.title)}
+    }
+
+    // Count a new task, not just a button delivery. The second tap must
+    // leave the original task in place, even before its first suspension.
+    private func tap(_ action:UIAction,board:BoardController)->Int {
+        let previous=board.acting
+        let button=UIButton()
+        button.addAction(action,for:.touchUpInside)
+        button.sendActions(for:.touchUpInside)
+        return board.acting==previous ? 0:1
+    }
+
+    private func advance(_ next:String){
+        menuReceipt.steps.append(menuReceipt.stage)
+        menuReceipt.stage=next
+    }
+
+    private func exercise(_ original:Paper) async throws {
+        var paper=original
+        scope=paper.scope
+        paper.locked=false;paper.graded=false;paper.marks=[:];paper.pages=[]
+        let queue=BoardConnection("save-menu",self)
+        let b=BoardController(connection:queue)
+        presentedViewController=b
+        b.layoutBusy=true;b.entry = .rendering;b.paper=paper;b.bar.owner=b
+        b.onExit={ [weak self] _,_ in self?.exits += 1 }
+        queue.changed={ [weak b] in b?.saveState() }
+        defer {queue.changed=nil;b.toastWork?.cancel()}
+        b.bar.refresh()
+        guard b.saveStatus==nil,commands(b).isEmpty,b.bar.extra.accessibilityValue==nil,calls.isEmpty
+        else {throw StudyError("save menu on clean board")}
+
+        advance("unresolved")
+        b.answer(1,2,blue:false)
+        b.grade()
+        await b.acting?.value
+        guard calls==["mark","flush"],let first=b.saveStatus,!first.persistent,first.action == .recheck,
+              commands(b).count==1,let initial=commands(b).first,initial.subtitle?.isEmpty != false,
+              tap(initial,board:b)==1 else {throw StudyError("missing initial save action")}
+        await b.acting?.value
+        b.finish()
+        let prompt=b.toastWork
+        b.finish()
+        guard b.saveStatus?.persistent==true,b.presentedViewController==nil,!b.busy,
+              b.toast.text=="더 보기에서 ‘저장 다시 확인’을 눌러 주세요.",prompt != nil,b.toastWork === prompt,
+              calls==["mark","flush","flush"],commands(b).count==1,let shown=commands(b).first,
+              shown.title=="저장 다시 확인",shown.subtitle=="저장 완료를 확인하지 못했어요.",
+              b.bar.extra.accessibilityValue=="저장 확인 필요",b.bar.detail.text=="저장 확인 필요"
+        else {throw StudyError("persistent save menu")}
+
+        advance("single")
+        reject=false
+        let firstStart=tap(shown,board:b)
+        menuReceipt.recheckStarts=firstStart+tap(shown,board:b)
+        guard menuReceipt.recheckStarts==1,b.busy,b.saveStatus?.action == .wait else {throw StudyError("overlapping save menu action")}
+        await b.acting?.value
+        guard calls==["mark","flush","flush","flush"],queue.acknowledged==1,!queue.pending,!b.busy
+        else {throw StudyError("save menu replay")}
+
+        advance("resolved")
+        menuReceipt.answerKept=b.paper?[1].choice==2 && b.paper?.picked==1 && b.paper?.graded==false
+        menuReceipt.menuCleared=b.saveStatus==nil && commands(b).isEmpty && b.bar.detail.text==paper.subtitle &&
+            !b.bar.hasSaveMenu && b.bar.promptedSave==nil
+        menuReceipt.accessibilityCleared=b.bar.extra.accessibilityValue==nil
+        guard menuReceipt.answerKept==true,menuReceipt.menuCleared==true,menuReceipt.accessibilityCleared==true,
+              b.toast.text=="저장을 확인했어요."
+        else {throw StudyError("stale save menu after recovery")}
+
+        advance("stale")
+        let cleared=tap(shown,board:b)
+        guard cleared==0,!b.busy else {throw StudyError("reused resolved action")}
+        b.inkSession=UUID()
+        reject=true
+        b.grade()
+        await b.acting?.value
+        guard b.saveStatus?.action == .recheck else {throw StudyError("missing second issue")}
+        menuReceipt.staleStarts=cleared+tap(shown,board:b)
+        menuReceipt.grade=calls.filter{$0=="grade"}.count
+        menuReceipt.exit=exits
+        guard menuReceipt.staleStarts==0,!b.busy,menuReceipt.grade==0,menuReceipt.exit==0,b.onExit != nil,
+              b.paper?[1].choice==2,calls==["mark","flush","flush","flush","flush"]
+        else {throw StudyError("save menu crossed sessions")}
+        menuReceipt.steps.append(menuReceipt.stage)
+    }
+}
+
 // Isolated codec probe. No board input, queued write or database is implied.
 // Keep the receipt independent of the original SIM trace and its ordering.
 private struct ResidueReceipt:Encodable {
@@ -360,7 +497,8 @@ extension StudyController {
         let proof=MaskEvidence()
         var first:Error?
         do {try proof.save()} catch {proof.failed("start");first=error}
-        do {try measureResidue(mixed,size:size,proof:proof)}
+        let partial=PartialMaskProbe()
+        do {try partial.observe {try measureResidue(mixed,size:size,proof:proof)}}
         catch {proof.failed("residue-suite");if first==nil {first=error}}
         // Each shape starts from a fresh stroke. A failed round trip never
         // supplies the next fixture, and the original failure always wins.
@@ -371,6 +509,8 @@ extension StudyController {
                 if first==nil {first=error}
             }
         }
+        do {try partial.finish(size:size,first:proof.first)}
+        catch {if first==nil {first=error}}
         if let first {
             do {try proof.save()} catch {print("Could not finalize mask failure")}
             throw first
@@ -425,6 +565,7 @@ extension StudyController {
             let restored=try InkCodec.openPage(page,size:size)
             receipt.stage=name+".verify"
             item.at="reopened"
+            PartialMaskProbe.capture("reopened",restored.drawing.strokes)
             try InkArchive.verify(state.drawing.strokes,restored.drawing.strokes)
             guard restored.rows==state.rows,InkCodec.project(restored,size:size).parts==parts else {
                 throw StudyError("restored parts or tags "+name)
@@ -451,6 +592,7 @@ extension StudyController {
             pen.mask=sides
             let cut=CGPath(rect:gap.applying(marker.transform.inverted()),transform:nil)
             marker.mask=UIBezierPath(cgPath:outline.cgPath.subtracting(cut,using:.winding))
+            PartialMaskProbe.current?.setter(marker,outline.cgPath.subtracting(cut,using:.winding))
             let input=InkStack(PKDrawing(strokes:[pen,marker]))
             let restored=try read(input,"partial",[2,2])
             for (i,s) in restored.drawing.strokes.enumerated() {
@@ -691,6 +833,440 @@ extension StudyController {
             }
             source=reopened
         }
+    }
+}
+
+// Local to the original synchronous two-stroke fixture. Keep the first raw
+// read (before brush restoration), never a later replay after a failed save.
+final class PartialMaskProbe {
+    private typealias Pair=InkArchive.SplitMarker
+    private typealias Fields=[String:Any]
+    private static let key="study.sim.partial62"
+    static var current:PartialMaskProbe? {Thread.current.threadDictionary[key] as? PartialMaskProbe}
+    private var input=[PKStroke]()
+    private var stages=[String:PKStroke]()
+    private var subtraction:CGPath?
+    private var original=Fields(),controls=Fields(),representations=Fields()
+    private var missing=["setter","drawing","prepared","snapshot","raw","bound","reopened",
+                         "standard","controls","direct","rotate","swap","rebuild","forward","inverse"]
+    private var issue:String?
+    private var outputError:Error?
+    private var stage="start"
+
+    func observe(_ body:() throws ->Void) throws {
+        let local=Thread.current.threadDictionary
+        guard Self.current==nil else {throw StudyError("nested partial observation")}
+        local[Self.key]=self
+        defer {local.removeObject(forKey:Self.key)}
+        save()
+        try body()
+    }
+    func setter(_ marker:PKStroke,_ path:CGPath) {
+        subtraction=path
+        stages["setter"]=marker
+    }
+    static func capture(_ name:String,_ strokes:[PKStroke]) {
+        guard MaskObservation.current?.name=="partial",let probe=current,
+              probe.stages[name]==nil,strokes.count==2 else {return}
+        probe.stages[name]=strokes[1]
+        if name=="drawing" {probe.input=strokes}
+    }
+
+    private func save(complete:Bool=false) {
+        let ok=complete && issue==nil && outputError==nil && missing.isEmpty
+        var data:Fields=["v":1,"kind":"synthetic-partial-boundary","ok":ok,"stage":stage,
+                         "original":original,"controls":controls,"representations":representations,
+                         "notReached":missing]
+        if let issue {data["first"]=issue}
+        do {
+            let dir=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            try JSONSerialization.data(withJSONObject:data,options:.sortedKeys)
+                .write(to:dir.appendingPathComponent("cycle10-a62.json"),options:.atomic)
+        } catch {if outputError==nil {outputError=error}}
+    }
+    private func reached(_ name:String) {
+        stage=name
+        missing.removeAll{$0==name}
+    }
+    private static func pair(_ stroke:PKStroke)->Pair? {
+        guard let path=stroke.mask?.cgPath else {return nil}
+        return Pair(stroke,path)
+    }
+    // Explain even an unsupported contour. These fixture-only samples locate
+    // the disagreement; they are never an acceptance test or a fitted mask.
+    private static func sampleZones(_ a:PKStroke,_ b:PKStroke)->[CGFloat]? {
+        func points(_ s:PKStroke)->[CGPoint]? {
+            guard let p=s.mask?.cgPath else {return nil}
+            var list=[CGPoint](),ok=true
+            p.applyWithBlock { item in
+                switch item.pointee.type {
+                case .moveToPoint,.addLineToPoint:
+                    if list.count<64 {list.append(item.pointee.points[0])} else {ok=false}
+                case .closeSubpath:break
+                default:ok=false
+                }
+            }
+            return ok && !list.isEmpty ? list:nil
+        }
+        guard let source=points(a),let target=points(b) else {return nil}
+        let other=target.map{$0.applying(b.transform)}
+        var maximum=[CGFloat](repeating:0,count:4),seen=Set<Int>()
+        for point in source {
+            let region=point.x<60 ? 0:point.x<128 ? 1:point.x<200 ? 2:3
+            let p=point.applying(a.transform)
+            guard let d=other.map({hypot(p.x-$0.x,p.y-$0.y)}).min(),d.isFinite else {return nil}
+            maximum[region]=max(maximum[region],d);seen.insert(region)
+        }
+        return seen.count==4 ? maximum:nil
+    }
+    private static func metrics(_ root:PKStroke,_ copy:PKStroke)->Fields {
+        let check=InkArchive.compareMask(root,copy)
+        var result:Fields=["check":check.reason,"accepted":check.accepted,
+                           "shape":MaskObservation.shapes([copy])]
+        if let sample=InkArchive.sampleGap(root,copy),sample.0.isFinite,sample.1.isFinite {
+            result["samples"]=[Double(sample.0),Double(sample.1)]
+        }
+        if let x=sampleZones(root,copy),let y=sampleZones(copy,root) {
+            result["capCutCutCapSamples"]=[x,y].map{$0.map{Double($0)}}
+        }
+        guard let a=pair(root),let b=pair(copy) else {
+            result["proof"]="unsupported";result["upper"]=NSNull();return result
+        }
+        let m=a.measure(b)
+        result["corners"]=b.rings.map(\.count)
+        result["sameFaces"]=a.faces==b.faces
+        result["sameRings"]=a.rings==b.rings
+        result["sameGap"]=(a.faces[2].x-a.faces[0].x)==(b.faces[2].x-b.faces[0].x)
+        if m.upper.isFinite {
+            result["directed"]=m.distances.map{Double($0)}
+            result["faces"]=Double(m.face)
+            result["upper"]=Double(m.upper)
+            result["roundoff"]=Double(m.roundoff)
+        } else {result["upper"]=NSNull();result["proof"]="degenerate"}
+        return result
+    }
+
+    private func measureOriginal() {
+        guard let root=stages["setter"],let outline=root.mask?.cgPath else {return}
+        let box=outline.normalized(using:.winding).boundingBoxOfPath
+        original["budget"]=Double(min(CGFloat(0.0005),CGFloat(Float(max(1,box.width,box.height)).ulp)*4))
+        if let subtraction {
+            original["setterIdentical"]=subtraction==outline
+            if let before=Pair(root,subtraction),let after=Self.pair(root) {
+                let m=before.measure(after)
+                if m.upper.isFinite {original["setterDirected"]=m.distances.map{Double($0)}}
+                original["setterFaces"]=before.faces==after.faces
+            }
+        }
+        var previous=root
+        for name in ["setter","drawing","prepared","snapshot","raw","bound","reopened"] {
+            guard let item=stages[name] else {continue}
+            reached(name)
+            original[name]=Self.metrics(root,item)
+            if original["firstChanged"]==nil,
+               previous.mask?.cgPath != item.mask?.cgPath || previous.transform != item.transform {
+                original["firstChanged"]=name
+            }
+            previous=item
+        }
+    }
+
+    private static func raw(_ stroke:PKStroke) throws ->PKStroke {
+        let bytes=PKDrawing(strokes:[stroke]).dataRepresentation()
+        let read=try PKDrawing(data:bytes)
+        guard read.strokes.count==1,let s=read.strokes.first,s.ink.inkType == .marker else {
+            throw InkArchive.Fault.decode
+        }
+        return s
+    }
+
+    // Independent axes and cut, never fitted to an observed failed output.
+    private static func fresh()->PKStroke {
+        InkCodec.stroke([CGPoint(x:100,y:130),CGPoint(x:360,y:130)],pen:.yellow,width:16)
+    }
+    private static func cutStandard() throws ->PKStroke {
+        var s=fresh()
+        guard let path=s.mask?.cgPath else {throw InkArchive.Fault.mask}
+        let gap=CGPath(rect:CGRect(x:119,y:-16,width:18,height:32),transform:nil)
+        s.mask=UIBezierPath(cgPath:path.subtracting(gap,using:.winding))
+        return s
+    }
+    private static func caps(_ split:PKStroke,_ whole:PKStroke)->Bool {
+        guard let s=pair(split),let ring=InkArchive.Capsule.ring(whole) else {return false}
+        let ends=s.rings.flatMap{$0}.filter{$0.x<=0 || $0.x>=260}
+        return ends.count==ring.count && ring.allSatisfy{ends.contains($0)}
+    }
+    private func standard(_ root:PKStroke) throws {
+        let full=Self.fresh(),first=try Self.raw(full)
+        var reset=full
+        guard let shape=full.mask else {throw InkArchive.Fault.mask}
+        reset.mask=UIBezierPath(cgPath:shape.cgPath)
+        let resetRead=try Self.raw(reset)
+        let cut=try Self.cutStandard(),cutRead=try Self.raw(cut)
+        var row:Fields=["full":Self.metrics(full,first),"reset":Self.metrics(reset,resetRead),
+                        "cut":Self.metrics(cut,cutRead),"sourceVsCut":Self.metrics(root,cut)]
+        if let path=cut.mask?.cgPath {
+            let clean=path.normalized(using:.winding)
+            let limit=CGFloat(Float(276).ulp)*4
+            row["referenceEligible"]=Pair.proof(cut,cut,path,path,clean,clean,limit) != nil
+        }
+        let a=Self.caps(root,full),b=Self.caps(root,reset)
+        let p=InkArchive.Capsule.proof(full,first,.next) != nil
+        let q=InkArchive.Capsule.proof(reset,resetRead,.next) != nil
+        row["uncutStandard"]=[p,q]
+        row["startCaps"]=[a,b]
+        if let read=stages["raw"] {
+            let c=Self.caps(read,first),d=Self.caps(read,resetRead)
+            row["rawCaps"]=[c,d]
+            row["rawVsCutRead"]=Self.metrics(cutRead,read)
+            if let bound=stages["bound"] {row["rawVsBound"]=Self.metrics(read,bound)}
+            if let s=Self.pair(root),let t=Self.pair(read),
+               let u=Self.pair(cut),let v=Self.pair(cutRead) {
+                let knownCaps=(a && c && p) || (b && d && q)
+                row["independentLink"]=s.rings==u.rings && t.rings==v.rings && s.faces==t.faces && knownCaps
+            }
+        }
+        original["standard"]=row
+    }
+
+    private static func rebuild(_ rings:[[CGPoint]])->UIBezierPath {
+        let path=UIBezierPath()
+        for r in rings {
+            guard let p=r.first else {continue}
+            path.move(to:p)
+            for q in r.dropFirst() {path.addLine(to:q)}
+            path.close()
+        }
+        return path
+    }
+
+    private func exerciseControls(_ root:PKStroke) throws {
+        // Test changes in the actual comparison paths. A setter might round
+        // away the injected 0.01 before the comparison even sees the change.
+        let a=[CGPoint(x:-8,y:0),CGPoint(x:-6,y:-4),CGPoint(x:0,y:-5),
+               CGPoint(x:119,y:-5),CGPoint(x:119,y:5),CGPoint(x:0,y:5),CGPoint(x:-6,y:4)]
+        let b=a.map{CGPoint(x:$0.x==119 ? 137:260-$0.x,y:$0.y)}
+        let original=Self.rebuild([a,b])
+        var valid=true
+        func test(_ label:String,_ mask:UIBezierPath,_ expected:Bool) {
+            let result=InkArchive.boundaries(root,root,original,mask,.next)
+            controls[label]=[result.reason,result.accepted ? "accept":"reject"]
+            if result.accepted != expected {valid=false}
+        }
+        test("same",original,true)
+        test("order",Self.rebuild([b,Array(a.dropFirst())+[a[0]]]),true)
+        var cap=a
+        cap[0].x+=0.01
+        test("cap",Self.rebuild([cap,b]),false)
+        var shifted=a,right=b
+        for i in [3,4] {shifted[i].x-=0.01;right[i].x-=0.01}
+        test("face",Self.rebuild([shifted,b]),false)
+        test("both",Self.rebuild([shifted,right]),false)
+        test("lost",Self.rebuild([a]),false)
+        let joined=Self.rebuild([a,b])
+        joined.append(UIBezierPath(rect:CGRect(x:118,y:-1,width:20,height:2)))
+        test("bridge",joined,false)
+        let void=CGPath(rect:CGRect(x:60,y:-1,width:0.1,height:0.1),transform:nil)
+        let hole=UIBezierPath(cgPath:original.cgPath.subtracting(void,using:.winding))
+        test("hole",hole,false)
+        let fill=InkArchive.boundaries(root,root,hole,original,.next)
+        controls["filledHole"]=fill.reason
+        if fill.accepted {valid=false}
+        var dent=a
+        dent.insert(CGPoint(x:50,y:-4.9),at:3)
+        test("notch",Self.rebuild([dent,b]),false)
+        // Exercise the convex comparator independently of the earlier
+        // identical/equal-fill shortcuts, with and without the same gap.
+        guard let ref=Pair(root,original.cgPath),
+              let order=Pair(root,Self.rebuild([b,Array(a.reversed())]).cgPath),
+              let end=Pair(root,Self.rebuild([cap,b]).cgPath),
+              let cut=Pair(root,Self.rebuild([shifted,right]).cgPath) else {
+            throw StudyError("invalid split control geometry")
+        }
+        let budget=CGFloat(Float(276).ulp)*4
+        controls["convexOrder"]=ref.rings==order.rings && ref.measure(order).upper<=budget
+        controls["convexCap"]=ref.faces==end.faces && ref.measure(end).upper>budget
+        controls["convexCut"]=ref.faces != cut.faces && ref.measure(cut).face>budget
+        controls["convexNotch"]=Pair(root,Self.rebuild([dent,b]).cgPath)==nil
+        for key in ["convexOrder","convexCap","convexCut","convexNotch"] {
+            if (controls[key] as? Bool) != true {valid=false}
+        }
+        var damaged=root
+        damaged.mask=nil
+        do {
+            try InkArchive.verify([root],[damaged])
+            valid=false;controls["missing"]=false
+        } catch InkArchive.Fault.mask {controls["missing"]=true}
+        guard valid else {throw StudyError("split mask controls")}
+    }
+
+    private static func variant(_ name:String,_ root:PKStroke) throws ->PKStroke {
+        if name=="direct" {return root}
+        var s=root
+        if name=="rebuild" {
+            // Use the original analytic capsule, not the flattened PK mask.
+            var local=CGAffineTransform(scaleX:1,y:1/1.55)
+            let strip=CGRect(x:-8,y:-8,width:276,height:16)
+            let path=CGPath(roundedRect:strip,cornerWidth:8,cornerHeight:8,transform:&local)
+            let gap=CGPath(rect:CGRect(x:119,y:-16,width:18,height:32),transform:nil)
+            s.mask=UIBezierPath(cgPath:path.subtracting(gap,using:.winding))
+        } else {
+            guard let shape=pair(root) else {throw InkArchive.Fault.mask}
+            var rings=shape.rings
+            if name=="swap" {rings.reverse()}
+            else {rings=rings.map{Array($0.dropFirst())+[$0[0]]}}
+            s.mask=rebuild(rings)
+        }
+        return s
+    }
+    private static func exact(_ a:PKStroke,_ b:PKStroke)->Bool {
+        guard a.transform==b.transform,let x=pair(a),let y=pair(b) else {return false}
+        return x.rings==y.rings && x.faces==y.faces
+    }
+
+    // This isolated readback does not call the live rejection logger. A bad
+    // generation remains a failure even if later generations stabilize.
+    private func trial(_ name:String,_ size:CGSize) throws ->Bool {
+        var rounds=[Fields](),first:String?,at="setter",setter=Fields()
+        defer {
+            var result:Fields=["rounds":rounds,"setter":setter,"ok":rounds.count==4 && first==nil]
+            if let first {result["first"]=first}
+            representations[name]=result
+        }
+        do {
+            var candidate=input
+            let root=input[1]
+            if name != "direct" && Self.pair(root)==nil {
+                first="setter.unsupported";return false
+            }
+            candidate[1]=try Self.variant(name,root)
+            setter=Self.metrics(root,candidate[1])
+            guard name=="direct" || Self.exact(root,candidate[1]) else {
+                first="setter.changed";return false
+            }
+            var state=InkStack(PKDrawing(strokes:candidate))
+            var previous:Data?
+            var priorMask:PKStroke?
+            for n in 1...4 {
+                let prefix=String(n)+"."
+                at=prefix+"source"
+                let from=state.drawing.strokes
+                guard from.count==2 else {throw InkArchive.Fault.count}
+                if name != "direct" && n==1 && !Self.exact(root,from[1]) {
+                    first="drawing.changed";return false
+                }
+                let projection=InkCodec.project(state,size:size)
+                guard projection.parts==[2,2] else {throw InkArchive.Fault.count}
+                at=prefix+"bytes"
+                let bytes=PKDrawing(strokes:from).dataRepresentation()
+                let raw=try PKDrawing(data:bytes)
+                guard raw.strokes.count==2 else {throw InkArchive.Fault.count}
+                at=prefix+"bind"
+                let (brush,read)=try InkBrush.bind(state,parts:projection.parts,bytes:bytes)
+                let bound=read.drawing.strokes
+                guard bound.count==2 else {throw InkArchive.Fault.count}
+                var row:Fields=["generation":n,"root":Self.metrics(root,bound[1]),
+                                "link":Self.metrics(from[1],bound[1]),"raw":Self.metrics(root,raw.strokes[1])]
+                if n>1,let earlier=priorMask {
+                    row["sameAsTwoBack"]=Self.exact(earlier,bound[1])
+                }
+                priorMask=from[1]
+                if let previous {row["stableBytes"]=bytes==previous}
+                previous=bytes
+                rounds.append(row)
+                at=prefix+"open"
+                let page=InkPage(page:1,strokes:projection.lines,pencilKit:bytes.base64EncodedString(),
+                                 inkStack:state.rows,inkBrush:brush)
+                let wire=try JSONEncoder().encode(page)
+                let reopened=try InkCodec.openPage(JSONDecoder().decode(InkPage.self,from:wire),size:size)
+                let output=reopened.drawing.strokes
+                guard output.count==2 else {throw InkArchive.Fault.count}
+                rounds[n-1]["reopen"]=Self.metrics(root,output[1])
+                do {
+                    at=prefix+"raw"
+                    try InkArchive.verify([root],[raw.strokes[1]])
+                    at=prefix+"link"
+                    try InkArchive.verify(from,bound)
+                    at=prefix+"root"
+                    try InkArchive.verify(input,bound)
+                    at=prefix+"reopen"
+                    try InkArchive.verify(input,output)
+                    guard reopened.rows==state.rows,InkCodec.project(reopened,size:size).parts==[2,2],
+                          let mask=output[1].mask else {throw InkArchive.Fault.mask}
+                    for x in [CGFloat(180),228,276] {
+                        let p=CGPoint(x:x,y:130).applying(output[1].transform.inverted())
+                        guard mask.contains(p)==(x != 228) else {throw InkArchive.Fault.mask}
+                    }
+                    for (i,line) in page.strokes.enumerated() {
+                        let xs=stride(from:0,to:line.points.count,by:2).map {CGFloat(line.points[$0])*size.width/10000}
+                        guard xs.count>=2,line.points.count.isMultiple(of:2),
+                              xs.allSatisfy({i.isMultiple(of:2) ? $0<228:$0>228}) else {
+                            throw InkArchive.Fault.geometry
+                        }
+                    }
+                } catch let error as InkArchive.Fault {
+                    if first==nil {first=at+"."+InkArchive.label(error)}
+                    // Diagnostic chain only. Never pass a rejected copy back
+                    // to the original test, another trial, or the live queue.
+                }
+                state=reopened
+            }
+            return first==nil
+        } catch {
+            if first==nil {first=at}
+            throw error
+        }
+    }
+
+    private func batch(_ size:CGSize,_ inverse:Bool) throws {
+        let state=InkStack(PKDrawing(strokes:input))
+        let page=try InkCodec.batchPage(state,page:1,size:size,reverse:inverse,remaining:16*1024*1024)
+        let restored=try InkCodec.openPage(page,size:size)
+        try InkArchive.verify(input,restored.drawing.strokes)
+        guard page.strokes.count==4,restored.rows==state.rows,
+              InkCodec.project(restored,size:size).parts==[2,2] else {throw InkArchive.Fault.count}
+    }
+
+    func finish(size:CGSize,first:String?) throws {
+        issue=first
+        measureOriginal()
+        save()
+        guard input.count==2 else {
+            if issue==nil {issue="missing-source"}
+            save()
+            throw StudyError("partial observation missing")
+        }
+        var failure:Error?
+        func run(_ name:String,_ body:() throws ->Void) {
+            reached(name)
+            do {try body()}
+            catch {
+                if issue==nil {issue=name}
+                if failure==nil {failure=error}
+            }
+            save()
+        }
+        run("standard"){try standard(input[1])}
+        run("controls"){try exerciseControls(input[1])}
+        for name in ["direct","rotate","swap","rebuild"] {
+            run(name) {
+                let ok=try trial(name,size)
+                if name=="direct" && !ok {throw StudyError("partial direct drift")}
+            }
+        }
+        // Only the unchanged positive input goes through the product batch
+        // encoder. Neither an experimental mask nor a replay of a damaged
+        // output may create a misleading LIVE failure.
+        if stages["reopened"] != nil {
+            run("forward"){try batch(size,false);controls["forward"]=true}
+            run("inverse"){try batch(size,true);controls["inverse"]=true}
+        }
+        if let failure {throw failure}
+        if let outputError {throw outputError}
+        guard first==nil else {return} // The caller rethrows its original error.
+        guard missing.isEmpty else {issue="incomplete";save();throw StudyError("partial evidence incomplete")}
+        stage="complete";save(complete:true)
+        if let outputError {throw outputError}
     }
 }
 #endif
