@@ -10,6 +10,7 @@ xcrun simctl terminate "$id" com.yustudy.pencil || true
 xcrun simctl uninstall "$id" com.yustudy.pencil
 set +e
 xcodebuild -project Finger.xcodeproj -scheme YuStudy -destination "platform=iOS Simulator,id=$id" -parallel-testing-enabled NO \
+  COMPILER_INDEX_STORE_ENABLE=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO -showBuildTimingSummary \
   -resultBundlePath build/Touch.xcresult -derivedDataPath build/Touch -only-testing:FingerTests test \
   >build/interactions/ui.log 2>&1
 code=$?
