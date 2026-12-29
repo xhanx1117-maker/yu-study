@@ -31,7 +31,8 @@ import PencilKit
 }
 
 extension StudyController {
-    func verifySaveRecovery(_ source:BoardController,_ bad:InkStack) async throws {
+    func verifySaveRecovery(_ source:BoardController,_ residue:InkStack) async throws {
+        let bad=InkResidueChecks.invalid(residue)
         guard var paper=source.paper,let geometry=source.geometry,geometry.pages.count>1 else {
             throw StudyError("missing save test geometry")
         }
@@ -112,6 +113,7 @@ extension StudyController {
         do {_=try InkCodec.storagePage(tagged,page:1,size:size)}
         catch InkSaveFailure.layers {rejected=true}
         try check(rejected,"metadata must address real PencilKit strokes, not portable fragments")
+        try await InkResidueChecks.run(source,pen:residue,band:sliver,hole:InkStack(PKDrawing(strokes:[holed])))
         let export=try InkCodec.recoveryPage(sliver,page:1,size:size)
         let support=try JSONDecoder().decode(InkPage.self,from:JSONEncoder().encode(export))
         let retained=InkCodec.decode(support,size:size)
@@ -176,7 +178,7 @@ extension StudyController {
                   !mask.contains(CGPoint(x:110,y:2)) && mask.contains(CGPoint(x:160,y:2)),
                   "fresh decode preserves mask gap, transform, layers and group")
         let good=source.sheetInk(1)
-        let all=good.drawing.strokes+sliver.drawing.strokes+bad.drawing.strokes
+        let all=good.drawing.strokes+sliver.drawing.strokes+residue.drawing.strokes
         let mixedInk=InkStack(PKDrawing(strokes:all),rows:[[1,7,0],[2,8,1]])
         try probeResidue(mixedInk,size:size)
         let full=try InkCodec.storagePage(mixedInk,page:1,size:size)
@@ -206,7 +208,7 @@ extension StudyController {
         shiftedRows[2][2]=1
         shifted.inkBrush=InkBrush(v:1,sha256:try InkBrush.digest(shiftedRows,data),rows:shiftedRows)
         guard (try? InkCodec.openPage(shifted,size:size))==nil else {throw StudyError("borrowed a neighbour's segment")}
-        try await verifyFailedEditReversal(paper,geometry,good,sliver,bad)
+        try await verifyFailedEditReversal(paper,geometry,good,InkResidueChecks.invalid(sliver),bad)
         try await SaveMenuProbe().run(paper)
         try await PendingInkProbe().run(source)
         try await PendingInkProbe().run(source,interruption:self)

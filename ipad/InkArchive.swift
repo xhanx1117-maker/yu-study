@@ -9,7 +9,8 @@ enum InkArchive {
         case kind(PKInkingTool.InkType,PKInkingTool.InkType)
     }
 
-    static func encode(_ state:InkStack,parts:[Int],size:CGSize,remaining:Int,reverse:Bool?) throws ->(pk:Data,brush:InkBrush,mask:Data?) {
+    static func encode(_ state:InkStack,parts:[Int],size:CGSize,remaining:Int,reverse:Bool?,
+                       exactMasks:Bool=false) throws ->(pk:Data,brush:InkBrush,mask:Data?) {
         #if SIM_CHECK
         let start=ProcessInfo.processInfo.systemUptime
         var bound:[PKStroke]?
@@ -55,14 +56,17 @@ enum InkArchive {
             observation?.bound=MaskObservation.shapes(read.drawing.strokes)
             observation?.at="verify"
             #endif
-            do {try verify(source,read.drawing.strokes)}
+            do {
+                try verify(source,read.drawing.strokes)
+                if exactMasks {try requireMasks(source,read.drawing.strokes)}
+            }
             catch Fault.mask {
                 #if SIM_CHECK
                 PartialEraseChecks.firstRejection(observation)
                 #endif
                 // Only our own freshly encoded bytes qualify. Never repair a
                 // received archive, direct verification or a missing mask.
-                let clean=try preserving(state,prepared.pinned,read,bytes,brush,remaining)
+                let clean=try preserving(state,prepared.pinned,read,bytes,brush,remaining,exactMasks)
                 attachment=clean.0
                 brush=clean.1
                 read=clean.2
@@ -75,6 +79,7 @@ enum InkArchive {
             observation?.at="confirm"
             #endif
             try Capsule.confirm(source,read.drawing.strokes,prepared.pinned)
+            if exactMasks,attachment != nil {try requireMasks(source,read.drawing.strokes)}
             #if SIM_CHECK
             observation?.at="reproject"
             #endif
@@ -101,10 +106,26 @@ enum InkArchive {
         }
     }
 
+    // Without a portable centre line, even an accepted subpixel difference
+    // must be restored. Compare directed contours, including holes, in the
+    // same frame. A cyclic start or ring order change is not a reversal.
+    private static func exactMask(_ a:PKStroke,_ b:PKStroke)->Bool {
+        guard let x=a.mask,let y=b.mask,x.usesEvenOddFillRule==y.usesEvenOddFillRule,
+              sameFrame(a,b,x.cgPath) else {return false}
+        return x.cgPath==y.cgPath || InkMaskAlignment(x)?.matches(b)==true
+    }
+    static func requireMasks(_ source:[PKStroke],_ output:[PKStroke]) throws {
+        guard !source.isEmpty,source.count==output.count else {throw Fault.count}
+        for i in source.indices {
+            if i.isMultiple(of:64) {try Task.checkCancellation()}
+            guard exactMask(source[i],output[i]) else {throw Fault.mask}
+        }
+    }
+
     // The caller owns this just-encoded PK. Never infer a missing mask, or
     // apply this path during import, recovery of corrupt records or verify().
     private static func preserving(_ state:InkStack,_ pinned:[Int],_ first:InkStack,
-                                   _ bytes:Data,_ manifest:InkBrush,_ remaining:Int) throws
+                                   _ bytes:Data,_ manifest:InkBrush,_ remaining:Int,_ exactMasks:Bool) throws
                                    ->(Data,InkBrush,InkStack) {
         let source=state.drawing.strokes,read=first.drawing.strokes
         guard source.count==read.count else {throw Fault.count}
@@ -117,8 +138,8 @@ enum InkArchive {
                   equivalentLine(a,b,kind:a.ink.inkType) else {throw Fault.geometry}
             if a.mask==nil && b.mask==nil {continue}
             let check=compareMask(a,b)
-            if check.accepted {continue}
-            guard check.reason=="boundary" || check.reason=="contour",
+            if check.accepted && (!exactMasks || exactMask(a,b)) {continue}
+            guard (exactMasks && check.accepted) || check.reason=="boundary" || check.reason=="contour",
                   !fixed.contains(i),entries.count<64,let original=a.mask,let decoded=b.mask,
                   let shape=InkMaskAlignment(original,limit:budget),
                   let aligned=shape.aligned(decoded,exact:false),

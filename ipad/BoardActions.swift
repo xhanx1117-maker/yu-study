@@ -704,10 +704,10 @@ extension BoardController {
             autoreleasepool {
                 do {
                     let value=try SingleInkRecovery.checkedPage(initial:initial) {
-                        try autoreleasepool {try InkCodec.storagePage(state,page:page,size:size)}
+                        try autoreleasepool {try InkCodec.verifiedPage(state,page:page,size:size)}
                     }
                     try Task.checkCancellation()
-                    guard let pk=value.pencilKit,pk.isEmpty==value.strokes.isEmpty else {throw InkSaveFailure.archive}
+                    guard let pk=value.pencilKit,InkCodec.verifiedPayload(value) else {throw InkSaveFailure.archive}
                     var args:[String:Any]=["scope":scope,"page":page,"strokes":value.strokes.map(\.dictionary),"pencilKit":pk]
                     if let rows=value.inkStack {args["inkStack"]=rows}
                     if let brush=value.inkBrush {args["inkBrush"]=brush.dictionary}
@@ -816,6 +816,9 @@ extension BoardController {
                     return
                 }
             }
+            let previousEdit=self.connection.failedEdit
+            let previousAck=self.connection.acknowledged
+            let wasRetained=self.connection.retainedFailure
             if let edit {
                 do {try await self.reverseAndPin(edit,consent:consent)}
                 catch {
@@ -848,16 +851,21 @@ extension BoardController {
                 }
                 self.connection.retainRetryFailure(error)
                 self.connection.saveIssue?.persistent=true
+                // One retry can reach a different edit or the final flush.
+                // The previous warning only covers the same blocked operation.
+                if previousAck != self.connection.acknowledged || previousEdit != self.connection.failedEdit ||
+                   wasRetained != self.connection.retainedFailure {
+                    self.issueVisible=false
+                }
             }
             guard !self.disconnected,self.inkSession==session,self.paper?.scope==scope else {return}
             self.setBusy(false)
             self.saveState()
             if let failure=self.connection.failure {
-                self.notifySave(self.saveStatus?.canReverse==true
-                    ? "저장되지 않았어요. 닫기에서 필기 변경 한 건만 되돌릴 수 있어요."
-                    : self.reason(failure))
-            }
-            else if checking != nil {self.notify("저장을 확인했어요.")}
+                if self.presentedViewController==nil || self.presentedViewController?.isBeingDismissed==true {
+                    self.notifySave(self.saveStatus?.canReverse==true ? self.recoveryHint:self.reason(failure))
+                }
+            } else if checking != nil {self.notify("저장을 확인했어요.")}
         }
     }
     private func reverseAndPin(_ edit:FailedInkEdit,consent:FailedSaveExit?) async throws {
@@ -1006,19 +1014,25 @@ extension BoardController {
         resumeClock()
         if presentedViewController==nil { becomeFirstResponder();saveState() }
     }
-    // Keep this latch until the queue clears the failure. Dismissing the
-    // alert or cancelling discard does not acknowledge any writes.
+    // Dismissing the alert or cancelling discard does not acknowledge any writes.
     func claimSaveNotice(requested:Bool)->Bool {
         guard connection.failure != nil,presentedViewController==nil,!busy,!penActive,!disconnected,
               !issueVisible || requested else {return false}
         issueVisible=true
+        bar.promptedSave=nil
         return true
     }
-    // Explicit commands can reopen the same choices after dismissal. A
-    // passive callback must still respect the one-notice latch.
+    private var recoveryHint:String {
+        "저장되지 않았어요. 상단 더 보기(!)에서 ‘저장 문제 및 복구’를 선택해 주세요."
+    }
+    // Closing or grading asks for a safe save, not a second recovery sheet.
     func requestFailedSaveRecovery()->Bool {
         guard !disconnected,connection.failure != nil else {return false}
-        saveState(requested:true)
+        #if SIM_CHECK
+        connection.saveIssue?.recoveryRequest?()
+        #endif
+        if !issueVisible {saveState()}
+        else if presentedViewController==nil { _=explainUnresolvedSave() }
         return true
     }
     func explainUnresolvedSave()->Bool {
@@ -1037,8 +1051,7 @@ extension BoardController {
         }
         guard bar.promptedSave !== status.issue else {return true}
         bar.promptedSave=status.issue
-        notifySave(connection.failure==nil ? "더 보기에서 ‘저장 다시 확인’을 눌러 주세요.":
-                                             "더 보기에서 ‘저장 다시 시도’를 눌러 주세요.")
+        notifySave(connection.failure==nil ? "더 보기에서 ‘저장 다시 확인’을 눌러 주세요.":recoveryHint)
         return true
     }
     private func notifySave(_ text:String){
@@ -1062,9 +1075,6 @@ extension BoardController {
         // One automatic presentation per failed save. Returning from a picker,
         // becoming active or finishing a background drain isn't a new attempt.
         bar.refresh()
-        #if SIM_CHECK
-        if requested {connection.saveIssue?.recoveryRequest?()}
-        #endif
         guard viewIfLoaded?.window != nil,UIApplication.shared.applicationState == .active,
               let displayed=saveStatus,claimSaveNotice(requested:requested) else {return}
         let handoff=connection.inkHandoff != nil
@@ -1072,7 +1082,7 @@ extension BoardController {
         let advice=reversible != nil
             ? "답안과 다른 쪽은 그대로 두고 저장하지 못한 필기 변경 한 건만 되돌릴 수 있어요."
             : "화면을 유지한 채 저장을 다시 시도할 수 있어요."
-        let a=UIAlertController(title:"자동 저장이 멈췄어요",message:reason(failure)+"\n\n"+advice+" 닫기를 눌러 다시 선택할 수 있어요. PDF는 표시된 내용만 담고, 복구 JSON은 앱에서 가져올 수 없어요.",preferredStyle:.alert)
+        let a=UIAlertController(title:"자동 저장이 멈췄어요",message:reason(failure)+"\n\n"+advice+"\n상단 더 보기(!)에서 ‘저장 문제 및 복구’를 다시 열 수 있어요. PDF는 표시된 내용만 담고, 복구 JSON은 앱에서 가져올 수 없어요.",preferredStyle:.alert)
         a.addAction(UIAlertAction(title:"돌아가기",style:.cancel))
         if let edit=reversible {
             a.addAction(UIAlertAction(title:"\(edit.page)쪽 필기 변경 취소…",style:.default){[weak self] _ in

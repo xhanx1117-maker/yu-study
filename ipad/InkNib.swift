@@ -81,7 +81,7 @@ struct InkBrush:Codable,Equatable {
         return try readBound(bytes,segments:segments,mask:mask)
     }
 
-    private func readBound(_ bytes:Data,segments:Int,mask:Data?=nil) throws ->InkStack {
+    fileprivate func readBound(_ bytes:Data,segments:Int,mask:Data?=nil) throws ->InkStack {
         guard v==(mask==nil ? 1:2),!bytes.isEmpty,!InkMaskEnvelope.recognizes(bytes),
               (1...30000).contains(rows.count),
               rows.allSatisfy({$0.count==3 && (0...3).contains($0[0]) &&
@@ -150,7 +150,7 @@ struct InkBrush:Codable,Equatable {
 extension InkCodec {
     // Decode only canonical base64 for the new pair. Check the padding bits
     // without allocating a second copy of either potentially large string.
-    private static func canonical(_ text:String,_ data:Data)->Bool {
+    static func canonical(_ text:String,_ data:Data)->Bool {
         guard !data.isEmpty,text.utf8.count==4*((data.count+2)/3) else {return false}
         let tail=(data.count-1)%3+1
         return text.utf8.suffix(4).elementsEqual(data.suffix(tail).base64EncodedString().utf8)
@@ -161,6 +161,14 @@ extension InkCodec {
     // when its actual, ordered vector pieces identify the corresponding path.
     static func openPage(_ page:InkPage,size:CGSize,legacy:CGAffineTransform = .identity) throws ->InkStack {
         guard page.page>0,size.width.isFinite,size.height.isFinite,size.width>0,size.height>0 else {throw InkArchive.Fault.geometry}
+        if page.inkBrush?.v==3 {
+            guard let pk=page.pencilKit else {throw InkArchive.Fault.decode}
+            let (bytes,mask,checked)=try residueBytes(page,pk)
+            // residueBytes verified the exact inner digest as part of v3.
+            let state=try checked.readBound(bytes,segments:0,mask:mask)
+            try InkResidue.requireNative(state.drawing.strokes)
+            return try checkingProjection(page,state,size:size)
+        }
         guard (page.inkBrush?.v==2)==(page.inkMask != nil) else {throw InkArchive.Fault.brush}
         guard let value=page.pencilKit,!value.isEmpty else {
             guard page.inkBrush==nil,page.inkStack?.isEmpty != false else {throw InkArchive.Fault.brush}
@@ -176,7 +184,7 @@ extension InkCodec {
         }
         var state:InkStack
         if let brush=page.inkBrush {
-            guard page.projection==nil || page.projection==2 else {throw InkArchive.Fault.brush}
+            guard !page.strokes.isEmpty,page.projection==nil || page.projection==2 else {throw InkArchive.Fault.brush}
             var mask:Data?
             if let encoded=page.inkMask {
                 guard canonical(value,bytes),let decoded=Data(base64Encoded:encoded),
@@ -189,6 +197,11 @@ extension InkCodec {
                   !raw.strokes.isEmpty else {throw InkArchive.Fault.decode}
             state=InkStack(page.projection != 2 && !legacy.isIdentity ? raw.transformed(using:legacy):raw)
         }
+        return try checkingProjection(page,state,size:size)
+    }
+
+    private static func checkingProjection(_ page:InkPage,_ opened:InkStack,size:CGSize) throws ->InkStack {
+        var state=opened
         let strokes=state.drawing.strokes
         guard strokes.count<=30000,strokes.allSatisfy({!$0.path.isEmpty}) else {throw InkArchive.Fault.path}
         var last = -1

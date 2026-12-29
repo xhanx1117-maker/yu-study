@@ -2,9 +2,9 @@ import {paceWindow,mergeClock} from './pace-model.js';
 import {encoded,sendPad,paperBoard} from './ipad-host.js';
 import {receiveBatch,decodeBatch} from './ink-batch.js';
 import {beginHandoff,finishHandoff,carryInk} from './ink-handoff.js';
-import {openInk} from './ink-store.js';
+import {openInk,singleInk} from './ink-store.js';
 import {captureAnswers,answerReview} from './answer-review.js';
-import {validPicks,validInkStack,verifyBrush,needsBrushCheck} from './ink-records.js';
+import {validPicks,validInkStack,verifyBrush,needsBrushCheck,requireBrush,isResidue} from './ink-records.js';
 import {usableStroke} from './ink-model.js';
 import {insideFrame,safeFrame,writingFrame,targetIndex,knownTargets,locateTargets} from './ink-targets.js';
 import {paperDrafts} from './grade-drafts.js';
@@ -18,7 +18,10 @@ import {markAnswers,confirmedKeys} from './ink-grade.js';
 let session;
 const stale=()=>Error('풀이 회차가 달라졌어요. 서재에서 다시 열어 주세요.');
 const issue=()=>Error('답안과 문항 번호가 맞지 않아 저장을 멈췄어요.');
-const pageData=store=>store.rows().filter(r=>r.page&&r.strokes?.length).map(r=>
+const pageData=store=>store.rows().filter(r=>{
+  if(isResidue(r)){requireBrush(r);return true}
+  return r.page&&r.strokes?.length;
+}).map(r=>
   ({page:r.page,strokes:r.strokes,projection:r.projection===2?2:1,...(typeof r.pencilKit==='string'?{pencilKit:r.pencilKit}:{}),
     ...(r.inkBrush?{inkBrush:r.inkBrush}:{}),
     ...(r.inkMask!==undefined?{inkMask:r.inkMask}:{}),
@@ -128,19 +131,22 @@ export async function dispatch(ticket,op,data={}){
       }finally{s.writingBatch=false}
     }
     if(!['ink','mark','pace','grade','flush'].includes(op))throw stale();
-    // A native-only row would disappear from pageData. Reject before retrying any write.
-    if(op==='ink'&&data.pencilKit&&data.strokes?.length===0)
+    // A legacy native-only row would disappear from pageData. Only a
+    // validated v3 single save can carry ink without visible segments.
+    if(op==='ink'&&data.pencilKit&&data.strokes?.length===0&&!isResidue(data))
       throw Error('필기 원본과 표시할 선이 일치하지 않아 저장을 멈췄어요.');
     if(op==='ink'){
-      if(typeof data.pencilKit!=='string')throw issue();
+      if(typeof data.pencilKit!=='string'||isResidue(data)&&
+         (!Number.isSafeInteger(data.page)||data.page<1||!s.writablePage(data.page)))throw issue();
       if(needsBrushCheck(data)){
         // Keep FIFO ownership while validating the exact request snapshot.
         checking=s;s.writingBatch=true;
         data=structuredClone(data);
+        if(isResidue(data)&&data.inkStack===undefined)data.inkStack=[];
         await verifyBrush({projection:2,...data});
         if(session!==s||!check(s)||s.scope!==data.scope)throw stale();
       }
-      s.store.assertWritable(data.page,{projection:2,...data});
+      s.store.assertWritable(data.page,{projection:2,...data},singleInk);
     }
     if(s.store.error)await s.store.retry();
     if(s.retryDraft)await s.retryDraft();
@@ -151,7 +157,7 @@ export async function dispatch(ticket,op,data={}){
         throw Error('필기 범위를 확인하지 못했어요. 이 화면에서 저장을 다시 시도해 주세요.');
       if(session!==s||!check(s)||s.scope!==data.scope)throw stale();
       s.store.set(page,{strokes,projection:2,...(pencilKit?{pencilKit}:{}),...(inkStack?{inkStack}:{}),
-        ...(inkBrush?{inkBrush}:{}),...(inkMask!==undefined?{inkMask}:{})});
+        ...(inkBrush?{inkBrush}:{}),...(inkMask!==undefined?{inkMask}:{})},singleInk);
       s.inkChanged();
     }else if(op==='pace'){
       await s.clock(data.pace);

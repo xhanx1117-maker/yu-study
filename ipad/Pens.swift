@@ -219,7 +219,7 @@ enum InkCodec {
 
     // Only for rendering a protected page. This fallback never grants write access.
     static func displayOnly(_ page:InkPage,size:CGSize,legacy:CGAffineTransform)->PKDrawing {
-        if page.inkMask==nil,page.inkBrush?.v != 2,
+        if page.inkMask==nil,page.inkBrush==nil || page.inkBrush?.v==1,
            let value=page.pencilKit,!value.isEmpty,value.utf8.count<=48*1024*1024,
            let data=Data(base64Encoded:value),!InkMaskEnvelope.recognizes(data),
            let pk=try? PKDrawing(data:data),!pk.strokes.isEmpty {

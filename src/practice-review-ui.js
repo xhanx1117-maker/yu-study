@@ -14,6 +14,7 @@ import {readingFrame} from './reading-frame.js';
 import {practiceInkSource} from './ink-records.js';
 import {showRow} from './reading-page.js';
 import {reviewItems,siblingQuestion} from './reading-position.js';
+import {showConfirmedKey} from './worksheet-confirmed-keys.js';
 
 function markList(attempt,sheet){
   return selectedMarks(sheet,attempt).map(m=>sheet.reviewHeadings?{...m,heading:sheet.reviewHeadings[m.serial-1]}:m);
@@ -111,6 +112,7 @@ export async function reviewSheet(archive,sheet,attempt,back,opener){
     const ink=sheet.paperAttempt?{paper:sheet.paperAttempt}:practiceInkSource(sheet,attempt,item.serial);
     const gradedMark=attempt.confirmed?ink?.mark:undefined;
     showRow(problem,solution,row,latest,{...item,gradedMark},siblingQuestion(row,items,item.serial),prefs,archive,pick,ink);
+    void showConfirmedKey(solution,archive,sheet,attempt,item,row,signal);
     finishButton(solution,place,next.disabled,leave);
     page.scrollTop=problem.scrollTop=solution.scrollTop=0;
     if(direction)changePage(page,direction);

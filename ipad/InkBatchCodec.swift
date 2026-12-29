@@ -139,10 +139,17 @@ extension InkCodec {
                               snapshots:[(Int,InkStack,CGSize)]) throws ->[InkPage] {
         try Task.checkCancellation()
         guard protected.isSubset(of:Set(source.map(\.page))) else {throw InkSaveFailure.restore}
+        let residues=Dictionary(grouping:source.filter{$0.inkBrush?.v==3},by:\.page)
         var current=[Int:InkPage]()
         for (page,state,size) in snapshots where !protected.contains(page) {
             guard current[page]==nil else {throw InkSaveFailure.restore}
-            current[page]=try autoreleasepool {try recoveryPage(state,page:page,size:size)}
+            current[page]=try autoreleasepool {
+                if let original=residues[page]?.first {
+                    let prior=try openPage(original,size:size)
+                    if try InkResidue.unchanged(state,prior) {return original}
+                }
+                return try recoveryPage(state,page:page,size:size)
+            }
         }
         var used=Set<Int>()
         var rows=try source.map { original -> InkPage in
@@ -166,6 +173,13 @@ extension InkCodec {
             return InkPage(page:page,strokes:[],pencilKit:"",projection:2)
         }
         let (lines,parts)=project(state,size:size)
+        if lines.isEmpty {
+            // An edited residue needs its exact attachment too. Unverified
+            // export bytes below must not impersonate any checked manifest.
+            do {return try verifiedPage(state,page:page,size:size)}
+            catch InkSaveFailure.restore {}
+            catch InkSaveFailure.projection {}
+        }
         func verified(_ value:PKDrawing)->Data? {
             let data=value.dataRepresentation()
             guard !data.isEmpty,let restored=try? PKDrawing(data:data),
@@ -174,6 +188,11 @@ extension InkCodec {
         }
         guard let data=verified(drawing) ?? verified(PKDrawing(strokes:drawing.strokes)) else {
             throw InkSaveFailure.restore
+        }
+        try Task.checkCancellation()
+        if lines.isEmpty {
+            return InkPage(page:page,strokes:[],pencilKit:data.base64EncodedString(),
+                           projection:2,inkStack:state.rows)
         }
         // A support file still keeps undecidable native bytes. Never claim a
         // verified binding or a successful normal save for those bytes.

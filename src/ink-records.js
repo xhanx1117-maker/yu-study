@@ -68,17 +68,20 @@ export function validInkStack(entries,archive){
 // the first eight bytes even when followed by more data in the last quartet.
 const wrapped=pk=>typeof pk==='string'&&/^AFlTTUFTS\/[89+/]/.test(pk);
 export const needsBrushCheck=r=>r.inkBrush!==undefined||r.inkMask!==undefined||wrapped(r.pencilKit);
+// A version selector only. Authorization still needs a verified binding.
+export const isResidue=r=>r?.inkBrush?.v===3;
 const maskLimit=4*Math.ceil((24+64*(9+128*5)+16384*17+64)/3);
 const base64=s=>typeof s==='string'&&s.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(s);
 function validBrush({page,pencilKit,projection,strokes,inkStack,inkBrush:b,inkMask}){
-  if(!tuple(b)||Object.keys(b).length!==3||(b.v!==1&&b.v!==2))return false;
-  if(b.v===2){
+  if(!tuple(b)||Object.keys(b).length!==3||![1,2,3].includes(b.v))return false;
+  if(b.v===2||b.v===3&&inkMask!==undefined){
     if(typeof inkMask!=='string'||inkMask.length>maskLimit||!base64(inkMask)||!wrapped(inkMask))return false;
   }else if(inkMask!==undefined)return false;
   if(!between(page,1,100000)||projection!==2||typeof pencilKit!=='string'||!pencilKit||
      pencilKit.length+(inkMask?.length||0)>48*1024*1024||wrapped(pencilKit)||!base64(pencilKit)||
      typeof b.sha256!=='string'||!/^[0-9a-f]{64}$/.test(b.sha256)||
-     !Array.isArray(b.rows)||!between(b.rows.length,1,30000)||!Array.isArray(strokes)||!between(strokes.length,1,30000)||
+     !Array.isArray(b.rows)||!between(b.rows.length,1,30000)||!Array.isArray(strokes)||
+     (b.v===3?strokes.length!==0:!between(strokes.length,1,30000))||
      !validInkStack(inkStack,pencilKit)||inkStack?.at(-1)?.[0]>=b.rows.length)return false;
   let i=0;
   for(const r of b.rows){
@@ -97,10 +100,17 @@ const invalidBrush=()=>Error('필기 원본과 펜 정보가 일치하지 않아
 // After validRecord, only immutable, checked tables can reach a store update.
 // No digest work inside a live IndexedDB transaction.
 const verified=new WeakMap();
+const tagText=tags=>JSON.stringify(tags===undefined?[]:tags);
 export function requireBrush(row){
   if(!needsBrushCheck(row))return;
   const saved=verified.get(row.inkBrush);
   if(!saved||saved.pk!==row.pencilKit||saved.mask!==row.inkMask)throw invalidBrush();
+  if(isResidue(row)){
+    if(saved.page!==row.page||row.projection!==2||!Array.isArray(row.strokes)||row.strokes.length)throw invalidBrush();
+    // The verified array and each tag are frozen. Only a replacement needs a comparison.
+    if(row.inkStack!==saved.stack&&(!validInkStack(row.inkStack,row.pencilKit)||
+       tagText(row.inkStack)!==tagText(saved.stack)))throw invalidBrush();
+  }
 }
 const byteLength=s=>s.length/4*3-(s.endsWith('==')?2:s.endsWith('=')?1:0);
 function decode(s,bytes){
@@ -176,10 +186,20 @@ async function digest(data){
 export async function verifyBrush(row){
   if(!needsBrushCheck(row))return;
   if(!validBrush(row))throw invalidBrush();
-  const {inkBrush:b,pencilKit:pk,inkMask}=row;
+  const {inkBrush:b,pencilKit:pk,inkMask,inkStack,page}=row;
   for(const r of b.rows)Object.freeze(r);
   Object.freeze(b.rows);Object.freeze(b);
-  const mask=b.v===2?readMask(row).bytes:undefined;
+  // v3 signs the existing v1/v2 digest and the exact, ordered native tags.
+  // With no portable lines the per-row bound above also requires every count to be zero.
+  const tags=b.v===3?tagText(inkStack):undefined;
+  if(b.v===3){
+    Object.freeze(row.strokes);
+    if(inkStack){
+      for(const entry of inkStack)Object.freeze(entry);
+      Object.freeze(inkStack);
+    }
+  }
+  const mask=inkMask!==undefined?readMask(row).bytes:undefined;
   const encoder=new TextEncoder(),rows=JSON.stringify(b.rows),length=byteLength(pk);
   const v1=encoder.encode('inkBrush-v1\n'+rows+'\n');
   const prefix=mask?encoder.encode('inkBrush-v2\n'+rows+'\n'+length+'\n'):v1;
@@ -196,11 +216,18 @@ export async function verifyBrush(row){
     data.set(mask,prefix.length+length);
   }
   data.set(prefix);
-  if(await digest(data)!==b.sha256)throw invalidBrush();
-  verified.set(b,{pk,mask:inkMask});
+  const inner=await digest(data);
+  const expected=b.v===3?await digest(encoder.encode('inkResidue-v3\n'+inner+'\n'+tags)):inner;
+  if(expected!==b.sha256||row.inkBrush!==b||row.pencilKit!==pk||row.inkMask!==inkMask)throw invalidBrush();
+  if(b.v===3&&(row.inkStack!==inkStack||row.page!==page||row.projection!==2||
+     !Array.isArray(row.strokes)||row.strokes.length))throw invalidBrush();
+  verified.set(b,b.v===3?{pk,mask:inkMask,page,stack:inkStack}:{pk,mask:inkMask});
 }
 export async function verifyBrushPages(rows){
-  for(const row of rows||[])if(needsBrushCheck(row))await verifyBrush(row);
+  for(const row of rows||[])if(needsBrushCheck(row)){
+    await verifyBrush(row);
+    if(isResidue(row))Object.freeze(row);
+  }
 }
 export function validRecord(row){
   if(!row||!token(row.attempt)||typeof row.hash!=='string'||!/^[a-f0-9]{64}$/.test(row.hash)||
@@ -395,6 +422,9 @@ export function restorePencil(meta,read,next,pencil,merge,remap,priorSheets){
       const changed=()=>Error('같은 회차의 펜 정보가 달라 병합을 중단했어요. 양쪽 백업을 보관해 주세요.');
       const equalRevision=old?.revision===row.revision;
       if(old&&needsBrushCheck(old)&&!validBrush(old))throw changed();
+      if(old&&isResidue(row)&&old.pencilKit&&!old.strokes?.length&&!old.inkBrush)throw changed();
+      if(old&&isResidue(row)&&isResidue(old)&&old.pencilKit===row.pencilKit&&
+         tagText(old.inkStack)!==tagText(row.inkStack))throw changed();
       if(!old||!equalRevision&&row.parents.includes(old.revision)){
         if(old?.inkBrush&&!row.inkBrush&&(row.pencilKit||row.strokes.length))throw changed();
         if(old?.inkBrush&&old.pencilKit===row.pencilKit&&

@@ -370,9 +370,10 @@ export function pencilReader({app,work,pdf,doc,paper,view,signal,baseDoc,detecte
       await state?.store.flush();
       const rows=await pencilSaved(attempt.id,doc.hash);
       if(signal.aborted||attempt!==current)return true;
-      if(!rows.some(r=>r.strokes?.length||r.marks&&Object.keys(r.marks).length))return false;
+      // Native residue has no portable strokes, even when it is the only ink.
+      if(!rows.some(r=>r.inkBrush?.v===3||r.strokes?.length||r.marks&&Object.keys(r.marks).length))return false;
       const {printWithInk}=await import('./ink-print.js');
-      if(!signal.aborted)await printWithInk(doc,blob,signal,attempt,options,pdf,rows,positions);
+      if(!signal.aborted&&attempt===current)await printWithInk(doc,blob,signal,attempt,options,pdf,rows,positions);
       return true;
     },
     flush:()=>state?.store.flush(),get active(){return !!state},get saved(){return answered(loaded?.marks||{})},

@@ -10,6 +10,7 @@ import {lifetime,changePage} from './practice-dialog.js';
 import {finishButton,reviewPlace} from './review-place.js';
 import {readingNavigation,shelfMarks} from './reading-navigation.js';
 import {sheetReadings} from './sheet-readings.js';
+import {showConfirmedKey} from './worksheet-confirmed-keys.js';
 
 // A shelf selection is a read-only view, not a printed paper or an attempt.
 export function readEdition(archive,edition,opener,subjects=[...edition.papers.keys()]){
@@ -45,6 +46,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
   const previous={scroll:panel.scrollTop,presentation:dialog.dataset.presentation,label:dialog.getAttribute('aria-labelledby')};
   // The round reader can switch subjects. The grading reader stays on the
   // selected attempt, including unsaved marks. Never mix their bookmarks.
+  const selectedAttempt=attempt;
   const browse=!attempt&&sheet.attempts?.at(-1)?.gradedSubject;
   const gradeFor=name=>browse?latestGrade(sheet,name):attempt;
   attempt??=sheet.attempts?.at(-1);
@@ -111,6 +113,7 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
         const pick=current?.details?.[item.serial]?.choice||ink?.mark?.choice;
         const gradedMark=current?.confirmed&&covers(sheet,current,item.serial)?ink?.mark:undefined;
         showRow(problem,solution,row,latest,{...item,gradedMark},sibling,prefs,archive,pick,ink);
+        void showConfirmedKey(solution,archive,sheet,selectedAttempt,item,row,signal);
         onRead?.(item.serial);
       }
       catch{problem.textContent=item.label;solution.textContent='이 문항의 해설을 표시하지 못했어요.'}

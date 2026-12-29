@@ -498,7 +498,8 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
       const current=readingRequest();
       const {openMockReading}=await import('./mock-reading.js');
       if(current())openMockReading(s,sheet,{owner:panel,opener,start:canWrite?1:undefined,answersOnly:id==='sheet-answer-table',
-        attempt:{id:attempt,boardPicks:previous?.boardPicks,gradedSubject:subject,revision:previous?.revision,wrong,uncertain,details:edits.details,confirmed:complete&&!dirty()}});
+        attempt:{id:attempt,boardPicks:previous?.boardPicks,gradedSubject:subject,revision:previous?.revision,
+          wrong:[...wrong],uncertain:[...uncertain],details:edits.details,confirmed:complete&&!dirty()}});
     });
   }
   // The collapsed iPad result hides everything after the board actions.

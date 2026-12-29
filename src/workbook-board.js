@@ -38,19 +38,33 @@ function revision(s,rows){
   return JSON.stringify([...subjects.values()].map(doc=>sourceStamp(s,doc)));
 }
 function results(sheet,attempt,record,serials){
-  if(!attempt.confirmed)return {...record.marks};
-  const choices=sheet.topicPicks?.attempt===attempt.id?sheet.topicPicks.rows:null;
-  const out={};
+  if(!attempt.confirmed)return {marks:{...record.marks},manual:[]};
+  const rows=!attempt.board&&sheet.topicPicks?.attempt===attempt.id?sheet.topicPicks.rows:null;
+  const current=!rows&&record.attempt===attempt.id&&record.hash===paperKey(sheet)&&
+    !!record.grade&&record.grade===attempt.revision;
+  const revised=!current&&!!attempt.parents?.length;
+  const marks={},manual=[];
   for(const [i,n] of serials.entries()){
-    const old=attempt.boardPicks?.[n]||choices?.[n],m=record.marks?.[i+1];
-    const choice=attempt.details?.[n]?.choice||old?.choice||m?.choice||0;
-    const wrong=attempt.wrong.includes(n);
-    const keys=record.grade===attempt.revision?record.keys?.[i+1]:old?.keys;
-    out[i+1]={choice,wrong,keys:keys||[],blue:!!(choice&&(m?.blue||old?.blue)),
-      doubt:!!(attempt.uncertain?.includes(n)||wrong&&(m?.doubt||old?.doubt)),
-      omitted:!!(wrong&&!choice&&(old?.omitted||record.grade===attempt.revision))};
+    // Topic rows follow print order. Board picks use printed numbers, page zero uses subject-local numbers.
+    const local=i+1,topic=rows?.[n-1],pick=attempt.boardPicks?.[n]??topic;
+    const saved=pick??(current?record.marks?.[local]:undefined);
+    const keys=pick?.keys??(current?record.keys?.[local]:undefined);
+    const original=saved?.choice??0,edited=attempt.details?.[n]?.choice;
+    const wrong=attempt.wrong.includes(n),flagged=attempt.uncertain?.includes(n);
+    if(edited===undefined&&original>sheet.inkPaper.layout.sizes[n-1])throw missing();
+    // A cleared choice with no reason loses its detail row on save. Only answered
+    // mistakes and flagged answers had a choice there, unlike plain hits and blanks.
+    const cleared=revised&&edited===undefined&&original>0&&(wrong||flagged||saved?.doubt);
+    const same=!cleared&&!!keys?.length&&(edited===undefined||edited===original)&&wrong===!keys.includes(original);
+    const choice=edited??(same?original:0);
+    const confirmedHere=current&&record.manual?.includes(local)&&
+      (record.marks?.[local]?.choice??0)===choice&&record.keys?.[local]?.join()===keys?.join();
+    if(same&&(topic?.manual===true||confirmedHere))manual.push(local);
+    marks[local]={choice,wrong,keys:same?keys:[],blue:!!(same&&choice&&saved?.blue),
+      doubt:!!(flagged||same&&wrong&&saved?.doubt),
+      omitted:!!(same&&wrong&&!choice&&(saved?.omitted||current))};
   }
-  return out;
+  return {marks,manual};
 }
 async function begin(sheet,subject,signal,after){
   const round=workbookRound(subject);
@@ -91,7 +105,7 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
     attempt=undefined;
   }
   const {refs,serials,sizes,zones,targets,pages}=paperSlice(sheet,subject),count=refs.length;
-  let record,marks,pending,locked=false;
+  let record,marks,manualNumbers,pending,locked=false;
   const ctx={valid,file,
     canUndoGrade:()=>locked&&!!attempt?.confirmed&&
       (record?.grade===attempt.revision||(!attempt.board&&sheet.topicPicks?.attempt===attempt.id)),
@@ -123,18 +137,17 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
       record=this.store.get(0);
       if(record.count&&record.count!==count)throw stale();
       locked=attempt.confirmed;pending=[];
-      marks=results(sheet,attempt,record,serials);
+      ({marks,manual:manualNumbers}=results(sheet,attempt,record,serials));
       if(Object.entries(marks).some(([n,v])=>!sizes[n]||v.choice>sizes[n]))throw missing();
       checkResume=undefined;
     },
     packet(){
       const index=sheet.attempts.filter(a=>a.gradedSubject===subject).findIndex(a=>a.id===this.scope);
       const first=pages?.[0]||1;
-      const manual=record.grade===attempt.revision?record.manual||[]:[];
       return {hash,title:sheet.title,subtitle:[subject,(index+1)+'회',count+'문항'].filter(Boolean).join(' · '),
         topic:false,workbook:true,canUngrade:this.canUndoGrade(),position:0,focus:0,startPage:first,visiblePages:pages,
         sizes:Object.values(sizes),zones,targets,pace:record.pace,marks:replyMarks(marks),
-        locked,graded:locked,minutes:attempt.boardMinutes||0,manual,frames:[],sourceCount:sheet.inkPaper.layout.pages,
+        locked,graded:locked,minutes:attempt.boardMinutes||0,manual:manualNumbers,frames:[],sourceCount:sheet.inkPaper.layout.pages,
         single:false,recordedWrong:attempt.wrong.length};
     },
     writablePage:n=>n<=sheet.inkPaper.layout.pages&&(!pages||pages.includes(n)),
@@ -145,7 +158,7 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
       const [row]=await sheetReadings(archive,{refs:[refs[n-1]]},{signal});
       if(!valid()||row.doc.id!==refs[n-1].doc||row.number!==refs[n-1].number)throw stale();
       const answerChange=locked?answerReview({sheet,attempt,archive,record}).rows.find(r=>r.local===n):undefined;
-      return {archive,row,mark:marks[n]||{},manual:record.manual?.includes(n),answerChange};
+      return {archive,row,mark:marks[n]||{},manual:manualNumbers.includes(n),answerChange};
     },
     initialAnswer(){return locked?undefined:this.answers({marks,count})},
     inkChanged(){if(!locked&&!this.store.get(0).count)this.store.set(0,this.initialAnswer())},
@@ -216,7 +229,7 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
       },[],false,(meta,read)=>update.save(meta,read));
       update.accept();
       sheet=committed;attempt=saved;record=this.store.get(0);
-      marks=results(sheet,attempt,record,serials);locked=true;
+      ({marks,manual:manualNumbers}=results(sheet,attempt,record,serials));locked=true;
       return {marks:replyMarks(marks),manual,wrong};
     },
     async leave(action,discard=false){

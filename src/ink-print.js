@@ -6,6 +6,9 @@ import {printOriginal} from './original-print.js';
 import {lifetime} from './practice-dialog.js';
 import {modal,guard,esc} from './ui.js';
 import {paperDisplayTitle} from './library-labels.js';
+import {isResidue} from './ink-records.js';
+
+const residuePrint='웹에서 표시할 수 없는 필기가 있어요. 필기를 함께 인쇄하려면 iPad 필기 화면에서 ‘필기 PDF 저장’을 선택해 주세요.';
 
 // PDF.js uses the visible (rotated and cropped) rectangle for input. Map its
 // lower left, lower right and upper left back to the PDF's user coordinates.
@@ -18,6 +21,7 @@ export function printTransform(vp){
 }
 
 export async function annotatedCopy(blob,pdf,pages,targets,marks,graded,signal){
+  if(pages.some(isResidue))throw Error(residuePrint);
   const lib=await loadLibrary();
   const doc=await lib.PDFDocument.load(await blob.arrayBuffer(),{updateMetadata:false});
   if(doc.getPageCount()!==pdf.numPages)throw Error('원본 쪽수를 확인해 주세요.');
@@ -70,10 +74,19 @@ export async function annotatedCopy(blob,pdf,pages,targets,marks,graded,signal){
 }
 
 export async function printWithInk(doc,blob,signal,attempt,options,pdf,rows,positions){
+  const title=paperDisplayTitle(doc);
+  if(rows.some(isResidue)){
+    const panel=modal('<h2>시험지 인쇄</h2><p>'+esc(title)+'</p><p role="status">'+residuePrint+'</p>'+
+      '<div class="row ink-print-options"><button data-copy="original">원본만</button></div>');
+    const life=lifetime(panel,signal);
+    panel.querySelector('[data-copy="original"]').onclick=guard(async()=>{
+      if(!life.aborted)await printOriginal(doc,blob,signal,undefined,attempt.id,options);
+    });
+    return;
+  }
   const record=rows.find(r=>r.page===0)||{},g=attempt.grading;
   const graded=!!(record.grade&&g?.confirmed&&record.grade===g.revision);
   const marks=resultMarks(record,graded?g:null);
-  const title=paperDisplayTitle(doc);
   const panel=modal('<h2>시험지 인쇄</h2><p>'+esc(title)+'</p>'+
     '<div class="row ink-print-options"><button data-copy="original">원본만</button>'+
     '<button data-copy="ink">필기 · 내 답</button>'+

@@ -288,7 +288,10 @@ final class BoardConnection {
         if let args {
             guard args["scope"] as? String == edit.scope,args["page"] as? Int == edit.page,
                   let pk=args["pencilKit"] as? String,!pk.isEmpty,
-                  let lines=args["strokes"] as? [[String:Any]],!lines.isEmpty else {return false}
+                  let lines=args["strokes"] as? [[String:Any]] else {return false}
+            if lines.isEmpty {
+                guard InkResidue.matchesRestore(args,page:edit.page,pk:pk) else {return false}
+            } else if (args["inkBrush"] as? [String:Any])?["v"] as? Int == 3 {return false}
             actions[0]=Action(method:"ink",args:args,replace:nil)
         } else {
             // No earlier write exists and this page was absent on opening.

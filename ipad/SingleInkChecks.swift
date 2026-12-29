@@ -18,8 +18,10 @@ import PencilKit
 }
 
 extension StudyController {
-    // Reuse the pair test's non-projectable stroke. Only the bridge is a spy.
-    func verifySingleFailure(_ source:BoardController,_ bad:InkStack) async throws {
+    // The pair still rejects a native-only page. For single-page failures
+    // retain that same ink with a dangling native tag, never a fake ACK.
+    func verifySingleFailure(_ source:BoardController,_ residue:InkStack) async throws {
+        let bad=InkResidueChecks.invalid(residue)
         guard let paper=source.paper else {throw StudyError("missing paper")}
         let probe=SingleInkProbe()
         let queue=BoardConnection("single",probe)
@@ -63,7 +65,7 @@ extension StudyController {
         try check(conversions==1 && !queue.pending && probe.counts==[1,0,1,1,0,0],"retry reuses the pinned payload")
         try await verifyCloseInk(source,bad)
         try await verifyDiscardWait()
-        try await verifySaveRecovery(source,bad)
+        try await verifySaveRecovery(source,residue)
     }
 
     private func verifyDiscardWait() async throws {

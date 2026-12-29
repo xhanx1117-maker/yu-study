@@ -65,14 +65,33 @@ import PencilKit
         issue.recoveryRequest={requests+=1}
         b.saveState()
         guard requests==0,!b.claimSaveNotice(requested:false) else {throw StudyError("recovery67 repeated alert")}
-        b.close("paper");b.finish();b.close()
+        b.close("paper")
+        let hint=b.toastWork
+        b.finish();b.close()
         guard requests==3,b.acting==nil,b.onExit != nil,b.paper?.graded==false,
               b.paper?[1].choice==2,b.sheetInk(1)==bad,calls==["mark","flush"]
         else {throw StudyError("recovery67 commands")}
+        // The detached board can check the notice gate and menu, not a live presentation.
+        let titles=b.bar.extra.menu?.children.map(\.title) ?? []
+        guard let hint,b.toastWork === hint,b.toast.text?.contains("저장 문제 및 복구")==true,
+              b.bar.promptedSave === issue,b.bar.extra.accessibilityValue=="저장 확인 필요",
+              titles.contains("저장 문제 및 복구"),titles.contains("저장 다시 시도"),
+              b.presentedViewController==nil,!b.paperArea.isUserInteractionEnabled,
+              !b.claimSaveNotice(requested:false),b.claimSaveNotice(requested:true)
+        else {throw StudyError("recovery71 warning or menu")}
         b.recheckSave()
         await b.acting?.value
         guard requests==3,queue.failedEdit==edit,b.sheetInk(1)==bad,b.futureEdits.isEmpty,
+              queue.saveIssue === issue,b.presentedViewController==nil,!b.claimSaveNotice(requested:false),
+              b.toast.text?.contains("저장 문제 및 복구")==true,
               let stale=FailedSaveExit(b,issue:issue) else {throw StudyError("recovery67 failed retry")}
+        // A close immediately after a failed retry must not retry or leave.
+        let retry=b.acting
+        b.close("paper")
+        guard requests==4,b.acting==retry,b.onExit != nil,b.presentedViewController==nil,
+              b.bar.promptedSave === issue,!b.claimSaveNotice(requested:false),b.claimSaveNotice(requested:true),
+              queue.failedEdit==edit,b.sheetInk(1)==bad,b.paper?[1].choice==2,calls==["mark","flush"]
+        else {throw StudyError("recovery71 close after retry")}
         issue.exitGeneration &+= 1
         b.retrySave(reversing:edit,consent:stale)
         await b.acting?.value
@@ -81,6 +100,7 @@ import PencilKit
         b.retrySave(reversing:edit,consent:fresh)
         await b.acting?.value
         guard !queue.pending,b.saveStatus==nil,b.sheetInk(1)==original,b.futureEdits.count==1,
+              !b.issueVisible,!b.bar.hasSaveMenu,b.bar.extra.accessibilityValue==nil,
               calls==["mark","flush","ink","flush"],let written,written.page==1,
               b.paper?[1].choice==2,b.paper?.graded==false,b.onExit != nil
         else {throw StudyError("recovery67 reversal")}

@@ -77,11 +77,32 @@ export function recallRating(e,pace){
   return 3;
 }
 
+// A notebook mark keeps its first save date even when the same paper is
+// submitted later. Match the exact source session, never a shared reading
+// or the base worksheet attempt without its /source-N suffix.
+function answerId({session,doc,number}){
+  if(typeof session!=='string'||!session.trim()||typeof doc!=='string'||!doc.trim()||
+     !Number.isSafeInteger(number)||number<1)return;
+  return JSON.stringify([session,doc,number]);
+}
+
 export function memorySchedule(events,{today,lib,pace,goalDay='',keyOf=identity}){
   const histories=new Map(),peers=new Map();
+  const confirmed=new Map();
+  for(const e of events){
+    if(e.kind!=='grade'||e.correct!==false||e.uncertain||e.weight===0||e.day>today||!validDay(e.day))continue;
+    const id=answerId(e);if(!id)continue;
+    // Conflicting submission dates cannot identify one definitive attempt.
+    if(!confirmed.has(id))confirmed.set(id,e);
+    else if(confirmed.get(id)?.day!==e.day)confirmed.set(id,null);
+  }
   for(const e of events){
     if(!['grade','wrong','review'].includes(e.kind)||!validDay(e.day)||e.day>today||e.weight===0)continue;
     const key=keyOf(e);if(!key)continue;
+    if(e.kind==='wrong'&&e.correct===false&&!e.uncertain){
+      const grade=confirmed.get(answerId(e));
+      if(grade&&e.day<grade.day&&grade.subject===e.subject&&keyOf(grade)===key)continue;
+    }
     if(!histories.has(key))histories.set(key,new Map());
     const byDay=histories.get(key),rating=recallRating(e,pace),old=byDay.get(e.day);
     const quality=Number(missed(e))*2+Number(e.kind==='grade');

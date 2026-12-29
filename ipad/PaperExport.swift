@@ -113,6 +113,16 @@ struct WrittenPage {
 extension BoardController:UIDocumentPickerDelegate {
     func makePDF() async throws -> URL {
         guard let s=paper,let data=renderer?.source,!penActive else {throw StudyError("필기를 마친 뒤 다시 시도해 주세요.")}
+        // install marks duplicate rows and failed restores as display-only.
+        // A v3 row has no portable strokes to fall back to. A later real erase
+        // leaves an empty drawing, which is still a valid snapshot.
+        let outputPages=Set(tiles.map(\.page))
+        if let blocked=s.pages.first(where:{row in
+            row.inkBrush?.v==3 && outputPages.contains(row.page) &&
+                (protectedInkPages.contains(row.page) || drawings[row.page]==nil)
+        }) {
+            throw StudyError("\(blocked.page)쪽 필기를 확인할 수 없어 PDF를 만들지 못했어요. 시험지를 다시 열어 필기를 확인해 주세요.")
+        }
         for t in tiles where t.live {t.capture()}
         let pages=tiles.map{WrittenPage($0,s,show:showResults,ink:drawings[$0.page])}
         let title=s.topic ? s.title+" "+String(s.position+1)+"번":s.title
