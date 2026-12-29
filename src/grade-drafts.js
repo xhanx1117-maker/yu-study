@@ -1,5 +1,8 @@
 import {validAnnotations,visibleAnnotations,sameAnnotations,validDuration} from './mark-details.js';
 import {validMinutes} from './session-format.js';
+import {covers} from './subject-grading.js';
+import {validTopicPicks} from './ink-records.js';
+import {worksheetChoiceCount} from './analysis-policy.js';
 import {projectId} from './project-context.js';
 
 // Uncommitted marks belong to this tab only. The archive, Drive sync, daily
@@ -84,6 +87,37 @@ export function gradeDrafts(storage,project){
   }
   return {read,latest,remember,forget,clear:()=>{entries.clear();flush()},flushPending:()=>{if(pending)flush()}};
 }
+// A topic submission may predate its printable layout. Its picks allow 1–5.
+const inRange=(choice,max)=>Number.isInteger(choice)&&choice>0&&choice<=max;
+
+// Response display and retry use printed serials, not the source question
+// or the analysis policy for a manually confirmed key.
+export function worksheetOmissions(sheet,a){
+  if(!a?.confirmed)return [];
+  const rows=!a.board&&sheet.topicPicks?.attempt===a.id?sheet.topicPicks.rows:null;
+  return a.wrong.filter(n=>{
+    const mark=a.boardPicks?a.boardPicks[n]:rows?.[n-1];
+    return mark?.omitted===true&&mark.choice===0&&covers(sheet,a,n)&&!inRange(a.details?.[n]?.choice,worksheetChoiceCount(sheet,a,n)??5);
+  });
+}
+
+// Some original submissions stored the answer only in topicPicks. Once
+// revised, a missing detail may instead be an intentional clear.
+function originalPicks(sheet,a){
+  if(!a?.confirmed||!a.id||!a.revision||a.board||a.boardPicks||a.gradedSubject||sheet.numbering||
+     (a.parents!==undefined&&(!Array.isArray(a.parents)||a.parents.length))||
+     sheet.topicPicks?.attempt!==a.id||!validTopicPicks(sheet))return;
+  const picks={},wrong=new Set(a.wrong);
+  for(const n of [...wrong,...(a.uncertain||[])]){
+    const m=sheet.topicPicks.rows[n-1],max=sheet.inkPaper?.layout?.sizes[n-1]??worksheetChoiceCount(sheet,a,n)??5;
+    if(a.details?.[n]||!m||m.omitted||!inRange(m.choice,max)||(!wrong.has(n)&&!m.doubt)||
+       wrong.has(n)===m.keys.includes(m.choice)||new Set(m.keys).size!==m.keys.length||
+       !m.keys.every(k=>inRange(k,max)))continue;
+    picks[n]={choice:m.choice,reason:''};
+  }
+  return picks;
+}
+
 // Sheet serials are independent of the source paper's numbers. Keep one
 // temporary key for a not-yet-created attempt and invalidate it once the
 // underlying history changes. No generated attempt ID enters the archive.
@@ -107,10 +141,32 @@ export function worksheetDraft(sheet,selectedId,cache=paperDrafts){
   const minutes={...(validMinutes(sheet.numbering,draft?.minutes,sheet.training)?draft?.minutes||priorMinutes:priorMinutes)};
   const timingChanged=()=>Object.keys(minutes).length!==Object.keys(priorMinutes).length||
     Object.keys(minutes).some(name=>minutes[name]!==priorMinutes[name]);
-  let original=previous?.details||{};
-  const details={...original,...draft?.details};
+  const picks=originalPicks(sheet,previous),serials=Object.keys(picks||{});
+  const initial={...picks,...previous?.details};
+  // Keep an explicit zero in the editor, but compare it with the same
+  // normalization as a saved edit so that opening the sheet is clean.
+  let original=picks?visibleAnnotations(initial,baseline,priorDoubt):initial;
+  const details=Object.fromEntries(Object.entries({...initial,...draft?.details}).map(([n,v])=>[n,{...v}]));
   const detailChanges=()=>!sameAnnotations(visibleAnnotations(details,wrong,uncertain),original);
   const dirty=()=>changed(wrong,baseline)||changed(uncertain,priorDoubt)||timingChanged()||detailChanges();
+  // Only inside the explicit save transaction. An empty, reasonless edit
+  // normalizes away, so the first clear needs the same comparison as the UI.
+  const prepareSave=worksheets=>{
+    const changedPicks=previous&&sheet.topicPicks?.attempt===previous.id?
+      Object.keys(details).filter(n=>details[n].choice!==(initial[n]?.choice??0)):[];
+    if(!serials.length&&!changedPicks.length)return;
+    const live=worksheets?.find(w=>w.id===ref.id),old=live?.attempts.find(a=>a.id===previous.id);
+    if(!old||old.revision!==previous.revision||live.hash!==ref.hash||live.practiceRunId!==sheet.practiceRunId||
+       live.refs.length!==ref.count||live.topicPicks?.attempt!==previous.id||
+       !sameAnnotations(picks||{},originalPicks(live,old)||{})||[...serials,...changedPicks].some(n=>{
+         const a=sheet.refs[n-1],b=live.refs[n-1];
+         const x=sheet.topicPicks.rows[n-1],y=live.topicPicks.rows[n-1];
+         return a.doc!==b.doc||a.number!==b.number||a.occurrence!==b.occurrence||
+           !x||!y||x.choice!==y.choice||x.manual!==y.manual||x.omitted!==y.omitted||x.keys.join()!==y.keys.join()||
+           worksheetChoiceCount(sheet,previous,+n)!==worksheetChoiceCount(live,old,+n);
+       }))throw Error('다른 창에서 이 문제지의 채점 기록이 바뀌었습니다. 다시 여세요.');
+    for(const n of serials)if(details[n]?.choice===0)(old.details??={})[n]=picks[n];
+  };
   const forget=()=>cache.forget(ref,current);
   const remember=()=>cache.remember(ref,current,wrong,baseline,uncertain,priorDoubt,timingChanged()?minutes:undefined,detailChanges()?{details}:{});
   const saved=()=>{
@@ -122,7 +178,7 @@ export function worksheetDraft(sheet,selectedId,cache=paperDrafts){
   if(draft&&[...wrong].some(n=>uncertain.has(n))){
     forget();return worksheetDraft(sheet,current.id,cache);
   }
-  return {previous,wrong,uncertain,minutes,details,dirty,forget,remember,saved};
+  return {previous,wrong,uncertain,minutes,details,dirty,forget,remember,prepareSave,saved};
 }
 
 let store;

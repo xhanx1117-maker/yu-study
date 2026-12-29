@@ -24,11 +24,11 @@ import {logOutput} from './output-log.js';
 import {studyDay} from './study-events.js';
 import {explanationBlocks,answerNumbers,compactMultiple} from './explanation-presentation.js';
 import {localAnswers,readingAnswer} from './reading-answers.js';
-import {worksheetDraft} from './grade-drafts.js';
+import {worksheetDraft,worksheetOmissions} from './grade-drafts.js';
 import {markFeedback} from './motion.js';
 import {gradeModeButtons,updateGradeMode} from './grade-ui.js';
 import {roundAnalysis} from './analysis-controls.js';
-import {blankPositions,policyKey} from './analysis-policy.js';
+import {policyKey,worksheetChoiceCount} from './analysis-policy.js';
 import {offerKoreanDrillCopy} from './korean-drill-ui.js';
 import {lifetime} from './practice-dialog.js';
 import {boardEnabled,launchSheet,openSubset} from './workbook-ui.js';
@@ -231,7 +231,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
   const canWrite=boardEnabled(sheet);
   const paperLabel=complete?'필기 보기':previous?.board?'이어 풀기':'필기 풀이';
   const pdfLabel=sheet.topicPractice?'답안지 PDF':canWrite?'PDF 저장':'문제지 PDF';
-  const blanks=complete&&blankPositions(sheet,previous).size;
+  const omitted=worksheetOmissions(sheet,previous),blanks=omitted.length;
   const score=complete?(pair&&!subject?'기존 통합 채점 · ':'채점 완료 · ')+correct+' / '+total+' · '+Math.round(1000*correct/total)/10+'점'+
     (blanks?' · 오답 '+previous.wrong.length+' (미응답 '+blanks+' 포함)':''):
     previous?.board?'풀이 중 · '+total+'문항':previous?'표시 저장됨 · 이어서 채점하세요.':canWrite?total+'문항':'출력 번호로 채점 · △는 정답에 포함';
@@ -258,7 +258,12 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
     marked:()=>({wrong,doubts:uncertain}),
     describe:n=>{
       const r=sheet.refs[n-1],doc=docs.get(r.doc),slot=readingPosition(sheet,n);
-      return {label:slot.label,subject:doc?.subject,count:doc?.practicePaper||doc?.generatedItem?.drill?4:5,topic:guide(doc,r.number)[0]};
+      // Retain the original four-button editor for standalone mocks and
+      // drills. Their format is not evidence about a legacy topic output.
+      const four=!sheet.topicPractice&&!sheet.topicPicks&&sheet.practiceOrigin!=='theme'&&
+        (doc?.practicePaper||doc?.generatedItem?.drill);
+      const count=worksheetChoiceCount(sheet,previous,n)??(four?4:5);
+      return {label:slot.label,subject:doc?.subject,count,topic:guide(doc,r.number)[0]};
     },
     get:n=>edits.details[n],
     set:(n,v)=>{edits.details[n]=v;edits.remember();update()}
@@ -294,8 +299,6 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
     const start=$('#sheet-pencil',panel);
     const paperActions=document.createElement('div');
     paperActions.className='paper-again sheet-board-actions';
-    const omitted=complete?previous.wrong.filter(n=>previous.boardPicks?.[n]?.omitted||
-      sheet.topicPicks?.attempt===previous.id&&sheet.topicPicks.rows[n-1]?.omitted):[];
     const canUndo=previous?.board&&previous.boardPicks||sheet.topicPicks?.attempt===previous?.id&&!!previous;
     paperActions.innerHTML=(complete?'<button data-again>다시 풀기</button>':'')+
       (omitted.length?'<button data-omit>미응답 '+omitted.length+'문항 풀기</button>':'')+
@@ -548,7 +551,10 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
     if(finish&&!confirm((complete?'이번 회차의 채점 기록을 수정할까요?\n':'')+(subject?subject+' '+total+'문항만 채점합니다.\n':gradeCheck(sheet,wrong,uncertain,minutes))+'오답 '+wrong.size+'문항, 정답 '+(total-wrong.size)+'문항'+(uncertain.size?'(△ '+uncertain.size+'개 포함)':'')+'으로 확정할까요?'))return;
     panel.inert=true;panel.setAttribute('aria-busy','true');
     try{
-      await change(current=>{markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish,[...uncertain],subjects?minutes:undefined,edits.details,subject)});
+      await change(current=>{
+        edits.prepareSave(current.worksheets);
+        markWorksheet(current,id,attempt,previous?.revision||'',[...wrong],finish,[...uncertain],subjects?minutes:undefined,edits.details,subject);
+      });
       edits.saved();
       if(!active())return;
       markModalSaved();await refresh();

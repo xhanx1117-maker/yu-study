@@ -4,12 +4,12 @@ import {paperBoard} from './ipad-host.js';
 import {sheetCode} from './paper-code.js';
 import {recentAnswerScope,recentAnswerCount} from './recent-response.js';
 import {analysisArchive} from './analysis-policy.js';
+import {worksheetOmissions} from './grade-drafts.js';
 
 const mismatched=()=>Error('시험지의 원본이 바뀌었어요. 목록에서 다시 열어 주세요.');
 export const boardEnabled=sheet=>paperBoard&&sheet?.refs.length>0&&sheet.refs.length<=300;
 export function paperResult(sheet,a){
-  const missed=a.wrong.filter(n=>a.boardPicks?.[n]?.omitted||
-    sheet.topicPicks?.attempt===a.id&&sheet.topicPicks.rows[n-1]?.omitted).length;
+  const missed=worksheetOmissions(sheet,a).length;
   return {missed,wrong:a.wrong.length-missed,flags:a.uncertain?.length||0};
 }
 export function statusLine(sheet,a){

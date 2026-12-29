@@ -175,6 +175,76 @@ export function paperOmissions(g,count){
   return omitted;
 }
 
+// On old topic sheets "manual" may mean a real hand-graded error. Only a
+// positive witness from that submission can override it for a particular row.
+function confirmedKeyPositions(w,a,rows){
+  const proof=a.keyOnlyBlanks;
+  if(!proof||!Array.isArray(rows)||!Array.isArray(w.refs)||a.board||a.boardPicks||a.gradedSubject||w.numbering||w.topicPractice!==true||
+     (w.practiceOrigin&&w.practiceOrigin!=='theme')||!w.id||proof.sheet!==w.id||proof.attempt!==a.id||
+     !w.practiceRunId||proof.run!==w.practiceRunId||!Array.isArray(proof.rows)||
+     rows.length!==w.refs.length||proof.rows.length>rows.length)return;
+  const positions=new Set(),seen=new Set();
+  for(const row of proof.rows){
+    const n=row?.n;
+    if(!Number.isInteger(n)||n<1||n>rows.length||seen.has(n))return;
+    seen.add(n);
+    const m=rows[n-1],ref=w.refs[n-1],{keys,size}=row;
+    if(m?.manual!==true||!ref?.doc||ref.doc!==row.doc||ref.number!==row.number||
+       !Number.isInteger(row.number)||row.number<1||![4,5].includes(size)||
+       !Array.isArray(keys)||!keys.length||keys.length>size||new Set(keys).size!==keys.length||
+       !Array.isArray(m.keys)||m.keys.length!==keys.length||
+       !keys.every((k,i)=>Number.isInteger(k)&&k>=1&&k<=size&&m.keys[i]===k))continue;
+    positions.add(n);
+  }
+  return positions;
+}
+
+// Counts refer to the printed serial. A different submission, damaged
+// evidence or a conflict must not take option 5 away from a legacy editor.
+export function worksheetChoiceCount(w,a,n){
+  const topic=token(a?.id)&&!a.board&&!a.boardPicks&&w.topicPractice===true&&token(w.practiceRunId)&&
+    w.topicPicks?.attempt===a.id&&Array.isArray(w.topicPicks.rows)&&w.topicPicks.rows.length===w.refs.length?w.topicPicks:null;
+  const row=topic?.rows?.[n-1],mark=a?.boardPicks?.[n]??row;
+  const layout=w.inkPaper?.layout?.sizes,printed=topic?.sizes;
+  let count;
+  for(const sizes of [layout,printed]){
+    if(sizes===undefined)continue;
+    const size=sizes?.[n-1];
+    if(!Array.isArray(sizes)||sizes.length!==w.refs.length||![4,5].includes(size)||count&&count!==size)return;
+    count=size;
+  }
+  if(row?.manual&&a.keyOnlyBlanks&&confirmedKeyPositions(w,a,topic.rows)?.has(n)){
+    const size=a.keyOnlyBlanks.rows.find(r=>r.n===n).size;
+    if(count&&count!==size)return;
+    count=size;
+  }
+  if(count===4&&(mark?.choice===5||Array.isArray(mark?.keys)&&mark.keys.includes(5)))return;
+  return count;
+}
+
+// Only edits made against this original, ordinary zero can contribute to
+// diagnosis. Never reconstruct an edit from an old annotation or a manual key.
+export function ordinaryBlank(w,a,n){
+  const picks=w.topicPicks;
+  if(w.topicPractice!==true||!token(w.practiceRunId)||!token(a?.id)||a.board||a.boardPicks||a.gradedSubject||w.numbering||
+     picks?.attempt!==a.id||!Array.isArray(picks.rows)||picks.rows.length!==w.refs.length)return false;
+  const m=picks.rows[n-1];
+  return m?.omitted===true&&m.choice===0&&(m.manual===undefined||m.manual===false);
+}
+export function validWrongChoice(w,a,n,choice){
+  if(!Number.isInteger(choice)||choice<1||!ordinaryBlank(w,a,n))return false;
+  const keys=w.topicPicks.rows[n-1].keys,size=worksheetChoiceCount(w,a,n);
+  // 1–4 are shared by both supported formats. A newly entered 5 remains
+  // readable without a size, but cannot on its own establish a mistake.
+  if(!size&&(w.topicPicks.sizes!==undefined||w.inkPaper?.layout?.sizes!==undefined))return false;
+  return choice<=(size??4)&&Array.isArray(keys)&&keys.length>0&&new Set(keys).size===keys.length&&
+    keys.every(k=>Number.isInteger(k)&&k>=1&&k<=(size??5)&&k!==choice);
+}
+export function correctedOmission(w,a,n){
+  const choice=a.omissionEdits?.[n];
+  return choice===a.details?.[n]?.choice&&validWrongChoice(w,a,n,choice);
+}
+
 // Board selections arrive before the finalized snapshot is stored. Legacy
 // topic selections are valid only for their original submission.
 export function blankPositions(w,a){
@@ -182,9 +252,11 @@ export function blankPositions(w,a){
   if(!a?.confirmed||!a.wrong?.length)return positions;
   const rows=a.id&&w.topicPicks?.attempt===a.id?w.topicPicks.rows:null;
   if(!a.boardPicks&&!rows)return positions;
+  const keyOnly=confirmedKeyPositions(w,a,rows);
   for(const n of a.wrong){
     const m=a.boardPicks?a.boardPicks[n]:rows[n-1];
-    if(m?.omitted===true&&m.choice===0&&!m.manual&&!a.details?.[n]?.choice&&covers(w,a,n))positions.add(n);
+    if(m?.omitted!==true||m.choice!==0||m.manual&&!keyOnly?.has(n)||!covers(w,a,n))continue;
+    if(!a.details?.[n]?.choice||a.omissionEdits?.[n]!==undefined&&ordinaryBlank(w,a,n)&&!correctedOmission(w,a,n))positions.add(n);
   }
   return positions;
 }

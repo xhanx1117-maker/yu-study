@@ -29,16 +29,30 @@ export function validPicks(marks,limit=300,offset=1){
     tuple(m)&&validPencil(m)&&between(m.choice??0,0,5)&&(m.doubt===undefined||typeof m.doubt==='boolean'));
 }
 export function practiceInkSource(sheet,attempt,n){
-  const captured=attempt?.boardPicks?.[n];
-  if(captured)return {mark:{...captured,choice:attempt.details?.[n]?.choice||captured.choice,wrong:!!attempt.wrong?.includes(n)}};
-  if(!sheet?.practiceRunId||!attempt?.id||sheet.topicPicks?.attempt!==attempt.id)return;
-  const m=sheet.topicPicks.rows[n-1];
+  const topic=!attempt?.board&&!attempt?.boardPicks&&attempt?.id&&
+    sheet?.topicPicks?.attempt===attempt.id&&sheet.practiceRunId;
+  const m=topic?sheet.topicPicks.rows[n-1]:attempt?.boardPicks?.[n];
   if(!m)return;
-  const wrong=attempt.wrong?.includes(n);
-  const choice=attempt.details?.[n]?.choice||m.choice;
-  const same=choice===m.choice&&!!wrong===!m.keys.includes(m.choice);
-  return {topic:sheet.practiceRunId,mark:{choice,...(same&&m.blue?{blue:true}:{}),...(m.pencil?{pencil:true}:{}),doubt:!!(attempt.uncertain?.includes(n)||wrong&&m.doubt),
-    wrong,keys:same?m.keys:[]}};
+  const wrong=!!attempt.wrong?.includes(n),flagged=!!attempt.uncertain?.includes(n);
+  const edited=attempt.details?.[n]?.choice;
+  // Clearing the last choice without a reason removes its detail row. The
+  // grading view also supplies {} for older rounds that never had details.
+  let cleared=false;
+  if(edited===undefined&&m.choice>0&&attempt.revision&&(wrong||flagged||m.doubt)){
+    const saved=sheet?.attempts?.find(a=>a.id===attempt.id&&a.revision===attempt.revision&&
+      a.gradedSubject===attempt.gradedSubject);
+    cleared=!!(saved?.details&&!saved.details[n]&&Array.isArray(saved.parents)&&
+      saved.parents.some(id=>token(id)&&id!==saved.revision)&&
+      (saved.wrong?.includes(n)||saved.uncertain?.includes(n)||m.doubt));
+  }
+  // Match workbook-board results. Never transfer the old key, colour or
+  // doubt to a different choice. A real omission still matches its own zero.
+  const same=!cleared&&!!m.keys?.length&&(edited===undefined||edited===m.choice)&&wrong===!m.keys.includes(m.choice);
+  const doubt=flagged||!!(same&&wrong&&m.doubt);
+  if(!topic&&same)return {mark:{...m,wrong,doubt}};
+  const mark={choice:edited??(same?m.choice:0),keys:same?m.keys:[],wrong,doubt,
+    ...(same&&m.choice&&m.blue?{blue:true}:{}),...(m.pencil?{pencil:true}:{})};
+  return topic?{topic,mark}:{mark};
 }
 export function validTopicPicks(sheet){
   const snaps=sheet.topicPicks;

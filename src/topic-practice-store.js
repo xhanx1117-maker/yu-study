@@ -137,13 +137,26 @@ export async function finishPractice(title,draft,items,signal,submission){
     // The normal worksheet keeps only wrong and flagged annotations.
     // Preserve every actual choice against the committed serial, even if
     // pending or unanswered questions were skipped in the original run.
+    const blanks=[];
     const topicPicks={attempt:attemptId,rows:result.positions.map((i,k)=>{
       const {choice=0,doubt,pencil,blue}=draft.marks[i]||{};
+      // Only an explicit theme submission can distinguish confirming the key
+      // from manually marking a mistake. Bind it to the committed print order.
+      const n=k+1,ref=refs[k];
+      if(explicit&&(!draft.origin||draft.origin==='theme')&&manual.has(i+1)&&choice===0&&
+         details[n]?.choice===0&&docs.get(ref.doc).subject===draft.subject){
+        blanks.push({n,doc:ref.doc,number:ref.number,size:rows[k].size,keys:[...rows[k].answers]});
+      }
       return {choice,doubt:!!doubt,keys:rows[k].answers,...(!choice?{omitted:true}:{}),...(manual.has(i+1)?{manual:true}:{}),...(pencil?{pencil:true}:{}),...(blue?{blue:true}:{})};
     })};
+    // Keep the number of choices actually printed, in output order. Skipped
+    // items need not have the same size as their successor.
+    const sizes=result.positions.map((i,k)=>rows[k].size===items[i].size?rows[k].size:undefined);
+    if(sizes.every(size=>size===4||size===5))topicPicks.sizes=sizes;
     keepWorksheet(s,{id,title,hash:digest,refs,created,topicPractice:true,practiceRunId:draft.token,topicPicks,
       ...(draft.origin?{practiceOrigin:draft.origin}:{}),attempts:[]});
-    const saved=markWorksheet(s,id,attemptId,'',wrong,true,uncertain,undefined,details);
+    const keyOnlyBlanks=blanks.length?{sheet:id,run:draft.token,attempt:attemptId,rows:blanks}:undefined;
+    const saved=markWorksheet(s,id,attemptId,'',wrong,true,uncertain,undefined,details,undefined,undefined,keyOnlyBlanks);
     if(draft.pace)saved.pace=remapPace(draft.pace,result.positions);
     writes.push([digest,file]);
   },writes);

@@ -2,7 +2,7 @@ import {covers} from './subject-grading.js';
 import {examList} from './exam-list.js';
 import {median,usableTime} from './pace-model.js';
 import {reviewQueue,reviewEvidence} from './review-plan.js';
-import {analysisArchive,gradeWeight} from './analysis-policy.js';
+import {analysisArchive,gradeWeight,correctedOmission} from './analysis-policy.js';
 import {studyDay} from './study-events.js';
 import {subjects} from './model.js';
 
@@ -117,7 +117,8 @@ export function planProgress(archive,at,pace,subject){
       const row=bySubject.get(d.subject);
       if(!row||!covers(w,row.a,i+1))continue;
       const {a,misses}=row;
-      if(a.boardPicks?.[i+1]?.omitted||a.id===w.topicPicks?.attempt&&w.topicPicks?.rows?.[i]?.omitted)continue;
+      if(a.boardPicks?.[i+1]?.omitted||a.id===w.topicPicks?.attempt&&w.topicPicks?.rows?.[i]?.omitted&&
+         !(misses.has(i+1)&&correctedOmission(w,a,i+1)))continue;
       const sample=a.pace?.items?.[i+1];
       const seconds=usableTime(sample)?sample.seconds:pace.base.get(d.subject)?.seconds||60;
       done.add(r.doc+'#'+r.number);count++;elapsed+=seconds+20;

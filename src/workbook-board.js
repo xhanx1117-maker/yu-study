@@ -1,6 +1,7 @@
 import {state,change} from './db.js';
 import {covers} from './subject-grading.js';
 import {markWorksheet} from './worksheet-model.js';
+import {worksheetOmissions} from './grade-drafts.js';
 import {practiceAnswer} from './topic-practice.js';
 import {mergeClock} from './pace-model.js';
 import {openInk} from './ink-store.js';
@@ -16,11 +17,7 @@ const stale=()=>Error('이 풀이 회차가 바뀌었어요. 시험지를 다시
 const missing=()=>Error('표시한 답과 출력 번호를 다시 확인해 주세요.');
 const entry=(w,id)=>w.attempts.find(a=>a.id===id);
 const ok=(a,b)=>a&&a.id===b.id&&a.revision===b.revision;
-export function sheetOmissions(sheet,a){
-  if(!a?.confirmed)return [];
-  return a.wrong.filter(n=>a.boardPicks?.[n]?.omitted||
-    sheet.topicPicks?.attempt===a.id&&sheet.topicPicks.rows[n-1]?.omitted);
-}
+export const sheetOmissions=worksheetOmissions;
 function paperSlice(sheet,subject){
   const layout=sheet.inkPaper.layout;
   const serials=sheet.refs.flatMap((_,i)=>covers(sheet,{gradedSubject:subject},i+1)?[i+1]:[]);

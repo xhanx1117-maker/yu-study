@@ -1,4 +1,5 @@
 import {covers} from './subject-grading.js';
+import {blankPositions} from './analysis-policy.js';
 import {reconcilePaperCounts} from './paper-counts.js';
 import {identity,conflict} from './exam-identity.js';
 import {addLessons} from './practice-lessons.js';
@@ -6,11 +7,12 @@ import {materialKind} from './materials.js';
 import {resourceIndex} from './study-resources.js';
 import {restoreStudy,verifyStudyRows,revisionKey} from './study-store.js';
 import {mergeEvidence} from './link-evidence.js';
-import {get,change,hash,digestBytes,transaction,exclusive,entries,clearRecommendationHistory,clearRecallPractice} from './db.js';
+import {get,change,hash,transaction,exclusive,entries,clearRecommendationHistory,clearRecallPractice} from './db.js';
 import {validate,initial} from './model.js';
 import {attemptKey,reconcilePurged} from './notebook-model.js';
 import {openZip,makeZip} from './archive-zip.js';
-import {archiveHashes,checkQuestions,mergeCatalog} from './official-model.js';
+import {archiveHashes,mergeCatalog} from './official-model.js';
+import {clearRepairs,prepareFiles,commitRepairs} from './backup-repair.js';
 import {mergeCollections} from './collection-archive.js';
 import {mergeWorksheets,worksheetDoubts} from './worksheet-model.js';
 import {reconcileTrainingRemovals} from './training-removal.js';
@@ -100,6 +102,53 @@ export function checkInventory(raw){
   if(raw?.format!=='yu-study-inventory'||raw.version!==1||raw.project!==projectId||!Array.isArray(raw.hashes)||raw.hashes.some(k=>typeof k!=='string'||!/^[0-9a-f]{64}$/.test(k)))throw Error('현재 프로젝트에서 만든 받는 기기의 파일 목록을 선택하세요.');
   return new Set(raw.hashes);
 }
+// Capture the serials before mergeWorksheets replaces the local attempts.
+// Either version can move the representative, but only a blank in the
+// selected version can withdraw a scored error.
+function omissionCandidates(existing,incoming){
+  const left=new Map((existing||[]).map(w=>[w.id,w])),result=new Map();
+  const ordinary=m=>m?.omitted===true&&m.choice===0&&(m.manual===undefined||m.manual===false);
+  function sizeAt(sheet,n){
+    const arrays=[sheet.inkPaper?.layout?.sizes,sheet.topicPicks.sizes].filter(v=>v!==undefined);
+    if(!arrays.length)return;
+    const size=arrays[0]?.[n-1];
+    return [4,5].includes(size)&&arrays.every(v=>Array.isArray(v)&&v.length===sheet.refs.length&&v[n-1]===size)?size:0;
+  }
+  for(const w of incoming||[]){
+    const local=left.get(w.id)||w,picks=w.topicPicks,prior=local.topicPicks;
+    if(!picks?.attempt||!w.practiceRunId||!w.topicPractice||!local.topicPractice||w.numbering||
+       picks.attempt!==prior?.attempt||w.practiceRunId!==local.practiceRunId)continue;
+    const positions=new Set(),attempts=[];
+    const sameRow=n=>{
+      const row=picks.rows[n-1],other=prior.rows[n-1];
+      return ordinary(row)&&ordinary(other)&&row.keys.join(',')===other.keys.join(',');
+    };
+    for(const sheet of local===w?[w]:[local,w]){
+      const a=sheet.attempts.find(a=>a.id===picks.attempt);
+      if(!a?.confirmed||a.board||a.boardPicks||a.gradedSubject)continue;
+      attempts.push(a);
+      for(const n of blankPositions(sheet,a))if(sameRow(n))positions.add(n);
+    }
+    if(!positions.size)continue;
+    // A previously corrected blank is no longer in either blank set. It
+    // can explain a change of representative, never a withdrawal.
+    const carried=new Set();
+    if(attempts.length===2){
+      const [a,b]=attempts,wrong=new Set(a.wrong);
+      for(const n of b.wrong){
+        const choice=a.details?.[n]?.choice;
+        if(!wrong.has(n)||!Number.isInteger(choice)||choice<1||choice!==b.details?.[n]?.choice||!sameRow(n))continue;
+        const keys=picks.rows[n-1].keys;
+        if(keys.includes(choice)||new Set(keys).size!==keys.length)continue;
+        // Without size evidence only choices common to both layouts qualify.
+        const size=sizeAt(local,n);
+        if(size===sizeAt(w,n)&&choice<=(size??4)&&keys.every(k=>k<=(size??5)))carried.add(n);
+      }
+    }
+    result.set(w.id,{positions,carried});
+  }
+  return result;
+}
 function mergeRecords(existing,incoming,choices,map,proofs){
   mergeEdits(existing,incoming,'archive','프로젝트',choices);
   if(incoming.studyModes)existing.studyModes=mergeStudyModes(existing.studyModes,incoming.studyModes,choices);
@@ -152,6 +201,7 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   })),choices);
   mergePaperStudy(existing,incoming,map,choices);
   mergeCollections(existing,incoming,map,choices);
+  const candidates=omissionCandidates(existing.worksheets,incoming.worksheets);
   if(incoming.worksheets)existing.worksheets=mergeWorksheets(existing.worksheets||[],incoming.worksheets,map,choices);
   if(incoming.studyNotes){
     const notes=new Map((existing.studyNotes||[]).map(n=>[n.id,n]));
@@ -190,22 +240,85 @@ function mergeRecords(existing,incoming,choices,map,proofs){
   }
   existing.books=mergeBooks(existing.books,incoming.books);
   add(existing.reviews,incoming.reviews.map(r=>({...r,q:qmap.get(r.q)})));
-  add(existing.events,incoming.events.map(mapEvent).filter(e=>!priorTrash.has(attemptKey(e))));
   const activeGrades=new Map(existing.sessions.filter(a=>a.grading).map(a=>[a.id,new Set(a.grading.wrong)]));
   const sheetReviews=new Map();
+  const affected=new Map(),reviewOwners=new Map(),sourceOwners=new Map(),eventIds=new Set();
+  const collision=()=>{throw Error('문제지 채점과 복습의 원본 연결이 달라 병합을 중단했습니다.')};
   for(const w of existing.worksheets||[])for(const a of w.attempts){
     const groups=new Map();
     const unresolved=worksheetDoubts(w,a);
+    const candidate=candidates.get(w.id),serials=candidate?.positions,positions=new Map(),wrongNumbers=new Set(a.wrong);
+    const blanks=serials&&a.confirmed&&!a.board&&!a.boardPicks&&!a.gradedSubject&&
+      w.topicPicks?.attempt===a.id&&blankPositions(w,a);
+    if(blanks){
+      for(const n of serials){
+        const choice=a.details?.[n]?.choice;
+        const corrected=choice>0&&choice<=5&&wrongNumbers.has(n)&&!w.topicPicks.rows[n-1].keys.includes(choice);
+        if(!blanks.has(n)&&!corrected)continue;
+        const r=w.refs[n-1],q=r.doc+'#'+r.number;
+        positions.set(q,{attempt:a.id,q});
+      }
+      if(positions.size)affected.set(a.id,{sheet:w.id,positions});
+    }
     for(const [i,r] of w.refs.entries()){
       if(!covers(w,a,i+1))continue;
+      // Even an omitted first position owns the document's source session.
       if(!groups.has(r.doc))groups.set(r.doc,{session:a.id+'/source-'+i,wrong:new Set()});
-      const wrong=a.wrong.includes(i+1);if(wrong)groups.get(r.doc).wrong.add(r.number);
-      sheetReviews.set(a.id+'/q'+(i+1),wrong?'오답':a.confirmed&&!unresolved.has(r.doc+'#'+r.number)?'정답':'');
+      const group=groups.get(r.doc),q=r.doc+'#'+r.number,id=a.id+'/q'+(i+1);
+      const wrong=wrongNumbers.has(i+1);
+      const owner=positions.get(q);
+      if(owner){
+        reviewOwners.set(id,owner);
+        sourceOwners.set(group.session,{sheet:w.id,doc:r.doc,positions});
+        eventIds.add(group.session+'#'+r.number);
+        if(serials.has(i+1)&&blanks.has(i+1))continue;
+        const row=w.topicPicks.rows[i];
+        if(row.manual||row.omitted&&!serials.has(i+1)&&!candidate.carried.has(i+1))owner.ambiguous=true;
+        // Match markWorksheet's last error or first valid appearance.
+        if(!owner.id||wrong)owner.id=id;
+      }
+      if(wrong)group.wrong.add(r.number);
+      sheetReviews.set(id,wrong?'오답':a.confirmed&&!unresolved.has(q)?'정답':'');
     }
     for(const g of groups.values())activeGrades.set(g.session,g.wrong);
   }
-  existing.events=existing.events.filter(e=>!activeGrades.has(e.session)||activeGrades.get(e.session).has(e.number));
-  const allReviews=new Map([...existing.reviews,...incoming.reviews.map(r=>({...r,q:remapQ(r.q)}))].filter(r=>!r.worksheetAttempt||sheetReviews.get(r.id)===r.outcome).map(r=>[r.id,r]));
+  if(affected.size){
+    for(const w of existing.worksheets)for(const a of w.attempts)
+      if(affected.has(a.id)&&affected.get(a.id).sheet!==w.id)collision();
+    // Check both inputs, including IDs hidden by add()'s first-wins merge.
+    for(const archive of [existing,incoming]){
+      for(const session of archive.sessions){
+        const owner=sourceOwners.get(session.id);
+        if(owner&&(owner.doc!==(archive===incoming?map.get(session.doc):session.doc)||
+           session.worksheetId!==undefined&&session.worksheetId!==owner.sheet||
+           session.kind!==undefined&&session.kind!=='worksheet'))collision();
+      }
+      function checkEvent(e){
+        const q=archive===incoming?remapQ(e.q):e.q,owner=sourceOwners.get(e.session);
+        const expected=owner&&owner.doc+'#'+e.number;
+        if(!eventIds.has(e.id)&&!owner?.positions.has(q)&&!owner?.positions.has(expected))return;
+        if(!owner||!Number.isInteger(e.number)||q!==expected||e.id!==e.session+'#'+e.number)collision();
+      }
+      archive.events.forEach(checkEvent);
+      for(const batch of archive.removedMistakes||[])batch.events.forEach(checkEvent);
+    }
+  }
+  function activeGrade(e){
+    return !activeGrades.has(e.session)||activeGrades.get(e.session).has(e.number);
+  }
+  add(existing.events,incoming.events.map(mapEvent).filter(e=>!priorTrash.has(attemptKey(e))));
+  existing.events=existing.events.filter(activeGrade);
+  const allReviews=new Map([...existing.reviews,...incoming.reviews.map(r=>({...r,q:remapQ(r.q)}))].filter(r=>{
+    const owner=reviewOwners.get(r.id);
+    if(owner&&(owner.attempt!==r.worksheetAttempt||owner.q!==r.q))collision();
+    if(!owner&&affected.get(r.worksheetAttempt)?.positions.has(r.q)&&sheetReviews.has(r.id))collision();
+    if(owner&&!sheetReviews.has(r.id))return false;
+    return !r.worksheetAttempt||sheetReviews.get(r.id)===r.outcome;
+  }).map(r=>[r.id,r]));
+  // Never discard a surviving grade just because another serial was expected.
+  for(const [id,owner] of reviewOwners){
+    if(!owner.ambiguous&&owner.id&&owner.id!==id&&allReviews.has(owner.id))allReviews.delete(id);
+  }
   existing.reviews=[...allReviews.values()];
   const batches=existing.removedMistakes??=[],known=new Set(batches.flatMap(b=>b.events.map(attemptKey)));
   for(const b of incoming.removedMistakes||[]){
@@ -225,7 +338,7 @@ function mergeRecords(existing,incoming,choices,map,proofs){
     const held=new Set(batches.flatMap(b=>b.events.map(attemptKey))),byBatch=new Map(batches.map(b=>[b.id,b]));
     for(const [key,c] of Object.entries(changes)){
       const e=events.get(key);if(!e)continue;
-      if(c.state==='active'&&!active.has(e.id)&&(!activeGrades.has(e.session)||activeGrades.get(e.session).has(e.number))){existing.events.push(e);active.add(e.id)}
+      if(c.state==='active'&&!active.has(e.id)&&activeGrade(e)){existing.events.push(e);active.add(e.id)}
       if(c.state==='trash'&&!held.has(key)){
         let b=byBatch.get(c.batch);if(!b){b={id:c.batch,date:c.date,events:[]};batches.push(b);byBatch.set(b.id,b)}
         b.events.push(e);held.add(key);
@@ -244,6 +357,7 @@ const stage='restore:blob:';
 export async function cleanRestoreStage(){
   await transaction(['meta','files'],'readwrite',({meta,files},read)=>read(meta.get(activeJobKey),job=>{
     if(job)return;
+    clearRepairs(meta);
     const range=IDBKeyRange.bound(stage,stage+'\uffff');
     read(meta.getAllKeys(range),keys=>{if(!keys.length)return;read(meta.get('archive'),s=>{
       const used=new Set(archiveHashes(s||initial()));
@@ -274,7 +388,11 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     // during ZIP reads and confirmation as well as file staging.
     const before=await transaction(['meta'],'readonly',({meta},read,done)=>{
       read(meta.get(activeJobKey),job=>{if(job)throw Error('자료 가져오기 화면에서 현재 작업을 마친 후 백업을 복원하세요.')});
-      const snapshot={};read(meta.get('archive'),s=>{snapshot.archive=JSON.stringify(s||initial())});
+      const snapshot={};read(meta.get('archive'),raw=>{
+        const s=raw||initial();
+        snapshot.archive=JSON.stringify(s);
+        snapshot.used=new Set(archiveHashes(s));
+      });
       read(meta.get(revisionKey),revision=>{snapshot.revision=revision});done(snapshot);
     });
     await cleanRestoreStage();
@@ -307,40 +425,15 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
     if(missing.length&&!fetchMissing)throw Error('받는 기기에 원본 파일 '+missing.length+'개가 더 필요합니다. 이 기기의 파일 목록으로 변경분 ZIP을 다시 만드세요.');
     if(interactive&&!confirm('PDF '+incoming.documents.length+'건과 오답 이력 '+incoming.events.length+'건을 '+(merge?'기존 자료에 병합할까요?':'복원하여 현재 자료를 교체할까요? 현재 자료를 유지하려면 취소하고 ‘백업 병합’을 선택하세요.')))return false;
     if(!interactive&&!merge)throw Error('전체 교체 복원에는 확인이 필요합니다.');
+    let committed=false;
     try{
-      const needed=keys.filter(k=>!local.has(k));
-      // Batch brief local transfers on iPad: a small working set and a
-      // single disk commit per group instead of a commit per document.
-      // Keep the CRC, digest and question checks for every file. Nothing
-      // becomes visible until the final archive transaction succeeds.
-      const verifyFile=async k=>{
-        const blob=supplied.has(k)?await read('files/'+k):await fetchMissing(k),bytes=await blob.arrayBuffer();
-        if(await digestBytes(bytes)!==k)throw Error('손상된 백업 원본');
-        if(questionAssets.has(k))checkQuestions(questionAssets.get(k),JSON.parse(new TextDecoder().decode(bytes)));
-        const type=questionAssets.has(k)?'application/json':evidenceAssets.has(k)?'application/octet-stream':'application/pdf';
-        return [k,new Blob([bytes],{type})];
-      };
-      let index=0;
-      while(index<needed.length){
-        let bytes=0;
-        const group=[];
-        while(index<needed.length&&group.length<(onPad&&!delta?8:1)){
-          const k=needed[index],n=map.get('files/'+k)?.size||0;
-          if(group.length&&bytes+n>6*1024*1024)break;
-          bytes+=n;group.push(k);index++;
-        }
-        const validated=await Promise.all(group.map(verifyFile));
-        await transaction(['files','meta'],'readwrite',({files,meta},read)=>{
-          for(const [k,blob] of validated)read(files.getKey(k),exists=>{
-            if(!exists){files.add(blob,k);meta.put(true,stage+k)}
-          });
-        });
-        onProgress(index,needed.length);
-      }
+      const repairs=await prepareFiles({keys,supplied,map,fetchMissing,used:before.used,stage,
+        questionAssets,evidenceAssets,onProgress,batchSize:onPad&&!delta?8:1});
       const proofs=merge?await (await import('./resource-store.js')).proofKeys():undefined;
       const forgotten=[];
       await transaction(['meta','files','studyLog'],'readwrite',({meta,files,studyLog},read)=>read(meta.get('archive'),raw=>{
         const current=raw||initial();
+        read(meta.get(activeJobKey),job=>{if(job)throw Error('가져오기 작업이 시작되어 복원을 중단했습니다.')});
         read(meta.get(revisionKey),revision=>{if(revision!==before.revision)throw Error('복원 중 학습 기록이 변경되었습니다. 다시 시도해 주세요.')});
         if(JSON.stringify(current)!==before.archive)throw Error('복원 중 다른 창에서 자료가 바뀌었습니다. 다시 시도해 주세요.');
         const remap=new Map(incoming.documents.map(d=>[d.id,d.id]));
@@ -385,11 +478,13 @@ export async function restore(file,{merge=false,fetchMissing=null,expectedMetada
         }
         for(const k of keys)meta.delete(stage+k);
         reconcilePaperCounts(next);
+        commitRepairs(repairs,next,meta,files,read);
         restoreStudy(studyLog,read,next,incoming,studyRows,merge,remap,()=>{meta.put(crypto.randomUUID(),revisionKey);meta.put(next,'archive')});
       }));
+      committed=true;
       if(!merge)paperDrafts.clear();
       if(forgotten.length)await (await import('./round-store.js')).forgetRoundState(forgotten);
       return true;
-    }finally{await cleanRestoreStage()}
+    }finally{if(!committed)await cleanRestoreStage()}
   });
 }

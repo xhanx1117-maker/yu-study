@@ -6,6 +6,10 @@ import {paperDrafts} from './grade-drafts.js';
 import {materialKind} from './materials.js';
 import {pdfPicker} from './import-pdf.js';
 import {paperDisplayTitle} from './library-labels.js';
+import {homeMetrics,recentHomeWrong} from './study-dashboard.js';
+import {homeSources} from './home-recent.js';
+import {queryStudy} from './study-query.js';
+import {state} from './db.js';
 
 export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
   const life=new AbortController(),signal=life.signal;
@@ -18,7 +22,32 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
   const partial=current?.grading;
   const resume=current&&(draft||
     partial&&!partial.confirmed&&(partial.wrong.length||Object.keys(partial.details||{}).length));
-  let plan,pending,archive=s,day=today;
+  let plan,pending,archive=s,day=today,reading=0;
+  // A discarded paper round has no save of its own. Read the committed
+  // worksheet, never the temporary marks or the pre-grading queue.
+  async function onStored(_id,returning){
+    if(signal.aborted)return;
+    const request=++reading,date=day;
+    const active=()=>!signal.aborted&&request===reading&&(!returning||
+      (returning()&&host.closest('#app:not([inert])')));
+    try{
+      const [next,log]=await Promise.all([state(),returning&&queryStudy(date,date)]);
+      if(!active())return;
+      archive=next;update(day);
+      if(!returning||!$('#home-queue [data-queue-pick],#home-queue button:disabled'))queue?.(next);
+      if(returning){
+        // Midnight refreshes the metrics separately. The saved paper still
+        // belongs in the current day's plan, queue and recent mistakes.
+        if(date===day)$('#app .today-metrics').innerHTML=homeMetrics(log,date);
+        updateRecentWrong(recentHomeWrong(next,homeSources(next).docs),open);
+      }
+      return true;
+    }catch(error){
+      if(!active())return;
+      if(returning)throw error;
+      return refresh();
+    }
+  }
   function render(){
     const due=plan.due.filter(r=>!plan.held.has(r.id));
     const count=Math.min(10,due.length);
@@ -59,9 +88,10 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
         const {launchSheet}=await import('./workbook-ui.js');
         if(signal.aborted||!button.isConnected)return;
         return launchSheet(button,{id:pending.id,attemptId:pending.attempts.at(-1).id,leave:async result=>{
-          const {openSheet}=await import('./worksheet-ui.js');
-          if(result.action==='paper')await openSheet(result.sheet.id,refresh,result.attempt?.id);
-          else await refresh();
+          if(result.action==='paper'){
+            const {openDailyResult}=await import('./daily-print.js');
+            await openDailyResult(result,{signal,refresh,onStored},()=>button.isConnected&&!$('#modal').open);
+          }else await refresh();
         }});
       }
       if(pending){
@@ -76,15 +106,7 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
       const restore=!e.isTrusted;
       const {choose}=await import('./daily-select.js');
       if(signal.aborted||!pick.isConnected||$('#modal').open)return;
-      choose(plan,{open,refresh,signal,restore,onStored:()=>{
-        if(signal.aborted)return;
-        // The print dialog saves the worksheet after this view was mounted.
-        import('./db.js').then(m=>m.state()).then(next=>{
-          if(signal.aborted)return;
-          archive=next;update(day);
-          queue?.(next);
-        }).catch(()=>{if(!signal.aborted)refresh()});
-      }});
+      choose(plan,{open,refresh,signal,restore,onStored});
     });
   }
   function update(date){
@@ -94,7 +116,40 @@ export function mountDaily(host,s,docs,today,{open,refresh,go,recent,queue}){
     render();
   }
   update(today);
-  return {update,reload(next){archive=next;update(day)},stop:()=>life.abort()};
+  return {update,reload(next){reading++;archive=next;update(day)},stop:()=>life.abort()};
+}
+
+// Keep the same grouping, labels and source links as Home without replacing
+// its stopwatch, navigation or other in-progress controls.
+function updateRecentWrong(rows,open){
+  let list=$('#app .recent-wrong');
+  if(!rows.length){list?.parentElement.remove();return}
+  if(!list){
+    let history=$('#app .home-lower:not(.home-papers)');
+    if(!history){
+      history=document.createElement('div');history.className='home-lower';
+      $('#home-daily-log').before(history);
+    }
+    history.insertAdjacentHTML('beforeend','<div><h2>최근 오답</h2><div class="recent-wrong"></div></div>');
+    list=$('.recent-wrong',history);
+  }
+  const groups=new Map();
+  rows.forEach(({doc},i)=>{
+    if(!groups.has(doc.id))groups.set(doc.id,[]);
+    groups.get(doc.id).push(i);
+  });
+  list.innerHTML=[...groups.values()].map(([first,...rest])=>{
+    const {doc,question}=rows[first],title=esc(paperDisplayTitle(doc));
+    const label=icon('bookmark',17)+'<span>'+title+'</span>';
+    if(!rest.length)return '<button data-home-wrong="'+first+'">'+label+'<strong>'+question.number+'번</strong></button>';
+    return '<div class="recent-set"><button class="recent-title" data-home-wrong="'+first+'" aria-label="'+title+' 최근 오답 '+question.number+'번 열기">'+
+      label+'</button><div class="row">'+[first,...rest].map(i=>
+      '<button data-home-wrong="'+i+'" aria-label="'+title+' '+rows[i].question.number+'번 열기">'+rows[i].question.number+'번</button>').join('')+'</div></div>';
+  }).join('');
+  for(const button of list.querySelectorAll('[data-home-wrong]')){
+    const {doc,question}=rows[button.dataset.homeWrong];
+    button.onclick=guard(()=>open(doc.id,null,question.number));
+  }
 }
 
 // The ring shows the mix in this review set, never an estimated accuracy.
