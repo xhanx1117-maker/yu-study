@@ -634,7 +634,14 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
         guard !area.isEmpty else {return}
         let pixels=min(4,scale*max(1,traitCollection.displayScale),
                        sqrt(1_000_000/max(1,area.width*area.height)),2048/max(area.width,area.height))
-        guard pixels>0,let image=restingInk(displayed,area:area,scale:pixels) else {return}
+        guard pixels>0 else {return}
+        // A resize or pan can run in the palette's dark appearance. Render
+        // the replacement in the same appearance as the white sheet and pad.
+        var bitmap:UIImage?
+        traitCollection.performAsCurrent {
+            bitmap=restingInk(displayed,area:area,scale:pixels)?.withRenderingMode(.alwaysOriginal)
+        }
+        guard let image=bitmap else {return}
         let local=area.offsetBy(dx:-region.minX,dy:-region.minY)
         previewBounds=current.offsetBy(dx:-region.minX,dy:-region.minY)
         if let patch=inkPreview {
@@ -891,7 +898,9 @@ final class PaperTile: UIView, PKCanvasViewDelegate {
             if layer.superview==nil {insertSubview(layer,aboveSubview:canvas)}
             frozen=layer
             let scale=min(2.4,max(1.5,lastScale*1.5),sqrt(4200000/max(1,region.width*region.height)))
-            layer.image=locked.strokes.isEmpty ? nil:locked.image(from:region,scale:scale)
+            traitCollection.performAsCurrent {
+                layer.image=locked.strokes.isEmpty ? nil:locked.image(from:region,scale:scale).withRenderingMode(.alwaysOriginal)
+            }
             layer.isHidden=canvas.isHidden
             displayed=PKDrawing(strokes:drawing.strokes.filter{$0.ink.inkType == .marker})
             if filteringFirst {

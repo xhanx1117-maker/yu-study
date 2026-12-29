@@ -127,6 +127,9 @@ extension StudyController {
         editor.pick(box(whole))
         try check(editor.start(center),"move begins")
         editor.end(end)
+        if b.batchPreparation != nil {
+            try await wait("masked drop"){b.batchPreparation==nil && !b.busy}
+        }
         guard let changed=b.drawings[id] else {throw StudyError("move")}
         let delta=changed.strokes[1].transform.tx-original.drawing.strokes[1].transform.tx
         try check(abs(delta-10)<0.1,"drag translates strokes in unscaled units")
@@ -134,6 +137,9 @@ extension StudyController {
         let grip=CGPoint(x:before.maxX+6/b.effectiveScale,y:before.maxY+6/b.effectiveScale)
         try check(editor.start(grip),"handle starts")
         editor.end(CGPoint(x:grip.x+42,y:grip.y+18))
+        if b.batchPreparation != nil {
+            try await wait("masked resize"){b.batchPreparation==nil && !b.busy}
+        }
         try check((editor.fragment?.bounds.width ?? 0)>before.width,"corner proportionally scales selection")
         await snap("lasso-handles")
         for _ in 0..<max(0,b.recentEdits.count-count) {b.travel(redo:false)}
@@ -192,6 +198,7 @@ extension StudyController {
         try check(narrow.rows.contains(where:{$0.picked}) && narrow.rows.contains(where:{!$0.picked}),"nonrectangular loop clips rather than using its bounding box")
         try proveEnclosedMarker()
         try await proveCutOwnership(b)
+        try await LassoMoveChecks().run(self)
         // The same action spanning the gutter takes exactly one undo.
         if let second=b.tiles.dropFirst().first,second.page != id {
             let oldSecond=b.sheetInk(second.page)

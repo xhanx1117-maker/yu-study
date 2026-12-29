@@ -657,7 +657,119 @@ extension StudyController {
         guard frames.inTime else {throw StudyError("tile proof deadline")}
         guard rejected.isEmpty else {throw StudyError("tile image failure "+rejected.joined(separator:","))}
         report("complete calls=\(tile.renderCalls) expired=\(tile.renderExpirations)")
+        try TileAppearanceProof.run(board,replacement,folder)
         finished=true
+    }
+}
+
+// Independent of the seven live frame pairs. Inspect the installed layer
+// synchronously, before a native render callback can retire the cover.
+@MainActor private enum TileAppearanceProof {
+    static func run(_ board:BoardController,_ renderer:PaperRenderer,_ folder:URL) throws {
+        var samples=[String:[[Int]]]()
+        var stage="fixture"
+        func record(_ passed:Bool,_ failure:String="") throws {
+            let result:[String:Any]=["version":1,"stage":stage,"passed":passed,"samples":samples,"failure":failure]
+            let data=try JSONSerialization.data(withJSONObject:result,options:.sortedKeys)
+            try data.write(to:folder.appendingPathComponent("cycle14-view75.json"),options:.atomic)
+        }
+        do {
+            let size=CGSize(width:480,height:128)
+            let drawing=PKDrawing(strokes:[cut(.black,36,6),cut(.yellow,92,16)])
+            let originals=board.drawings
+            for style in [UIUserInterfaceStyle.light,.dark] {
+                let name=style == .light ? "light":"dark"
+                let traits=UITraitCollection(userInterfaceStyle:style)
+                let tile=PaperTile(Cut(page:2,frame:.whole,crop:.whole),size,[])
+                tile.frame.origin=board.paperArea.bounds.origin
+                board.paperArea.addSubview(tile)
+                defer {tile.detach();tile.removeFromSuperview()}
+                tile.attach(board,renderer:renderer,drawing:drawing,scale:1)
+                stage=name+"Zoom"
+                guard let pad=tile.canvas,tile.window != nil,tile.traitCollection.userInterfaceStyle == .light,
+                      pad.drawing==drawing,!board.connection.pending else {throw StudyError("mixed paper attachment")}
+                let start=CGRect(x:0,y:0,width:270,height:128)
+                let moved=start.offsetBy(dx:138,dy:0)
+                traits.performAsCurrent {
+                    tile.sharpen(renderer,visible:start,zoom:1.37,displayScale:2)
+                }
+                guard let patch=tile.renderProbe.preview,pad.zoomScale==1.25 else {throw StudyError("mixed zoom cover")}
+                let initial=patch.frame
+                let zoom=try measure(patch,tile,pad)
+                samples[stage]=zoom
+                guard let reference=samples["lightZoom"] else {throw StudyError("missing mixed reference")}
+                try validate(zoom,against:reference)
+                stage=name+"Pan"
+                tile.frame.origin.x-=138
+                traits.performAsCurrent {tile.viewportChanged(moved,zoom:1.37)}
+                guard tile.renderProbe.preview === patch,initial.minX<patch.frame.minX,
+                      initial.maxX<moved.maxX,patch.frame.maxX>=moved.maxX,
+                      tile.canvas === pad,pad.drawing==drawing,board.drawings==originals,
+                      board.recentEdits.isEmpty,!board.connection.pending else {throw StudyError("mixed pan handoff")}
+                let pan=try measure(patch,tile,pad)
+                samples[stage]=pan
+                try validate(pan,against:reference)
+            }
+            stage="complete"
+            try record(true)
+        } catch {
+            try? record(false,(error as? StudyError)?.errorDescription ?? "receipt")
+            throw error
+        }
+    }
+
+    private static func cut(_ pen:Pen,_ y:CGFloat,_ width:CGFloat)->PKStroke {
+        var stroke=InkCodec.stroke([CGPoint(x:16,y:y),CGPoint(x:464,y:y)],pen:pen,width:width)
+        var inverse=stroke.transform.inverted()
+        let area=stroke.mask?.cgPath ?? CGPath(rect:CGRect(x:0,y:0,width:480,height:128),transform:&inverse)
+        let gap=CGPath(rect:CGRect(x:190,y:0,width:32,height:128),transform:&inverse)
+        stroke.mask=UIBezierPath(cgPath:area.subtracting(gap,using:.winding))
+        return stroke
+    }
+
+    // Average an interior strip on each side of each erasure and in its
+    // centre. Use the actual opaque cover, not a second export of the ink.
+    private static func measure(_ patch:UIImageView,_ tile:PaperTile,_ pad:PKCanvasView) throws ->[[Int]] {
+        guard let index=tile.subviews.firstIndex(of:patch),index>0,tile.subviews[index-1] === pad,
+              patch.window != nil,!patch.isHidden,patch.alpha==1,patch.image != nil,
+              patch.backgroundColor==tile.backgroundColor else {throw StudyError("mixed cover layers")}
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=2;format.opaque=true;format.preferredRange = .standard
+        let strip=UIGraphicsImageRenderer(size:CGSize(width:12,height:2),format:format)
+        var result=[[Int]]()
+        for y:CGFloat in [36,92] {
+            for x:CGFloat in [168,206,244] {
+                let rect=CGRect(x:x-6,y:y-1,width:12,height:2)
+                guard patch.frame.contains(rect) else {throw StudyError("mixed cover extent")}
+                let image=strip.image { output in
+                    output.cgContext.translateBy(x:patch.frame.minX-rect.minX,y:patch.frame.minY-rect.minY)
+                    patch.layer.render(in:output.cgContext)
+                }
+                guard let cg=image.cgImage,let ctx=CGContext(data:nil,width:24,height:4,bitsPerComponent:8,
+                    bytesPerRow:96,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo.byteOrder32Big.rawValue |
+                        CGImageAlphaInfo.premultipliedLast.rawValue),let data=ctx.data else {throw StudyError("mixed pixels")}
+                ctx.draw(cg,in:CGRect(x:0,y:0,width:24,height:4))
+                let pixels=data.assumingMemoryBound(to:UInt8.self)
+                var rgb=[0,0,0]
+                for i in 0..<96 {for c in 0..<3 {rgb[c]+=Int(pixels[i*4+c])}}
+                result.append(rgb.map{$0/96})
+            }
+        }
+        return result
+    }
+
+    private static func validate(_ rows:[[Int]],against reference:[[Int]]) throws {
+        for i in rows.indices {
+            let p=rows[i]
+            if i==1 || i==4 {
+                guard min(p[0],p[1],p[2])>=245 else {throw StudyError("mixed erased gap")}
+            } else if i<3 {
+                guard max(p[0],p[1],p[2])<100 else {throw StudyError("mixed black contrast")}
+            } else {
+                guard p[0]>170,p[1]>130,p[0]-p[2]>18,p[1]-p[2]>10 else {throw StudyError("mixed yellow hue")}
+            }
+            for c in 0..<3 where abs(p[c]-reference[i][c])>16 {throw StudyError("mixed appearance changed")}
+        }
     }
 }
 #endif

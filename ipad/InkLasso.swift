@@ -42,7 +42,13 @@ private final class LassoTrace:UIGestureRecognizer {
     private var lifts=[LassoPreview]()
     private var constraints:LassoMotion?
     private var landingZoom:CGFloat?
+    // Unlike live, this remains meaningful while the board is preparing a drop.
+    var moveAttached:Bool {
+        dragging && startPoint==nil && !lifts.isEmpty && lifts.allSatisfy(\.attached)
+    }
     #if SIM_CHECK
+    var invalidateNextMoveForCheck=false
+    var moveReadyForCheck:(@MainActor ()->Void)?
     var movingPages:[Int] {lifts.filter{$0.attached && !$0.landed}.map(\.page).sorted()}
     var landedPages:[Int] {lifts.filter{$0.attached && $0.landed}.map(\.page).sorted()}
     // Only the isolated cut fixture installs a sink. Never touch the system
@@ -224,7 +230,7 @@ private final class LassoTrace:UIGestureRecognizer {
             else {pick(outline,tap:false)}
         }else if dragging {
             let t=preview
-            // Leave the ink at the release point during multi-page preflight.
+            // Leave the ink at the release point while the drop is checked.
             // A rejected move restores the old coordinates, never the PDF.
             if !t.isIdentity {edit(.move(t))}
             if dragging && owner.batchPreparation==nil {restorePreview();reposition()}
@@ -435,8 +441,22 @@ private final class LassoTrace:UIGestureRecognizer {
             guard let data=cut.image(scale:3).pngData() else {owner.notify("필기를 복사하지 못했어요.");return}
             png=data
         } else {png=nil}
+        // A split made by this selection may introduce the first mask on
+        // the page. Inspect the picked rows, not the original page or tool.
+        let maskedMove:Bool
+        if case .move=command,pages.count==1,let slice=pages.values.first {
+            maskedMove=slice.rows.contains{$0.picked && $0.stroke.mask != nil}
+        } else {maskedMove=false}
+        #if SIM_CHECK
+        if maskedMove,invalidateNextMoveForCheck,let page=next.keys.first,
+           let i=next[page]?.rows.firstIndex(where:{$0.picked && $0.stroke.ink.inkType == .marker}) {
+            // The real binder must reject a legacy pressure width on a marker.
+            invalidateNextMoveForCheck=false
+            next[page]?.base.tags[i,default:InkTag()].legacyWidth=2
+        }
+        #endif
         let stamp=revision
-        owner.commitInk(next.mapValues(\.base),rejected:{ [weak self] in
+        owner.commitInk(next.mapValues(\.base),maskedMove:maskedMove,rejected:{ [weak self] in
             #if SIM_CHECK
             if cut != nil,self?.cutSink != nil {self?.cutRejections += 1}
             #endif
@@ -454,6 +474,9 @@ private final class LassoTrace:UIGestureRecognizer {
             self.landPreview(next)
             self.pages=next
             self.updateSelection(handles:true)
+            #if SIM_CHECK
+            if maskedMove {self.moveReadyForCheck?()}
+            #endif
         })
     }
     func duplicate(){

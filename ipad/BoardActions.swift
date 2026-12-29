@@ -506,9 +506,9 @@ extension BoardController {
     }
     // InkLasso.edit owns this call. Never fall back to an unrelated page
     // edit when a selection has expired or cannot be identified.
-    @discardableResult func commitInk(_ states:[Int:InkStack],rejected:@escaping ()->Void,
+    @discardableResult func commitInk(_ states:[Int:InkStack],maskedMove:Bool=false,rejected:@escaping ()->Void,
                                       accepted:@escaping ()->Void)->Bool {
-        guard states.count>1 else {return stageInk(states,rejected:rejected,accepted:accepted)}
+        guard states.count>1 || maskedMove else {return stageInk(states,rejected:rejected,accepted:accepted)}
         guard let scope=paper?.scope else {rejected();return false}
         let selection=LassoPreparation(session:inkSession,scope:scope,revision:lasso.revision,pages:Set(states.keys))
         guard ownsSelection(selection) else {rejected();return false}
@@ -582,6 +582,12 @@ extension BoardController {
         let edits=changes.sorted{$0.page<$1.page}
         if edits.count==1 {
             let e=edits[0]
+            // Single-page selections enter here only for a masked lasso move.
+            // Undo, ordinary pen input and multi-page requests retain their routes.
+            if let selection,selection.pages.count==1 {
+                prepareMove(e,size:geometry.pages[e.page],selection:selection,rejected:rejected,accepted:accepted)
+                return
+            }
             replaceInk(e.page,forward ? e.after:e.before,forward:forward)
             accepted()
             return
@@ -649,6 +655,83 @@ extension BoardController {
                 rejected?()
                 if !self.disconnected {self.showError(error)}
             }
+        }
+        batchPreparation=acting
+    }
+    // Keep the lift visible without presenting a progress sheet on each drop.
+    // In particular, never cancel an earlier conversion to try a speculative one.
+    private func prepareMove(_ edit:InkChange,size:CGSize,selection:LassoPreparation,
+                             rejected:(()->Void)?,accepted:@escaping ()->Void) {
+        guard !busy,!penActive,batchPreparation==nil,lasso.moveAttached,
+              connection.failure==nil else {rejected?();return}
+        let page=edit.page,version=versions[page],scale=effectiveScale
+        // Don't take an unpublished PencilKit change as the baseline. A real
+        // change here commits independently and invalidates the old selection.
+        for tile in tiles where tile.page==page && tile.live {tile.capture()}
+        guard ownsSelection(selection),!hasPendingInk else {rejected?();return}
+        let pads=tiles.compactMap { tile -> (PaperTile,PKCanvasView,PKDrawing)? in
+            guard tile.page==page,let pad=tile.canvas else {return nil}
+            return (tile,pad,pad.drawing)
+        }
+        guard !pads.isEmpty else {rejected?();return}
+        busy=true
+        acting=Task { [weak self] in
+            guard let self,let job=self.batchPreparation else {return}
+            var applied=false
+            defer {
+                if self.batchPreparation==job {
+                    self.batchPreparation=nil
+                    if self.acting==job {
+                        self.busy=false
+                        if !applied {
+                            rejected?()
+                            if self.inkSession==selection.session,self.paper?.scope==selection.scope,
+                               self.entry == .visible,!self.disconnected,self.connection.canRecheck(self) {
+                                // The timer can refresh undo while busy, and an
+                                // activation before cancellation cannot resume yet.
+                                self.bar.strip.update()
+                                self.resumeClock()
+                                if self.connection.failure != nil {self.saveState()}
+                            }
+                        }
+                    }
+                }
+            }
+            @MainActor func current()->Bool {
+                guard !Task.isCancelled,self.batchPreparation==job,self.acting==job,self.busy,
+                      self.ownsSelection(selection),self.lasso.moveAttached,
+                      self.pens.mode == .lasso,self.showInk,!self.pinching,self.effectiveScale==scale,
+                      self.versions[page]==version,!self.protectedInkPages.contains(page),
+                      !self.penActive,!self.hasPendingInk,self.encoding.isEmpty,
+                      self.connection.failure==nil else {return false}
+                guard self.tiles.filter({$0.page==page && $0.live}).count==pads.count else {return false}
+                return pads.allSatisfy { tile,pad,drawing in
+                    self.tiles.contains(where:{$0===tile}) && tile.canvas===pad &&
+                    !tile.writing && pad.drawing==drawing
+                }
+            }
+            for task in Array(self.encoding.values) {await task.value}
+            guard current() else {return}
+            // Discard the inverse payload before constructing the forward one.
+            // Both use the real single-page codec on its detached worker.
+            guard case .success = await Self.singleInk(edit.before,page:page,size:size,scope:selection.scope) else {
+                if current() {self.notify("원래 필기를 확인할 수 없어 이동하지 않았어요.")}
+                return
+            }
+            guard current() else {return}
+            let result=await Self.singleInk(edit.after,page:page,size:size,scope:selection.scope,initial:true)
+            guard current() else {return}
+            guard case let .success(args)=result else {
+                self.notify("이동한 필기를 확인할 수 없어 이전 위치에 두었어요.")
+                return
+            }
+            // Pin these exact arguments in the FIFO. No yield, second encode,
+            // coalescing with an earlier drop or speculative history mutation.
+            self.connection.send("ink",args)
+            self.replaceInk(page,edit.after,displayOnly:true)
+            applied=true
+            self.busy=false
+            accepted()
         }
         batchPreparation=acting
     }
