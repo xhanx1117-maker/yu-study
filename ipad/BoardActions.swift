@@ -430,7 +430,7 @@ extension BoardController {
         futureEdits.removeAll(keepingCapacity:true)
         recentEdits.append(value)
         if recentEdits.count>55 {recentEdits.removeFirst()}
-        bar.strip.update()
+        bar.strip.updateHistoryButtons()
         currentBrush?.update()
     }
     var hasPendingInk:Bool {tiles.contains{$0.live && $0.pendingInk}}

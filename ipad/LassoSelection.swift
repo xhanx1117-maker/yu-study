@@ -263,12 +263,18 @@ struct LassoPage {
         // A colour change must not turn a legacy brush into a pressure pen.
         if case .tint = edit,rows.contains(where:{$0.picked && $0.tag.legacyWidth != nil}) {return false}
         var copies=[InkStack.Entry]()
-        let group=base.nextGroup
+        let group:Int,used:Set<Int>,top:Int,bottom:Int
+        if case .move = edit {
+            // Translation preserves every group and layer, including split rows.
+            group=0;used=[];top=0;bottom=0
+        }else{
+            group=base.nextGroup
+            used=Set(base.tags.values.map(\.group))
+            top=rows.map{$0.tag.layer}.max() ?? 0
+            bottom=rows.map{$0.tag.layer}.min() ?? 0
+        }
         var newGroups=[Int:Int]()
         var next=group
-        let used=Set(base.tags.values.map(\.group))
-        let top=rows.map{$0.tag.layer}.max() ?? 0
-        let bottom=rows.map{$0.tag.layer}.min() ?? 0
         for i in rows.indices {
             guard let w=rows[i].placement else {continue}
             let s=rows[i].stroke

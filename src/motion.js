@@ -300,12 +300,10 @@ export function moveDialog(dialog,open){
   dialogFlights.set(dialog,flight);
   if(open&&!prior&&!pulled){
     // The first native-dialog paint can include platform control initialization.
-    // Start the visual clock after that paint. Focus, history and actions are already live.
+    // Keep the initial pose and release both animations on the first frame.
     surface.pause();veil.pause();surface.currentTime=0;veil.currentTime=0;
     flight.frame=requestAnimationFrame(()=>{
-      flight.frame=requestAnimationFrame(()=>{
-        if(dialogFlights.get(dialog)===flight){surface.play();veil.play()}
-      });
+      if(dialogFlights.get(dialog)===flight){surface.play();veil.play()}
     });
   }
   surface.onfinish=()=>{if(dialogFlights.get(dialog)===flight){dialogFlights.delete(dialog);settle()}};

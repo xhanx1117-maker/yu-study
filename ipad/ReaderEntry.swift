@@ -248,6 +248,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         guard !busy,!penActive,!disconnected,entry != .leaving else {return}
         guard connection.inkHandoff==nil else {saveState(requested:true);return}
         let session=inkSession,scope=paper?.scope
+        let initialOpen = method=="open" && entry == .loading && paper==nil
         if entry == .failed {entry = .loading}
         if method=="fresh" || method=="ungrade" {hideReading(animated:false)}
         setBusy(true,method=="fresh" ? "새 회차 준비 중":"시험지 여는 중")
@@ -283,7 +284,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
                 }else{
                     try requireSettledInk(session,scope:scope)
                     guard versions==saved else {throw StudyError("시험지를 여는 동안 필기가 바뀌었어요.")}
-                    try install(page,first:method=="open")
+                    try install(page,first:method=="open",initialOpen:initialOpen)
                 }
                 if entry == .loading {
                     entry = .rendering
@@ -337,7 +338,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         try install(h.page,first:false)
         connection.releaseHandoff()
     }
-    func install(_ page:BoardPage, first:Bool) throws {
+    func install(_ page:BoardPage, first:Bool,initialOpen:Bool=false) throws {
         guard !penActive,!hasPendingInk else {throw StudyError("마지막 필기를 확인해 주세요.")}
         let info=page.info
         // Layout sets fit scale first. Do not mount the top page, overwrite
@@ -398,7 +399,14 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         else if !restorePosition(){scrollToPage(info.startPage,animated:false)}
         positioningPaper=false
         showVisible();sharpenSoon()
-        refresh(full:true,focus:activeN)
+        // Attached tiles have painted. Keep tool layout ready for the full refresh in firstImageChanged.
+        if initialOpen,entry == .loading,busy,stage.alpha==0,!panelVisible,panel.isHidden,
+           !info.topic,!info.single,info.workbook != true,!info.graded,!info.locked,info.focus==0,
+           protectedInkPages.isEmpty,connection.failure==nil,connection.saveIssue==nil {
+            bar.strip.update()
+        }else{
+            refresh(full:true,focus:activeN)
+        }
         if entry == .visible && isUnmapped && !info.locked {notify("일부 번호는 답안판에서 직접 표시해 주세요.")}
     }
 

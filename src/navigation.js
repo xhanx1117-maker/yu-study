@@ -15,6 +15,16 @@ export function navigation(capture,restore,allowDismiss){
     saved.set(at,previous||snapshot());for(const key of saved.keys())if(key>at)saved.delete(key);
     at++;history.pushState(mark(),'');overlay=null;
   }
+  // A main tab may arrive after dialog.close() but before its history entry is removed.
+  // Keep the arrived tabs in order, without replaying the dismissed opener on Back.
+  const closingTabs=[];
+  function stepTab(previous){
+    if(!previous?.overlay||previous.overlay.opener==='stopwatch-expand'||closeWatch||dialog.open||replaying)return step(previous);
+    const view={...previous,overlay:null};
+    if(overlay&&!popping)overlayClosed();
+    if(closingFrom===at)closingTabs.push(view);
+    else step(view);
+  }
   function back(){
     if(!at||popping)return false;
     if((dialog.open||document.querySelector('.paper-layer[open]'))&&!allowDismiss())return false;
@@ -55,11 +65,13 @@ export function navigation(capture,restore,allowDismiss){
     if(closingFrom!==null&&dest===closingFrom-1){
       // Removing the history entry of a closed dialog is bookkeeping. An
       // import or save may already have taken the app to its result screen.
-      const nextOverlay=overlay;closingFrom=null;at=dest;overlay=null;
+      const nextOverlay=overlay,tabs=closingFrom===at?closingTabs.splice(0):[];
+      closingTabs.length=0;closingFrom=null;at=dest;overlay=null;
+      for(const view of tabs)step(view);
       if(dialog.open){step();overlay=nextOverlay}
       return;
     }
-    closingFrom=null;
+    closingTabs.length=0;closingFrom=null;
     if(!approved&&(dialog.open||document.querySelector('.paper-layer[open]'))&&!allowDismiss()){
       rebound=true;history.go(at-dest);return;
     }
@@ -96,5 +108,5 @@ export function navigation(capture,restore,allowDismiss){
     if(t.identifier!==start.id||e.touches.length||dx<85||dx<Math.abs(t.clientY-start.y)*2.5||!e.cancelable)return;
     e.preventDefault();back();
   },{passive:false});
-  return {step,snapshot,back,openStopwatch,get depth(){return at},get replaying(){return replaying}};
+  return {step,stepTab,snapshot,back,openStopwatch,get depth(){return at},get replaying(){return replaying}};
 }

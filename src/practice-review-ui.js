@@ -87,11 +87,17 @@ export async function reviewSheet(archive,sheet,attempt,back,opener){
     const range=items.map(item=>({...rows.get(item.serial),label:item.label}));
     addReviewList(find('.mock-head'),archive,range.map(r=>r.topics||[]),{attempt,rows:range});
   }
+  let displayed,paired;
   function draw(direction=0){
     const item=items[index];
     if(!active()||!item)return;
     const row=rows.get(item.serial),wrong=item.mark==='오답';
-    frame.release();
+    const sibling=siblingQuestion(row,items,item.serial);
+    // A range change can keep the same lesson, including its pending ink and selected option.
+    const keep=!direction&&displayed?.serial===item.serial&&displayed.subject===item.subject&&
+      displayed.label===item.label&&displayed.mark===item.mark&&displayed.markLabel===item.markLabel&&
+      paired===sibling?.serial;
+    if(!keep){displayed=undefined;frame.release()}
     place.write(item.serial,wrong?'wrong':'flag',mode);
     if(prefs.tab)place.tab(prefs.tab);
     status.textContent=(index+1)+' / '+items.length;
@@ -108,12 +114,19 @@ export async function reviewSheet(archive,sheet,attempt,back,opener){
       select.innerHTML=within.map(v=>'<option value="'+v.serial+'">'+esc(v.label)+' · '+(v.markLabel||v.mark)+'</option>').join('');
     }
     frame.mark(item,index,items.length);
+    if(keep){
+      const finish=solution.querySelector('.finish-review');
+      if(!next.disabled)finish?.remove();
+      else if(!finish)finishButton(solution,place,true,leave);
+      return;
+    }
     const pick=attempt.details?.[item.serial]?.choice;
     const ink=sheet.paperAttempt?{paper:sheet.paperAttempt}:practiceInkSource(sheet,attempt,item.serial);
     const gradedMark=attempt.confirmed?ink?.mark:undefined;
-    showRow(problem,solution,row,latest,{...item,gradedMark},siblingQuestion(row,items,item.serial),prefs,archive,pick,ink);
+    showRow(problem,solution,row,latest,{...item,gradedMark},sibling,prefs,archive,pick,ink);
     void showConfirmedKey(solution,archive,sheet,attempt,item,row,signal);
     finishButton(solution,place,next.disabled,leave);
+    displayed=item;paired=sibling?.serial;
     page.scrollTop=problem.scrollTop=solution.scrollTop=0;
     if(direction)changePage(page,direction);
   }

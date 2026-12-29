@@ -259,10 +259,14 @@ final class ToolStrip:UIScrollView {
             }
             b.display(list[i],selected:mode == .write && owner.pens.tool != .eraser && list[i]==bank.selected)
         }
-        undo.isEnabled=owner.canUndo;redo.isEnabled=owner.canRedo
-        undo.alpha=owner.canUndo ? 1:0.32;redo.alpha=owner.canRedo ? 1:0.32
+        updateHistoryButtons()
         thickness.accessibilityValue=owner.pens.widthLabel
         positionNib()
+    }
+    func updateHistoryButtons(){
+        guard let owner else {return}
+        undo.isEnabled=owner.canUndo;redo.isEnabled=owner.canRedo
+        undo.alpha=owner.canUndo ? 1:0.32;redo.alpha=owner.canRedo ? 1:0.32
     }
 }
 

@@ -88,13 +88,19 @@ function listKey(name){
 function rememberList(){
   if(readerRoute||app.inert||!menus.includes(section))return;
   app.dispatchEvent(new Event('yu-leave-list'));
-  listPositions.set(section,{key:listKey(section),y:window.scrollY,settings:section==='설정'?openSettings():[]});
+  const position={key:listKey(section),y:window.scrollY,settings:section==='설정'?openSettings():[]};
+  if(position.y>0&&position.settings.includes('storage')){
+    const status=app.querySelector('[data-settings-panel="storage"] [data-space-ready]');
+    if(status)position.spaceSize={width:status.offsetWidth,height:status.offsetHeight};
+  }
+  listPositions.set(section,position);
+  return position;
 }
 function captureView(){
   if(pendingTab)return pendingTab.snapshot;
   if(readerRoute?.cancelled)return readerRoute.cancelled;
-  rememberList();
-  return {section,workspace:app.querySelector('[data-theme-print]')?'theme-print':app.querySelector('.round-modes [aria-pressed=true]')?.dataset.workspace,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
+  const position=rememberList();
+  return {section,workspace:app.querySelector('[data-theme-print]')?'theme-print':app.querySelector('.round-modes [aria-pressed=true]')?.dataset.workspace,practice:practiceSnapshot?.(),nextSubject:app.querySelector('[data-next-subject][aria-pressed=true]')?.dataset.nextSubject,settings:section==='설정'?openSettings():[],spaceSize:position?.spaceSize,reader:readerRoute&&{...readerRoute},library:librarySnapshot(),
     notebook:notebookSnapshot(),history:historySnapshot(),y:window.scrollY};
 }
 const router=navigation(captureView,async (view,direction)=>{
@@ -130,9 +136,9 @@ async function root(name,offset=0,origin=null){
   pendingTab=trip;
   try{
     const saved=listPositions.get(name);
-    const landing=saved?.key===listKey(name)?saved:{y:0};
+    const landing=saved&&saved.key===listKey(name)?saved:{y:0};
     const arrived=await show(name,undefined,undefined,{},direction,landing,offset);
-    if(trip&&arrived&&pendingTab===trip&&name!==from)router.step(previous);
+    if(trip&&arrived&&pendingTab===trip&&name!==from)router.stepTab(previous);
   }finally{if(pendingTab===trip)pendingTab=null}
 }
 function openReader(id,anchor,number,page,attempt){
@@ -184,9 +190,18 @@ async function show(name=section,id,number,position={},direction='forward',landi
      await mountView(name,id,number,position,turn,s,prepared,landing);
      if(!active())return;
      if(landing){
-       if(name==='설정')for(const panel of app.querySelectorAll('details[data-settings-panel]')){
-         panel.open=(landing.settings||[]).includes(panel.dataset.settingsPanel);
-         if(panel.open)panel.dispatchEvent(new Event('yu-unfold'));
+       if(name==='설정'){
+         for(const panel of app.querySelectorAll('details[data-settings-panel]')){
+           panel.open=(landing.settings||[]).includes(panel.dataset.settingsPanel);
+           if(panel.open)panel.dispatchEvent(new Event('yu-unfold'));
+         }
+         $('#settings-back').hidden=!openSettings().length;
+         // Reserve only the last measured space. Never scroll again after the user takes over.
+         const size=landing.spaceSize;
+         if(landing.y&&size?.width&&size.height){
+           const status=app.querySelector('[data-settings-panel="storage"][open] p[role=status]');
+           if(status?.offsetWidth===size.width)status.style.minHeight=size.height+'px';
+         }
        }
        if(landing.y||window.scrollY||window.scrollX)window.scrollTo({left:0,top:landing.y,behavior:'instant'});
      }

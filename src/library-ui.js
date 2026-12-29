@@ -299,7 +299,24 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
     const hits=displayHits.hits.get(owner).map(({number:n})=>'<button data-hit-doc="'+esc(owner)+'" data-hit-number="'+n+'">'+n+'번</button>').join('');
     return '<div>'+card+'<div class="row lib-question-hits" aria-label="일치한 문항">'+hits+'</div></div>';
   }
-  function paint(){
+  function paintPages(max){
+    pages.innerHTML=max>1?'<span class="sub">'+(page+1)+' / '+max+'쪽</span>'+
+      (page>0?action('list-prev','이전 목록'):'')+(page+1<max?action('list-next','다음 목록'):''):'';
+  }
+  // Only the asynchronous grouping pass can reuse a page from this mount.
+  // A pending marker may outlive a failed lookup: keep the normal retry path.
+  function sameCards(previous,slice){
+    if(previous.page!==page||!slice.length||previous.slice.length!==slice.length||
+      results.children.length!==slice.length||results.querySelector('[data-bank-key]'))return false;
+    return slice.every((row,i)=>{
+      const id=row.d.id;
+      if(previous.slice[i]!==row||results.children[i].dataset.card!==id||
+        previous.booklets.get(id)!==booklets.get(id))return false;
+      const paper=resources.paperFor(row.d),summary=paper&&counts.get(paper.contentHash);
+      return !paper||!!summary&&!summary.unreadable;
+    });
+  }
+  function paint(previous){
     let searchLabel='';
     if(displayHits){
       const display=questions.render(displayHits,current,page,value=>{page=f.page=value},missingText);searchLabel=display.prefix;
@@ -313,6 +330,10 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
     const label=(scope.length?scope.join(' · ')+'  |  ':'')+(searchLabel||(f.trash?'자료 ':f.files?'파일 ':'시험지 ')+current.length+'개')+(max>1?' · '+(page+1)+' / '+max+'쪽':'');
     const count=at('library-result-count');if(count.textContent!==(searchError||label))count.textContent=searchError||label;
     at('clear-quick-library').hidden=!filterApplied;
+    if(previous&&sameCards(previous,slice)){
+      if(previous.max!==max)paintPages(max);
+      return;
+    }
     const first=!hasFiles&&!filterApplied&&!f.trash&&!f.files&&!f.hiddenOnly;
     if(!first&&results.contains(at('bring')))app.querySelector('.catalog-heading>.row').prepend(at('bring'));
     if(first){
@@ -336,11 +357,10 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
         }
       }
     }).catch(e=>{if(results.isConnected)notice(e.message)});
-    pages.innerHTML=max>1?'<span class="sub">'+(page+1)+' / '+max+'쪽</span>'+
-      (page>0?action('list-prev','이전 목록'):'')+(page+1<max?action('list-next','다음 목록'):''):'';
+    paintPages(max);
     editBar();trashBar();
   }
-  function draw(reset=true){
+  function draw(reset=true,previous){
     tabs();if(searchPending)return;
     // Match each word anywhere in this paper's own catalogue entry.
     const needle=searchKey(f.query).trim();
@@ -365,7 +385,7 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
       displayHits=representativeQuestions(questionHits,current,f.questionSelected);
       if(displayHits.duplicates)current=current.filter(row=>displayHits.hits.has(row.d.id));
     }
-    if(reset)page=0;selected.clear();paint();
+    if(reset)page=0;selected.clear();paint(previous);
   }
   at('query').addEventListener('keydown',guard(async e=>{
     if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
@@ -509,8 +529,13 @@ export function mountLibrary(app,s,{open,bankCatalog,openTopics,edit,bring,refre
   if(!f.trash&&!f.files)import('./automatic-booklet-store.js').then(({automaticBooklets})=>
     automaticBooklets(s,{active:()=>mounted})).then(groups=>{
       if(!mounted||!groups.length)return;
+      const redraw=!searchPending&&!editing&&!selected.size;
+      const plain=redraw&&!f.hiddenOnly&&!f.query&&!f.question&&!questionHits&&!displayHits&&!searchError;
+      const previous=plain?{
+        page,max:Math.ceil(current.length/pageSize),slice:current.slice(page*pageSize,(page+1)*pageSize),booklets
+      }:null;
       automatic=groups;booklets=bookletGroups(rows,s,resources,counts,automatic);
-      if(!searchPending&&!editing&&!selected.size)draw(false);
+      if(redraw)draw(false,previous);
     }).catch(()=>{/* Optional grouping must not block access to originals. */});
   if(resources.holds.size)import('./resource-store.js').then(({verifyOrders})=>verifyOrders(s,{active:()=>mounted})).then(r=>{if(mounted&&r.found)updated()}).catch(e=>{if(mounted)notice(e.message)});
   const ready=findQuestions(false);
