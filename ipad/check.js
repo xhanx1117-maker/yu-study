@@ -267,7 +267,7 @@ export async function workbookProbe(){
 // A separate SIM-only rehearsal. The second launch must prove the first
 // launch closed successfully before even navigating to the stored paper.
 export async function contentEnglish(run,resume){
- const {state,change,entries,transaction,hash,get}=await import('./proof-src/db.js');
+ const {state,change,entries,transaction,hash,get,putMeta}=await import('./proof-src/db.js');
  const {validate}=await import('./proof-src/model.js');
  const id='sample-content-english',storage='content-english-receipt';
  const expect=(ok,reason)=>{if(!ok)throw Error('English check: '+reason)};
@@ -293,6 +293,10 @@ export async function contentEnglish(run,resume){
    return rounds.map(a=>({round:a,ink:ink.filter(r=>r.attempt===a.id),
      events:s.events.filter(r=>r.session===a.id),log:log.filter(r=>!r.removed&&r.session===a.id)}));
  }
+ // The simulator is terminated as soon as the close label appears. Keep
+ // an independent receipt in the transactional store, with explicit readback.
+ // Do not rely on WebKit flushing localStorage on forced process termination.
+ const prior=await get('meta',storage);
  if(!resume){
    const {markAnswers}=await import('./proof-src/ink-grade.js');
    const {saveGrade}=await import('./proof-src/paper-grading.js');
@@ -301,7 +305,7 @@ export async function contentEnglish(run,resume){
    const keys={},sizes={},marks={18:{choice:1}};
    let grade;
    await change(s=>{
-     expect(!localStorage.getItem(storage)&&s.documents.every(d=>['sample-paper','sample-rounds'].includes(d.id)),'unexpected seed');
+     expect(!prior&&!localStorage.getItem(storage)&&s.documents.every(d=>['sample-paper','sample-rounds'].includes(d.id)),'unexpected seed');
      const doc={id,title:'영어 합성 연습',filename:'english.pdf',subject:'영어',type:'기출문제지',year:'2026',
        exam:'국가직',grade:'9급',form:'B',count:20,countKnown:true,hash:digest,size:file.size,created,tags:'',
        session:ids[2],page:4,scanned:true,detected:{}};
@@ -325,7 +329,6 @@ export async function contentEnglish(run,resume){
    second.set(4,{strokes:[{tool:'sky',width:3,points:[4000,7400,7000,7500]}]});
    await Promise.all([first.flush(),second.flush()]);
  }
- const prior=resume?JSON.parse(localStorage.getItem(storage)):null;
  expect(!resume||prior?.run===run&&prior.hash===digest,'missing close receipt');
  const initial=await snapshot(),[one,two,three]=initial;
  expect(one.round.grading?.confirmed&&one.events.length===1&&one.events[0].number===18&&
@@ -397,8 +400,10 @@ export async function contentEnglish(run,resume){
    expect(graded&&same(saved,graded)&&calls.every(c=>c.ok)&&dispatches('leave')[0].action==='paper'&&
      ['mark','grade','leave'].every(op=>dispatches(op).length===1)&&flushedBetween(dispatches('grade')[0],dispatches('leave')[0])&&
      !calls.some(c=>['ink','inkBatch','inkTail','fresh','ungrade'].includes(c.op)),'close or duplicate write');
+   const receipt={run,hash:digest,saved};
+   await putMeta(storage,receipt);
+   expect(same(await get('meta',storage),receipt),'receipt readback');
    const button=await waitFor(()=>document.querySelector('#pencil-toggle small')?.textContent==='1/20'&&roundButton(),'reader return');
-   localStorage.setItem(storage,JSON.stringify({run,hash:digest,saved}));
    label(button,'closed');
    return 'closed';
  };

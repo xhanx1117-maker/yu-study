@@ -401,7 +401,13 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       }
       if(b.hasAttribute('data-pick-print'))return printSelection(ranked[Number(b.dataset.pickPrint)],b);
       if(b.hasAttribute('data-unfocus')){topic=null;more=false;rotated.clear();await draw();return}
-      if(b.hasAttribute('data-weak')){mode='weak';more=false;rotated.clear();await draw();return}
+      if(b.hasAttribute('data-weak')){
+        // Reflect the shortcut as promptly as a direct change of the select.
+        // draw() invalidates the previous card before awaiting its replacement.
+        const selector=box.querySelector('[data-next-mode]');
+        if(selector)selector.value='weak';
+        mode='weak';more=false;rotated.clear();await draw();return;
+      }
       if(b.hasAttribute('data-jump')){
         const target=box.querySelector('[data-pick="'+Number(b.dataset.jump)+'"]');
         target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});return;

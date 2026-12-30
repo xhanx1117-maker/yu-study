@@ -2,6 +2,7 @@ import {analysisArchive,gradeWeight} from './analysis-policy.js';
 import {practiceHistory} from './topic-practice.js';
 import {performanceIndex} from './performance.js';
 import {recommendationYears} from './recommendation-years.js';
+import {studyDay} from './study-events.js';
 import {archiveSittings,dimensions,experienced} from './exam-sittings.js';
 import {materialKind} from './materials.js';
 import {policySubject,reviewInfo} from './source-review.js';
@@ -16,7 +17,7 @@ export function exercisePool(archive,resources,files,now=new Date()){
   const sitting=archiveSittings(archive,resources,docs),past=experienced(archive,resources);
   const papers=docs.filter(d=>!d.deleted&&!d.generatedItem&&!d.practicePaper&&!d.libraryHidden&&
     d.type!=='모의고사'&&d.hash&&materialKind(d)==='문제지'&&!isPsatVerbal(d)&&d.count>0&&d.count<=300);
-  const years=recommendationYears(papers,d=>resources.paperFor(d));
+  const years=recommendationYears(papers,d=>resources.paperFor(d),studyDay(now));
   const byId=new Map(archive.questions.map(q=>[q.id,q])),tags=new Map((archive.bankTags||[]).map(t=>[t.id,t]));
   const reserved=new Set(),protectedKeys=new Set(),holds=new Set(),seen=new Set(),usedTopic=new Set(),editions=new Map(),printed=new Set(),excluded=new Set();
   const snapshot=practiceHistory(archive,{includeBlankRuns:true});

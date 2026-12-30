@@ -22,7 +22,7 @@ import {coachPaperRef,coachKinds,coachQuestion,scopedWrongRows,parseCoachPlan,co
 function availablePapers(s,resources){
   const byRef=new Map();
   const originals=[...s.documents,...resources.virtual].filter(d=>materialKind(d)==='문제지');
-  const years=recommendationYears(originals,d=>resources.paperFor(d));
+  const years=recommendationYears(originals,d=>resources.paperFor(d),studyDay(new Date()));
   for(const doc of originals){
     if(!years.has(doc.id)||doc.deleted||doc.libraryHidden||resources.aliases.has(doc.id)||resources.exactCopies.has(doc.id))continue;
     const p=resources.paperFor(doc);

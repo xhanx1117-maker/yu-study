@@ -213,6 +213,7 @@ extension StudyController {
         try await PendingInkProbe().run(source)
         try await PendingInkProbe().run(source,interruption:self)
         try await PendingInkProbe().run(source,scoreFirst:true)
+        try await PendingInkProbe().run(source,arriveDuringPrompt:true)
         for late in [false,true] {
             try await PendingInkProbe().failedExit(source,bad,late:late,host:self)
         }
@@ -436,7 +437,8 @@ extension StudyController {
         guard b.onExit==nil,b.entry == .leaving,b.hasPendingInk,b.paper?.graded==false,
               calls==["mark","flush","flush"] else {throw StudyError("held ink renewed confirmation")}
     }
-    func run(_ source:BoardController,interruption:StudyController?=nil,scoreFirst:Bool=false) async throws {
+    func run(_ source:BoardController,interruption:StudyController?=nil,scoreFirst:Bool=false,
+             arriveDuringPrompt:Bool=false) async throws {
         guard var paper=source.paper,let pdf=source.renderer?.source,
               let base=source.tiles.first(where:{$0.page==1}) else {throw StudyError("held ink fixture")}
         scope=paper.scope
@@ -485,6 +487,24 @@ extension StudyController {
         b.tiles.swapAt(0,1)
         if let interruption {try await interrupt(b,held,interruption);return}
         let stroke=InkCodec.stroke([p,CGPoint(x:120,y:152),q],pen:b.pens.tool,width:b.pens.width)
+        if arriveDuringPrompt {
+            scoreCount=paper.count
+            let session=b.inkSession
+            var next=pad.drawing
+            next.strokes.append(stroke)
+            pad.drawing=next
+            tile.canvasViewDrawingDidChange(pad)
+            guard !b.hasPendingInk else {throw StudyError("prompt late publication")}
+            b.completeDelayedGrade(held,session:UUID(),scope:scope)
+            b.completeDelayedGrade(held,session:session,scope:"other")
+            guard !b.busy else {throw StudyError("stale grade session")}
+            b.completeDelayedGrade(held,session:session,scope:scope)
+            await b.acting?.value
+            guard let saved,saved.strokes.count==1,b.paper?.graded==true,b.saveStatus==nil,
+                  calls==["mark","ink","flush","grade"] else {throw StudyError("prompt late grade order")}
+            try InkArchive.verify([stroke],InkCodec.openPage(saved,size:base.size).drawing.strokes)
+            return
+        }
         if scoreFirst {
             scoreCount=paper.count
             guard b.pendingGradeCurrent(held) else {throw StudyError("held grade unavailable")}
@@ -503,8 +523,15 @@ extension StudyController {
             pad.drawing=next
             tile.canvasViewDrawingDidChange(pad)
             await b.encoding[1]?.value
-            b.recheckSave()
-            await b.acting?.value
+            b.entry = .visible
+            // This fixture has no viewDidLoad connection callback.
+            for _ in 0..<120 {
+                if !queue.pending {break}
+                try await Task.sleep(nanoseconds:5_000_000)
+            }
+            b.confirmLateInkIfIdle()
+            b.confirmLateInkIfIdle()
+            await b.lateInkCheck?.value
             guard let saved,saved.strokes.count==1,!b.hasPendingInk,b.sheetInk(1).drawing.strokes.count==1,b.saveStatus==nil,
                   calls==["mark","flush","grade","ink","flush"],b.paper?.graded==true
             else {throw StudyError("held grade late stroke")}

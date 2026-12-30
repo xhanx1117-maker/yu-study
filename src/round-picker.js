@@ -75,8 +75,10 @@ export function roundPicker(select,remove,signal){
   }
   function render(){
     const text=select.selectedOptions[0]?.textContent||'회차 선택';
-    opener.firstElementChild.textContent=text;
-    opener.setAttribute('aria-label','풀이 회차 '+text);
+    if(opener.firstElementChild.textContent!==text||!opener.hasAttribute('aria-label')){
+      opener.firstElementChild.textContent=text;
+      opener.setAttribute('aria-label','풀이 회차 '+text);
+    }
     opener.disabled=!select.options.length;
     if(visible())menu.hidePopover();
   }

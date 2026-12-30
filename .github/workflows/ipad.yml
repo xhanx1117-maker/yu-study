@@ -17,7 +17,7 @@ jobs:
           - os: xcode-27
             suffix: '-27'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 38
+    timeout-minutes: 58
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,8 +55,8 @@ jobs:
       - name: Check two-finger gestures and OMR in the simulator
         if: ${{ !cancelled() && (steps.isolation.outcome == 'success' || steps.isolation.outcome == 'failure') }}
         run: bash ipad/qa/ui.sh
-        # Include the simulator's first Xcode indexing pass as well as the three UI tests.
-        timeout-minutes: 22
+        # Cold Xcode indexing plus eleven serial UI cases and attachment export.
+        timeout-minutes: 38
       - uses: actions/upload-artifact@v4
         if: always()
         with:

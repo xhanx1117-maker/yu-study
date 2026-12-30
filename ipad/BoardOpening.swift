@@ -8,6 +8,7 @@ final class BoardProgress:UIView {
     private let label=uiLabel(14,.medium,InkChrome.label)
     private let spinner=UIActivityIndicatorView(style:.medium)
     private let strip=UIView()
+    private var reveal:DispatchWorkItem?
     let cancel=uiButton("취소",label:"시험지 열기 취소")
 
     override init(frame:CGRect) {
@@ -26,20 +27,38 @@ final class BoardProgress:UIView {
     required init?(coder:NSCoder){fatalError()}
 
     func update(_ message:String?,canCancel:Bool) {
-        strip.layer.removeAllAnimations()
-        guard let message else {isHidden=true;spinner.stopAnimating();return}
+        guard let message else {
+            reveal?.cancel();reveal=nil
+            strip.layer.removeAllAnimations()
+            isHidden=true;spinner.stopAnimating()
+            return
+        }
         let wasHidden=isHidden
         isHidden=false
         cancel.isHidden = !canCancel
         label.text=message
-        spinner.startAnimating()
         setNeedsLayout()
-        strip.alpha=1
-        if wasHidden && PaperStyle.speed>0 {
+        // Block repeat taps synchronously, but avoid a flash for short
+        // save / grade operations. Subsequent stages keep the same deadline.
+        if canCancel {
+            reveal?.cancel();reveal=nil
+            showStrip()
+        }else if wasHidden {
             strip.alpha=0
-            UIView.animate(withDuration:0.12,delay:0,options:[.allowUserInteraction,.beginFromCurrentState]){
-                self.strip.alpha=1
+            let item=DispatchWorkItem { [weak self] in
+                guard let self,!self.isHidden else {return}
+                self.reveal=nil
+                self.showStrip()
             }
+            reveal=item
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.18,execute:item)
+        }else if reveal==nil && !spinner.isAnimating {showStrip()}
+    }
+    private func showStrip(){
+        spinner.startAnimating()
+        if PaperStyle.speed==0 {strip.alpha=1;return}
+        UIView.animate(withDuration:0.12,delay:0,options:[.allowUserInteraction,.beginFromCurrentState]){
+            self.strip.alpha=1
         }
     }
     override func layoutSubviews() {

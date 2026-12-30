@@ -79,6 +79,7 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var layoutBusy=false
     var lastBounds=CGRect.zero
     var lastBadge=""
+    private var menuPage:Int?
     var activePage=1
     var activeN=1
     var panelVisible=false
@@ -96,12 +97,18 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
     var fitScale:CGFloat=1
     var zoomStage:CGSize = .zero
     var acting:Task<Void,Never>?
+    var lateInkCheck:Task<Void,Never>?
     var batchPreparation:Task<Void,Never>?
     var sharpWork:DispatchWorkItem?
     var toastWork:DispatchWorkItem?
     var safeSave:(owner:UUID,token:UIBackgroundTaskIdentifier)?
     var inkSession=UUID() {
-        didSet {if oldValue != inkSession {connection.clearIssue()}}
+        didSet {if oldValue != inkSession {
+            lateInkCheck?.cancel()
+            lateInkCheck=nil
+            menuPage=nil
+            connection.clearIssue()
+        }}
     }
     var encoding=[Int:Task<Void,Never>]()
     var versions=[Int:Int]()
@@ -695,11 +702,17 @@ final class BoardController:UIViewController,UIScrollViewDelegate,UIPencilIntera
         let size=Int((100*effectiveScale/max(0.01,fitScale)).rounded())
         let current=(pageIndex ?? tiles.firstIndex(where:{$0.page==activePage}) ?? 0)+1
         let badge=s.topic ? "\(size)%" : "\(current) / \(tiles.count)   ·   \(size)%"
-        guard badge != lastBadge else {return}
-        pageBadge.setTitle(badge,for:.normal)
-        pageBadge.accessibilityValue=badge
-        lastBadge=badge
-        if pageBadge.menu==nil || (!pinching && !paperArea.isZooming) {pageBadge.menu=pageMenu()}
+        if badge != lastBadge {
+            pageBadge.setTitle(badge,for:.normal)
+            pageBadge.accessibilityValue=badge
+            lastBadge=badge
+        }
+        // Zoom percentages change every frame, the page list does not.
+        // Check again at pinch end even if the rounded label stayed the same.
+        if pageBadge.menu==nil || (menuPage != activePage && !pinching && !paperArea.isZooming) {
+            pageBadge.menu=pageMenu()
+            menuPage=activePage
+        }
     }
     func scrollToPage(_ n:Int,animated:Bool=true) {
         guard let tile=tiles.first(where:{$0.page==n}) ?? tiles.first else {return}

@@ -1145,6 +1145,36 @@ extension BoardController {
         guard toast.isHidden || toast.alpha==0 || toast.text != text else {return}
         notify(text)
     }
+    // After answer-only grading a late publication can finish while the
+    // reader stays open. One quiet flush per idle transition. A new stroke,
+    // round change, suspension or failure invalidates it. Never auto-close.
+    func confirmLateInkIfIdle(){
+        guard lateInkCheck==nil,entry == .visible,let s=paper,s.graded,
+              let issue=connection.saveIssue,issue.blockedByInk,
+              !busy,!disconnected,!penActive,unsettledSave==nil,
+              safeSave==nil,connection.canRecheck(self) else {return}
+        let session=inkSession,stamp=connection.acknowledged,epoch=issue.exitGeneration
+        let savedVersions=versions
+        lateInkCheck=Task { [weak self] in
+            guard let self else {return}
+            defer {if self.inkSession==session {self.lateInkCheck=nil}}
+            let valid: @MainActor ()->Bool = {
+                !Task.isCancelled && self.entry == .visible && self.onExit != nil &&
+                self.inkSession==session && self.paper?.scope==s.scope && self.paper?.graded==true &&
+                self.connection.saveIssue === issue && issue.exitGeneration==epoch &&
+                self.connection.acknowledged==stamp && self.versions==savedVersions &&
+                self.connection.canRecheck(self) && !self.busy && !self.disconnected &&
+                !self.penActive && self.safeSave==nil && self.batchPreparation==nil &&
+                self.unsettledSave==nil && UIApplication.shared.applicationState == .active
+            }
+            guard valid() else {return}
+            for tile in self.tiles where tile.live {tile.capture()}
+            guard valid(),let ack=try? await self.connection.flush(s.scope,current:valid),
+                  ack==stamp,valid() else {return}
+            for tile in self.tiles where tile.live {tile.capture()}
+            if valid() {self.connection.clearIssue();self.bar.refresh()}
+        }
+    }
     func saveState(requested:Bool=false){
         // Let an active stroke finish before pausing input. Never discard it.
         if !penActive && !busy {paperArea.isUserInteractionEnabled = connection.failure==nil}
@@ -1155,6 +1185,7 @@ extension BoardController {
             if issueVisible || bar.hasSaveMenu || connection.saveIssue != nil {
                 issueVisible=false
                 bar.refresh()
+                confirmLateInkIfIdle()
             }
             return
         }

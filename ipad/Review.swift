@@ -140,6 +140,22 @@ extension BoardController {
         // A failed first barrier can offer scoring, never an early discard.
         return ownsPendingExit(review)
     }
+    // If PencilKit publishes while the prompt or the answer-only flush is
+    // outstanding, its snapshot is obsolete. Re-enter the full barrier only
+    // for the same, still active answer intent. Never renew discard consent.
+    func completeDelayedGrade(_ review:PendingInkReview,session:UUID,scope:String,
+                              confirmed:[String:[Int]]=[:]) {
+        guard !busy,!penActive,!disconnected,entry != .leaving,onExit != nil,
+              connection.failure==nil,connection.canRecheck(self),
+              UIApplication.shared.applicationState == .active,
+              let issue=review.issue,connection.saveIssue === issue,
+              issue.exitGeneration==review.exitGeneration,issue.blockedByInk,
+              session==inkSession,let s=paper,s.scope==scope,!s.locked,!s.graded,
+              s.picked>0,s.marks==review.marks,
+              review.tiles.allSatisfy({$0.session==session && $0.scope==scope}),
+              !review.disconnected,!review.failed else {pendingInkChanged();return}
+        grade(confirmed,keeping:hasPendingInk ? review:nil)
+    }
     func grade(_ confirmed:[String:[Int]]=[:],keeping review:PendingInkReview?=nil){
         guard !busy,!penActive,let s=paper,!s.locked else {return}
         if requestFailedSaveRecovery() {return}
@@ -156,7 +172,11 @@ extension BoardController {
                     }
                     guard valid(),let stamp=try await connection.flush(s.scope,current:valid),
                           stamp==review.acknowledged,valid() else {
-                        setBusy(false);pendingInkChanged();return
+                        setBusy(false)
+                        if !hasPendingInk && !Task.isCancelled {
+                            completeDelayedGrade(review,session:session,scope:s.scope,confirmed:confirmed)
+                        }else{pendingInkChanged()}
+                        return
                     }
                 } else {
                     try await flush(s.scope)
@@ -173,7 +193,9 @@ extension BoardController {
                     modal.apply={ [weak self] values in
                         guard let self,self.inkSession==session,self.paper?.scope==s.scope,
                               self.paper?.marks==s.marks else {return}
-                        self.grade(values,keeping:review)
+                        if let review {
+                            self.completeDelayedGrade(review,session:session,scope:s.scope,confirmed:values)
+                        }else{self.grade(values)}
                     }
                     present(modal,animated:true);return
                 }
@@ -190,6 +212,7 @@ extension BoardController {
                 recentEdits.removeAll();futureEdits.removeAll()
                 showResults=true
                 refresh(full:true)
+                confirmLateInkIfIdle()
                 // Never detach the canvas that still owns an unpublished stroke.
                 if !hasPendingInk,let n=wrong.first {jump(n,fold:true)}
                 let score=Int((Double(s.count-wrong.count)/Double(s.count)*100).rounded())
@@ -231,6 +254,8 @@ extension BoardController {
         // On a failed opening, dismiss the board and its alert together.
         let presenter=entry == .failed ? presentingViewController:nil
         entry = .leaving
+        lateInkCheck?.cancel()
+        lateInkCheck=nil
         block.update(nil,canCancel:false)
         if dock.shown {hideReading(animated:false)}
         self.onExit=nil
@@ -307,6 +332,7 @@ extension BoardController {
               forGrade || connection.saveIssue?.persistent==true,
               let review=pendingInkReview() else {return false}
         if forGrade,let s=paper,pendingGradeCurrent(review) {
+            let session=inkSession,scope=s.scope
             let blanks=s.count-s.picked
             let warning=blanks>0 ? "미응답 \(blanks)문항은 오답으로 기록돼요. ":""
             let prompt=UIAlertController(title:"답안 \(s.picked)/\(s.count)문항을 먼저 채점할까요?",
@@ -314,7 +340,7 @@ extension BoardController {
             questionClock.pause()
             prompt.addAction(UIAlertAction(title:"답안 먼저 채점",style:.default){[weak self] _ in
                 self?.resumeClock()
-                self?.grade(keeping:review)
+                self?.completeDelayedGrade(review,session:session,scope:scope)
             })
             prompt.addAction(UIAlertAction(title:"계속 풀기",style:.cancel){[weak self] _ in self?.resumeClock()})
             present(prompt,animated:true)

@@ -17,6 +17,10 @@ code=$?
 set -e
 tail -n 30 build/interactions/ui.log
 docs="$(xcrun simctl get_app_container "$id" com.yustudy.pencil data || true)/Documents"
+if [ -e "$docs/failed.txt" ]; then
+  cp "$docs/failed.txt" build/interactions/
+  tail -c 1400 "$docs/failed.txt"
+fi
 if [ -e "$docs/touch.txt" ]; then
   cp "$docs/touch.txt" build/interactions/
   cp "$docs"/pad-*.png build/interactions/ || true
