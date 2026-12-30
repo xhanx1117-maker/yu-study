@@ -124,7 +124,9 @@ export async function createPaper({items,refs,title,token=crypto.randomUUID(),or
   const questions=items?items.map(r=>({docId:r.doc.bankOnly?undefined:r.doc.id,p:r.paper||r.doc,
     number:r.number,themeIds:r.ids,size:r.size})):existingQuestions(refs);
   if(!questions.length||questions.length>300)throw Error('한 묶음은 1~300문항으로 선택해 주세요.');
-  const result=await compose(questions,title,signal,status);
+  // Only a newly laid out theme set gets source captions. Use the same
+  // layout for the PDF and Pencil targets. Drills and mocks stay blind.
+  const result=await compose(questions,title,signal,status,{topicPaper:(origin||'theme')==='theme'});
   const key=await hash(result.file),writes=[];
   const migrated=draft&&await migrateDraft(draft,key,result.layout);
   let saved;
@@ -200,7 +202,7 @@ export async function preparePaper(sheet,signal,status){
   else if(sheet.topicPractice){
     // Build 8 saved only an answer grid for these runs. Keep the grid and
     // its identity intact; add a real paper as a second backed-up resource.
-    result=await compose(questions,sheet.title,signal,status);
+    result=await compose(questions,sheet.title,signal,status,{topicPaper:(sheet.practiceOrigin||'theme')==='theme'});
     if(!same(sheet.refs,result.refs))throw stale();
   }else{
     const pdf=await openPdf(file,undefined,signal);

@@ -97,7 +97,7 @@ extension BoardController {
         if s.graded {openReading();return}
         if s.locked {askNew();return}
         if requestFailedSaveRecovery() {return}
-        if explainUnresolvedSave() {return}
+        if explainUnresolvedSave(forGrade:true) {return}
         guard s.picked>0 else {
             notify("아직 표시한 답이 없어요.")
             if let n=s.firstMissing {jump(n,fold:true)}
@@ -116,7 +116,7 @@ extension BoardController {
             alert.addAction(UIAlertAction(title:"그대로 채점",style:.default){[weak self] _ in
                 guard let self,self.inkSession==session,self.paper?.scope==scope else {return}
                 self.resumeClock()
-                guard !self.requestFailedSaveRecovery(),!self.explainUnresolvedSave() else {return}
+                guard !self.requestFailedSaveRecovery(),!self.explainUnresolvedSave(forGrade:true) else {return}
                 guard self.paper?.marks==marks else {self.notify("답안이 바뀌었어요. 다시 확인해 주세요.");return}
                 self.grade()
             })
@@ -129,16 +129,39 @@ extension BoardController {
         }
         grade()
     }
-    func grade(_ confirmed:[String:[Int]]=[:]){
+    // A separate, explicit request to score the acknowledged answers. Never
+    // serve as an ink acknowledgement, discard permission or close request.
+    func pendingGradeCurrent(_ review:PendingInkReview)->Bool {
+        guard let s=paper,!s.locked,!s.graded,s.picked>0,
+              review.issue?.blockedByInk==true,!review.failed,!review.disconnected,
+              !review.tiles.contains(where:{$0.conflicting}),
+              review.tiles.contains(where:{$0.pending && $0.hasUnpublished})
+        else {return false}
+        // A failed first barrier can offer scoring, never an early discard.
+        return ownsPendingExit(review)
+    }
+    func grade(_ confirmed:[String:[Int]]=[:],keeping review:PendingInkReview?=nil){
         guard !busy,!penActive,let s=paper,!s.locked else {return}
         if requestFailedSaveRecovery() {return}
+        if let review,!pendingGradeCurrent(review) {pendingInkChanged();return}
         let session=inkSession
-        setBusy(true,"답안과 필기 저장 확인 중")
+        setBusy(true,review == nil ? "답안과 필기 저장 확인 중":"답안 저장 확인 중",keepSelection:review != nil)
         acting=Task { [weak self] in
             guard let self else {return}
             do {
-                try await flush(s.scope)
-                try requireSettledInk(session,scope:s.scope)
+                if let review {
+                    let valid: @MainActor ()->Bool = {
+                        !Task.isCancelled && self.inkSession==session && self.paper?.scope==s.scope &&
+                        self.pendingGradeCurrent(review)
+                    }
+                    guard valid(),let stamp=try await connection.flush(s.scope,current:valid),
+                          stamp==review.acknowledged,valid() else {
+                        setBusy(false);pendingInkChanged();return
+                    }
+                } else {
+                    try await flush(s.scope)
+                    try requireSettledInk(session,scope:s.scope)
+                }
                 block.update("정답표 대조 중",canCancel:false)
                 let answers=(1...s.count).map{s[$0].choice}
                 let response=try await connection.invoke("grade",["scope":s.scope,"answers":answers,"confirmations":confirmed,"minutes":s.minutes])
@@ -147,7 +170,11 @@ extension BoardController {
                 if let check=outcome.pending,!check.isEmpty {
                     questionClock.pause()
                     let modal=ManualKeysView(check,sizes:s.sizes)
-                    modal.apply={ [weak self] values in self?.grade(values) }
+                    modal.apply={ [weak self] values in
+                        guard let self,self.inkSession==session,self.paper?.scope==s.scope,
+                              self.paper?.marks==s.marks else {return}
+                        self.grade(values,keeping:review)
+                    }
                     present(modal,animated:true);return
                 }
                 guard let wrong=outcome.wrong,let marks=outcome.marks,marks.count==s.count else {
@@ -163,14 +190,17 @@ extension BoardController {
                 recentEdits.removeAll();futureEdits.removeAll()
                 showResults=true
                 refresh(full:true)
-                if let n=wrong.first {jump(n,fold:true)}
+                // Never detach the canvas that still owns an unpublished stroke.
+                if !hasPendingInk,let n=wrong.first {jump(n,fold:true)}
                 let score=Int((Double(s.count-wrong.count)/Double(s.count)*100).rounded())
                 let blanks=marks.values.filter{$0.omitted==true}.count
                 let detail=(blanks>0 ? "  ·  미응답 \(blanks)":"")+(confirmed.isEmpty ? "":" · 직접 확인 \(confirmed.count)")
-                notify("\(score)점  ·  정답 \(s.count-wrong.count)  ·  오답 \(wrong.count-blanks)"+detail)
+                let pendingNote=hasPendingInk ? "  ·  필기 확인 필요":""
+                notify("\(score)점  ·  정답 \(s.count-wrong.count)  ·  오답 \(wrong.count-blanks)"+detail+pendingNote)
             } catch {
                 setBusy(false)
-                showError(error)
+                if review != nil && connection.failure==nil {notify(reason(error))}
+                else {showError(error,forGrade:true)}
             }
         }
     }
@@ -271,10 +301,26 @@ extension BoardController {
               !review.disconnected,!review.failed else {return false}
         return ownsPendingExit(review)
     }
-    func offerPendingInk()->Bool {
+    func offerPendingInk(forGrade:Bool=false)->Bool {
         guard presentedViewController==nil,viewIfLoaded?.window != nil,
-              connection.saveIssue?.persistent==true,connection.saveIssue?.blockedByInk==true,
-              let review=pendingInkReview(),canDeclinePendingInk(review) else {return false}
+              connection.saveIssue?.blockedByInk==true,
+              forGrade || connection.saveIssue?.persistent==true,
+              let review=pendingInkReview() else {return false}
+        if forGrade,let s=paper,pendingGradeCurrent(review) {
+            let blanks=s.count-s.picked
+            let warning=blanks>0 ? "미응답 \(blanks)문항은 오답으로 기록돼요. ":""
+            let prompt=UIAlertController(title:"답안 \(s.picked)/\(s.count)문항을 먼저 채점할까요?",
+                message:warning+"마지막 필기는 아직 저장을 확인하지 못했어요. 채점 후에도 이 화면은 열어 둘게요.",preferredStyle:.alert)
+            questionClock.pause()
+            prompt.addAction(UIAlertAction(title:"답안 먼저 채점",style:.default){[weak self] _ in
+                self?.resumeClock()
+                self?.grade(keeping:review)
+            })
+            prompt.addAction(UIAlertAction(title:"계속 풀기",style:.cancel){[weak self] _ in self?.resumeClock()})
+            present(prompt,animated:true)
+            return true
+        }
+        guard canDeclinePendingInk(review) else {return false}
         let missing=review.tiles.contains{$0.hasUnpublished}
         let note=missing ? "아직 도착하지 않은 획은 파일에 담기지 않아요.":"확인된 원본과 화면 필기를 구분해 담아요."
         let alert=UIAlertController(title:"마지막 필기를 아직 확인하지 못했어요",

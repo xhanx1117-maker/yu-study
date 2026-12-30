@@ -212,6 +212,7 @@ extension StudyController {
         try await SaveMenuProbe().run(paper)
         try await PendingInkProbe().run(source)
         try await PendingInkProbe().run(source,interruption:self)
+        try await PendingInkProbe().run(source,scoreFirst:true)
         for late in [false,true] {
             try await PendingInkProbe().failedExit(source,bad,late:late,host:self)
         }
@@ -313,6 +314,7 @@ extension StudyController {
 // A private host with the actual board queue, two crops and no live database.
 // A user decision can go stale even between a valid request and its reply.
 @MainActor private final class PendingInkProbe:SaveRecheckHost {
+    private var scoreCount=0
     var activeTicket:String?="held-ink"
     weak var presentedViewController:UIViewController?
     private var scope=""
@@ -327,6 +329,14 @@ extension StudyController {
         case "mark":
             guard (args["mark"] as? [String:Any])?["choice"] as? Int==2 else {throw StudyError("held ink pick")}
             try await onMark?()
+        case "grade":
+            guard scoreCount>0,let choices=args["answers"] as? [Int],choices.count==scoreCount,
+                  choices.first==2,choices.dropFirst().allSatisfy({$0==0}) else {throw StudyError("held grade scope")}
+            let rows=Dictionary(uniqueKeysWithValues:(1...scoreCount).map { n in
+                (String(n),Pick(choice:choices[n-1],wrong:n != 1,keys:[2],omitted:n != 1))
+            })
+            let output=Grading(marks:rows,wrong:Array((1...scoreCount).dropFirst()),missing:nil,pending:nil,manual:nil)
+            return String(decoding:try JSONEncoder().encode(output),as:UTF8.self)
         case "flush":try await onFlush?()
         case "ink":
             saved=try JSONDecoder().decode(InkPage.self,from:JSONSerialization.data(withJSONObject:args))
@@ -426,7 +436,7 @@ extension StudyController {
         guard b.onExit==nil,b.entry == .leaving,b.hasPendingInk,b.paper?.graded==false,
               calls==["mark","flush","flush"] else {throw StudyError("held ink renewed confirmation")}
     }
-    func run(_ source:BoardController,interruption:StudyController?=nil) async throws {
+    func run(_ source:BoardController,interruption:StudyController?=nil,scoreFirst:Bool=false) async throws {
         guard var paper=source.paper,let pdf=source.renderer?.source,
               let base=source.tiles.first(where:{$0.page==1}) else {throw StudyError("held ink fixture")}
         scope=paper.scope
@@ -453,6 +463,10 @@ extension StudyController {
         b.grade()
         await b.acting?.value
         guard let first=b.saveStatus,!first.persistent,b.hasPendingInk else {throw StudyError("held ink barrier")}
+        if scoreFirst {
+            guard let firstReview=b.pendingInkReview(),b.pendingGradeCurrent(firstReview),
+                  !b.canDeclinePendingInk(firstReview) else {throw StudyError("first grade must not permit discard")}
+        }
         b.recheckSave(first)
         await b.acting?.value
         b.clearPage()
@@ -471,6 +485,32 @@ extension StudyController {
         b.tiles.swapAt(0,1)
         if let interruption {try await interrupt(b,held,interruption);return}
         let stroke=InkCodec.stroke([p,CGPoint(x:120,y:152),q],pen:b.pens.tool,width:b.pens.width)
+        if scoreFirst {
+            scoreCount=paper.count
+            guard b.pendingGradeCurrent(held) else {throw StudyError("held grade unavailable")}
+            activeTicket=nil
+            b.grade(keeping:held)
+            activeTicket="held-ink"
+            guard !b.busy,calls==["mark"] else {throw StudyError("held grade stale ticket")}
+            b.grade(keeping:held)
+            b.grade(keeping:held)
+            await b.acting?.value
+            guard calls==["mark","flush","grade"],b.paper?.graded==true,b.hasPendingInk,
+                  b.paper?[1].choice==2,b.onExit != nil,!b.pendingGradeCurrent(held)
+            else {throw StudyError("held grade must preserve the pending pad and score once")}
+            var next=pad.drawing
+            next.strokes.append(stroke)
+            pad.drawing=next
+            tile.canvasViewDrawingDidChange(pad)
+            await b.encoding[1]?.value
+            b.recheckSave()
+            await b.acting?.value
+            guard let saved,saved.strokes.count==1,!b.hasPendingInk,b.sheetInk(1).drawing.strokes.count==1,b.saveStatus==nil,
+                  calls==["mark","flush","grade","ink","flush"],b.paper?.graded==true
+            else {throw StudyError("held grade late stroke")}
+            try InkArchive.verify([stroke],InkCodec.openPage(saved,size:base.size).drawing.strokes)
+            return
+        }
         onFlush={
             var next=pad.drawing
             next.strokes.append(stroke)

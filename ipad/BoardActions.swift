@@ -831,14 +831,14 @@ extension BoardController {
 
     // A menu should pass its original status. Even another identical-looking
     // rejection after a successful save or a new install owns a different issue.
-    func recheckSave(_ displayed:SaveStatus?=nil) {
+    func recheckSave(_ displayed:SaveStatus?=nil,forGrade:Bool=false) {
         guard let status=saveStatus,status.action != .wait,let scope=paper?.scope,
               onExit != nil,connection.canRecheck(self) else {return}
         if let displayed {
             guard displayed.issue === status.issue,displayed.action==status.action else {return}
         }
         if status.action == .retry {retrySave(checking:status.issue);return}
-        let session=inkSession
+        let session=inkSession,originalMarks=paper?.marks
         setBusy(true,"저장 확인 중",keepSelection:true)
         checkingSave=status.issue
         acting=Task { [weak self] in
@@ -858,14 +858,18 @@ extension BoardController {
                 self.connection.clearIssue()
                 self.setBusy(false)
                 self.bar.refresh()
-                self.notify("저장을 확인했어요.")
+                if forGrade && self.presentedViewController==nil && self.paper?.marks==originalMarks &&
+                   self.paper?.locked==false && UIApplication.shared.applicationState == .active {
+                    self.finish()
+                }
+                else {self.notify("저장을 확인했어요.")}
             } catch {
                 guard self.checkingSave === status.issue,self.inkSession==session,
                       self.paper?.scope==scope,!self.disconnected else {return}
                 self.setBusy(false)
                 guard self.connection.canRecheck(self),!Task.isCancelled else {return}
                 status.issue.persistent=true
-                self.showError(error)
+                self.showError(error,forGrade:forGrade)
             }
         }
     }
@@ -1118,14 +1122,14 @@ extension BoardController {
         else if presentedViewController==nil { _=explainUnresolvedSave() }
         return true
     }
-    func explainUnresolvedSave()->Bool {
+    func explainUnresolvedSave(forGrade:Bool=false)->Bool {
         guard !disconnected,let status=saveStatus else {return false}
         bar.refresh()
         if connection.failure != nil && !issueVisible {saveState();return true}
         if status.issue.blockedByInk,status.action == .recheck {
             // A late publication can now take the normal grade barrier.
             guard hasPendingInk else {return false}
-            recheckSave(status)
+            recheckSave(status,forGrade:forGrade)
             return true
         }
         if status.action == .wait && connection.inkHandoff==nil {
@@ -1222,7 +1226,7 @@ extension BoardController {
         if error is DecodingError {return "시험지 정보의 형식을 확인해 주세요."}
         return "서재에서 원본과 기기의 저장 공간을 확인해 주세요."
     }
-    func showError(_ error:Error) {
+    func showError(_ error:Error,forGrade:Bool=false) {
         #if SIM_CHECK
         print("board",String(describing:error))
         #endif
@@ -1233,7 +1237,7 @@ extension BoardController {
         }
         if connection.saveIssue != nil {bar.refresh()}
         if viewIfLoaded?.window != nil,connection.saveIssue?.blockedByInk==true,hasPendingInk {
-            if !offerPendingInk() {
+            if !offerPendingInk(forGrade:forGrade) {
                 notifySave("마지막 필기를 아직 확인하지 못했어요. ‘더 보기’에서 저장을 다시 확인해 주세요.")
             }
             return
