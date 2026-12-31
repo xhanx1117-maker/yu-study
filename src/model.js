@@ -21,6 +21,7 @@ import {currentProfile} from './project-context.js';
 import {checkRetirements} from './personal-sync.js';
 import {validateNextPreferences} from './next-paper-preferences.js';
 import {checkRules} from './question-scope.js';
+import {validateReflections} from './answer-reflection.js';
 import {validateBookletPreferences} from './booklet-preferences.js';
 import {validatePaperStudy} from './paper-study-model.js';
 import {checkBookletPairs} from './booklet-catalog.js';
@@ -67,6 +68,7 @@ export function validate(s){if(s?.version!==1)throw Error('지원하지 않는 �
   if(s.studyModes!==undefined)validateStudyModes(s.studyModes);
   if(s.nextPaperPreferences!==undefined)validateNextPreferences(s.nextPaperPreferences);
   if(s.questionPreferences!==undefined)checkRules(s.questionPreferences);
+  if(s.answerReflections!==undefined)validateReflections(s.answerReflections);
   if(s.paceTargets!==undefined&&(!s.paceTargets||typeof s.paceTargets!=='object'||Array.isArray(s.paceTargets)||
     Object.entries(s.paceTargets).some(([name,n])=>!['국어','영어','행정법','행정학'].includes(name)||!Number.isInteger(n)||n<1||n>120)))throw Error('과목별 목표 시간을 확인하세요.');
   if(s.bookletPreferences!==undefined)validateBookletPreferences(s.bookletPreferences);

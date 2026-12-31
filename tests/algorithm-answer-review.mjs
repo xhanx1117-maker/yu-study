@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {answerReview,loadAnswerReview,captureAnswers} from '../src/answer-review.js';
+import {confidenceRows} from '../src/answer-review.js';
+import {reflect,mergeReflections,validateReflections} from '../src/answer-reflection.js';
 import {checkPencilBackup,packPencil,restorePencil,keyOf} from '../src/ink-records.js';
 
 const hash='a'.repeat(64),updated='2026-01-01T00:00:00Z',empty={rows:[],gained:0,lost:0};
@@ -36,6 +38,43 @@ function original(){
   const archive={documents:[doc],sessions:[{id:'A',doc:doc.id},attempt],worksheets:[]};
   return {doc,attempt,archive,record};
 }
+
+test('confidence belongs to the submitted mark, never to changes, omitted answers or revealed keys',()=>{
+  const d=original(),{record,archive,attempt}=d;
+  record.marks[2].doubt=true;
+  record.marks[1].doubt=true;
+  attempt.grading.details[1].uncertain=true;
+  assert.deepEqual(confidenceRows(d).map(r=>[r.serial,r.wrong,r.doubt]),[
+    [1,false,true],[2,true,true],[3,true,false],[4,false,false]]);
+  record.answerExposure={1:'reader'};
+  record.manual=[4];
+  attempt.grading.answerExposure={2:'key'};
+  const rows=confidenceRows(d);
+  assert.deepEqual(rows.map(r=>r.serial),[3]);
+  const originalGrade=structuredClone(attempt),id=rows[0].id;
+  const yes=reflect(archive,id),before=structuredClone(archive.answerReflections);
+  assert.equal(yes.sure,true);
+  assert.throws(()=>reflect(archive,id),/회고/);
+  const no=reflect(archive,id,yes.revision);
+  assert.equal(no.sure,false);
+  validateReflections(archive.answerReflections);
+  assert.deepEqual(mergeReflections(archive.answerReflections,before),[no]);
+  assert.throws(()=>validateReflections([{...no,id:'invalid'}]));
+  assert.deepEqual(attempt,originalGrade);
+  assert.deepEqual(confidenceRows(d),rows);
+  record.grade='superseded';assert.deepEqual(confidenceRows(d),[]);
+});
+
+test('a paired result isolates English, mismatched picks and grades fail closed',()=>{
+  const d=pair();
+  for(const doc of d.archive.documents)doc.hash=(doc.subject==='영어'?'e':'b').repeat(64);
+  const observed=()=>confidenceRows({...d,subject:'영어'}).map(r=>[r.serial,r.label,r.number]);
+  assert.deepEqual(observed(),[[21,'영어 1번',15],[22,'영어 2번',16]]);
+  assert.deepEqual(confidenceRows({...d,subject:'국어'}),[]);
+  d.attempt.boardPicks[21].doubt=true;
+  assert.deepEqual(observed(),[[22,'영어 2번',16]]);
+  d.record.attempt='other';assert.deepEqual(observed(),[]);
+});
 
 test('immutable first positive pick across clear, doubt, duplicate delivery, clock write and reopen',()=>{
   const opts={doc,attempt:round};

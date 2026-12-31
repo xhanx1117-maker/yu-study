@@ -294,7 +294,7 @@ export async function openSheet(id,refresh=()=>{},selectedId,isCurrent=()=>true,
       const {openMockReading}=await import('./mock-reading.js');
       if(current()&&!dirty()&&$('#sheet-attempt',panel).value===attempt)
         openMockReading(s,sheet,{owner:panel,opener,start:serial,attempt:previous});
-    }):null;
+    },refresh):null;
   if(canWrite){
     const start=$('#sheet-pencil',panel);
     const paperActions=document.createElement('div');

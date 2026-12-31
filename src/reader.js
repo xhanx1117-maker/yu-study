@@ -303,7 +303,7 @@ export async function reader(id,alive,questionNumber,s,openDoc,context={}){
        {archive:v,doc:d,attempt},n=>{
          if(alive()&&session===attempt.id&&!paperDrafts.read(d,attempt))
            return resource(d,'notes',n);
-       }):null;
+       },()=>{if(alive()&&session===attempt.id&&!paperDrafts.read(d,attempt)){recommendationKey='';return panel()}}):null;
      const links=$('#wrong-explanations');
      links.replaceChildren();
      const score=$('.grade-status',column);

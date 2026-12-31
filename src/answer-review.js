@@ -1,6 +1,7 @@
 import {validRecord} from './ink-records.js';
 import {covers,validScope} from './subject-grading.js';
 import {readingPosition} from './session-format.js';
+import {reflectionId} from './answer-reflection.js';
 
 const empty=()=>({rows:[],gained:0,lost:0});
 const choice=(x,size=5)=>Number.isInteger(x)&&x>=1&&x<=size;
@@ -120,12 +121,54 @@ export function answerReview(input){
   try{return summarize(input)}catch{return empty()}
 }
 
-export async function loadAnswerReview(input){
+// Use the saved end-of-exam mark, not firstPicks or the correctness of the
+// answer, to decide whether the learner actually flagged uncertainty.
+export function confidenceRows(input){
+  try{
+    const {archive,attempt,record,subject,doc,sheet}=input;
+    const result=doc?attempt.grading:attempt,paper=hashOf(doc,sheet);
+    if(!confirmed(input,result)||!validRecord(record)||record.attempt!==attempt.id||
+      record.grade!==result.revision||record.page!==0||record.number!==0||record.hash!==paper)return [];
+    const serials=sheet?sheet.refs.flatMap((_,i)=>covers(sheet,attempt,i+1)?[i+1]:[]):Array.from({length:doc.count},(_,i)=>i+1);
+    if(!serials.length||serials.length!==record.count)return [];
+    const documents=new Map((archive?.documents||[]).map(d=>[d.id,d]));
+    const rows=new Map(),rejected=new Set();
+    for(const [i,serial] of serials.entries()){
+      const n=i+1,mark=record.marks[n],pick=mark?.choice||0,keys=record.keys[n];
+      const ref=sheet?sheet.refs[serial-1]:{doc:doc.id,number:serial};
+      const source=doc||documents.get(ref.doc),size=sheet?sheet.inkPaper.layout.sizes[serial-1]:5;
+      if(!source?.hash||source.deleted||!choice(ref.number,source.count)||subject&&subject!=='전체'&&subject!==source.subject)continue;
+      const key=JSON.stringify([source.hash,source.subject,ref.number]);
+      const position=sheet?readingPosition(sheet,serial):{number:serial,label:serial+'번'};
+      const wrong=result.wrong.includes(serial),detail=result.details?.[serial],saved=sheet?result.boardPicks[serial]:detail;
+      const doubt=!!mark?.doubt;
+      if(![4,5].includes(size)||!choice(pick,size)||mark.omitted||!keys?.length||keys.some(k=>!choice(k,size))||
+        new Set(keys).size!==keys.length||keys.includes(pick)===wrong||saved?.choice!==pick||record.manual?.includes(n)||
+        record.answerExposure?.[n]||result.answerExposure?.[serial]||record.pace?.items[n]?.assisted||result.pace?.items[serial]?.assisted||
+        sheet&&(!!saved.doubt!==doubt||saved.omitted||!Array.isArray(saved.keys)||saved.keys.length!==keys.length||
+          !keys.every(k=>saved.keys.includes(k))||sheet.numbering&&position.subject&&position.subject!==source.subject)||
+        doc&&detail.state!==(wrong?'오답':'정답')||!wrong&&!!(sheet?result.uncertain?.includes(serial):detail.uncertain)!==doubt){
+        rejected.add(key);continue;
+      }
+      const id=reflectionId(attempt.id,result.revision,paper,source,serial,ref.number,pick);
+      if(!id)continue;
+      const prior=rows.get(key),signature=JSON.stringify([pick,doubt,wrong,[...keys].sort()]);
+      if(prior&&signature!==prior.signature)rejected.add(key);
+      else if(!prior)rows.set(key,{id,serial,doc:source.id,subject:source.subject,number:ref.number,label:position.label,
+        wrong,doubt,keys:[...keys],signature});
+    }
+    return [...rows].filter(([key])=>!rejected.has(key)).map(([,row])=>row);
+  }catch{return []}
+}
+
+export async function loadReviewRecord(input){
   try{
     const {doc,sheet,attempt}=input,hash=hashOf(doc,sheet);
-    if(!hash||!(doc?attempt?.grading?.confirmed:attempt?.confirmed&&attempt.board))return empty();
+    if(!hash||!(doc?attempt?.grading?.confirmed:attempt?.confirmed&&attempt.board))return;
     const {pencilPage}=await import('./ink-store.js');
-    const record=await pencilPage(attempt.id,hash,0,0);
-    return answerReview({...input,record});
-  }catch{return empty()}
+    return await pencilPage(attempt.id,hash,0,0);
+  }catch{}
+}
+export async function loadAnswerReview(input){
+  return answerReview({...input,record:await loadReviewRecord(input)});
 }

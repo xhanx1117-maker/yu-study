@@ -1,0 +1,120 @@
+import {reflect} from './answer-reflection.js';
+import {confidenceRows} from './answer-review.js';
+import {guard,notice} from './ui.js';
+import {state,change} from './db.js';
+import {paperBoard} from './ipad-host.js';
+import {analysisArchive} from './analysis-policy.js';
+
+function verified(input,archive){
+  if(!archive)return [];
+  const current=analysisArchive(archive);
+  return confidenceRows({...input,archive:current});
+}
+
+// A post-exam flag is a reason to practise. It is never fed back into
+// either the submitted choices or the historical pre-answer doubt rate.
+export function focusOrder(rows,archive,subject){
+  const sure=new Set((archive.answerReflections||[]).filter(r=>r.sure).map(r=>r.id));
+  const priority=r=>r.wrong?(sure.has(r.id)?0:r.doubt?2:1):3;
+  return rows.filter(r=>r.subject===subject&&(r.wrong||r.doubt))
+    .sort((a,b)=>priority(a)-priority(b)||a.serial-b.serial);
+}
+export function focusRefs(ordered,items){
+  const byId=new Map(items.map(item=>[item.doc.id+'#'+item.number,item]));
+  return ordered.filter(row=>{
+    const current=byId.get(row.doc+'#'+row.number);
+    return current&&current.answers.length===row.keys.length&&row.keys.every(k=>current.answers.includes(k));
+  }).slice(0,8).map(({doc,number})=>({doc,number}));
+}
+
+async function practise(button,input,subject,refresh){
+  const [{readDrills},{openQuestionGroup,recentPapers,launchSheet},archive]=await Promise.all([
+    import('./drill-preflight.js'),import('./workbook-ui.js'),state()]);
+  if(!button.isConnected)return;
+  const ordered=focusOrder(verified(input,archive),archive,subject);
+  if(!ordered.length)return notice('회차가 바뀌었어요. 채점 결과를 다시 열어 주세요.');
+  const refs=ordered.map(({doc,number})=>({doc,number}));
+  const [{items}]=await readDrills(archive,[refs],{origin:'next',card:true});
+  const next=focusRefs(ordered,items);
+  if(!button.isConnected)return;
+  if(!next.length)return notice('이 회차에 추천 범위와 정답을 확인한 연습 문항이 없어요.');
+  const title=subject+' · 오늘 집중훈련';
+  const ids=new Set(next.map(r=>r.doc+'#'+r.number));
+  const existing=recentPapers(archive,subject,'diagnosis').find(({sheet,attempt})=>
+    !attempt.confirmed&&attempt.board&&sheet.title===title&&sheet.refs.length===ids.size&&
+    new Set(sheet.refs.map(r=>r.doc+'#'+r.number)).size===ids.size&&
+    sheet.refs.every(r=>ids.has(r.doc+'#'+r.number))&&sheet.attempts.at(-1)?.id===attempt.id);
+  if(existing)return launchSheet(button,{id:existing.sheet.id,attemptId:existing.attempt.id,leave:async()=>refresh?.()});
+  return openQuestionGroup(button,next,title,refresh,'diagnosis');
+}
+
+export function confidenceView(input,open,refresh){
+  const rows=verified(input,input.archive);
+  const relevant=rows.filter(r=>r.wrong||r.doubt);
+  if(!relevant.length)return;
+  const line=document.createElement('details');
+  line.className='confidence-review';
+  const summary=document.createElement('summary');
+  const flagged=relevant.filter(r=>r.doubt).length;
+  const unmarked=relevant.filter(r=>r.wrong&&!r.doubt).length;
+  summary.textContent='실전 판단 · '+[flagged&&'△ '+flagged,unmarked&&'표시 없는 오답 '+unmarked].filter(Boolean).join(' · ');
+  line.append(summary);
+  const hint=document.createElement('p');
+  hint.textContent='실전 답과 표시를 확인한 문항만 보여요. 확신하고 틀렸다면 직접 표시하세요. 점수는 그대로예요.';
+  line.append(hint);
+  const list=document.createElement('div');
+  list.className='judgment-list';
+  const reflections=new Map((input.archive.answerReflections||[]).map(r=>[r.id,r]));
+  for(const r of relevant){
+    const slot=document.createElement('div'),jump=document.createElement('button');
+    const kind=r.doubt?r.wrong?'△ 오답':'△ 정답':'표시 없는 오답';
+    jump.type='button';jump.textContent=r.label+' · '+kind+'  ›';
+    jump.setAttribute('aria-label',r.label+' '+kind+' 해설 열기');
+    jump.onclick=guard(()=>{if(jump.isConnected)return open(r.serial,jump)});
+    slot.append(jump);
+    if(r.wrong&&!r.doubt){
+      const flag=document.createElement('button');
+      flag.type='button';flag.className='reflect-sure';
+      const update=()=>{
+        const on=!!reflections.get(r.id)?.sure;
+        flag.textContent=on?'✓ 확신했음':'확신했음';
+        flag.setAttribute('aria-pressed',String(on));
+        flag.setAttribute('aria-label',r.label+' 확신했음');
+      };
+      update();
+      flag.onclick=guard(async()=>{
+        if(flag.disabled||!flag.isConnected)return;
+        flag.disabled=true;
+        try{
+          let saved;
+          await change(s=>{
+            if(!verified(input,s).some(row=>row.id===r.id&&row.wrong&&!row.doubt))throw Error('회차를 다시 열어 주세요.');
+            saved=reflect(s,r.id,reflections.get(r.id)?.revision);
+          });
+          reflections.set(r.id,saved);
+          input.archive.answerReflections=[...(input.archive.answerReflections||[]).filter(x=>x.id!==r.id),saved];
+          update();
+        }finally{flag.disabled=false}
+      });
+      slot.append(flag);
+    }
+    list.append(slot);
+  }
+  line.append(list);
+  if(paperBoard){
+    const subjects=[...new Set(relevant.map(r=>r.subject))];
+    let opening=false;
+    for(const subject of subjects){
+      const b=document.createElement('button');
+      b.type='button';b.className='launch-focus';
+      b.textContent=(subjects.length>1?subject+' · ':'')+'오늘 집중훈련';
+      b.onclick=guard(async()=>{
+        if(opening)return;
+        opening=true;
+        try{await practise(b,input,subject,refresh)}finally{opening=false}
+      });
+      line.append(b);
+    }
+  }
+  return line;
+}

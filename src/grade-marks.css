@@ -196,6 +196,16 @@
   [data-change-outcome=lost] span:last-of-type{color:var(--danger)}
   .answer-changes button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   .answer-changes button:active{background:var(--wash)}
+  .confidence-review{margin:.55rem 0;font-size:.87rem}
+  .confidence-review summary{padding:.6rem 0;cursor:pointer;font-weight:580}
+  .confidence-review p{margin:.15rem 0 .55rem;color:var(--muted);line-height:1.55;font-size:.8rem}
+  .judgment-list{max-height:15rem;overflow:auto;overscroll-behavior:contain}
+  .judgment-list>div{display:flex;align-items:center;gap:.3rem;border-top:1px solid var(--edge)}
+  .judgment-list button{font-size:inherit;padding:.4rem .3rem;background:transparent;min-height:44px;border:0}
+  .judgment-list button:first-child{text-align:left;flex:1}
+  .judgment-list .reflect-sure{font-size:.79rem;flex-shrink:0;color:var(--muted)}
+  .judgment-list .reflect-sure[aria-pressed=true]{color:var(--accent);font-weight:650}
+  .confidence-review .launch-focus{margin-top:.55rem;min-height:44px;width:100%}
   @media(max-width:340px){
     .answer-changes-title{grid-template-columns:1fr auto auto}
   }

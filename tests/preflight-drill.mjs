@@ -299,3 +299,40 @@ test('2027 · reader preference persists, stale draw cannot launch, restoring th
   await page.getByRole('button',{name:/에서 제외/}).waitFor();
   assert.deepEqual(await restored(),['available',1,false]);
 });
+
+test('2027 · grade recap jump, voluntary reflection and training priorities stay separate from score',{skip},async t=>{
+  const page=await isolated(t);
+  await page.evaluate(async()=>{
+    const {s,doc}=demo;
+    const {putMeta}=await import('/proof-src/db.js');
+    const {confidenceView,focusOrder,focusRefs}=await import('/proof-src/confidence-view.js');
+    const {confidenceRows}=await import('/proof-src/answer-review.js');
+    const grading={confirmed:true,total:7,revision:'g-1',wrong:[1,2,3,5,6,7],details:{}};
+    const attempt={id:'round',doc:doc.id,grading,date:new Date().toISOString()};
+    s.sessions=[attempt];
+    const record={page:0,number:0,count:7,attempt:attempt.id,grade:grading.revision,revision:'r-1',hash:doc.hash,
+      parents:[],updated:attempt.date,marks:{},keys:{}};
+    for(let n=1;n<=7;n++){
+      const choice=n===4?1:2;
+      record.marks[n]={choice,doubt:n===1||n===4};
+      record.keys[n]=[1];
+      grading.details[n]={choice,state:n===4?'정답':'오답',...(n===4?{uncertain:true}:{})};
+    }
+    const input={doc,attempt,record,archive:s};
+    const box=confidenceView(input,i=>window.jumped=i);
+    document.querySelector('#app').append(box);box.open=true;
+    window.practiceOrder=archive=>focusRefs(focusOrder(confidenceRows(input),archive,doc.subject),
+      s.questions.map(q=>({doc,number:q.number,answers:[q.number===5?2:1]}))).map(r=>r.number);
+    await putMeta('archive',s);
+  });
+  await page.getByRole('button',{name:'1번 △ 오답 해설 열기',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.jumped),1);
+  assert.equal(await page.locator('.reflect-sure').count(),5);
+  await page.getByRole('button',{name:'3번 확신했음',exact:true}).click();
+  await page.locator('.reflect-sure[aria-pressed=true]').waitFor();
+  const saved=await page.evaluate(async()=>{
+    const {state}=await import('/proof-src/db.js');
+    const s=await state();return [practiceOrder(s),s.sessions.length,s.sessions[0].grading.wrong,s.answerReflections.length];
+  });
+  assert.deepEqual(saved,[[3,2,6,7,1,4],1,[1,2,3,5,6,7],1]);
+});

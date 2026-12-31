@@ -58,23 +58,36 @@ export function showPadChange(solution,n,{answerChange:change,row,mark,manual,ar
 
 // Keep a pending lookup local to one result. No placeholder, including while
 // editing, after a round switch, or if the optional evidence cannot be read.
-export function answerChanges(anchor,source,open){
-  let visible=false,loaded=false,box;
+export function answerChanges(anchor,source,open,refresh){
+  let visible=false,loaded=false,box,confidence;
+  function attach(){
+    if(!visible||!anchor.isConnected)return;
+    if(confidence&&!confidence.isConnected)anchor.after(confidence);
+    if(box&&!box.isConnected)anchor.after(box);
+  }
   async function load(){
-    let rows;
+    let rows,record;
     try{
-      const {loadAnswerReview}=await import('./answer-review.js');
+      const {loadReviewRecord,answerReview}=await import('./answer-review.js');
       if(!visible||!anchor.isConnected){loaded=false;return}
-      ({rows}=await loadAnswerReview(source));
+      record=await loadReviewRecord(source);
+      ({rows}=answerReview({...source,record}));
     }catch{return}
-    if(!anchor.isConnected||!Array.isArray(rows)||!rows.length||!rows.every(row=>matches(source,row)))return;
-    box=render(rows,open);
-    if(visible)anchor.after(box);
+    if(!anchor.isConnected)return;
+    if(rows?.length&&rows.every(row=>matches(source,row)))box=render(rows,open);
+    attach();
+    if(!record)return;
+    try{
+      const {confidenceView}=await import('./confidence-view.js');
+      confidence=confidenceView({...source,record},open,refresh);
+      if(box&&confidence&&visible&&box.isConnected)box.after(confidence);
+      else attach();
+    }catch{} // Optional review must never block the regular grading panel.
   }
   return show=>{
     visible=show;
-    if(!show){box?.remove();return}
-    if(box&&!box.isConnected)anchor.after(box);
+    if(!show){box?.remove();confidence?.remove();return}
+    attach();
     if(!loaded){loaded=true;void load()}
   };
 }
