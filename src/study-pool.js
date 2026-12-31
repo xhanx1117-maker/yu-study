@@ -3,6 +3,7 @@ import {practiceHistory} from './topic-practice.js';
 import {performanceIndex} from './performance.js';
 import {recommendationYears} from './recommendation-years.js';
 import {studyDay} from './study-events.js';
+import {recommendationFilter} from './question-scope.js';
 import {archiveSittings,dimensions,experienced} from './exam-sittings.js';
 import {materialKind} from './materials.js';
 import {policySubject,reviewInfo} from './source-review.js';
@@ -12,6 +13,7 @@ const key=(subject,theme,concept='')=>JSON.stringify([subject,theme,concept]);
 // A second form of a sitting is never a safe source of "new" exercises
 // without a reliable one-to-one mapping. Prefer a different sitting.
 export function exercisePool(archive,resources,files,now=new Date()){
+  const outside=recommendationFilter(archive,resources);
   const scoped=analysisArchive(archive),history=performanceIndex(scoped,resources);
   const docs=[...archive.documents,...(resources.virtual||[])],lookup=new Map(docs.map(d=>[d.id,d]));
   const sitting=archiveSittings(archive,resources,docs),past=experienced(archive,resources);
@@ -34,7 +36,7 @@ export function exercisePool(archive,resources,files,now=new Date()){
     const completed=past(d)||['풀이 완료','복습 필요','복습 완료'].includes(d.studyState);
     for(let n=1;n<=d.count&&n<=300;n++){
       const id=d.id+'#'+n,q=byId.get(id),tag=tags.get((p?.id||d.officialPaperId)+'-Q'+n);
-      if(policySubject(d.subject)&&reviewInfo(q?.lawReview?q:tag,d).blocked)holds.add(id);
+      if(outside(d,n)||policySubject(d.subject)&&reviewInfo(q?.lawReview?q:tag,d).blocked)holds.add(id);
       if(completed){seenIds.add(id);learned.add(id)}
       if(reserved.has(d.id))protectedKeys.add(history.describe(d,n)?.key);
     }

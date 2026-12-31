@@ -1,5 +1,6 @@
 import {gradeStamp,subjectRotation} from './next-memory.js';
 import {revisitPool} from './next-revisit.js';
+import {setRule} from './question-scope.js';
 import {recommendedOrder,revisitCard} from './next-revisit-ui.js';
 import {originalAction,cardState,restoreCards,emphasizeAction} from './next-paper-display.js';
 import {loadScheduler} from './recall-store.js';
@@ -28,7 +29,7 @@ import {printOriginal} from './original-print.js';
 
 const profileCache=new Map();
 async function loadProfiles(p,key){
-  const slot='next-paper:question-profile:v4:'+key;
+  const slot='next-paper:question-profile:v5:'+key;
   const saved=await get('meta',slot);
   if(Array.isArray(saved)&&saved.length===p.available)return saved;
   const encoder=new TextEncoder();
@@ -279,6 +280,9 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     const previous=comparing?cardState(box,cardKeys):undefined;
     cardKeys=visible.map(item=>JSON.stringify([item.id,item.d?.id,item.d?.hash]));
     const excluded=prefs.filter(r=>r.mode!=='available'&&r.subject===source.subject);
+    const hidden=(current.questionPreferences||[]).filter(r=>r.subject===source.subject&&r.mode==='skip');
+    const questionList=hidden.length?'<details class="question-exclusions"><summary>직접 제외한 문항 · '+hidden.length+'개</summary>'+
+      hidden.map((r,i)=>'<div class="row"><span>'+esc(r.title)+'</span><button data-include-question="'+i+'">다시 포함</button></div>').join('')+'</details>':'';
     const receipts=printMarks();
     const cards=visit?revisitCard(visit,source.subject,index,plan.pace,actions[0]):visible.map((item,i)=>{
       const {d,notes}=item,group=groups.groupFor(d.id),p=index.paperFor(d),title=paperDisplayTitle(d,p);
@@ -320,7 +324,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       (order.length>1?'<div class="row"><button data-swap>'+(visit?'다른 추천 보기':'다른 시험 추천')+'</button>'+
         (!visit&&ranked.length>1?'<button data-more aria-expanded="'+more+'">'+(more?'비교 접기':'추천 '+Math.min(3,ranked.length)+'개 비교')+'</button>':'')+'</div>':'')+
       '<div class="next-tools">'+reservePanel(reserve.reserved,index,includeReserved,reserve.days)+
-      feedbackPanel(feedback,records.length)+manager+'</div>';
+      feedbackPanel(feedback,records.length)+manager+questionList+'</div>';
     if(comparing)restoreCards(box,cardKeys,previous);
     const managerPanel=box.querySelector('[data-manager]');
     if(managerPanel)managerPanel.ontoggle=e=>{if(e.target.isConnected)managing=e.target.open};
@@ -371,6 +375,16 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     box.onclick=guard(async e=>{
       const b=e.target.closest('button');if(!b||busy||signal.aborted)return;
       if(b.id==='next-bring')return cycle.bring();
+      if(b.hasAttribute('data-include-question')){
+        const row=hidden[Number(b.dataset.includeQuestion)];
+        if(!row)return;
+        busy=true;b.disabled=true;
+        try{
+          await change(v=>{setRule(v,row,'available',row.revision)});
+          if(activeVisit())await refresh({keepSubject:true});
+        }finally{busy=false;b.disabled=false}
+        return;
+      }
       if(b.hasAttribute('data-include-reserved')||b.hasAttribute('data-reserved')){
         reservedId=reserve.reserved[Number(b.dataset.reserved)]?.id;
         includeReserved=Boolean(reservedId)||!includeReserved;

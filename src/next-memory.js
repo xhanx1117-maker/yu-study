@@ -184,5 +184,6 @@ export function gradeStamp(s){
   for(const a of s.sessions||[])if(a.kind!=='worksheet'&&(a.solvedAt||a.grading?.confirmed))record(a.solvedAt||a.grading?.updated||a.date);
   for(const w of s.worksheets||[])for(const a of w.attempts||[])if(a.confirmed)record(a.confirmedAt||a.updated);
   const off=(s.studyModes||[]).filter(m=>m.mode==='off').map(m=>m.id).sort();
-  return n+'|'+last+(off.length?'|'+JSON.stringify(off):'');
+  const rules=(s.questionPreferences||[]).map(r=>r.revision).sort();
+  return n+'|'+last+(off.length?'|'+JSON.stringify(off):'')+(rules.length?'|q'+JSON.stringify(rules):'');
 }

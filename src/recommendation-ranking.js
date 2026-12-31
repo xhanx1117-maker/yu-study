@@ -6,7 +6,7 @@ const unique=rows=>[...new Map(rows.map(r=>[r.topic.key,r])).values()];
 export const goals={auto:'자동 추천',weak:'약점 보완',exam:'실전 대비',gap:'학습 공백',challenge:'고난도 도전'};
 
 const strong=r=>r.links.some(t=>t.direct&&t.core!==false);
-const intact=r=>r.core&&!r.previouslySeen&&!r.printed&&!r.held&&r.status!=='부분 풀이'&&r.d.count>=10;
+const intact=r=>r.core&&!r.previouslySeen&&!r.printed&&!r.held&&!r.outside&&r.status!=='부분 풀이'&&r.d.count>=10;
 const examFit=r=>Math.round((r.fit?.percent||0)/10)+(r.newStyle?16:0)+(r.core?16:0)+
   (r.goalRank===0?24:r.goalRank===1?8:0)+r.heldYear*2-(r.printed?4:0);
 const gaps=r=>new Set(r.gaps.filter(q=>!q.clue).map(q=>q.topic.key)).size;
@@ -31,7 +31,7 @@ export function goalRanking(rows,mode,now){
     if(goal==='exam'){
       // A timed original needs its whole question set, with no unresolved
       // review holds or partly completed attempts.
-      if(!r.core||r.previouslySeen||r.held||r.status==='부분 풀이'||r.d.count<10)continue;
+      if(!r.core||r.previouslySeen||r.held||r.outside||r.status==='부분 풀이'||r.d.count<10)continue;
       quick=[];
     }
     if(goal==='gap'){

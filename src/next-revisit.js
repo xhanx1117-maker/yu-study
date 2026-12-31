@@ -1,5 +1,6 @@
 import {analysisArchive,baseAttempt,gradeWeight,paperOmissions,fullyOmitted} from './analysis-policy.js';
 import {dimensions} from './exam-sittings.js';
+import {recommendationFilter} from './question-scope.js';
 import {filenameDate} from './exam-identity.js';
 import {classifyExam} from './exam-catalog.js';
 import {recommendationMapping,recommendationScope} from './next-paper.js';
@@ -28,6 +29,7 @@ function originalDay(d,paper){
 export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=new Map(),booklets=new Map(),now,lib,expanded=false}){
   const today=studyDay(now),goalDay=nextGoalDay(s,today);
   const scoped=analysisArchive(s);
+  const outside=recommendationFilter(s,index,profiles);
   const reviewOnly=new Map();
   const {byDoc,originals,sitting,knownFiles,years,excluded,candidate}=recommendationScope(s,{subject},papers,index,now,'auto',reviewOnly);
   const docs=new Map(originals.filter(d=>!d.deleted&&!d.libraryHidden).map(d=>[d.id,d]));
@@ -55,7 +57,7 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
       withheld.add(a.id);
   }
   const observations=(plan.observations?.()||[]).filter(e=>e.subject===subject&&docs.has(e.doc)&&e.day<=today&&
-    !withheld.has(e.session)&&(!starts.has(e.doc)||e.day>=starts.get(e.doc)));
+    !withheld.has(e.session)&&!outside(docs.get(e.doc),e.number)&&(!starts.has(e.doc)||e.day>=starts.get(e.doc)));
   const exemplar=new Map(),gradedItems=new Set(),gradedSessions=new Set();
   for(const e of observations){
     exemplar.set(e.id,e);
@@ -96,7 +98,7 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
       return sources&&(sources.size>1||!sources.has(id));
     }
     for(const [n,row] of mapping(d)){
-      if(n<1||n>d.count||row.hold||row.unclassified)continue;
+      if(n<1||n>d.count||row.hold||row.unclassified||outside(d,n))continue;
       if(match(row)||row.concepts.some(linked))return true;
     }
     return false;
@@ -123,6 +125,7 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
     return (d.hash&&!(knownFiles.get(d.hash)?.size>1)?d.hash:bank)+'#'+n;
   }
   function held(d,n){
+    if(outside(d,n))return true;
     const q=questions.get(itemId(d,n)),t=tags.get(catalog.get(d.id).bank+'-Q'+n);
     return policySubject(subject)&&reviewInfo(q?.lawReview?q:t,d).blocked;
   }
@@ -219,7 +222,7 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
   const resume=refs=>resumeOrder(scoped.worksheets,refs);
   const passageOf=(d,n)=>plan.passage?.(d.id,n);
   const bodyOf=(d,n)=>profile(d,n)?.content;
-  return {today,turns,goalDay,due,future,history,retakes,docs,keyFor,available,passageOf,bodyOf,readings,resume};
+  return {today,turns,goalDay,due,future,history,retakes,docs,keyFor,available,passageOf,bodyOf,readings,resume,outside};
 }
 
 // A change in overdue order alone must not start another board. Only
@@ -295,6 +298,7 @@ function reviewSet(schedule,rows){
     for(const row of sources){
       const topics=new Map(row.opportunities?.map(q=>[q.number,q.topic]));
       for(const q of [...(row.links||[]),...(row.checks||[])]){
+        if(schedule.outside?.(row.d,q.number))continue;
         const target=transferTarget(q,topics.get(q.number));
         if(!target)continue;
         const k=keyFor(row.d,q.number);

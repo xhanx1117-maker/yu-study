@@ -197,7 +197,7 @@ function practiceSource(documents){
   };
 }
 
-export function diagnosisIndex(s,notebook,resources,profiles){
+export function diagnosisIndex(s,notebook,resources,profiles,exclude){
   s=analysisArchive(s);
   const evidenceMeta=evidenceFor(s,notebook.docs,resources),source=practiceSource(s.documents);
   const omitted=omissionCheck(s),exposed=new Map();
@@ -240,7 +240,7 @@ export function diagnosisIndex(s,notebook,resources,profiles){
     const value={id,key,doc,number:n,subject:d.subject,groups};references.set(id,value);return value;
   }
   function add(r,time,kind,correct=false,reason='',event=null,session,source,uncertain=false,serial){
-    if(!r||!time)return;
+    if(!r||!time||exclude?.(notebook.docs.get(r.doc),r.number))return;
     // Preserve exposure, never turn a submitted blank into a failure or a
     // pass. History and the original retry button still use the raw grade.
     if(!correct&&omitted(session,r.id,r.number,serial)){

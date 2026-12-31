@@ -5,6 +5,7 @@ import {practiceEntry,practiceIndex,practiceRef} from './topic-practice.js';
 import {paperDisplayTitle} from './library-labels.js';
 import {reviewInfo,policySubject} from './source-review.js';
 import {gradeStamp} from './next-memory.js';
+import {recommendationFilter} from './question-scope.js';
 
 function normalize(ref){
   if(typeof ref==='object')return {doc:ref.doc?.id||ref.doc,number:ref.number};
@@ -72,9 +73,13 @@ export async function readDrills(archive,sets,{draft,origin,card=false,index,fil
   });
   const rows=unique.size?await sheetReadings(archive,{refs:[...unique.values()]},{bulkCards:true,signal}):[];
   const byKey=new Map(rows.map(r=>[r.doc.id+'#'+r.number,r]));
+  const outside=['next','diagnosis'].includes(origin)&&!draft?recommendationFilter(archive,index):null;
   const grades=card&&gradeStamp(archive);
   return groups.map((keys,i)=>{
-    const items=select([...keys].map(key=>byKey.get(key)),index,origin,card);
+    // Check conflicting copies before removing a representative. A saved
+    // draft must keep its original ordering, even after a preference change.
+    const all=select([...keys].map(key=>byKey.get(key)).filter(Boolean),index,origin,card);
+    const items=outside?all.filter(r=>!outside(r.doc,r.number,byKey.get(r.key))):all;
     const original=originals[i];
     if(!card)return {items,original};
     const subject=items[0]?.subject;
@@ -83,7 +88,7 @@ export async function readDrills(archive,sets,{draft,origin,card=false,index,fil
       return [item.key,item.stable,item.subject,item.doc.hash,item.content,item.size,item.answers,
         row.parts||row.text,row.crop?.question.regions];
     })]);
-    return {items,original,preview:{original,refs:items.map(practiceRef),proof}};
+    return {items,original,excluded:all.length-items.length,preview:{original,refs:items.map(practiceRef),proof}};
   });
 }
 
@@ -115,7 +120,30 @@ function reviewCounts(item,preview,schedule){
 export async function prepareCards(archive,order,ranked,{schedule,limit,pace,...options}){
   const check=sets=>readDrills(archive,sets,{...options,origin:'next',card:true});
   if(order[0]?.type==='review'){
-    const [{preview}]=await check([order[0].refs]);
+    const refs=order[0].refs;
+    let [{preview,excluded}]=await check([refs]);
+    // Only a late scope rejection frees a seat. Missing answers, conflicts
+    // and unavailable files keep their existing fail-closed semantics.
+    if(excluded){
+      const key=ref=>{const r=normalize(ref);return r.doc+'#'+r.number};
+      const used=new Set(refs.map(key));
+      const spare=[];
+      for(const r of schedule.due){
+        const {doc,number}=r.latest,id=key({doc,number});
+        if(used.has(id))continue;
+        used.add(id);spare.push({doc,number});
+        if(spare.length===16)break;
+      }
+      if(spare.length){
+        const [pool]=await check([spare]);
+        const extra=pool.preview.refs.slice(0,excluded);
+        if(extra.length){
+          const [next]=await check([[...refs,...extra]]);
+          const kept=new Set(next.preview.refs.map(key));
+          if(preview.refs.every(r=>kept.has(key(r))))preview=next.preview;
+        }
+      }
+    }
     if(preview.refs.length)order[0]=reviewCounts(order[0],preview,schedule);
     else order.shift();
   }

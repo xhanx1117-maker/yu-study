@@ -164,6 +164,7 @@ function showOriginal(problem,row,original,photo,signal,open=!original||!row.par
   if(open){details.open=true;void paint()}
 }
 
+import {showScopeButton} from './question-scope-ui.js';
 export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,pick,ink){
   row=withScannedOriginal(row);
   const {doc,number,parts,notes,text,warning,topics=[]}=row;
@@ -175,6 +176,7 @@ export function showRow(problem,solution,row,latest,item,sibling,prefs,archive,p
   const guide=links||labels.length?'<div class="read-guide">'+links+
     (labels.length?'<span class="section-meta">'+labels.join(' · ')+'</span>':'')+'</div>':'';
   problem.innerHTML=sourceLine(row,item,created,sibling)+guide+original;
+  if(!created)showScopeButton(problem,row,archive);
   if(!created){
     const photo=notes.some(n=>n.personalExplanation&&n.sourceFileHash&&n.originalRegions?.length);
     if(!original&&!photo&&!row.crop&&doc.hash&&prefs.signal)void recoverOriginal(problem,row,prefs.signal);

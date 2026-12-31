@@ -10,12 +10,16 @@ import {cleanupCategory,libraryExamCategory,libraryPsatLabel} from './library-la
 import {compact,gradeOf} from './exam-identity.js';
 
 // Share a read-only analysis only during one visit to the recommendations page.
+import {recommendationFilter} from './question-scope.js';
 export function recommendationData(s,index){
   s=analysisArchive(s);
-  const notebook=notebookIndex(s,{resources:index}),data=diagnosisIndex(s,notebook,index);
-  const {passage}=data;
+  const notebook=notebookIndex(s,{resources:index});
+  let common;
   let history;
   return (subject,now,range,profiles)=>{
+    const bank=profiles?.size&&['국어','영어'].includes(subject);
+    const make=()=>diagnosisIndex(s,notebook,index,undefined,recommendationFilter(s,index,profiles));
+    const data=bank?make():(common??=make()),{passage}=data;
     const day=studyDay(now);
     const result=range?data.select(subject,...range):
       data.select(subject,...rangeFor('90일',day),rangeFor('30일',day)[0]);

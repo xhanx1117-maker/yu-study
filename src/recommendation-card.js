@@ -90,8 +90,9 @@ export function recommendationCard(item,i,challenge,fallback,plan,title,meta,can
   const quick=canPrint&&item.quick.length>0&&item.quick.length<item.d.count;
   const counts=facts(item,challenge,progress);
   const summary=counts?'':progress?progress+' 응답 · ':'미풀이 '+item.fresh+' / '+item.d.count+'문항 · ';
-  const open=progress?'이어 풀기':'시험지 열기'+(item.estimate?' · 약 '+item.estimate.minutes+'분':'');
-  const caution=item.held?'검토가 필요한 '+numbered(item.held)+'은 추천 문항에서 뺐어요. 원본 전체에는 포함돼요.':
+  const open=progress?'이어 풀기':item.outside?'원본 전체 보기':'시험지 열기'+(item.estimate?' · 약 '+item.estimate.minutes+'분':'');
+  const caution=item.outside?'원본 중 '+numbered(item.outside)+'은 자동 추천에서 제외했어요.':
+    item.held?'검토가 필요한 '+numbered(item.held)+'은 추천 문항에서 뺐어요. 원본 전체에는 포함돼요.':
     item.checkLaw?item.heldYear+'년 기출이에요. 출제 당시와 현재 법령·판례의 차이를 확인하세요.':
     item.heldYear<2025&&['국어','영어'].includes(item.d.subject)?'2025년 이전 기출이에요. 최근 시험과 출제 유형이 다를 수 있어요.':'';
   return '<article class="reading-note practice-panel next-card" data-pick="'+i+'" tabindex="-1">'+

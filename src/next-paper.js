@@ -1,4 +1,5 @@
 import {effectiveQuestion,guideSubject} from './b5-types.js';
+import {automaticReason,recommendationFilter} from './question-scope.js';
 import {analysisArchive,gradeWeight,paperOmissions,evidenceSample} from './analysis-policy.js';
 import {covers} from './subject-grading.js';
 import {challengeSignal,structuralChallenge,themeSimilarity} from './challenge.js';
@@ -48,7 +49,8 @@ export function recommendationQuestion(subject,q){
   if(readable&&/사례|사안/u.test(stem)&&/예외|단서/u.test(stem)
     &&String(parts[0]||parts[2]||'').trim().length>=40)challenge='사례에서 원칙과 예외 구별';
   if(!challenge&&readable)challenge=structuralChallenge(subject,parts[1],statements);
-  return {number:q.number,group:q.group||'',content,concepts,challenge};
+  const scopeReason=automaticReason(subject,{parts,kind:q.concept});
+  return {number:q.number,group:q.group||'',content,concepts,challenge,...(scopeReason?{scopeReason}:{})};
 }
 
 // Resolve the same sitting and year evidence before separating fresh and completed papers.
@@ -153,7 +155,8 @@ export function recommendationMapping(s,source,byDoc,profiles,index){
 }
 
 export function nextPapers(s,source,papers,files,index,{expanded=false,now=new Date(),profiles=new Map(),mode='weak',booklets=new Map(),focusKey='',records=[],onFeedback,
-  plan=s.documents&&s.books?recommendationData(s,index)(source.subject,now):null}={}){
+  plan=s.documents&&s.books?recommendationData(s,index)(source.subject,now,undefined,profiles):null}={}){
+  const excludedQuestion=recommendationFilter(s,index,profiles);
   const filtered=analysisArchive(s),sessions=new Set((filtered.sessions||[]).map(a=>a.id));
   const targets=reviewTargets(plan,source.subject,focusKey);
   const urgent=[...targets.values()].filter(t=>t.urgent).sort((a,b)=>b.score-a.score);
@@ -206,6 +209,7 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     for(const n of answered){
       const row=mapping(d).get(n),wrong=misses.has(n),keys=questionKeys(d,n,row);
       expose(keys,age===0);
+      if(excludedQuestion(d,n))continue;
       if(!sessions.has(a.id)||omissions?.has(n)||!row?.concepts.length||row.unclassified||row.hold||focusKey)continue;
       // Full archives use the same dated, unresolved evidence as diagnosis.
       // Keep stem matches as a fallback for questions with no classification.
@@ -297,10 +301,12 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
     if(!priority)continue;
     let matches=0,strength=0,supplement=0,repeated=0,previouslySeen=0,printed=0,held=0,overlapToday=false;
     const opportunities=[],policy=policySubject(d.subject);
+    let outside=0;
     const saved=downloaded.has(JSON.stringify([d.hash,recommendationSource(d)]));
     const labels=new Set(),candidateKeys=new Set(),links=[],challenges=[],direct=new Set();
     for(let n=1;n<=d.count;n++){
       const row=mapping(d).get(n),keys=questionKeys(d,n,row);
+      if(excludedQuestion(d,n)){outside++;continue}
       if(keys.some(id=>seen.has(id)||candidateKeys.has(id))){
         if(!overlapToday&&keys.some(id=>seenToday.has(id)))overlapToday=true;
         previouslySeen++;continue;
@@ -361,6 +367,12 @@ export function nextPapers(s,source,papers,files,index,{expanded=false,now=new D
       directCount:direct.size,priorityHits,priorityTotal:urgent.length,checkLaw:source.subject==='행정법'&&age>=5,
       fit,challengeTier,challenges,targetMatch,goal:priority.goal,balance,coachTitle:task?.title||'',score,links,previouslySeen,overlapToday,notes:index.notesFor(d).size},
       profile,{opportunities,printed,held,priority,challenge,focusKey});
+    if(outside){
+      if(mode==='exam')continue;
+      item.outside=outside;
+      item.selective=true;
+      if(!item.quick.length)item.quick=opportunities.map(q=>q.number);
+    }
     const old=best.get(k);if(!old||compare(item,old)<0)best.set(k,item);
   }
   const filesShown=new Set();

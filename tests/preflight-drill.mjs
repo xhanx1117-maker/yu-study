@@ -13,9 +13,12 @@ async function isolated(t){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>server.close());
   const origin='http://127.0.0.1:'+server.address().port;
-  const browser=await engine.launch({executablePath});
+  // In-memory WebKit on Windows cannot write a Blob into IndexedDB.
+  // Give it an isolated, automatically removed profile for this test.
+  const opts={reducedMotion:'reduce',locale:'ko-KR'};
+  const browser=engine===webkit?await engine.launchPersistentContext('',opts):await engine.launch({executablePath});
   t.after(()=>browser.close());
-  const page=await browser.newPage({reducedMotion:'reduce',locale:'ko-KR'});
+  const page=await browser.newPage(opts);
   page.setDefaultTimeout(5000);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -90,9 +93,9 @@ test('next drill checks all eligible copies before picking a representative',{sk
   assert.match(cases.repeated,/같은 문항/);
 });
 
-async function mountCard(t,{quick=false,missing=[5],conflict=false}={}){
+async function mountCard(t,{quick=false,missing=[5],conflict=false,scope=false}={}){
   const page=await isolated(t);
-  await page.evaluate(async({quick,missing,conflict})=>{
+  await page.evaluate(async({quick,missing,conflict,scope})=>{
     const {s,doc,make,choices}=demo;
     const {putMeta,hash}=await import('/proof-src/db.js');
     const {mountNext}=await import('/proof-src/next-paper-ui.js');
@@ -110,6 +113,11 @@ async function mountCard(t,{quick=false,missing=[5],conflict=false}={}){
       for(let n=1;n<=20;n++)s.questions.push({...make(n,'1','New question '+n,choices,copy),theme:n<=5?'topic':null});
     }
     const target=s.documents.at(-1),key=n=>target.id+'#'+n;
+    if(scope){
+      const {ruleEntry,setRule}=await import('/proof-src/question-scope.js');
+      s.questions[2]=make(3,'1','우리말을 영어로 잘못 옮긴 것은?');
+      setRule(s,ruleEntry(doc,5),'skip');
+    }
     for(const n of missing)delete s.questions.find(q=>q.id===key(n)).solution;
     if(conflict){
       const a=s.questions.find(q=>q.id===key(4)),b=s.questions.find(q=>q.id===key(5));
@@ -118,7 +126,7 @@ async function mountCard(t,{quick=false,missing=[5],conflict=false}={}){
     // If and only if the card starts the exact planned sequence, the
     // existing workbook is resumed. No PDF generation is needed.
     const refs=Array.from({length:quick?5:7},(_,i)=>({doc:target.id,number:i+1}))
-      .filter(r=>!missing.includes(r.number)&&!(conflict&&[4,5].includes(r.number)));
+      .filter(r=>!missing.includes(r.number)&&!(conflict&&[4,5].includes(r.number))&&!(scope&&[3,5].includes(r.number)));
     const id=await hash(new Blob(['topic practice 1','run']));
     if(refs.length)s.worksheets=[{id,title:'기존 회차',refs,practiceOrigin:'next',practiceRunId:'run',
       hash:target.hash,created:when,attempts:[{id:'existing',board:true,confirmed:false,wrong:[],created:when,updated:when,revision:'1'}],
@@ -128,12 +136,13 @@ async function mountCard(t,{quick=false,missing=[5],conflict=false}={}){
     window.opened=[];
     await mountNext(box,s,doc,id=>opened.push(id),s,{mode:quick?'weak':'auto'},()=>{},undefined,undefined,
       {launch:id=>opened.push(id)});
-  },{quick,missing,conflict});
+  },{quick,missing,conflict,scope});
   return page;
 }
 
 for(const [name,params,label,ns] of [
   ['full review',{missing:[]},'7문항 풀기 · 약 10분',[1,2,3,4,5,6,7]],
+  ['2027 filtered review',{missing:[],scope:true},'5문항 풀기 · 약 7분',[1,2,4,6,7]],
   ['review without a key',{missing:[5]},'6문항 풀기 · 약 8분',[1,2,3,4,6,7]],
   ['conflicting review copies',{missing:[],conflict:true},'5문항 풀기 · 약 7분',[1,2,3,6,7]],
   ['quick without a key',{quick:true,missing:[3]},'추천 4문항 풀기 · 약 6분',[1,2,4,5]]
@@ -158,6 +167,20 @@ for(const [name,params,label,ns] of [
     assert.deepEqual(result,['existing',false,ns.length,ns]);
   });
 }
+
+test('2027 · restore a manual skip from the recommendation without losing the automatic exclusion',{skip},async t=>{
+  const page=await mountCard(t,{scope:true,missing:[]});
+  await page.locator('.question-exclusions summary').click();
+  await page.locator('[data-include-question]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-start-revisit]')?.textContent.startsWith('6문항'));
+  assert.equal(await page.locator('[data-include-question]').count(),0);
+  const result=await page.evaluate(async()=>{
+    const {state}=await import('/proof-src/db.js');
+    const s=await state();
+    return [s.questionPreferences[0].mode,s.events.length,s.worksheets[0].refs.map(r=>r.number)];
+  });
+  assert.deepEqual(result,['available',7,[1,2,4,6,7]]);
+});
 
 for(const change of ['shrink','replace','answer','late conflict','file']){
   test('a changed '+change+' requires a fresh card tap',{skip},async t=>{
@@ -220,4 +243,59 @@ test('transfer counts follow the selected references and only visible subsets ar
   });
   assert.deepEqual(out,{count:2,transfer:1,misses:1,uncertain:1,numbers:[1,3,4],original:5,
     checked:[true,true,true,false],alternative:true,unchanged:true});
+});
+
+test('2027 · only new automatic sets filter original question numbers, including a late text read',{skip},async t=>{
+  const page=await isolated(t);
+  const result=await page.evaluate(async()=>{
+    const {s,make,doc}=demo;
+    const {readDrills,prepareCards}=await import('/proof-src/drill-preflight.js');
+    const {setRule,ruleEntry}=await import('/proof-src/question-scope.js');
+    doc.subject='국어';
+    s.documents=[doc];
+    s.questions=[make(6,'1','㉠～㉣의 한자로 적절하지 않은 것은?'),make(2,'1','다음 글에서 추론할 수 있는 것은? 한자(漢字)'),
+      make(4,'1','다음 시조의 주제는?'),make(1,'1','직접 제외'),make(7,'1','문맥상 의미는?')];
+    setRule(s,ruleEntry(doc,1),'skip');
+    const keys=s.questions.map(q=>q.id),before=JSON.stringify(s);
+    const read=async(origin,draft)=>{
+      const [set]=await readDrills(s,[keys],{origin,draft});
+      return set.items.map(r=>r.number);
+    };
+    const review={type:'review',refs:keys.slice(0,4)},order=[review];
+    const due=[2,7].map(number=>({latest:{doc:doc.id,number},miss:true}));
+    await prepareCards(s,order,[],{schedule:{due},limit:1});
+    const out={next:await read('next'),diagnosis:await read('diagnosis'),direct:await read('topic'),
+      draft:await read('next',{refs:keys.map(key=>({key,stable:key}))}),
+      filled:order[0].preview.refs.map(r=>r.number)};
+    return {...out,preserved:before===JSON.stringify(s)};
+  });
+  assert.deepEqual(result,{next:[2,7],diagnosis:[2,7],direct:[6,2,4,1,7],draft:[6,2,4,1,7],filled:[2,7],preserved:true});
+});
+
+test('2027 · reader preference persists, stale draw cannot launch, restoring the original is reversible',{skip},async t=>{
+  const page=await isolated(t);
+  await page.evaluate(async()=>{
+    const {s,doc}=demo;
+    const {putMeta}=await import('/proof-src/db.js');
+    const {readDrills}=await import('/proof-src/drill-preflight.js');
+    const {showScopeButton}=await import('/proof-src/question-scope-ui.js');
+    await putMeta('archive',s);
+    const [set]=await readDrills(s,[['sample#2']],{origin:'next',card:true});
+    window.preview=set.preview;
+    const host=document.querySelector('#app');
+    host.innerHTML='<div class="lesson-source"></div>';
+    showScopeButton(host,{doc,number:2},s);
+  });
+  const restored=async()=>page.evaluate(async()=>{
+    const {state}=await import('/proof-src/db.js');
+    const {recheckDrill,readDrills}=await import('/proof-src/drill-preflight.js');
+    const s=await state(),[now]=await readDrills(s,[['sample#2']],{origin:'next'});
+    return [s.questionPreferences[0].mode,now.items.length,!!await recheckDrill(window.preview)];
+  });
+  await page.getByRole('button',{name:/에서 제외/}).click();
+  await page.getByRole('button',{name:/다시 포함/}).waitFor();
+  assert.deepEqual(await restored(),['skip',0,false]);
+  await page.getByRole('button',{name:/다시 포함/}).click();
+  await page.getByRole('button',{name:/에서 제외/}).waitFor();
+  assert.deepEqual(await restored(),['available',1,false]);
 });
