@@ -72,7 +72,8 @@ export async function loadRecent(){
       }
     }catch{} // Fall back to the last committed archive.
   }
-  return recentState(await get('meta',recentKey).catch(()=>null));
+  try{return recentState(await get('meta',recentKey))}
+  catch{return {...recentState(null),unavailable:true}}
 }
 export function remember(ctx,event){
   const update={event,time:Date.now(),token:crypto.randomUUID()};

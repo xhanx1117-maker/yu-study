@@ -252,6 +252,9 @@
   .rc-session .rc-verdict [data-outcome=unsure] {color:var(--ink)}
   .rc-front-choices button[data-id="△"]:not(.primary) {color:var(--muted);font-size:1.17rem}
   .rc-practice {margin:1.45rem 0 1.15rem;border-block:1px solid var(--rc-thin)}
+  .rc-dash button.rc-priority {display:inline-flex;align-items:center;gap:.5rem;min-height:44px;margin-top:.75rem;font-size:.89rem}
+  .rc-priority[aria-pressed=true] .rc-tick {background:var(--ink);color:var(--surface);border-color:var(--ink)}
+  .rc-priority+.rc-practice {margin-top:.42rem}
   .rc-practice button[data-id]:not(.primary) {border-radius:0;width:100%;display:flex;justify-content:space-between;text-align:left;gap:1rem;padding:1.12rem .22rem}
   .rc-practice button+button[data-id]:not(.primary) {border-top:1px solid var(--rc-thin)}
   .rc-practice button b {font-size:1.04rem;font-weight:610}

@@ -6,7 +6,8 @@ import {
   startRun,uncertainPick,undoRating,validateDeck
 } from '../src/recall-model.js';
 import {savedCard} from '../src/recall-source.js';
-import {practiceIds,practicePools,recentState,practiceSnapshot,resumePractice} from '../src/recall-practice.js';
+import {practiceIds,practicePools,recentState,practiceSnapshot,resumePractice,responseProof} from '../src/recall-practice.js';
+import {unregisterChoice} from '../src/recall-model.js';
 import {filtered,listView,previewScore,recallIndex,reviewGroups,studyChoices} from '../src/recall-queue.js';
 import {errorInk} from '../src/recall-ink.js';
 import {reviewedInk} from '../src/recall-ink-data.js';
@@ -28,6 +29,55 @@ function context(items,cards=[],recent){
   return {deck,library,index:recallIndex(deck,library,subjects),visible:subjects,recent};
 }
 const pick=(item,at,answer)=>[item.id,at,item.verdict,answer];
+
+test('response priority is optional, balanced and does not touch schedules or recent mistakes',()=>{
+  const items=subjects.flatMap(s=>Array.from({length:32},(_,i)=>fixture(i,s)));
+  const cards=items.filter((_,i)=>i%32<4).map(it=>savedCard(it,now));
+  const rows=items.filter((_,i)=>[4,5,6,7].includes(i%32)).map(it=>pick(it,now-1,unsure));
+  const ctx=context(items,cards,recentState({rows},{},now)),before=JSON.stringify(ctx.deck);
+  const pools=practicePools(ctx,'',now),rng=()=>.32;
+  assert.equal(pools.unanswered.size,48);
+  const ids=practiceIds(ctx,pools,'mixed',rng,true);
+  assert.equal(ids.length,40);
+  assert.equal(new Set(ids).size,40);
+  assert.equal(ids.filter(id=>ctx.library.get(id).subject===law).length,20);
+  assert.ok(ids.every(id=>pools.unanswered.has(id)));
+  assert.deepEqual(practiceIds(ctx,pools,'recent',rng,true),practiceIds(ctx,pools,'recent',rng));
+  assert.deepEqual(practiceIds(ctx,pools,law,rng,false),practiceIds(ctx,pools,law,rng));
+  assert.equal(JSON.stringify(ctx.deck),before);
+  ctx.recent.unavailable=true;
+  assert.equal(practicePools(ctx,'',now).unanswered.size,0);
+});
+
+test('priority exhausts the unanswered tier first, no inference from siblings or a reveal',()=>{
+  const items=Array.from({length:8},(_,i)=>fixture(i));
+  const recent=recentState({rows:[pick(items[0],now-2,unsure),pick(items[4],now-1,'O')]},
+    {draft:{id:'paused',rows:[]}},now);
+  const ctx=context(items,[savedCard(items[5],now)],recent);
+  const pool=practicePools(ctx,law,now);
+  assert.deepEqual([...pool.unanswered],[1,2,3,6,7].map(i=>items[i].id));
+  const ids=practiceIds(ctx,pool,law,()=>.2,true);
+  assert.equal(ids.length,8);
+  assert.deepEqual(new Set(ids.slice(0,5)),pool.unanswered);
+  assert.deepEqual(new Set(ids),new Set(items.map(it=>it.id)));
+});
+
+test('retired △ needs the exact reading and option, undo drops its proof',()=>{
+  const it=fixture(4),card=savedCard(it,now-100);
+  const d={...context([it],[card]).deck,run:startRun([it.id],'today',law,now)};
+  const rated=rate(d,card,fsrs,1,unsure,now,responseProof(it));
+  assert.equal(undoRating(rated).cards[0].responseProof,undefined);
+  const gone=unregisterChoice(rated,it.id);
+  const testPool=item=>practicePools(context([item],gone.cards),law,now);
+  assert.deepEqual(testPool(it).recent,[it.id]);
+  for(const item of [{...it,heading:'다른 제목'},{...it,context:'다른 주체'},{...it,reason:'다른 이유'},
+    {...it,ref:{...it.ref,option:3}},{...it,ref:{...it.ref,hash:'z'.repeat(64)}}]){
+    assert.deepEqual(testPool(item).recent,[]);
+    assert.equal(testPool(item).unanswered.size,0);
+  }
+  const recent=recentState(null,{id:it.id,verdict:it.verdict,pick:it.verdict,proof:responseProof(it)},now+10);
+  assert.deepEqual(practicePools(context([it],gone.cards,recent),law,now+11).recent,[]);
+});
 
 test('△ enters relearning without creating an OX miss or a hit and survives merge and undo',()=>{
   const item=fixture(1),c=savedCard(item,now-100);

@@ -55,17 +55,20 @@ export function dashboard(ctx,v){
     '<p class="rc-hint">모의고사 점수와 오답 기록은 그대로 유지돼요.</p></div>';
 }
 export function drawPractice(ctx,v){
-  const {bySubject,recent}=practicePools(ctx,v.subject),draft=resumePractice(ctx,v.subject);
+  const {bySubject,recent,unanswered}=practicePools(ctx,v.subject),draft=resumePractice(ctx,v.subject);
+  const prefer=unanswered.size>0&&!!v.preferUnanswered;
   const pair=bySubject.size===2?Math.min(20,...[...bySubject.values()].map(a=>a.length)):0;
   function choice(key,name,n,detail){
     return btn('practice','<span><b>'+name+'</b><small>'+detail+'</small></span><span>'+
       (n?n+'장':'')+icon('chevron',16)+'</span>','data-id="'+key+'" '+disabled(!n));
   }
   ctx.main.innerHTML='<div class="rc-dash">'+subs(ctx,v.subject)+
+    (unanswered.size?btn('practice-priority','<span class="rc-tick">'+(prefer?icon('check',13):'')+'</span>응답 기록 없는 선지 우선',
+      'class="rc-priority" aria-pressed="'+prefer+'"'):'')+
     '<div class="rc-practice">'+
     (draft?choice('resume','이어서 풀기',draft.ids.length,(draft.subject||'두 과목')+' · '+(draft.at+1)+'번째 카드부터'):'')+
     (pair?choice('mixed','두 과목 섞기',pair*2,'행정법과 행정학에서 '+pair+'장씩'):'')+
-    [...bySubject].map(([s,a])=>choice(s,s,Math.min(20,a.length),a.length?'무작위로 최대 20장':'풀 수 있는 기출 선지가 없어요.')).join('')+
+    [...bySubject].map(([s,a])=>choice(s,s,Math.min(20,a.length),a.length?(prefer?'기록 없는 선지부터 최대 20장':'무작위로 최대 20장'):'풀 수 있는 기출 선지가 없어요.')).join('')+
     choice('recent','최근 오답·△',Math.min(recent.length,40),recent.length?'최근 30일에 틀렸거나 △로 답한 선지 중 최대 40장':'최근 30일간 다시 풀 오답이나 △가 없어요.')+
     '</div><p class="rc-hint">필기노트는 답을 고른 뒤에 열려요. 복습 일정과 시험 점수는 그대로예요.</p></div>';
 }

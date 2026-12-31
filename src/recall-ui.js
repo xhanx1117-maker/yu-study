@@ -10,7 +10,7 @@ import {canResume,freshRevision,rate,reviseRun,startRun,subjects,todayPlan,undoR
 import {loadDeck,loadScheduler,saveDeck,loadRecent,remember} from './recall-store.js';
 import {recallTopics,scanSources,buildLibrary,addCards,savedCard} from './recall-source.js';
 import {recallIndex,reviewGroups,listView,queueIds,remaining,previewScore,topicIds} from './recall-queue.js';
-import {practicePools,practiceIds,practiceSnapshot,resumePractice} from './recall-practice.js';
+import {practicePools,practiceIds,practiceSnapshot,resumePractice,responseProof} from './recall-practice.js';
 import {openOriginal} from './recall-original.js';
 import {headings,btn,ghost,dashboard,drawPractice,drawThemes,themeFooter,drawList,listFooter} from './recall-view.js';
 import {renderForm,formChange} from './recall-form.js';
@@ -180,7 +180,7 @@ function controller(layer){
     const {deck,view:v,lib}=ctx;
     if(v.page!=='study'||v.mode==='preview'||!v.revealed)return;
     const id=deck.run.ids[deck.run.at],c=ctx.index.stored.get(id);
-    const next=rate(deck,c,lib,rating,v.pick);
+    const next=rate(deck,c,lib,rating,v.pick,Date.now(),responseProof(ctx.library.get(id)));
     await persist(next,{fast:true});
     ctx.index.stored.set(id,next.cards.find(c=>c.id===id));
     nextCard();
@@ -283,6 +283,12 @@ function controller(layer){
       if(id==='missed')next.review=reviewGroups(ctx.index,v.subject).first;
       return enter(next);
     }
+    if(act==='practice-priority'&&v.page==='practice'){
+      v.preferUnanswered=!v.preferUnanswered;
+      drawPractice(ctx,v);
+      main.querySelector('[data-act="practice-priority"]')?.focus({preventScroll:true});
+      return;
+    }
     if(act==='practice'){
       if(id==='resume'){
         const saved=resumePractice(ctx,v.subject);
@@ -290,7 +296,7 @@ function controller(layer){
         return openSession(saved);
       }
       const pools=practicePools(ctx,v.subject);
-      const ids=practiceIds(ctx,pools,id);
+      const ids=practiceIds(ctx,pools,id,Math.random,v.preferUnanswered);
       const subject=pools.bySubject.has(id)?id:v.subject;
       const run=startRun(ids,'preview',subject);
       run.practice=true;

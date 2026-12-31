@@ -9,7 +9,7 @@ import {sourceName} from './recall-source.js';
 import {btn,ghost,when} from './recall-view.js';
 import {masked,promptParts} from './recall-prompt.js';
 import {errorInk} from './recall-ink.js';
-import {practiceSnapshot} from './recall-practice.js';
+import {practiceSnapshot,responseProof} from './recall-practice.js';
 import {remember} from './recall-store.js';
 import {studyDay} from './study-events.js';
 
@@ -159,7 +159,7 @@ export function reveal(ctx,v,pick){
   main.querySelector('progress').value=run.at+1;
   if(v.mode==='preview'){
     v.responses.set(id,pick);
-    if(pick||v.practice)remember(ctx,{...(pick?{id,pick,verdict:item.verdict}:{}),draft:practiceSnapshot(v,ctx.library)});
+    if(pick||v.practice)remember(ctx,{...(pick?{id,pick,verdict:item.verdict,proof:responseProof(item)}:{}),draft:practiceSnapshot(v,ctx.library)});
   }
   const block=main.querySelector('.rc-prompt'),copy=block.parentElement;
   const top=block.getBoundingClientRect().top,opacity=getComputedStyle(copy).opacity;

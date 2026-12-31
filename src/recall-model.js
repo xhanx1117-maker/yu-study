@@ -268,7 +268,7 @@ export function interval(s){
   const min=Math.max(1,Math.round((s.due-s.last_review)/60000));
   return s.scheduled_days?s.scheduled_days+'일':min<60?min+'분':Math.round(min/60)+'시간';
 }
-export function rate(deck,c,lib,rating,pick,now=Date.now()){
+export function rate(deck,c,lib,rating,pick,now=Date.now(),proof=''){
   const run=deck.run;
   if(!live(c)||run?.ids[run.at]!==c.id||!deck.cards.some(x=>x.id===c.id&&x.revision===c.revision)||![1,2,3,4].includes(rating)||
     pick&&(!['O','X',uncertainPick].includes(pick)||c.kind!=='ox'||pick!==c.verdict&&rating!==1))throw Error('카드와 선택한 평가를 확인해 주세요.');
@@ -277,11 +277,18 @@ export function rate(deck,c,lib,rating,pick,now=Date.now()){
   if(pick)event.push(pick);
   const updated={...c,...freshRevision(c),schedule:next,log:[...c.log,event]};
   const undo={revision:updated.revision,schedule:c.schedule||null};
+  if(c.responseProof)undo.responseProof=c.responseProof;
+  if(pick&&c.kind==='ox'){
+    if(proof)updated.responseProof={time:event[0],key:proof};
+    else delete updated.responseProof;
+  }
   return {...deck,run:{...run,at:run.at+1,undo},cards:deck.cards.map(x=>x.id===c.id?updated:x)};
 }
 export function undoRating(deck){
   const r=deck.run,c=deck.cards.find(x=>x.id===r?.ids[r.at-1]);
   if(!r?.undo||!c||r.undo.revision!==c.revision)throw Error('되돌릴 평가가 없어요.');
   const previous={...c,...freshRevision(c),schedule:r.undo.schedule,log:c.log.slice(0,-1)};
+  if(r.undo.responseProof)previous.responseProof=r.undo.responseProof;
+  else delete previous.responseProof;
   return {...deck,run:{...r,at:r.at-1,undo:null},cards:deck.cards.map(x=>x===c?previous:x)};
 }
