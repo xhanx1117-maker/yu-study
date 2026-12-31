@@ -26,15 +26,17 @@ export function automaticReason(subject,{parts,text,kind}={}){
   if(!languages.has(subject))return '';
   const raw=clean(text).slice(0,6000);
   const rawStem=raw.split(/[①②③④⑤]/u,1)[0].split(/[?？]/u,1)[0];
-  const stem=(flat(parts?.[1])||flat(rawStem)).split(/[?？]/u,1)[0].replace(/^(?:문)?\d{1,3}[.．)]/u,'').replace(/\.$/u,'');
+  const stem=(flat(parts?.[1])||flat(rawStem)).split(/[?？]/u,1)[0].replace(/^(?:문)?\d{1,3}[.．)]/u,'')
+    .replace(/[.。]$/u,'').replace(/것을(?:모두)?고르시오$/u,'것은');
   const label=flat(kind).replace(/^(?:문학|어휘|문법|독해|한자)[:·>-]/u,'');
   if(subject==='영어'){
-    if(/^(?:영작|한영번역|문장영작|우리말영작)$/.test(label)||translation.test(stem))return '한영 문장 번역';
+    if(/^(?:영작|한영번역|문장영작|우리말영작)$/.test(label)||translation.test(stem.replace(/^다음중/u,'')))return '한영 문장 번역';
     if(/^(?:다음)?(?:영어)?(?:단어|어휘)(?:중|의)(?:철자|강세|발음|악센트)(?:가|이|를|을)/.test(stem)||
       /^(?:다음)?(?:중)?(?:철자|강세)가(?:옳은|틀린|다른|맞는)/.test(stem))return '철자·강세 암기';
     return '';
   }
   if(kinds.has(label))return kinds.get(label);
+  if(/(?:한자(?:어)?의?표기|한자(?:어)?(?:를|로)쓴것)(?:가|이|로|으로|중|를)?(?:가장)?(?:적절한|적절하지않은|잘못된|옳은|옳지않은|바른|바르지않은)것은$/u.test(stem))return '한자 표기';
   if(/(?:한자(?:어)?(?:로|의표기|표기|표기로|를바르게|를잘못|를옳게)|한자로(?:바르게|잘못|옳게)쓴|한자표기가|한자표기를)(?:가장|바르게|잘못|옳게|바르지않게|적절하게)*(?:적절하지않은|적절한|옳지않은|옳은|바른|틀린|바르지않은|맞는|쓴|적은|고른|표기한|나타낸|짝지은)것은[?？.]?$/.test(stem)||
     /(?:한자(?:어)?의?(?:표기|쓰임)|한자어를한자)로?(?:가|이|를|을)?(?:바른|바르지않은|옳은|옳지않은|잘못된)것은[?？.]?$/.test(stem))return '한자 표기';
   if(/한자(?:어)?의?(?:독음|읽는법|음과뜻|음|훈독)(?:으로|이|을|가|은|과)/.test(stem)||
@@ -80,15 +82,17 @@ export function setRule(s,entry,mode,expected){
 // no question text or history in the preference list.
 export function recommendationFilter(s,index,profiles){
   const rules=new Map((s.questionPreferences||[]).map(r=>[r.id,r.mode]));
-  const local=new Map((s.questions||[]).map(q=>[q.doc+'#'+q.number,q]));
-  const tags=new Map((s.bankTags||[]).map(q=>[q.id,q]));
-  const banks=new Map();
+  let local,tags;
+  const banks=new Map(),papers=new WeakMap();
   return function reason(d,n,row){
     if(!d||d.generatedItem||d.practicePaper)return '';
     const mode=rules.size&&rules.get(sourceKey(d,n));
     if(mode)return mode==='skip'?'직접 제외':'';
     if(!languages.has(d.subject))return '';
-    const bank=index?.paperFor?.(d)?.id||d.officialPaperId||d.id;
+    local??=new Map((s.questions||[]).map(q=>[q.doc+'#'+q.number,q]));
+    tags??=new Map((s.bankTags||[]).map(q=>[q.id,q]));
+    if(!papers.has(d))papers.set(d,index?.paperFor?.(d)?.id||d.officialPaperId||d.id);
+    const bank=papers.get(d);
     if(profiles&&!banks.has(bank))banks.set(bank,new Map((profiles.get(bank)||[]).map(q=>[q.number,q.scopeReason])));
     const q=local.get(d.id+'#'+n),t=tags.get(bank+'-Q'+n),scan=d.detected?.[n];
     return banks.get(bank)?.get(n)||automaticReason(d.subject,{

@@ -335,4 +335,25 @@ test('2027 · grade recap jump, voluntary reflection and training priorities sta
     const s=await state();return [practiceOrder(s),s.sessions.length,s.sessions[0].grading.wrong,s.answerReflections.length];
   });
   assert.deepEqual(saved,[[3,2,6,7,1,4],1,[1,2,3,5,6,7],1]);
+  // A new priority must not reorder a live draft with the same sources.
+  await page.evaluate(async()=>{
+    const {change}=await import('/proof-src/db.js');
+    const {ruleEntry,setRule}=await import('/proof-src/question-scope.js');
+    await change(s=>{
+      const doc=s.documents[0];
+      setRule(s,ruleEntry(doc,5),'skip');
+      s.worksheets=[{id:'prior',title:'영어 · 오늘 집중훈련',practiceRunId:'prior-token',practiceOrigin:'diagnosis',
+        refs:[1,2,3,4,6,7].map(number=>({doc:doc.id,number})),hash:doc.hash,created:new Date().toISOString(),
+        attempts:[{id:'old',board:true,confirmed:false,wrong:[],created:'2026-12-30',updated:'2026-12-30',revision:'1'}],
+        inkPaper:{hash:doc.hash,layout:{version:1,pages:1,sizes:Array(6).fill(4),targets:[],zones:[]}}}];
+    });
+  });
+  await page.locator('.launch-focus').click();
+  await page.waitForFunction(()=>tickets.length||document.querySelector('#notice')?.textContent);
+  const scope=await page.evaluate(async()=>{
+    if(!tickets.length)return document.querySelector('#notice').textContent;
+    const packet=JSON.parse(await window.yuStudyPadDispatch(tickets[0],'open',{}));
+    return [packet.scope,packet.locked,packet.sizes.length];
+  });
+  assert.deepEqual(scope,['old',false,6]);
 });
