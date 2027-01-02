@@ -180,6 +180,65 @@ test('blind commit rejects foreign draft and rolls grade and page back together'
   }),[false,true,{foreign:true},'close']);
 });
 
+test('blind draft is not silently applied to edited answers and ordinary grading still works',{skip},async t=>{
+  const page=await blindBoard(t);
+  await page.locator('[data-choices] [data-pick="1"]').click();
+  await page.locator('[data-choices] [aria-pressed=true]').waitFor();
+  await page.locator('[data-close]').click();
+  assert.equal(await page.evaluate(()=>demo.out),'ok');
+  await page.evaluate(async()=>{
+    await demo.launch();
+    await demo.send('mark',{n:2,mark:{choice:3,doubt:true}});
+    demo.begin();
+  });
+  await page.locator('[data-grade]').getByText('다시 시작').waitFor();
+  assert.equal(await page.locator('[data-pick]').count(),0);
+  await page.locator('[data-grade]').click();
+  await page.locator('[data-choices] [data-pick="1"]').waitFor();
+  assert.equal(await page.locator('[data-pick][aria-pressed=true]').count(),0);
+  await page.locator('[data-close]').click();
+  assert.equal(await page.evaluate(()=>demo.out),'ok');
+  const result=await page.evaluate(async()=>{
+    const {launch,read,db,draftKey,pageKey,drawing,drawingKey}=demo;
+    await launch();
+    const grade=JSON.parse(await demo.send('grade',{answers:[1,3,1,1,1,1,0],minutes:5,blind:{attach:true}}));
+    await demo.send('leave',{action:'paper'});
+    return [grade.wrong,(await read(pageKey)).marks[2].choice,(await read(draftKey))===undefined,
+      !!(await db.state()).sessions[0].grading.blindReview,JSON.stringify(await read(drawingKey))===JSON.stringify(drawing)];
+  });
+  assert.deepEqual(result,[[2,7],3,true,false,true]);
+});
+
+test('blind undo keeps original choices, invalidates comparison and does not leak draft into pencil snapshot',{skip},async t=>{
+  const page=await blindBoard(t);
+  await page.locator('[data-choices] [data-pick="1"]').click();
+  await page.locator('[data-choices] [aria-pressed=true]').waitFor();
+  const snapshot=await page.evaluate(async()=>{
+    const {snapshotPencil}=await import('/proof-src/ink-records.js');
+    const {db,read,draftKey}=demo;
+    const result=await db.transaction(['meta'],'readonly',({meta},read,done)=>{
+      const out={};snapshotPencil(meta,read,out);done(out);
+    });
+    const id=(await read(draftKey)).revision;
+    return [JSON.stringify(result).includes(id),JSON.stringify(result).includes(demo.drawing.revision)];
+  });
+  assert.deepEqual(snapshot,[false,true]);
+  await page.locator('[data-grade]').click();
+  await page.locator('.blind-result').first().waitFor();
+  await page.locator('[data-close]').click();
+  assert.equal(await page.evaluate(()=>demo.out),'ok');
+  const result=await page.evaluate(async()=>{
+    const {read,launch,pageKey,drawing,drawingKey,original,db}=demo;
+    const before=await launch();
+    const after=JSON.parse(await demo.send('ungrade'));
+    const page0=await read(pageKey),round=(await db.state()).sessions[0];
+    await demo.send('leave',{action:'paper'});
+    return [before.graded,after.graded,!!page0.grade,!!round.grading?.blindReview,!!page0.practiceTrace,
+      page0.marks[2].choice===original.marks[2].choice,JSON.stringify(await read(drawingKey))===JSON.stringify(drawing)];
+  });
+  assert.deepEqual(result,[true,false,false,false,false,true,true]);
+});
+
 test('blind workbook uses printed English numbers and never grades the Korean half',{skip},async t=>{
   const page=await isolated(t);
   await page.evaluate(async()=>{
