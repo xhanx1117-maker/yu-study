@@ -147,6 +147,14 @@ export function openMockReading(archive,sheet,{opener,owner,start,answersOnly=fa
       filter.hidden=!wrong&&!flags;
       select.setAttribute('aria-label',prefix+'문항 선택');
       tally.textContent=gradeFor(subject)?.confirmed?(items.length-wrong)+' / '+items.length+' 정답':'';
+      if(sheet.id&&!answersOnly){
+        const grade=gradeFor(subject);
+        const name=archive.documents.find(d=>d.id===item.ref.doc)?.subject;
+        import('./confidence-view.js').then(({readerFocus})=>{
+          if(!signal.aborted&&nav.view().subject===subject)
+            return readerFocus(view,signal,{archive,sheet,attempt:grade,subject:name});
+        }).catch(()=>{});
+      }
       keyGrid(state);
       key.scrollTop=0;
       if(before)changePage(key,Math.sign(item.serial-before.item.serial));

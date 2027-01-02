@@ -524,6 +524,29 @@ test('2027 · reader preference persists, stale draw cannot launch, restoring th
   assert.deepEqual(await restored(),['available',1,false]);
 });
 
+test('focus uses only due grades, preserves the current set, and respects document & passage identity',{skip},async t=>{
+  const page=await isolated(t);
+  const out=await page.evaluate(async()=>{
+    const {dueExtras,openFocus}=await import('/proof-src/confidence-view.js');
+    const subject='영어',doc='a';
+    const refs=[1,2,3].map(number=>({doc,number}));
+    const grade=(number,override={},delay=1)=>({overdue:delay,last:'2026-12-01',
+      latest:{number,doc,session:'a1',kind:'grade',correct:false,...override}});
+    const schedule={docs:new Map([[doc,{subject}],['b',{subject:'국어'}]]),today:'2026-12-02',
+      keyFor:(_,n)=>n===5?1:n,bodyOf:(_,n)=>n===6?'1':String(n),passageOf:(_,n)=>[1,7].includes(n)?'same':'',
+      due:[grade(1),grade(2),grade(4,{doc:'b'}),grade(5),grade(6),grade(7),grade(8,{correct:true}),
+        grade(9,{kind:'review'}),grade(10,{},-1),{...grade(11),last:'2026-12-02'},grade(12),
+        grade(13,{correct:true,uncertain:true}),grade(14),grade(15)]};
+    const added=dueExtras(schedule,refs,subject);
+    const attempt={id:'p',board:true},title='practice';
+    const rows=[{sheet:{refs:refs.concat(added),title,parentPaper:'round',attempts:[attempt]},attempt}];
+    return [added.map(r=>r.number),dueExtras(schedule,[],subject).length,dueExtras(schedule,refs.slice(0,1),subject).length,
+      dueExtras(schedule,Array(7).fill(refs[0]),subject).length,!!openFocus(rows,title,refs,'round'),!!openFocus(rows,title,refs,'other'),
+      !!openFocus(rows,title,[...refs,...added].reverse(),'other'),!!openFocus(rows,title,[{doc,number:98}],'round')];
+  });
+  assert.deepEqual(out,[[12,13,14],0,1,1,true,false,true,false]);
+});
+
 test('2027 · grade recap jump, voluntary reflection and training priorities stay separate from score',{skip},async t=>{
   const page=await isolated(t);
   await page.evaluate(async()=>{
@@ -543,6 +566,19 @@ test('2027 · grade recap jump, voluntary reflection and training priorities sta
       grading.details[n]={choice,state:n===4?'정답':'오답',...(n===4?{uncertain:true}:{})};
     }
     const input={doc,attempt,record,archive:s};
+    const {keyOf}=await import('/proof-src/ink-records.js');
+    const {readerFocus}=await import('/proof-src/confidence-view.js');
+    const view=document.createElement('div'),life=new AbortController();
+    view.innerHTML='<div class="mock-head"><button data-note-size></button></div>';
+    document.body.append(view);
+    await putMeta(keyOf(record),record);
+    await readerFocus(view,life.signal,input);
+    if(view.querySelector('[data-reader-focus]')?.getAttribute('aria-label')!=='영어 오늘 집중훈련')throw Error('missing drill');
+    const earlier=readerFocus(view,life.signal,input);
+    await readerFocus(view,life.signal,{...input,subject:'국어'});
+    await earlier;
+    if(view.querySelector('[data-reader-focus]'))throw Error('stale subject');
+    life.abort();view.remove();
     const box=confidenceView(input,i=>window.jumped=i);
     document.querySelector('#app').append(box);box.open=true;
     window.practiceOrder=archive=>focusRefs(focusOrder(confidenceRows(input),archive,doc.subject),

@@ -42,6 +42,23 @@ async function loadProfiles(p,key){
   try{await putMeta(slot,rows)}catch(error){if(error?.name!=='QuotaExceededError')throw error}
   return rows;
 }
+// Called only after the user chooses to start a short practice from a grade.
+// Reuse the recommendation calendar, scope and edition rules, not its fresh
+// transfer questions or full-paper retakes.
+export async function focusCalendar(s,subject,button){
+  const [index,keys,automatic,lib]=await Promise.all([resourcesFor(s),
+    transaction(['files'],'readonly',({files},read,done)=>read(files.getAllKeys(),done)),
+    automaticBooklets(s,{subject,active:()=>button.isConnected}),loadScheduler()]);
+  if(!button.isConnected)return;
+  const files=new Set(keys),papers=[...s.documents,...index.virtual];
+  const {profiles,unavailable}=await questionProfiles(s,subject,files,button);
+  if(!button.isConnected||unavailable)return;
+  const now=new Date(),booklets=bookletGroups(papers.map(d=>({d})),s,index,new Map(),automatic);
+  const plan=recommendationData(s,index)(subject,now,undefined,profiles);
+  const expanded=localStorage.getItem('yu-next-paper-expanded')==='1';
+  return revisitPool({archive:s,subject,plan,papers,files,index,profiles,booklets,now,lib,expanded});
+}
+
 async function questionProfiles(s,subject,files,box){
   const profiles=new Map(),papers=(s.officialPapers||[]).filter(p=>p.subject===subject&&!isPsatVerbal(p)&&files.has(p.contentHash));
   let unavailable=0;

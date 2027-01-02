@@ -35,6 +35,39 @@ async function readHistory(input,active){
   }catch{return new Map()}
 }
 
+export function dueExtras(schedule,primary,subject){
+  const extras=[],used=new Set();
+  if(!schedule||!primary.length||primary.length>=8)return extras;
+  const identities=({doc,number})=>{
+    const d=schedule.docs.get(doc);
+    if(!d)return [doc+'#'+number];
+    const body=schedule.bodyOf(d,number),passage=schedule.passageOf(d,number);
+    return [doc+'#'+number,'key:'+schedule.keyFor(d,number),body&&'body:'+body,passage&&'passage:'+passage].filter(Boolean);
+  };
+  for(const r of primary)for(const id of identities(r))used.add(id);
+  for(const {latest:r,last,overdue} of schedule.due){
+    if(!(last<schedule.today&&overdue>=0)||r.kind!=='grade'||!r.session||
+       schedule.docs.get(r.doc)?.subject!==subject||!(r.correct===false||r.uncertain||r.sample?.doubt))continue;
+    const ids=identities(r);
+    if(ids.some(id=>used.has(id)))continue;
+    for(const id of ids)used.add(id);
+    extras.push({doc:r.doc,number:r.number});
+    if(extras.length>=Math.min(3,primary.length,8-primary.length))break;
+  }
+  return extras;
+}
+
+const refKey=r=>r.doc+'#'+r.number;
+export function openFocus(rows,title,primary,source){
+  const ids=new Set(primary.map(refKey));
+  return rows.find(({sheet,attempt})=>{
+    if(attempt.confirmed||!attempt.board||sheet.title!==title||sheet.attempts.at(-1)?.id!==attempt.id)return false;
+    const saved=new Set(sheet.refs.map(refKey));
+    if(saved.size!==sheet.refs.length||saved.size>8||saved.size<ids.size)return false;
+    return (ids.size===saved.size||sheet.parentPaper===source&&!!source)&&primary.every(r=>saved.has(refKey(r)));
+  });
+}
+
 async function practise(button,input,subject,refresh){
   const [{readDrills},{openQuestionGroup,recentPapers,launchSheet},archive]=await Promise.all([
     import('./drill-preflight.js'),import('./workbook-ui.js'),state()]);
@@ -49,13 +82,49 @@ async function practise(button,input,subject,refresh){
   if(!button.isConnected)return;
   if(!next.length)return notice('이 회차에 추천 범위와 정답을 확인한 연습 문항이 없어요.');
   const title=subject+' · 오늘 집중훈련';
-  const ids=new Set(next.map(r=>r.doc+'#'+r.number));
-  const existing=recentPapers(archive,subject,'diagnosis').find(({sheet,attempt})=>
-    !attempt.confirmed&&attempt.board&&sheet.title===title&&sheet.refs.length===ids.size&&
-    new Set(sheet.refs.map(r=>r.doc+'#'+r.number)).size===ids.size&&
-    sheet.refs.every(r=>ids.has(r.doc+'#'+r.number))&&sheet.attempts.at(-1)?.id===attempt.id);
+  const source=input.attempt.id;
+  const existing=openFocus(recentPapers(archive,subject,'diagnosis'),title,next,source);
   if(existing)return launchSheet(button,{id:existing.sheet.id,attemptId:existing.attempt.id,leave:async()=>refresh?.()});
-  return openQuestionGroup(button,next,title,refresh,'diagnosis');
+  let refsToOpen=next;
+  if(next.length<8){
+    try{
+      const {focusCalendar}=await import('./next-paper-ui.js');
+      const extras=dueExtras(await focusCalendar(archive,subject,button),next,subject);
+      if(button.isConnected&&extras.length){
+        const [{items:combined}]=await readDrills(archive,[[...next,...extras]],{origin:'next',card:true});
+        const available=new Set(combined.map(r=>r.doc.id+'#'+r.number));
+        if(next.every(r=>available.has(refKey(r))))refsToOpen=next.concat(extras.filter(r=>available.has(refKey(r))));
+      }
+    }catch{/* An unavailable calendar must never prevent verified practice. */}
+  }
+  if(button.isConnected)return openQuestionGroup(button,refsToOpen,title,refresh,'diagnosis',source);
+}
+
+// The reader can switch subjects without unmounting. An earlier page-zero
+// lookup must not attach the previous subject's action to the current view.
+const readerVisits=new WeakMap();
+export async function readerFocus(view,signal,input){
+  const visit={};
+  readerVisits.set(view,visit);
+  view.querySelector('[data-reader-focus]')?.remove();
+  if(!paperBoard||signal.aborted||!input?.attempt)return;
+  const {loadReviewRecord}=await import('./answer-review.js');
+  const record=await loadReviewRecord(input);
+  if(!record||signal.aborted||!view.isConnected||readerVisits.get(view)!==visit)return;
+  const source={...input,record};
+  const rows=verified(source,input.archive).filter(r=>r.wrong||r.doubt);
+  const names=new Set(rows.map(r=>r.subject));
+  if(names.size!==1)return;
+  const subject=rows[0].subject,button=document.createElement('button');
+  button.type='button';button.dataset.readerFocus='';
+  button.textContent='집중훈련';
+  button.setAttribute('aria-label',subject+' 오늘 집중훈련');
+  button.onclick=guard(async()=>{
+    if(button.hasAttribute('aria-busy')||signal.aborted||readerVisits.get(view)!==visit)return;
+    button.setAttribute('aria-busy','true');
+    try{await practise(button,source,subject)}finally{button.removeAttribute('aria-busy')}
+  });
+  view.querySelector('.mock-head [data-note-size]')?.before(button);
 }
 
 export function confidenceView(input,open,refresh){
@@ -134,6 +203,7 @@ export function confidenceView(input,open,refresh){
     for(const [name,b] of launches)b.hidden=!focusOrder(relevant,input.archive,name,history).length;
   });
   if(paperBoard){
+    hint.textContent+=' 집중훈련에는 복습할 때가 된 같은 과목 문항이 최대 3개 더 들어가요.';
     const subjects=[...new Set(relevant.map(r=>r.subject))];
     let opening=false;
     for(const subject of subjects){

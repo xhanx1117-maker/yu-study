@@ -1,5 +1,10 @@
 /* Library, marked items and practice use the same reading area. */
 @media screen {
+  .mock-head [data-reader-focus][aria-busy]{opacity:.65}
+  @media (max-width:520px) {
+    .mock-head:has([data-reader-focus]){flex-wrap:wrap;row-gap:2px}
+    .mock-head:has([data-reader-focus]) h2{white-space:nowrap}
+  }
   .reading-update{
     margin:.9em 0;padding:.12em 0 .12em .9em;border-inline-start:2px solid var(--line);
     font-size:.94em;line-height:1.65;overflow-wrap:anywhere

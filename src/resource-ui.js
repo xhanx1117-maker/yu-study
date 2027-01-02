@@ -136,6 +136,9 @@ export async function showResource(d,mode,open,initial=0,round,isCurrent=()=>tru
       keyHash?'<small>기기에 공식 정답 PDF 원본 없음</small>':'')+'</div>'+printedGrid+candidateList+keyDetails+'</div></details>';
 
   const frame=readingFrame(panel,signal,{actions,move:by=>goTo(current+by),go:goTo});
+  const session=s.sessions?.find(a=>a.doc===d.id&&a.id===(round||d.session));
+  if(session?.grading?.confirmed)import('./confidence-view.js').then(({readerFocus})=>
+    readerFocus(panel,signal,{archive:s,attempt:session,doc:d})).catch(()=>{});
   const {find,select,key,page,problem,solution,back}=frame;
   const documents=new Map(s.documents.map(doc=>[doc.id,doc]));
   const latest=latestPractice(s.documents);
