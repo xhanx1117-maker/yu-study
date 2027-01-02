@@ -13,10 +13,10 @@ function verified(input,archive){
 
 // A post-exam flag is a reason to practise. It is never fed back into
 // either the submitted choices or the historical pre-answer doubt rate.
-export function focusOrder(rows,archive,subject){
+export function focusOrder(rows,archive,subject,history=new Map()){
   const sure=new Set((archive.answerReflections||[]).filter(r=>r.sure).map(r=>r.id));
-  const priority=r=>r.wrong?(sure.has(r.id)?0:r.doubt?2:1):3;
-  return rows.filter(r=>r.subject===subject&&(r.wrong||r.doubt))
+  const priority=r=>r.wrong?(history.get(r.id)==='repeat'?-1:sure.has(r.id)?0:r.doubt?2:1):3;
+  return rows.filter(r=>r.subject===subject&&(r.wrong||r.doubt)&&history.get(r.id)!=='recovered')
     .sort((a,b)=>priority(a)-priority(b)||a.serial-b.serial);
 }
 export function focusRefs(ordered,items){
@@ -27,12 +27,22 @@ export function focusRefs(ordered,items){
   }).slice(0,8).map(({doc,number})=>({doc,number}));
 }
 
+async function readHistory(input,active){
+  if(!input.record?.practiceTrace)return new Map();
+  try{
+    const [{practiceHistory},{loadReviewRecord}]=await Promise.all([import('./practice-history.js'),import('./answer-review.js')]);
+    return await practiceHistory(input,loadReviewRecord,active);
+  }catch{return new Map()}
+}
+
 async function practise(button,input,subject,refresh){
   const [{readDrills},{openQuestionGroup,recentPapers,launchSheet},archive]=await Promise.all([
     import('./drill-preflight.js'),import('./workbook-ui.js'),state()]);
   if(!button.isConnected)return;
-  const ordered=focusOrder(verified(input,archive),archive,subject);
-  if(!ordered.length)return notice('회차가 바뀌었어요. 채점 결과를 다시 열어 주세요.');
+  const history=await readHistory({...input,archive},()=>button.isConnected);
+  if(!button.isConnected)return;
+  const ordered=focusOrder(verified(input,archive),archive,subject,history);
+  if(!ordered.length)return notice('다시 확인할 문항이 없어요. 회차와 최근 기록을 확인해 주세요.');
   const refs=ordered.map(({doc,number})=>({doc,number}));
   const [{items}]=await readDrills(archive,[refs],{origin:'next',card:true});
   const next=focusRefs(ordered,items);
@@ -65,12 +75,14 @@ export function confidenceView(input,open,refresh){
   const list=document.createElement('div');
   list.className='judgment-list';
   const reflections=new Map((input.archive.answerReflections||[]).map(r=>[r.id,r]));
+  const labels=new Map();
   for(const r of relevant){
     const slot=document.createElement('div'),jump=document.createElement('button');
     const kind=r.doubt?r.wrong?'△ 오답':'△ 정답':'표시 없는 오답';
     const compare=typeof r.retryCorrect==='boolean'?' → 재풀이 '+(r.retryCorrect?'정답':'오답'):'';
     jump.type='button';jump.textContent=r.label+' · '+kind+compare+'  ›';
     jump.setAttribute('aria-label',r.label+' '+kind+compare+' 해설 열기');
+    labels.set(r.id,jump);
     jump.onclick=guard(()=>{if(jump.isConnected)return open(r.serial,jump)});
     slot.append(jump);
     if(r.wrong&&!r.doubt){
@@ -102,11 +114,31 @@ export function confidenceView(input,open,refresh){
     list.append(slot);
   }
   line.append(list);
+  const launches=new Map();
+  let run=0;
+  line.addEventListener('toggle',async()=>{
+    const token=++run;
+    const active=()=>line.isConnected&&line.open&&token===run;
+    if(!active()||!input.record?.practiceTrace)return;
+    const history=await readHistory(input,active);
+    if(!active())return;
+    for(const [id,jump] of labels){
+      const outcome=history.get(id);
+      jump.querySelector('small')?.remove();
+      if(!outcome)continue;
+      const tag=document.createElement('small');
+      tag.textContent=outcome==='repeat'?'다른 날에도 오답':'다른 날 같은 문제 정답';
+      jump.append(tag);
+      jump.setAttribute('aria-label',jump.textContent+' 해설 열기');
+    }
+    for(const [name,b] of launches)b.hidden=!focusOrder(relevant,input.archive,name,history).length;
+  });
   if(paperBoard){
     const subjects=[...new Set(relevant.map(r=>r.subject))];
     let opening=false;
     for(const subject of subjects){
       const b=document.createElement('button');
+      launches.set(subject,b);
       b.type='button';b.className='launch-focus';
       b.textContent=(subjects.length>1?subject+' · ':'')+'오늘 집중훈련';
       b.onclick=guard(async()=>{

@@ -1,4 +1,5 @@
 import {beforeGrade} from './undo-grade.js';
+import {stampPractice} from './practice-trace.js';
 import {state,change} from './db.js';
 import {sheetReadings} from './sheet-readings.js';
 import {saveGrade} from './paper-grading.js';
@@ -57,6 +58,7 @@ export async function gradePencil({doc,attempt,store,capture=data=>data,sizes,ma
     }
     const page=capture({count:doc.count,marks,keys,grade:saved.revision,...(pace?{pace}:{}),...(manual.length?{manual}:{})});
     if(page.answerExposure)saved.answerExposure=page.answerExposure;
+    stampPractice(page,rows);
     record=store.confirm(page);
   },[],false,(meta,read)=>{
     record.save(meta,read);

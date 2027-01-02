@@ -35,7 +35,7 @@ export function captureAnswers(store,{doc,sheet,attempt}){
       if(Object.keys(answerExposure).length)data={...data,answerExposure};
     }
     if(!eligible)return data;
-    const meta=old.revision?old.firstPicks:{v:1,owner,subject,first:{}};
+    const meta=old.revision?old.firstPicks:{v:1,owner,subject,first:{},tracked:true};
     if(!validFirst(meta,owner,subject,data.count))return data;
     if(Object.entries(old.marks||{}).some(([k,m])=>m.choice&&!Object.hasOwn(meta.first,k)))return data;
     // The reader and the native clock have separate queues. A null slot

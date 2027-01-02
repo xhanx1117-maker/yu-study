@@ -58,7 +58,7 @@ export async function resumeDrills(container,{subject,origin,archive,openReader,
   const drafts=await unfinished(archive,subject,origin);
   if(!container.isConnected)return;
   const recent=document.createElement('div');
-  renderRecent(recent,archive,{subject,origin,refresh});
+  renderRecent(recent,archive,{subject,origin,refresh,includeFocus:!drafts.length});
   container.innerHTML=drafts.map((d,i)=>{
     const title=d.title||d.subject;
     const label=origin==='next'?'문항별 풀이'+(drafts.length>1?' '+(i+1):''):'';

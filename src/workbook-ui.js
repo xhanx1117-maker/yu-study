@@ -151,9 +151,17 @@ async function showRecentCount(host,row,{scope,title,stamp}){
     // A failed read leaves the original caption and action available.
   }
 }
-export function renderRecent(host,s,{subject,origin,refresh,history=false}={}){
+export function renderRecent(host,s,{subject,origin,refresh,history=false,includeFocus=false}={}){
   if(!host)return;
   const rows=recentPapers(s,subject,origin);
+  // Keep a saved study session reachable without replacing the current
+  // recommendation. Never make it an auto-resume match for a new review.
+  if(includeFocus&&origin==='next'&&subject&&!history&&!rows.some(r=>!r.attempt.confirmed)){
+    const focus=recentPapers(s,subject,'diagnosis').find(({sheet,attempt})=>
+      !attempt.confirmed&&attempt.board&&sheet.title===subject+' · 오늘 집중훈련'&&
+      sheet.attempts.at(-1)?.id===attempt.id);
+    if(focus)rows.push(focus);
+  }
   host.hidden=!rows.length;
   if(!rows.length){host.replaceChildren();return}
   const picks=history?rows.slice(0,3):[rows[0]];

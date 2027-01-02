@@ -1,4 +1,5 @@
 import {state,change} from './db.js';
+import {stampPractice} from './practice-trace.js';
 import {covers} from './subject-grading.js';
 import {markWorksheet} from './worksheet-model.js';
 import {worksheetOmissions} from './grade-drafts.js';
@@ -227,6 +228,7 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
         remember(saved);
         const page=this.answers({count,marks,keys,grade:saved.revision,...(pace?{pace}:{}),...(manual.length?{manual}:{})});
         if(page.answerExposure)saved.answerExposure=Object.fromEntries(Object.entries(page.answerExposure).map(([n,v])=>[serial(+n),v]));
+        stampPractice(page,rows);
         update=this.store.confirm(page);
       },[],false,(meta,read)=>{
         update.save(meta,read);

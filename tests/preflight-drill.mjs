@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {chromium,webkit} from 'playwright';
 import {testServer} from '../scripts/test-server.mjs';
 
@@ -109,8 +109,23 @@ async function blindBoard(t){
 
 test('blind retry hides original picks, restores draft, grades only original and preserves native drawing',{skip},async t=>{
   const page=await blindBoard(t);
+  const styles=readFileSync('index.html','utf8').matchAll(/href="\.\/(src\/[\w-]+\.css)"/gu);
+  const css=path=>readFileSync(path,'utf8').replace(/@import ['"]\.\/([\w-]+\.css)['"];/gu,(_,name)=>css('src/'+name));
+  for(const [,path] of styles)await page.addStyleTag({content:css(path)});
+  await page.setViewportSize({width:834,height:1194});
   const front=page.locator('.blind-review');
   await front.locator('article').getByText(/Question 2/).first().waitFor();
+  for(const size of [{width:834,height:1194},{width:1194,height:834},{width:375,height:667}]){
+    await page.setViewportSize(size);
+    const audit=await front.evaluate(d=>{
+      const area=d.getBoundingClientRect();
+      return area.x>=0&&area.right<=innerWidth+1&&area.bottom<=innerHeight+1&&
+        d.scrollWidth<=d.clientWidth+1&&d.scrollHeight<=d.clientHeight+1&&d.querySelector('header').offsetWidth>=d.clientWidth-2&&
+        [...d.querySelectorAll('footer button')].every(b=>b.getBoundingClientRect().height>=44);
+    });
+    assert.ok(audit,JSON.stringify(size));
+    if(process.env.YU_BLIND_SHOT&&size.width===1194)await page.screenshot({path:process.env.YU_BLIND_SHOT});
+  }
   assert.equal(await front.locator('[aria-pressed=true],canvas,.answer-key').count(),0);
   assert.doesNotMatch(await front.textContent(),/정답|오답|해설|Question 1/);
   const pick=async n=>front.locator('[data-choices] [data-pick="'+n+'"]').click();
@@ -137,11 +152,15 @@ test('blind retry hides original picks, restores draft, grades only original and
   const check=await page.evaluate(async()=>{
     const {db,read,pageKey,drawingKey,drawing,draftKey,original}=demo;
     const g=(await db.state()).sessions[0].grading,record=await read(pageKey);
+    const {observations}=await import('/proof-src/practice-history.js');
+    const archive=await db.state(),attempt=archive.sessions[0],doc=archive.documents[0];
+    const seen=observations({doc,attempt,record,archive},new Map([[doc.id,doc]]));
     return [g.wrong,g.minutes,g.blindReview?.grade===g.revision,g.blindReview?.rows.map(r=>[r.serial,r.original,r.retry]),
+      seen.length,seen.filter(r=>!r.correct).length,
       (await read(draftKey))===undefined,JSON.stringify(record.marks)===JSON.stringify(original.marks),
       JSON.stringify(await read(drawingKey))===JSON.stringify(drawing),record.grade===g.revision,demo.left];
   });
-  assert.deepEqual(check,[[2,7],7,true,[[2,2,1],[7,0,1]],true,true,true,true,'paper']);
+  assert.deepEqual(check,[[2,7],7,true,[[2,2,1],[7,0,1]],6,1,true,true,true,true,'paper']);
 });
 
 test('blind commit rejects foreign draft and rolls grade and page back together',{skip},async t=>{
@@ -494,6 +513,22 @@ test('2027 · grade recap jump, voluntary reflection and training priorities sta
         inkPaper:{hash:doc.hash,layout:{version:1,pages:1,sizes:Array(6).fill(4),targets:[],zones:[]}}}];
     });
   });
+  const resumed=await page.evaluate(async()=>{
+    const {state}=await import('/proof-src/db.js');
+    const {resumeDrills}=await import('/proof-src/study-drill.js');
+    const archive=await state();
+    const box=document.createElement('div');document.body.append(box);
+    const open=async subject=>{
+      await resumeDrills(box,{archive,subject,origin:'next'});
+      return box.querySelectorAll('[data-paper-do="resume"]').length;
+    };
+    const count=[await open('국어'),await open('영어')];
+    count.push(box.querySelector('b')?.textContent);
+    archive.worksheets[0].attempts[0].confirmed=true;
+    count.push(await open('영어'));
+    box.remove();return count;
+  });
+  assert.deepEqual(resumed,[0,1,'영어 · 오늘 집중훈련',0]);
   await page.locator('.launch-focus').click();
   await page.waitForFunction(()=>tickets.length||document.querySelector('#notice')?.textContent);
   const scope=await page.evaluate(async()=>{

@@ -21,7 +21,7 @@ export async function runBlind(board,minutes){
   const choices=find('[data-choices]'),back=find('[data-prev]'),next=find('[data-next]'),
     submit=find('[data-grade]'),exit=find('[data-close]'),info=find('small'),hint=find('[role=status]');
   let index=0,busy=false,graded=false,controller,reset=review.needsReset;
-  const normal='재풀이 답은 이 기기에 따로 저장돼요. 실전 점수에는 처음 제출한 답만 반영해요.';
+  const normal='재풀이 답은 이 기기에 따로 저장돼요. 채점에는 실전에서 고른 답만 써요.';
   const erase='이전 재풀이와 실전 답이 달라졌어요. 다시 시작하면 이전 재풀이 답만 지워져요.';
   const close=()=>{if(!busy)dialog.close()};
   const abort=()=>{if(dialog.open)dialog.close()};
@@ -79,7 +79,11 @@ export async function runBlind(board,minutes){
     }
     select();
     const unavailable=()=>{
-      if(!draw.aborted)hint.textContent='원문을 확인할 수 없다면 이 문항은 건너뛰세요.';
+      if(draw.aborted)return;
+      const text=panel.querySelector('.source-plain')?.textContent;
+      const numbers=text?.match(/[①②③④⑤]/gu)?.join('');
+      if(numbers==='①②③④⑤'.slice(0,item.size))return;
+      hint.textContent='원문을 확인하기 어렵다면 이 문항은 건너뛰세요.';
     };
     practiceOriginal(panel,review.rows[item.local-1],draw,unavailable).then(()=>{
       if(!draw.aborted)select();
@@ -114,6 +118,7 @@ export async function runBlind(board,minutes){
   document.body.append(dialog);
   signal.addEventListener('abort',abort,{once:true});
   try{
+    find('strong').tabIndex=-1;find('strong').autofocus=true;
     dialog.showModal();show();await finished;return graded;
   }finally{
     controller?.abort();signal.removeEventListener('abort',abort);dialog.remove();
