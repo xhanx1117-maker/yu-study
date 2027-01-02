@@ -64,7 +64,11 @@ export function recommendationYears(documents,paperFor,asOf='2026-12-31',reviewO
       checkReviewCopy(group,paper,asOf);
     }
     // Do not surface a future sitting or another booklet of the same PDF.
-    if([doc.examDate,doc.date,paper?.examDate,paper?.date].some(date=>validDay(date)&&date>asOf))group.conflict=true;
+    for(const date of [doc.examDate,doc.date,paper?.examDate,paper?.date]){
+      if(!validDay(date))continue;
+      if(date>asOf)group.conflict=true;
+      else if(Number(date.slice(0,4))===yearLimit)group.heldThisYear=true;
+    }
     if(hash){
       if(evidence.conflict)group.conflict=true;
       for(const y of [evidence.actual,...evidence.listed])if(y)group.years.add(y);
@@ -76,7 +80,9 @@ export function recommendationYears(documents,paperFor,asOf='2026-12-31',reviewO
   for(const {doc,evidence,group} of examined){
     const y=Number(evidence.actual);
     if(evidence.conflict||group.conflict||group.years.size>1)continue;
-    if(y>=2015&&y<=yearLimit)eligible.set(doc.id,y);
+    // From the 2027 cycle a year label alone cannot prove a sitting has
+    // happened yet. A dated copy of the same file can establish it.
+    if(y>=2015&&y<=yearLimit&&(y<2027||y<yearLimit||group.heldThisYear))eligible.set(doc.id,y);
     if(!reviewOnly||evidence.actual||group.uncertain||evidence.listed.length!==1)continue;
     if(typeof doc.year!=='string'&&typeof doc.year!=='number')continue;
     const label=year(doc.year);

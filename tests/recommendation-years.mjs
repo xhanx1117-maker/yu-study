@@ -35,7 +35,10 @@ test('all subjects and both recommendation modes retain old wrong concepts and a
       const results=nextPapers(archive,older,docs,files,index,{now:new Date('2026-12-10'),mode,expanded});
       assert.deepEqual(new Set(results.map(r=>r.d.id)),new Set(expanded?['fresh','last']:['fresh']));
       assert.ok(results.every(r=>r.matches===1));
-      assert.deepEqual(nextPapers({}, {subject},[older,cutoff,future,unknown],files,index,{mode,expanded}),[]);
+      assert.deepEqual(nextPapers({}, {subject},[older,cutoff,future,unknown],files,index,
+        {mode,expanded,now:new Date('2026-12-10')}),[]);
+      assert.deepEqual(nextPapers({}, {subject},[older,cutoff,future,unknown],files,index,
+        {mode,expanded,now:new Date('2027-01-02')}),[]);
     }
     assert.equal(JSON.stringify(archive),before);
   }
@@ -48,4 +51,11 @@ test('newly released originals become available on their administration date in 
   assert.deepEqual(at('2027-04-14'),[]);
   assert.deepEqual(at('2027-04-15'),['spring']);
   assert.deepEqual(at('2027-06-12'),['spring','summer','alias']);
+});
+
+test('an undated current-year sitting is not a published exam on January 1',{skip:false},()=>{
+  const docs=[original('onlyYear',{heldYear:'2027'}),original('current',{heldYear:'2028'})];
+  const at=day=>[...recommendationYears(docs,()=>null,day)];
+  assert.deepEqual(at('2027-01-01'),[]);
+  assert.deepEqual(at('2028-01-01'),[['onlyYear',2027]]);
 });
