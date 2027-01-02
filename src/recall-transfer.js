@@ -91,7 +91,7 @@ async function examBack(main,pick,pair,parts,signal){
   return key;
 }
 
-export async function openTransfer(ctx,opener,item,ids){
+export async function openTransfer(ctx,opener,item,ids,observed){
   const exam=!item;
   const {main,panel,controls,footer,signal,close}=paperLayer(exam?'다른 연도 기출':'유사 선지 비교',opener);
   panel.classList.add('recall-layer','rc-transfer');
@@ -195,7 +195,8 @@ export async function openTransfer(ctx,opener,item,ids){
     archive=await state();
     if(signal.aborted)return;
     if(ctx.partial)library=buildLibrary(ctx.deck,await scanSources(archive,{signal}),ctx.topics);
-    const links=exam?examSet(ids,library,ctx.index.stored,groups):related(item,library,ctx.index.stored,groups);
+    const links=exam?examSet(ids,library,ctx.index.stored,groups):
+      related(item,library,ctx.index.stored,groups).filter(link=>!observed||observed.has(link.other.id));
     if(signal.aborted)return;
     // Validate both ends against the current archive. No figure, answer leak,
     // fallback to a sibling booklet, or partial exercise on a lost resource.

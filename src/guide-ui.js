@@ -5,6 +5,7 @@ import {icon} from './interface.js';
 import {guideBooks,guideSubjects,revisedGuideHash,numberedLawHash,editionSubjects,combinedHash,guidePage,topicName,pageLabel,reviewTopics} from './guide-catalog.js';
 import {paperLayer,displayPaper} from './paper-layer.js';
 import {guideFocus} from './guide-focus.js';
+import {paperBoard} from './ipad-host.js';
 
 export async function connectBooks(files,required,signal){
   const inputs=[],links={},pdfs=new Map();
@@ -124,7 +125,14 @@ export async function openGuide(s,t,opener,nearby=[],selection){
         }:null;
       const onPage=t.subject==='행정법'&&[book.hash,numberedLawHash,revisedGuideHash.행정법].includes(key)?
         correctLawLine:undefined;
-      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops,focus,onRecall,onPage});
+      const onPractice=paperBoard&&onRecall&&!document.querySelector('.guide-practice[open]')?
+        async(page,button)=>{
+          if(button.disabled)return;
+          const {openGuidePractice}=await import('./guide-practice.js');
+          if(!signal.aborted&&button.isConnected&&!button.disabled&&layer.controls.querySelector('output')?.textContent===page+' / '+book.size)
+            return openGuidePractice(t.subject,page,t.id,button);
+        }:null;
+      return displayPaper(layer,file,{start:t.start,offset,total:book.size,guide:true,stops,focus,onRecall,onPage,onPractice});
     }
     layer.panel.classList.add('paper-connect');
     main.innerHTML='<div><strong>'+name+' · '+pageLabel(t)+'</strong><p>종이 교재에서는 이 쪽을 펼쳐 보세요. 원본 PDF를 한 번 연결하면 여기서 바로 읽을 수 있어요.</p>'+

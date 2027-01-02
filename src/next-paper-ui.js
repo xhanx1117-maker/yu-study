@@ -1,6 +1,8 @@
 import {gradeStamp,subjectRotation} from './next-memory.js';
 import {revisitPool} from './next-revisit.js';
 import {repeatedTiming} from './daily-study.js';
+import {b5ById} from './b5-types.js';
+import {guidePage,pageLabel} from './guide-catalog.js';
 import {secondsText} from './pace-model.js';
 import {setRule} from './question-scope.js';
 import {recommendedOrder,revisitCard} from './next-revisit-ui.js';
@@ -299,6 +301,8 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     const quick=mix&&!more&&order.slice(1).some(row=>row.type==='review'&&row.refs?.length);
     const recall=mix&&!more&&['행정학','행정법'].includes(source.subject);
     const speed=mix&&!more&&timing;
+    const lesson=speed&&guidePage(b5ById.get(speed.id));
+    const jump=lesson&&lesson.subject===source.subject;
     const steps=[
       quick?'<button type="button" data-day-review>짧은 복습</button>':
         short&&at>0?'<button type="button" data-day-main>추천으로 돌아가기</button>':'',
@@ -306,7 +310,8 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     ].join('');
     const today=(steps?'<div class="day-options" role="group" aria-label="오늘의 학습">'+steps+'</div>':'')+
       (speed?'<div class="day-timing"><b>시간 점검</b> '+esc(speed.title)+' · 정답 중 오래 걸린 '+speed.count+
-        '문항의 중앙값 '+secondsText(speed.seconds)+'</div>':'');
+        '문항의 중앙값 '+secondsText(speed.seconds)+
+        (jump?' <button type="button" data-day-guide>풀이법 '+pageLabel(lesson)+'</button>':'')+'</div>':'');
     const visible=visit?[visit]:ranked.slice(0,more?3:1);
     const selections=cycle?visible.map(({d})=>d&&!d.bankOnly?originalSelection(current,d):null):[];
     const actions=cycle?await Promise.all(visible.map(item=>originalAction(current,item.d))):[];
@@ -409,6 +414,11 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     box.onclick=guard(async e=>{
       const b=e.target.closest('button');if(!b||busy||signal.aborted)return;
       if(b.id==='next-bring')return cycle.bring();
+      if(jump&&b.hasAttribute('data-day-guide')){
+        const {openGuide}=await import('./guide-ui.js');
+        if(!signal.aborted&&activeVisit()&&b.isConnected)await openGuide(current,lesson,b);
+        return;
+      }
       if(b.hasAttribute('data-day-recall')){
         const {openRecall}=await import('./recall-ui.js');
         if(!signal.aborted&&activeVisit()&&b.isConnected)await openRecall(b,{subject:source.subject});

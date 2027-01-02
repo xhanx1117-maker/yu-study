@@ -1,4 +1,4 @@
-import {offerExam} from './recall-suggest.js';
+import {offerExam,offerPracticeChecks} from './recall-suggest.js';
 import {esc} from './ui.js';
 import {icon} from './interface.js';
 import {canResume,cardTypes,modes,misses,uncertainPick,isDue,todayPlan} from './recall-model.js';
@@ -55,7 +55,8 @@ export function dashboard(ctx,v){
     '<p class="rc-hint">모의고사 점수와 오답 기록은 그대로 유지돼요.</p></div>';
 }
 export function drawPractice(ctx,v){
-  const {bySubject,recent,unanswered}=practicePools(ctx,v.subject),draft=resumePractice(ctx,v.subject);
+  const observed=new Set();
+  const {bySubject,recent,unanswered}=practicePools(ctx,v.subject,Date.now(),observed),draft=resumePractice(ctx,v.subject);
   const prefer=unanswered.size>0&&!!v.preferUnanswered;
   const pair=bySubject.size===2?Math.min(20,...[...bySubject.values()].map(a=>a.length)):0;
   function choice(key,name,n,detail){
@@ -71,6 +72,7 @@ export function drawPractice(ctx,v){
     [...bySubject].map(([s,a])=>choice(s,s,Math.min(20,a.length),a.length?(prefer?'기록 없는 선지부터 최대 20장':'무작위로 최대 20장'):'풀 수 있는 기출 선지가 없어요.')).join('')+
     choice('recent','최근 오답·△',Math.min(recent.length,40),recent.length?'최근 30일에 틀렸거나 △로 답한 선지 중 최대 40장':'최근 30일간 다시 풀 오답이나 △가 없어요.')+
     '</div><p class="rc-hint">필기노트는 답을 고른 뒤에 열려요. 복습 일정과 시험 점수는 그대로예요.</p></div>';
+  void offerPracticeChecks(ctx,v,recent,observed).catch(()=>{});
 }
 function themeList(ctx,v){
   const topics=[...ctx.topics.values()].filter(t=>t.subject===v.subject);

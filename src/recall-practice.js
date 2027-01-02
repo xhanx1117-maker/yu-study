@@ -68,7 +68,7 @@ export function responseProof(item){
 
 // A flagged multiple-choice question doesn't identify a particular option.
 // Use only an actual O/X or △ response, never a reveal or a sibling choice.
-export function practicePools(ctx,subject='',now=Date.now()){
+export function practicePools(ctx,subject='',now=Date.now(),observed){
   const {index,library,visible}=ctx;
   const bySubject=new Map(visible.filter(s=>!subject||subject===s).map(s=>[s,[]]));
   const recent=[],since=latest(now);
@@ -93,8 +93,12 @@ export function practicePools(ctx,subject='',now=Date.now()){
     if(!active&&!old?.hold&&!preview&&!last&&!ctx.recent?.unavailable&&item.ref?.hash&&item.ref.number&&item.ref.option)
       unanswered.add(id);
     const rated=valid||(active&&!stamp)?last:undefined;
-    const [time,pick]=row&&row[2]===item.verdict&&(!rated||row[1]>rated[0])?[row[1],row[3]]:[rated?.[0],rated?.[2]];
-    if(time>=since&&time<=now&&pick!==item.verdict)recent.push({id,time});
+    const usePreview=row&&row[2]===item.verdict&&(!rated||row[1]>rated[0]);
+    const [time,pick]=usePreview?[row[1],row[3]]:[rated?.[0],rated?.[2]];
+    if(time>=since&&time<=now&&pick!==item.verdict){
+      recent.push({id,time});
+      if(proof&&(usePreview?row[4]===proof:valid))observed?.add(id);
+    }
   }
   recent.sort((a,b)=>b.time-a.time);
   return {bySubject,recent:recent.map(x=>x.id),unanswered};

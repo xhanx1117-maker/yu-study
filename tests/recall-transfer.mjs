@@ -96,6 +96,16 @@ test('a corrupted saved schedule, extra archived data and a live card with an ar
 });
 
 const index=(...items)=>groupIndex([['회의 시각',items.map(pairKey).join(' ')]]);
+test('recent comparison requires two verified responses and excludes withdrawn or edited prompts',async()=>{
+  const {contrastId,stableExamples}=await import('../src/recall-suggest.js');
+  const a=option(1),b=option(2,'O'),c=option(3,'X',2023,admin);
+  const keys=index(a,b),all=library(a,b,c),ids=[a.id,b.id],verified=new Set(ids);
+  assert.equal(contrastId(ids,new Set([a.id]),all,new Map(),keys),undefined);
+  assert.equal(contrastId(ids,verified,all,new Map(),keys),a.id);
+  assert.equal(contrastId(ids,verified,all,new Map([[b.id,{hold:'pause'}]]),keys),undefined);
+  assert.equal(contrastId(ids,verified,library(a,{...b,reason:'편집'}),new Map(),keys),undefined);
+  assert.deepEqual(stableExamples({library:all,index:{stable:[...ids,c.id]}},law,[a.id]),[b.id]);
+});
 test('comparison requires the specific context, exact protected explanation and subject, with no duplicate prompts',()=>{
   const a=option(1),b=option(2,'O'),c=option(3),d=option(4,'O',2024,admin);
   const keys=index(a,b,c,d),all=library(a,b,c,d),held=new Map([[b.id,{hold:'pause'}]]);

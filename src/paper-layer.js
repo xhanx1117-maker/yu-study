@@ -102,7 +102,7 @@ function pageTrail({panel,footer,signal},stops,total,go){
   };
 }
 
-export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false,stops=[],focus,onRecall,onPage}={}){
+export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=false,stops=[],focus,onRecall,onPage,onPractice}={}){
   const {main,controls,signal}=layer;
   if(signal.aborted)return;
   main.classList.add('paper-page');main.textContent='PDF를 여는 중…';
@@ -126,7 +126,13 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
     '<button aria-label="글자 확대" aria-pressed="false">'+icon('expand',16)+'</button>';
   const [prev,next,zoom]=controls.querySelectorAll('button'),label=controls.querySelector('output');
   let current=start,job,canvas;
-  let cards;
+  let cards,practice;
+  if(onPractice){
+    practice=document.createElement('button');practice.type='button';
+    practice.className='paper-practice';practice.textContent='기출';
+    practice.setAttribute('aria-label','이 쪽의 기출과 오답');
+    practice.onclick=()=>onPractice(current,practice);controls.append(practice);
+  }
   if(onRecall){
     cards=document.createElement('button');cards.type='button';
     cards.className='paper-recall';cards.innerHTML=icon('cards',18);
@@ -147,12 +153,14 @@ export async function displayPaper(layer,blob,{start=1,total,offset=0,guide=fals
     prev.disabled=page===1;next.disabled=page===total;
     main.setAttribute('aria-busy','true');
     if(cards)cards.disabled=true;
+    if(practice)practice.disabled=true;
     target.setAttribute('aria-label',page+'쪽');
     try{
       await paint(pdf,offset+page,target,1700,null,request,'display',4300000);
       if(request.aborted){target.width=target.height=0;return}
       release();canvas=target;main.replaceChildren(canvas);main.scrollTo(0,0);
       if(cards)cards.disabled=false;
+      if(practice)practice.disabled=false;
       marks?.show(canvas,page);
       onPage?.(canvas,page);
     }catch(error){

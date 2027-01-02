@@ -356,6 +356,22 @@ function controller(layer){
       el.textContent=ctx.large?'기본 크기':'글자 확대';
       el.setAttribute('aria-pressed',String(ctx.large));return;
     }
+    if(act==='compare-recent'||act==='verify-recall'){
+      if(v.page!=='practice'||ctx.partial)return;
+      const [{openTransfer},{contrastId,stableExamples},{loadGroups}]=await Promise.all([
+        import('./recall-transfer.js'),import('./recall-suggest.js'),import('./recall-relations.js')]);
+      const groups=await loadGroups();
+      if(signal.aborted||ctx.view!==v||!el.isConnected)return;
+      const observed=new Set(),{recent}=practicePools(ctx,v.subject,Date.now(),observed);
+      if(act==='compare-recent'){
+        const selected=contrastId(recent,observed,ctx.library,ctx.index.stored,groups);
+        if(!selected)return render();
+        return openTransfer(ctx,el,ctx.library.get(selected),[],observed);
+      }
+        const ids=stableExamples(ctx,v.subject,recent);
+      if(ids.length)return openTransfer(ctx,el,null,ids);
+      return render();
+    }
     if(act==='similar'||act==='exam'){
       const item=act==='similar'&&ctx.library.get(id);
       if(act==='similar'&&(!item||v.page!=='study'||!v.revealed))return;
