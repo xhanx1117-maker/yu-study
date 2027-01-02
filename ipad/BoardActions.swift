@@ -282,6 +282,11 @@ extension BoardController {
             let timer=menuAction("타이머","clock"){ $0.showTimerControls() }
             if s.topic {rows.append(timer)}
             else {
+                if s.picked > 0 && (s.picked < s.count || s.flagged > 0) {
+                    rows.append(menuAction("채점 전 다시 풀기","arrow.counterclockwise.circle") { board in
+                        board.close("blind:\(s.minutes)")
+                    })
+                }
                 let manual=menuAction(s.minutes>0 ? "풀이 시간  \(s.minutes)분":"풀이 시간 입력","pencil"){ $0.timeInput() }
                 rows.append(UIMenu(title:"풀이 시간",image:UIImage(systemName:"clock"),children:[timer,manual]))
             }

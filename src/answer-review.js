@@ -152,10 +152,16 @@ export function confidenceRows(input){
       }
       const id=reflectionId(attempt.id,result.revision,paper,source,serial,ref.number,pick);
       if(!id)continue;
+      const history=result.blindReview;
+      const priorReviews=history?.v===1&&history.grade===record.grade&&Array.isArray(history.rows)&&history.rows.length<=record.count?
+        history.rows.filter(r=>r?.serial===serial):[];
+      const retry=priorReviews.length===1?priorReviews[0]:undefined;
+      const compared=doubt&&retry?.doubt===true&&retry.original===pick&&retry.correct===!wrong&&
+        choice(retry.retry,size)&&retry.retryCorrect===keys.includes(retry.retry);
       const prior=rows.get(key),signature=JSON.stringify([pick,doubt,wrong,[...keys].sort()]);
       if(prior&&signature!==prior.signature)rejected.add(key);
       else if(!prior)rows.set(key,{id,serial,doc:source.id,subject:source.subject,number:ref.number,label:position.label,
-        wrong,doubt,keys:[...keys],signature});
+        wrong,doubt,keys:[...keys],signature,...(compared?{retryCorrect:retry.retryCorrect}:{})});
     }
     return [...rows].filter(([key])=>!rejected.has(key)).map(([,row])=>row);
   }catch{return []}

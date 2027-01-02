@@ -2,11 +2,12 @@ import {roundOwner,same,writeBatch} from './ink-batch.js';
 import {transaction,entries,get} from './db.js';
 import {revisionKey} from './study-store.js';
 import {notice} from './ui.js';
-import {scopeOf,prefixOf,keyOf,validRecord,inkPrefix,removedInkKey,verifyBrushPages,requireBrush,isResidue} from './ink-records.js';
+import {scopeOf,prefixOf,keyOf,validRecord,inkPrefix,removedInkKey,verifyBrushPages,requireBrush,isResidue,blindDraftKey} from './ink-records.js';
 
 export const pencilSaved=(attempt,hash,number=0)=>entries(prefixOf(scopeOf(attempt,hash,number)));
 export const pencilPage=(attempt,hash,number,page)=>get('meta',keyOf({attempt,hash,number,page}));
 export function prunePencil(meta,attempt){
+  meta.delete(blindDraftKey(attempt));
   const prefix=inkPrefix+encodeURIComponent(attempt)+':';
   meta.delete(IDBKeyRange.bound(prefix,prefix+'\uffff'));
 }
@@ -169,6 +170,7 @@ export async function openInk(attempt,hash,number=0,onError=()=>{}){
             if(old.revision||!roundOwner(archive,scope)?.sheet)throw changed();
           });
           meta.put(next,key);meta.put(crypto.randomUUID(),revisionKey);
+          if(next.grade)meta.delete(blindDraftKey(next.attempt));
         });
       },accept(){store.set(0,next);committed.set(0,next)}};
     }

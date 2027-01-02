@@ -68,8 +68,9 @@ export function confidenceView(input,open,refresh){
   for(const r of relevant){
     const slot=document.createElement('div'),jump=document.createElement('button');
     const kind=r.doubt?r.wrong?'△ 오답':'△ 정답':'표시 없는 오답';
-    jump.type='button';jump.textContent=r.label+' · '+kind+'  ›';
-    jump.setAttribute('aria-label',r.label+' '+kind+' 해설 열기');
+    const compare=typeof r.retryCorrect==='boolean'?' → 재풀이 '+(r.retryCorrect?'정답':'오답'):'';
+    jump.type='button';jump.textContent=r.label+' · '+kind+compare+'  ›';
+    jump.setAttribute('aria-label',r.label+' '+kind+compare+' 해설 열기');
     jump.onclick=guard(()=>{if(jump.isConnected)return open(r.serial,jump)});
     slot.append(jump);
     if(r.wrong&&!r.doubt){

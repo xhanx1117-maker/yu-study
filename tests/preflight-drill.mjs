@@ -63,6 +63,152 @@ async function isolated(t){
   return page;
 }
 
+async function blindBoard(t){
+  const page=await isolated(t);
+  await page.evaluate(async()=>{
+    const {s,doc}=demo;
+    const db=await import('/proof-src/db.js');
+    const {openInk}=await import('/proof-src/ink-store.js');
+    const {keyOf,blindDraftKey}=await import('/proof-src/ink-records.js');
+    const {nativePaper,dispatch}=await import('/proof-src/ipad-board.js');
+    const attempt={id:'round',doc:doc.id,date:'2026-10-22'};
+    s.sessions=[attempt];
+    await db.putMeta('archive',s);
+    const ink=await openInk(attempt.id,doc.hash);
+    ink.set(1,{strokes:[{tool:'sky',width:1,points:[10,20,30,42]}],pencilKit:'YWJj'});
+    await ink.flush();
+    const drawing=ink.get(1);
+    const pageKey=keyOf({...drawing,page:0});
+    const draftKey=blindDraftKey('round');
+    const launch=async()=>{
+      const live=(await db.state()).sessions[0];
+      await nativePaper({doc,attempt:live,pdf:{numPages:2},file:new Blob(['fake']),
+        positions:async()=>({size:()=>4,pages:new Map(),numbers:new Map()}),
+        signal:new AbortController().signal,getMinutes:()=>7,valid:()=>true,page:()=>1,
+        baseDoc:d=>d,manual:()=>false,isLocked:a=>!!a.grading?.confirmed,
+        roundName:()=>'1회',title:'영어',leave:action=>{demo.left=action}});
+      demo.send=async(op,data={})=>{
+        const reply=await dispatch(tickets.at(-1),op,{scope:'round',...data});
+        if(reply.startsWith('!:'))throw Error(reply);
+        return reply;
+      };
+      return JSON.parse(await demo.send('open'));
+    };
+    Object.assign(demo,{db,launch,pageKey,draftKey,drawing,drawingKey:keyOf(drawing),
+      begin:()=>{demo.out=demo.send('leave',{action:'blind:7'}).catch(e=>e.message)},
+      read:key=>db.get('meta',key)});
+    await launch();
+    for(let n=1;n<=6;n++)await demo.send('mark',{n,mark:{choice:n===2?2:1,doubt:n===2}});
+    demo.original=await demo.read(pageKey);
+    demo.begin();
+  });
+  await page.waitForFunction(()=>document.querySelector('.blind-review[open]')||document.querySelector('#notice').textContent);
+  assert.equal(await page.locator('#notice').textContent(),'');
+  return page;
+}
+
+test('blind retry hides original picks, restores draft, grades only original and preserves native drawing',{skip},async t=>{
+  const page=await blindBoard(t);
+  const front=page.locator('.blind-review');
+  await front.locator('article').getByText(/Question 2/).first().waitFor();
+  assert.equal(await front.locator('[aria-pressed=true],canvas,.answer-key').count(),0);
+  assert.doesNotMatch(await front.textContent(),/정답|오답|해설|Question 1/);
+  const pick=async n=>front.locator('[data-choices] [data-pick="'+n+'"]').click();
+  await pick(1);
+  await front.locator('[data-choices] [aria-pressed=true]').waitFor();
+  await front.locator('[data-close]').click();
+  assert.equal(await page.evaluate(()=>demo.out),'ok');
+  assert.equal(await page.evaluate(async()=>{
+    const {original,pageKey,read,db}=demo;
+    return JSON.stringify(await read(pageKey))===JSON.stringify(original)&&!(await db.state()).sessions[0].grading;
+  }),true);
+  await page.evaluate(async()=>{await demo.launch();demo.begin()});
+  await front.locator('[data-choices] [data-pick="1"][aria-pressed=true]').waitFor();
+  await front.locator('[data-next]').click();
+  assert.match(await front.locator('small').textContent(),/영어 7번/);
+  await pick(1);
+  await front.locator('[data-choices] [aria-pressed=true]').waitFor();
+  await front.locator('[data-grade]').click();
+  await page.waitForFunction(()=>document.querySelector('.blind-result')||!document.querySelector('.blind-review[aria-busy]'));
+  assert.match(await front.textContent(),/정답 5 \/ 7/);
+  assert.match(await front.textContent(),/미응답 → 1번 정답/);
+  await front.locator('[data-close]').click();
+  assert.equal(await page.evaluate(()=>demo.out),'ok');
+  const check=await page.evaluate(async()=>{
+    const {db,read,pageKey,drawingKey,drawing,draftKey,original}=demo;
+    const g=(await db.state()).sessions[0].grading,record=await read(pageKey);
+    return [g.wrong,g.minutes,g.blindReview?.grade===g.revision,g.blindReview?.rows.map(r=>[r.serial,r.original,r.retry]),
+      (await read(draftKey))===undefined,JSON.stringify(record.marks)===JSON.stringify(original.marks),
+      JSON.stringify(await read(drawingKey))===JSON.stringify(drawing),record.grade===g.revision,demo.left];
+  });
+  assert.deepEqual(check,[[2,7],7,true,[[2,2,1],[7,0,1]],true,true,true,true,'paper']);
+});
+
+test('blind commit rejects foreign draft and rolls grade and page back together',{skip},async t=>{
+  const page=await blindBoard(t);
+  await page.locator('[data-choices] [data-pick="1"]').click();
+  await page.locator('[data-choices] [aria-pressed=true]').waitFor();
+  await page.evaluate(async()=>demo.db.putMeta(demo.draftKey,{foreign:true}));
+  await page.locator('[data-grade]').click();
+  await page.waitForFunction(()=>!document.querySelector('.blind-review[aria-busy]'));
+  assert.match(await page.locator('.blind-review [role=status]').textContent(),/달라졌어요/);
+  await page.locator('[data-close]').click();
+  assert.equal(await page.evaluate(()=>demo.out),'ok');
+  assert.deepEqual(await page.evaluate(async()=>{
+    const {db,pageKey,read,original,draftKey}=demo;
+    return [!!(await db.state()).sessions[0].grading,JSON.stringify(original)===JSON.stringify(await read(pageKey)),
+      await read(draftKey),demo.left];
+  }),[false,true,{foreign:true},'close']);
+});
+
+test('blind workbook uses printed English numbers and never grades the Korean half',{skip},async t=>{
+  const page=await isolated(t);
+  await page.evaluate(async()=>{
+    const {s,doc,make,choices}=demo;
+    const {putMeta,state}=await import('/proof-src/db.js');
+    const {openWorkbook}=await import('/proof-src/workbook-board.js');
+    const {dispatch}=await import('/proof-src/ipad-board.js');
+    const when='2026-12-24T08:00:00Z';
+    doc.count=10;
+    const korean={...doc,id:'k',subject:'국어',hash:'c'.repeat(64)};
+    s.documents=[korean,doc];
+    s.questions=s.documents.flatMap(d=>Array.from({length:10},(_,i)=>({
+      ...make(i+1,'1',d.subject+' 문제 '+(i+1),choices,d),subject:d.subject
+    })));
+    const refs=s.questions.map(({doc,number})=>({doc,number}));
+    const id='pair',attemptId='english';
+    s.worksheets=[{id,title:'합성 모의고사',numbering:'subjects-3-v1',refs,hash:doc.hash,created:when,
+      attempts:[{id:attemptId,board:true,gradedSubject:'영어',confirmed:false,wrong:[],created:when,updated:when,revision:'old'}],
+      inkPaper:{hash:doc.hash,layout:{version:1,pages:2,sizes:refs.map(()=>4),targets:[],zones:[]}}}];
+    await putMeta('archive',s);
+    await openWorkbook({id,attemptId});
+    const send=async(op,data={})=>{
+      const result=await dispatch(tickets.at(-1),op,{scope:attemptId,...data});
+      if(result.startsWith('!:'))throw Error(result);
+      return result;
+    };
+    if(JSON.parse(await send('open')).sizes.length!==10)throw Error('mixed subjects');
+    for(let n=1;n<=10;n++)await send('mark',{n,mark:{choice:n===3?3:1,doubt:n===3}});
+    demo.out=send('leave',{action:'blind:8'}).catch(e=>e.message);
+    demo.state=state;
+  });
+  await page.waitForFunction(()=>document.querySelector('.blind-review[open]')||document.querySelector('#notice').textContent);
+  assert.equal(await page.locator('#notice').textContent(),'');
+  assert.match(await page.locator('.blind-review small').textContent(),/영어 3번 · 1 \/ 1/);
+  assert.doesNotMatch(await page.locator('.blind-review').textContent(),/국어|영어 13번/);
+  await page.locator('[data-choices] [data-pick="1"]').click();
+  await page.locator('[data-choices] [aria-pressed=true]').waitFor();
+  await page.locator('[data-grade]').click();
+  await page.waitForFunction(()=>document.querySelector('.blind-result')||!document.querySelector('.blind-review[aria-busy]'));
+  assert.match(await page.locator('.blind-review').textContent(),/정답 9 \/ 10/);
+  await page.locator('[data-close]').click();
+  assert.equal(await page.evaluate(()=>demo.out),'ok');
+  assert.deepEqual(await page.evaluate(async()=>{
+    const a=(await demo.state()).worksheets[0].attempts[0];
+    return [a.gradedSubject,a.wrong,a.blindReview?.rows[0].serial,Object.keys(a.boardPicks).map(Number)];
+  }),['영어',[13],13,[11,12,13,14,15,16,17,18,19,20]]);
+});
+
 test('next drill checks all eligible copies before picking a representative',{skip},async t=>{
   const page=await isolated(t);
   const cases=await page.evaluate(async()=>{

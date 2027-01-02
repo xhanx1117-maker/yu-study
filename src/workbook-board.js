@@ -171,7 +171,11 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
       marks=next;
     },
     flush(){return this.store?.flush()},
-    async grade({answers,confirmations,minutes}){
+    blindSource(){
+      if(locked||pending.length||!valid())throw stale();
+      return {sheet,attempt,refs,serials,marks,sizes,signal};
+    },
+    async grade({answers,confirmations,minutes,blind}){
       if(locked||!valid()||!Array.isArray(answers)||answers.length!==count||
          answers.some((c,i)=>c!==(marks[i+1]?.choice||0)))throw missing();
       if(!answers.some(Boolean))throw Error('아직 표시한 답이 없어요.');
@@ -219,11 +223,15 @@ export async function openWorkbook({id,attemptId,subject,signal=new AbortControl
         saved.board=true;saved.boardPicks=picks;
         if(duration)saved.boardMinutes=duration;else delete saved.boardMinutes;
         if(pace)saved.pace={...pace,items:Object.fromEntries(Object.entries(pace.items).map(([n,m])=>[serial(+n),m]))};
+        blind?.attach(s,saved,keys);
         remember(saved);
         const page=this.answers({count,marks,keys,grade:saved.revision,...(pace?{pace}:{}),...(manual.length?{manual}:{})});
         if(page.answerExposure)saved.answerExposure=Object.fromEntries(Object.entries(page.answerExposure).map(([n,v])=>[serial(+n),v]));
         update=this.store.confirm(page);
-      },[],false,(meta,read)=>update.save(meta,read));
+      },[],false,(meta,read)=>{
+        update.save(meta,read);
+        blind?.consume(meta,read);
+      });
       update.accept();
       sheet=committed;attempt=saved;record=this.store.get(0);
       ({marks,manual:manualNumbers}=results(sheet,attempt,record,serials));locked=true;

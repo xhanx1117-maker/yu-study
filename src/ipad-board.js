@@ -96,6 +96,15 @@ export async function dispatch(ticket,op,data={}){
       if(!discard&&(s.lastBatch&&!s.lastBatch.done||s.store?.error||data.discard))throw stale();
       s.reader?.hide();
       s.closed=true;session=undefined;
+      if(!discard&&s.blindSource&&/^blind:\d{1,3}$/.test(data.action)){
+        let next='close';
+        try{
+          await s.flush();
+          const {runBlind}=await import('./blind-ui.js');
+          if(await runBlind(s,Number(data.action.slice(6))))next='paper';
+        }finally{await s.leave(next,false)}
+        return 'ok';
+      }
       await s.leave(data.action,discard);
       return 'ok';
     }
@@ -165,7 +174,8 @@ export async function dispatch(ticket,op,data={}){
       await s.mark(data);
     }else if(op==='grade'){
       if(paperBoard&&(!Array.isArray(data.answers)||!data.answers.some(Boolean)))throw Error('아직 표시한 답이 없어요.');
-      return JSON.stringify(await s.grade(data));
+      // A native packet may never supply the internal transaction callbacks.
+      return JSON.stringify(await s.grade({...data,blind:undefined}));
     }
     await s.flush();
     return 'ok';
@@ -251,13 +261,18 @@ export async function nativePaper({doc,file,pdf,attempt,positions,getMinutes,bas
       marks=next;
     },
     flush(){return this.store?.flush()},
-    async grade({answers,confirmations,minutes:duration}){
+    blindSource(){
+      if(locked||manual(attempt)||pending.length||!valid())throw stale();
+      const refs=Array.from({length:doc.count},(_,i)=>({doc:doc.id,number:i+1}));
+      return {doc,attempt,refs,marks,sizes,signal};
+    },
+    async grade({answers,confirmations,minutes:duration,blind}){
       if(locked||manual(attempt)||!valid()||!Array.isArray(answers)||answers.length!==doc.count)throw stale();
       for(let n=1;n<=doc.count;n++){
         const m=marks[n]||{};
         if(answers[n-1] !== (m.choice??0))throw issue();
       }
-      const result=await gradePencil({doc,attempt,store:this.store,capture:this.answers,marks,sizes,signal,baseDoc,scoreBlanks:true,
+      const result=await gradePencil({doc,attempt,store:this.store,capture:this.answers,marks,sizes,signal,baseDoc,scoreBlanks:true,blind,
         minutes:Number.isInteger(duration)?duration||undefined:getMinutes(),
         confirmations:pending.length&&Object.keys(confirmations||{}).length?confirmations:undefined});
       if(!result.ready){

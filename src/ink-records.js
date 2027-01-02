@@ -6,9 +6,13 @@ export const inkPrefix='pencil:1:';
 // write to a previously blank page as well as ordinary revision checks.
 export const removedInkPrefix='pencil:removed:';
 export const removedInkKey=(attempt,hash)=>removedInkPrefix+encodeURIComponent(attempt)+':'+hash;
+// Optional pre-reveal responses have a shorter lifetime than the answer page.
+export const blindPrefix='blind:1:';
+export const blindDraftKey=attempt=>blindPrefix+encodeURIComponent(attempt);
 export function eraseRoundInk(meta,{id,hash}){
   const prefix=prefixOf(scopeOf(id,hash));
   meta.delete(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+  meta.delete(blindDraftKey(id));
   meta.put(true,removedInkKey(id,hash));
 }
 export const resetPrefix='topics:reset:1:';
@@ -308,7 +312,7 @@ export function packPencil(archive,pencil){
   return pencil;
 }
 export function clearPencil(meta){
-  for(const prefix of [inkPrefix,removedInkPrefix,resetPrefix,practicePrefix])
+  for(const prefix of [inkPrefix,removedInkPrefix,resetPrefix,practicePrefix,blindPrefix])
     meta.delete(IDBKeyRange.bound(prefix,prefix+'\uffff'));
 }
 // Group IDs are page-local. Use the first tagged native stroke as the

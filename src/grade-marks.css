@@ -251,3 +251,32 @@
   }
   @media(max-width:759px){.reader-tools:not(:has(#print-original)){display:none}}
 }
+
+dialog.blind-review[open] {
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:0;overflow:hidden;
+  margin:auto;padding:0;border:1px solid var(--edge);border-radius:18px;
+  width:min(820px,96vw);max-width:96vw;height:90dvh;max-height:94dvh;
+  color:var(--ink);background:var(--surface);text-align:left;
+}
+.blind-review::backdrop{background:var(--base,#f6f6f6)}
+.blind-review header,.blind-review footer{padding:12px 20px}
+.blind-review header,.blind-review [data-actions],.blind-review [data-choices]{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.blind-review header{border-bottom:1px solid var(--edge)}
+.blind-review small,.blind-review [role=status]{font-size:13px;color:var(--muted);line-height:1.5}
+.blind-review [data-close],.blind-review [data-grade]{margin-left:auto}
+.blind-review [data-grade],.blind-review [data-choices] [aria-pressed=true]{background:var(--ink);color:var(--surface)}
+.blind-review .blind-scroll{overflow:auto;overscroll-behavior:contain;padding:clamp(14px,3vw,32px);line-height:1.8}
+.blind-review article{overflow-wrap:anywhere;font-size:17px}
+.blind-review article img,.blind-review article canvas{max-width:100%;height:auto}
+.blind-review article [data-pick]{background:none;border:none;text-align:left;color:inherit;font:inherit;width:100%}
+.blind-review article [aria-pressed=true]{background:var(--wash);color:var(--accent)}
+.blind-review button{min-height:44px;min-width:44px;touch-action:manipulation}
+.blind-review footer{border-top:1px solid var(--edge);text-align:center}
+.blind-review [data-choices]:not(:empty){justify-content:center;margin:10px 0}
+.blind-review [data-choices] button{border-radius:50%;padding:0;font-variant-numeric:tabular-nums}
+.blind-review .blind-result{margin:0;padding:12px 0;border-bottom:1px solid var(--edge)}
+@media(max-width:500px){
+  .blind-review header,.blind-review footer{padding:8px}
+  .blind-review [data-actions] button{padding:6px 9px}
+  .blind-review [data-actions]{gap:5px}
+}

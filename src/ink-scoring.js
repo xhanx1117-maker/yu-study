@@ -15,7 +15,7 @@ export function sourceStamp(s,doc){
     (s.studyNotes||[]).map(n=>[n.id,n.answer,n.status,n.revision]),
     s.questions.filter(q=>q.solution?.answer).map(q=>[q.id,q.solution.answer])]);
 }
-export async function gradePencil({doc,attempt,store,capture=data=>data,sizes,marks,signal,minutes,baseDoc,confirmations,scoreBlanks=false}){
+export async function gradePencil({doc,attempt,store,capture=data=>data,sizes,marks,signal,minutes,baseDoc,confirmations,scoreBlanks=false,blind}){
   await store.flush();
   signal.throwIfAborted();
   const s=await state();
@@ -49,6 +49,7 @@ export async function gradePencil({doc,attempt,store,capture=data=>data,sizes,ma
     const pace=store.get?.(0)?.pace;
     const remember=beforeGrade(archive);
     const saved=saveGrade(archive,current,attempt.id,wrong,{finish:true,edits,expected:attempt.grading?.revision||'',uncertain,minutes,pace});
+    blind?.attach(archive,saved,keys);
     remember(saved);
     // A countdown is a local display aid. Grading never changes analysis preferences.
     for(const q of archive.questions.filter(q=>q.doc===doc.id)){
@@ -57,7 +58,10 @@ export async function gradePencil({doc,attempt,store,capture=data=>data,sizes,ma
     const page=capture({count:doc.count,marks,keys,grade:saved.revision,...(pace?{pace}:{}),...(manual.length?{manual}:{})});
     if(page.answerExposure)saved.answerExposure=page.answerExposure;
     record=store.confirm(page);
-  },[],false,(meta,read)=>record.save(meta,read));
+  },[],false,(meta,read)=>{
+    record.save(meta,read);
+    blind?.consume(meta,read);
+  });
   record.accept();
   return result;
 }
