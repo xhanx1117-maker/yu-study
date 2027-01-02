@@ -200,7 +200,12 @@
   .confidence-review summary{padding:.6rem 0;cursor:pointer;font-weight:580}
   .confidence-review p{margin:.15rem 0 .55rem;color:var(--muted);line-height:1.55;font-size:.8rem}
   .judgment-list{max-height:15rem;overflow:auto;overscroll-behavior:contain}
-  .judgment-list>div{display:flex;align-items:center;gap:.3rem;border-top:1px solid var(--edge)}
+  .judgment-list>div{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem;border-top:1px solid var(--edge)}
+  .judgment-list>div>button:first-child{min-width:min(7rem,100%);overflow-wrap:anywhere}
+  .judgment-list>div>select{font-size:.79rem;min-height:44px;width:auto;max-width:100%;background-color:transparent;border:0;color:var(--muted)}
+  .judgment-list>div>select.noted{color:var(--accent);font-weight:600}
+  .confidence-review .review-other{border:0;background:transparent;color:var(--muted);min-height:44px;font-size:.8rem}
+  .confidence-review .launch-focus[hidden]{display:none}
   .judgment-list button{font-size:inherit;padding:.4rem .3rem;background:transparent;min-height:44px;border:0}
   .judgment-list button:first-child{text-align:left;flex:1}
   .judgment-list button small{display:block;color:var(--muted);margin-top:.15rem;line-height:1.4}

@@ -595,6 +595,15 @@ test('2027 · grade recap jump, voluntary reflection and training priorities sta
     const s=await state();return [practiceOrder(s),s.sessions.length,s.sessions[0].grading.wrong,s.answerReflections.length];
   });
   assert.deepEqual(saved,[[3,2,6,7,1,4],1,[1,2,3,5,6,7],1]);
+  const reflection=page.getByRole('combobox',{name:'4번 회고',exact:true});
+  await reflection.selectOption('guess');
+  await page.waitForFunction(()=>document.querySelector('.judgment-list select[aria-label="4번 회고"]').classList.contains('noted'));
+  assert.deepEqual(await page.evaluate(async()=>{
+    const s=await (await import('/proof-src/db.js')).state();
+    return [s.answerReflections[1].reason,s.sessions[0].grading.wrong];
+  }),['guess',[1,2,3,5,6,7]]);
+  await reflection.selectOption('');
+  await page.waitForFunction(()=>!document.querySelector('.judgment-list select[aria-label="4번 회고"]').disabled);
   // A new priority must not reorder a live draft with the same sources.
   await page.evaluate(async()=>{
     const {change}=await import('/proof-src/db.js');

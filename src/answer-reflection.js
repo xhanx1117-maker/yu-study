@@ -16,6 +16,7 @@ export function validateReflections(rows){
   if(!Array.isArray(rows))bad();
   for(const r of rows){
     if(!r?.id||ids.has(r.id)||typeof r.sure!=='boolean'||!token(r.revision)||
+      r.reason!==undefined&&(r.sure||!['guess','pair'].includes(r.reason))||
       !Array.isArray(r.parents)||!r.parents.every(token)||r.parents.includes(r.revision))bad();
     let parts;
     try{parts=JSON.parse(r.id)}catch{bad()}
@@ -30,11 +31,13 @@ export function mergeReflections(local=[],incoming=[],choices){
   for(const r of incoming)map.set(r.id,versioned(map.get(r.id),r,'채점 후 회고',choices));
   return [...map.values()];
 }
-export function reflect(s,id,expected){
+export function reflect(s,id,expected,reason){
   const rows=s.answerReflections??=[];
   const pos=rows.findIndex(r=>r.id===id),old=rows[pos];
   if(old?.revision!==expected)throw Error('회고가 바뀌었어요. 회차를 다시 열어 주세요.');
-  const next={id,sure:!old?.sure,revision:crypto.randomUUID(),parents:old?[...old.parents,old.revision]:[]};
+  if(reason!==undefined&&!['','guess','pair'].includes(reason))throw Error('회고 표시를 확인해 주세요.');
+  const next={id,sure:reason===undefined&&!old?.sure,...(reason?{reason}:{}),
+    revision:crypto.randomUUID(),parents:old?[...old.parents,old.revision]:[]};
   validateReflections([next]);
   if(pos<0)rows.push(next);else rows[pos]=next;
   return next;

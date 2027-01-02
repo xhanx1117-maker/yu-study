@@ -22,6 +22,15 @@ function setup(){
   return {a,b,archive};
 }
 const compare=async(a,b)=>[...(await practiceHistory(a,async()=>b.record)).values()];
+test('a correct guess recorded after the exam cannot confirm later recovery',async()=>{
+  const {a,b,archive}=setup();
+  const [{id}]=confidenceRows(b);
+  archive.answerReflections=[{id,reason:'guess',sure:false}];
+  assert.deepEqual(await compare(a,b),[]);
+  assert.equal(b.record.marks[1].doubt,false);
+  delete archive.answerReflections[0].reason;
+  assert.deepEqual(await compare(a,b),['recovered']);
+});
 test('different Korean study days allow exact-source recovery but never imply independent mastery',async()=>{
   const {a,b}=setup();
   assert.deepEqual(await compare(a,b),['recovered']);

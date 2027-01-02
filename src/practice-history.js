@@ -27,13 +27,14 @@ export function observations(input,docs){
     copies.set(id,(copies.get(id)||0)+1);
   }
   const rows=[];
+  const doubts=new Set((input.archive?.answerReflections||[]).filter(r=>r.reason).map(r=>r.id));
   for(const row of confidenceRows(input)){
     const d=docs.get(row.doc),n=doc?row.serial:serials.indexOf(row.serial)+1;
     const key=d&&source(d,row.number),pick=first.first?.[n];
     if(!key||sheet&&copies.get(key)!==1||!Number.isInteger(pick)||pick<1||pick>5||
        JSON.stringify(t.sources?.[n])!==key)continue;
     rows.push({id:row.id,subject:d.subject,source:key,edition:d.hash,keyRevision:keysOf(row.keys),
-      attempt:identity(input),time,correct:!row.wrong,doubt:row.doubt,verified:true,firstFinal:true,
+      attempt:identity(input),time,correct:!row.wrong,doubt:row.doubt||doubts.has(row.id),verified:true,firstFinal:true,
       original:true,conflict:false,manual:false,help:false,exposedBeforeAnswer:false,omitted:false});
   }
   return rows;
@@ -42,24 +43,33 @@ export function observations(input,docs){
 export function daySummary(current,history){
   const out=new Map();
   for(const row of current){
-    if(row.correct)continue;
+    if(row.correct&&!row.doubt)continue;
     const at=studyDay(row.time),matches=history.filter(r=>r.source===row.source&&r.attempt!==row.attempt);
     if(matches.some(r=>r.keyRevision!==row.keyRevision))continue;
     const earlier=matches.filter(r=>studyDay(r.time)<at).sort((a,b)=>Date.parse(b.time)-Date.parse(a.time));
     const repeated=earlier.some(r=>r.correct===false);
-    const progress=pointProgress(row,matches);
+    // A doubtful correct answer needs a clean later recall too, but never
+    // turn it into an incorrect answer in the official score.
+    const progress=row.correct?null:pointProgress(row,matches);
     const laterMiss=matches.some(r=>studyDay(r.time)>at&&!r.correct);
-    if(progress.stage==='recovered')out.set(row.id,'recovered');
+    const later=matches.filter(r=>studyDay(r.time)>at);
+    const last=lexicalLast(later.map(r=>studyDay(r.time)));
+    const clean=last&&later.filter(r=>studyDay(r.time)===last).every(r=>r.correct&&!r.doubt);
+    if(clean&&(row.correct||progress?.stage==='recovered'))out.set(row.id,'recovered');
     else if(laterMiss||repeated)out.set(row.id,'repeat');
   }
   return out;
+}
+
+function lexicalLast(days){
+  return days.reduce((a,b)=>a>b?a:b,'');
 }
 
 export async function practiceHistory(input,read,active=()=>true){
   const archive=analysisArchive(input.archive),docs=new Map(archive.documents.filter(d=>!d.deleted).map(d=>[d.id,d]));
   const current=observations({...input,archive},docs);
   const wanted=new Map();
-  for(const r of current)if(!r.correct){
+  for(const r of current)if(!r.correct||r.doubt){
     const [id,,,,n]=JSON.parse(r.source);
     if(!wanted.has(id))wanted.set(id,new Set());
     wanted.get(id).add(n);
@@ -73,7 +83,7 @@ export async function practiceHistory(input,read,active=()=>true){
     candidates.push(other);
   }
   for(const attempt of archive.sessions){
-    if(attempt.kind!=='worksheet'&&wanted.has(attempt.doc))consider({doc:docs.get(attempt.doc),attempt});
+    if(attempt.kind!=='worksheet'&&wanted.has(attempt.doc)&&docs.has(attempt.doc))consider({doc:docs.get(attempt.doc),attempt});
   }
   for(const sheet of archive.worksheets||[]){
     if(sheet.refs.some(r=>wanted.get(r.doc)?.has(r.number)))

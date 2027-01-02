@@ -4,6 +4,8 @@ import {guard,notice} from './ui.js';
 import {state,change} from './db.js';
 import {paperBoard} from './ipad-host.js';
 import {analysisArchive} from './analysis-policy.js';
+import {longAnswers,reasonNames,reviewOrder} from './review-coach.js';
+import {secondsText} from './pace-model.js';
 
 function verified(input,archive){
   if(!archive)return [];
@@ -13,12 +15,7 @@ function verified(input,archive){
 
 // A post-exam flag is a reason to practise. It is never fed back into
 // either the submitted choices or the historical pre-answer doubt rate.
-export function focusOrder(rows,archive,subject,history=new Map()){
-  const sure=new Set((archive.answerReflections||[]).filter(r=>r.sure).map(r=>r.id));
-  const priority=r=>r.wrong?(history.get(r.id)==='repeat'?-1:sure.has(r.id)?0:r.doubt?2:1):3;
-  return rows.filter(r=>r.subject===subject&&(r.wrong||r.doubt)&&history.get(r.id)!=='recovered')
-    .sort((a,b)=>priority(a)-priority(b)||a.serial-b.serial);
-}
+export const focusOrder=reviewOrder;
 export function focusRefs(ordered,items){
   const byId=new Map(items.map(item=>[item.doc.id+'#'+item.number,item]));
   return ordered.filter(row=>{
@@ -112,7 +109,8 @@ export async function readerFocus(view,signal,input){
   const record=await loadReviewRecord(input);
   if(!record||signal.aborted||!view.isConnected||readerVisits.get(view)!==visit)return;
   const source={...input,record};
-  const rows=verified(source,input.archive).filter(r=>r.wrong||r.doubt);
+  const all=verified(source,input.archive);
+  const rows=[...new Set(all.map(r=>r.subject))].flatMap(name=>focusOrder(all,input.archive,name));
   const names=new Set(rows.map(r=>r.subject));
   if(names.size!==1)return;
   const subject=rows[0].subject,button=document.createElement('button');
@@ -129,61 +127,105 @@ export async function readerFocus(view,signal,input){
 
 export function confidenceView(input,open,refresh){
   const rows=verified(input,input.archive);
-  const relevant=rows.filter(r=>r.wrong||r.doubt);
-  if(!relevant.length)return;
+  if(!rows.length)return;
+  const slow=longAnswers(rows);
+  const reflections=new Map((input.archive.answerReflections||[]).map(r=>[r.id,r]));
+  const important=r=>r.wrong||r.doubt||slow.has(r.id)||reflections.get(r.id)?.reason;
+  const relevant=rows.filter(important),other=rows.filter(r=>!important(r));
   const line=document.createElement('details');
   line.className='confidence-review';
   const summary=document.createElement('summary');
   const flagged=relevant.filter(r=>r.doubt).length;
   const unmarked=relevant.filter(r=>r.wrong&&!r.doubt).length;
-  summary.textContent='실전 판단 · '+[flagged&&'△ '+flagged,unmarked&&'표시 없는 오답 '+unmarked].filter(Boolean).join(' · ');
+  function updateSummary(){
+    const marked=rows.filter(r=>reflections.get(r.id)?.reason).length;
+    const parts=[flagged&&'△ '+flagged,unmarked&&'표시 없는 오답 '+unmarked,marked&&'회고 '+marked,slow.size&&'시간 점검 '+slow.size].filter(Boolean);
+    summary.textContent=['실전 판단',...parts].join(' · ');
+  }
+  updateSummary();
   line.append(summary);
   const hint=document.createElement('p');
-  hint.textContent='실전 답과 표시를 확인한 문항만 보여요. 확신하고 틀렸다면 직접 표시하세요. 점수는 그대로예요.';
+  hint.textContent='찍었거나 두 선지 사이에서 고민했다면 회고에 남겨요. 실전 점수와 △는 그대로예요.';
+  if(slow.size)hint.textContent+=' 시간은 이번 회차 같은 과목의 중앙값과 비교해요. 공통 지문을 읽은 시간도 포함될 수 있어요.';
   line.append(hint);
   const list=document.createElement('div');
   list.className='judgment-list';
-  const reflections=new Map((input.archive.answerReflections||[]).map(r=>[r.id,r]));
-  const labels=new Map();
-  for(const r of relevant){
+  const labels=new Map(),launches=new Map();
+  let recent=new Map(),pending=0;
+  function sync(){
+    updateSummary();
+    for(const [name,b] of launches){
+      b.hidden=!focusOrder(rows,input.archive,name,recent).length;
+      b.disabled=pending>0;
+    }
+  }
+  function addRow(r){
     const slot=document.createElement('div'),jump=document.createElement('button');
-    const kind=r.doubt?r.wrong?'△ 오답':'△ 정답':'표시 없는 오답';
+    const kind=r.doubt?r.wrong?'△ 오답':'△ 정답':r.wrong?'표시 없는 오답':'정답';
     const compare=typeof r.retryCorrect==='boolean'?' → 재풀이 '+(r.retryCorrect?'정답':'오답'):'';
     jump.type='button';jump.textContent=r.label+' · '+kind+compare+'  ›';
     jump.setAttribute('aria-label',r.label+' '+kind+compare+' 해설 열기');
+    if(slow.has(r.id)){
+      const t=slow.get(r.id),tag=document.createElement('small');
+      tag.textContent=secondsText(t.seconds)+' · 보통 '+secondsText(t.base);
+      jump.append(tag);
+    }
     labels.set(r.id,jump);
     jump.onclick=guard(()=>{if(jump.isConnected)return open(r.serial,jump)});
     slot.append(jump);
-    if(r.wrong&&!r.doubt){
-      const flag=document.createElement('button');
+    const select=document.createElement('select');
+    select.setAttribute('aria-label',r.label+' 회고');
+    select.append(new Option('회고',''),...Object.entries(reasonNames).map(([key,name])=>new Option(name,key)));
+    const flag=r.wrong&&!r.doubt?document.createElement('button'):null;
+    function update(){
+      const row=reflections.get(r.id);
+      select.value=row?.reason||'';
+      select.classList.toggle('noted',!!row?.reason);
+      if(!flag)return;
+      flag.textContent=row?.sure?'✓ 확신했음':'확신했음';
+      flag.setAttribute('aria-pressed',String(!!row?.sure));
+    }
+    async function save(reason){
+      if(select.disabled||!slot.isConnected)return;
+      select.disabled=true;if(flag)flag.disabled=true;
+      pending++;sync();
+      try{
+        let saved;
+        await change(s=>{
+          if(!verified(input,s).some(row=>row.id===r.id&&row.wrong===r.wrong&&row.doubt===r.doubt))
+            throw Error('회차를 다시 열어 주세요.');
+          saved=reflect(s,r.id,reflections.get(r.id)?.revision,reason);
+        });
+        reflections.set(r.id,saved);
+        input.archive.answerReflections=[...(input.archive.answerReflections||[]).filter(x=>x.id!==r.id),saved];
+      }finally{
+        pending--;select.disabled=false;if(flag)flag.disabled=false;
+        update();sync();
+      }
+    }
+    if(flag){
       flag.type='button';flag.className='reflect-sure';
-      const update=()=>{
-        const on=!!reflections.get(r.id)?.sure;
-        flag.textContent=on?'✓ 확신했음':'확신했음';
-        flag.setAttribute('aria-pressed',String(on));
-        flag.setAttribute('aria-label',r.label+' 확신했음');
-      };
-      update();
-      flag.onclick=guard(async()=>{
-        if(flag.disabled||!flag.isConnected)return;
-        flag.disabled=true;
-        try{
-          let saved;
-          await change(s=>{
-            if(!verified(input,s).some(row=>row.id===r.id&&row.wrong&&!row.doubt))throw Error('회차를 다시 열어 주세요.');
-            saved=reflect(s,r.id,reflections.get(r.id)?.revision);
-          });
-          reflections.set(r.id,saved);
-          input.archive.answerReflections=[...(input.archive.answerReflections||[]).filter(x=>x.id!==r.id),saved];
-          update();
-        }finally{flag.disabled=false}
-      });
+      flag.setAttribute('aria-label',r.label+' 확신했음');
+      flag.onclick=guard(()=>save(undefined));
       slot.append(flag);
     }
+    select.onchange=guard(()=>save(select.value));
+    slot.append(select);update();
     list.append(slot);
   }
+  for(const r of relevant)addRow(r);
   line.append(list);
-  const launches=new Map();
+  if(other.length){
+    const expand=document.createElement('button');
+    expand.type='button';expand.className='review-other';
+    expand.textContent='다른 정답 회고하기 · '+other.length+'문항';
+    expand.onclick=()=>{
+      for(const r of other)addRow(r);
+      expand.remove();
+      labels.get(other[0].id).focus();
+    };
+    line.append(expand);
+  }
   let run=0;
   line.addEventListener('toggle',async()=>{
     const token=++run;
@@ -193,18 +235,19 @@ export function confidenceView(input,open,refresh){
     if(!active())return;
     for(const [id,jump] of labels){
       const outcome=history.get(id);
-      jump.querySelector('small')?.remove();
+      jump.querySelector('[data-progress]')?.remove();
       if(!outcome)continue;
       const tag=document.createElement('small');
+      tag.dataset.progress='';
       tag.textContent=outcome==='repeat'?'다른 날에도 오답':'다른 날 같은 문제 정답';
       jump.append(tag);
       jump.setAttribute('aria-label',jump.textContent+' 해설 열기');
     }
-    for(const [name,b] of launches)b.hidden=!focusOrder(relevant,input.archive,name,history).length;
+    recent=history;sync();
   });
   if(paperBoard){
     hint.textContent+=' 집중훈련에는 복습할 때가 된 같은 과목 문항이 최대 3개 더 들어가요.';
-    const subjects=[...new Set(relevant.map(r=>r.subject))];
+    const subjects=[...new Set(rows.map(r=>r.subject))];
     let opening=false;
     for(const subject of subjects){
       const b=document.createElement('button');
@@ -212,12 +255,13 @@ export function confidenceView(input,open,refresh){
       b.type='button';b.className='launch-focus';
       b.textContent=(subjects.length>1?subject+' · ':'')+'오늘 집중훈련';
       b.onclick=guard(async()=>{
-        if(opening)return;
+        if(opening||pending)return;
         opening=true;
         try{await practise(b,input,subject,refresh)}finally{opening=false}
       });
       line.append(b);
     }
+    sync();
   }
   return line;
 }

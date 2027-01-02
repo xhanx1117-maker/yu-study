@@ -161,6 +161,9 @@ export function confidenceRows(input){
       const prior=rows.get(key),signature=JSON.stringify([pick,doubt,wrong,[...keys].sort()]);
       if(prior&&signature!==prior.signature)rejected.add(key);
       else if(!prior)rows.set(key,{id,serial,doc:source.id,subject:source.subject,number:ref.number,label:position.label,
+        ...(record.pace?.items?.[n]?.choice===pick&&result.pace?.items?.[serial]?.choice===pick&&
+          record.pace.items[n].seconds===result.pace.items[serial].seconds&&record.pace.items[n].quality==='focus'&&
+          result.pace.items[serial].quality==='focus'?{timing:record.pace.items[n]}:{}),
         wrong,doubt,keys:[...keys],signature,...(compared?{retryCorrect:retry.retryCorrect}:{})});
     }
     return [...rows].filter(([key])=>!rejected.has(key)).map(([,row])=>row);
