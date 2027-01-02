@@ -137,6 +137,7 @@ export function practiceEntry(row,src){
   const raw=row.visual?'':opts.map((c,i)=>c.replace(new RegExp('^\\s*'+'①②③④⑤'[i]+'\\s*'), '').replace(/\s/gu,''));
   const verdict=answers.length&&raw.length>=4?JSON.stringify(answers.map(n=>raw[n-1]).sort()):'';
   return {...src,key,stable,number,ids,manual,quality,textOnly,stem:stem.slice(0,180),size,answers,
+    primaryVerified:!!ids.length&&!additional&&!question?.classificationNeedsReview,
     search:cleanSearch([stem,parts?.join(' ')||text].join(' ')),distinct,verdict,
     content:src.paper?.contentHash||src.doc.hash||'',hasNotes:notes.some(n=>n.kind==='explanation'||n.body||n.options?.length)};
 }

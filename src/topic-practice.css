@@ -45,6 +45,7 @@ main#app[data-section="테마별 기출"]{max-width:1200px;padding-block:20px 16
 .tp-facets b{font-weight:620;font-variant-numeric:tabular-nums}
 .tp .tp-facets [aria-pressed=true]{background:var(--accent);color:var(--on)}
 .tp .tp-guide button{font-size:13px;min-height:32px}
+.tp .tp-guide [data-contrast]{min-height:44px;padding:7px 12px;color:var(--accent);background:var(--wash);border:0;font-weight:600}
 .tp .tp-guide .guide-links{margin:0}
 .tp-tools input{flex:1}
 .tp-tools select,.tp .tp-conditions summary,.tp-footer select{background:var(--tp-tint);color:var(--ink);border:0;border-radius:9px;font-weight:500;padding:7px 11px}

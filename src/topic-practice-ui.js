@@ -3,6 +3,7 @@ import {addResultReview,statusLine,renderRecent} from './workbook-ui.js';
 import {icon} from './interface.js';
 import {extraCategories} from './extra-topic-keys.js';
 import {themes} from './model.js';
+import {mixSides,mixOrder} from './practice-mix.js';
 import {state} from './db.js';
 import {guidePage,pageLabel} from './guide-catalog.js';
 import {guideLinks,bindGuides} from './guide-ui.js';
@@ -42,6 +43,11 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
   function sequence(){
     return selected.size?view.rows.filter(r=>selected.has(r.key)):f.limit?view.rows.slice(0,f.limit):view.rows;
   }
+  function mix(){
+    if(f.topics.length!==2||f.topics.some(id=>!byId.has(id)||byId.get(id).practiceOnly))return [[],[]];
+    const rows=selected.size?view.rows.filter(r=>selected.has(r.key)):view.rows;
+    return mixSides(rows,f.subject,f.topics,selected.size?0:f.limit);
+  }
   function updateFooter(){
     const count=selected.size||(f.limit?Math.min(f.limit,view.rows.length):view.rows.length);
     const target=h('.tp-footer');
@@ -55,6 +61,17 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
         [0,10,20,25].map(n=>'<option value="'+n+'" '+(n===f.limit?'selected':'')+'>'+(n?n+'문항':'전체')+'</option>').join('')+'</select>')+
       '</div><div><button data-read>해설</button><button data-print>인쇄·PDF</button><button data-begin class="primary">풀기</button></div>';
     for(const b of target.querySelectorAll('[data-read],[data-print],[data-begin]'))b.disabled=!count||working;
+    const guide=h('.tp-guide');
+    if(guide&&f.topics.length===2){
+      const [side]=mix();
+      guide.replaceChildren();
+      if(side.length){
+        const button=document.createElement('button');
+        button.type='button';button.dataset.contrast='';button.disabled=working;
+        button.textContent='교차 풀기 · 각 '+side.length+'문항';
+        guide.append(button);
+      }
+    }
   }
   function drawTopics(){
     const scroll=h('.tp-themes');
@@ -215,7 +232,7 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
     await savePractice(draft,draft.revision,'discard');
     draft=null;if(alive())resumeBanner();
   }
-  async function start(rows,resume=false){
+  async function start(rows,resume=false,mixed=false){
     if(working||!rows?.length||!alive())return;
     if(!resume&&draft){
       if(draft.refs.length===rows.length&&restorePractice(draft,index,f.subject)?.every((r,i)=>r.key===rows[i].key))resume=true;
@@ -225,7 +242,7 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
       }
     }
     if(!alive())return;
-    const value=resume?draft:{...practiceDraft(f.subject,rows),title:titleFor(f,byId)};
+    const value=resume?draft:{...practiceDraft(f.subject,rows),title:mixed?f.subject+' · 교차 훈련':titleFor(f,byId)};
     if(!resume&&rows.length===1&&byId.has(rows[0].ids[0])){
       const t=byId.get(rows[0].ids[0]);
       value.title=f.subject+' · '+[t.number,t.title].filter(Boolean).join(' ');
@@ -266,6 +283,7 @@ export function mountTopicPractice(app,s,{initialSubject,back,remember,saved,ope
       return explainPractice(s,rows,b,Number(a.solution)+1);
     }
     if('read'in a)return explainPractice(s,sequence(),b);
+    if('contrast'in a)return start(mixOrder(mix()),false,true);
     if('begin'in a)return start(sequence());
     if('print'in a){
       const rows=sequence(),status=h('.tp-progress');
