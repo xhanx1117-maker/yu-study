@@ -8,6 +8,7 @@ import {comparable,matchTopics,skillKey} from './recommendation-focus.js';
 import {policySubject,reviewInfo} from './source-review.js';
 import {studyDay} from './study-events.js';
 import {memorySchedule,nextGoalDay,practiceTurns} from './next-memory.js';
+import {applyRecallDoubts} from './daily-study.js';
 
 const days=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
 const itemId=(d,n)=>d.id+'#'+n;
@@ -133,7 +134,7 @@ export function revisitPool({archive:s,papers,subject,plan,files,index,profiles=
   // but the same complete question. A shared reading is not a new context
   // either. Preserve both actual grades and their separate retry schedules.
   const readings=new Set(),bodies=new Set();
-  const events=observations.map(e=>{
+  const events=applyRecallDoubts(observations,s,docs,subject).map(e=>{
     const passage=plan.passage?.(e.doc,e.number),body=profile(docs.get(e.doc),e.number)?.content;
     const known=passage&&readings.has(passage)||body&&bodies.has(body);
     if(passage)readings.add(passage);

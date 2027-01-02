@@ -1,5 +1,7 @@
 import {gradeStamp,subjectRotation} from './next-memory.js';
 import {revisitPool} from './next-revisit.js';
+import {repeatedTiming} from './daily-study.js';
+import {secondsText} from './pace-model.js';
 import {setRule} from './question-scope.js';
 import {recommendedOrder,revisitCard} from './next-revisit-ui.js';
 import {originalAction,cardState,restoreCards,emphasizeAction} from './next-paper-display.js';
@@ -196,7 +198,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
   let prefs=current.nextPaperPreferences||[],expanded=localStorage.getItem(preference)==='1',managing=false,busy=false;
   let mode=Object.hasOwn(goals,restore.mode)?restore.mode:restore.focus?.topic?'weak':'auto',more=Boolean(restore.more),topic=restore.focus?.topic;
   let includeReserved=Boolean(restore.includeReserved),reservedId=restore.reservedId,feedback;
-  let schedule,visitKey,checking,cardKeys=[],opened=restore.opened;
+  let schedule,visitKey,checking,cardKeys=[],timing,opened=restore.opened;
   const snapshot=()=>({stamp,focus:{topic,range},mode,more,rotated:[...rotated],includeReserved,reservedId,
     opened:cardState(box,cardKeys)});
   remember?.(snapshot);
@@ -253,7 +255,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     finally{watch.disconnect();busy=false;button.disabled=false;progress.textContent=''}
   }
 
-  async function draw(comparing=false){
+  async function draw(comparing=false,short=false){
     if(!box.isConnected)return;
     checking?.abort();
     checking=new AbortController();
@@ -274,10 +276,14 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     const mix=cycle&&mode==='auto'&&!topic&&!includeReserved;
     if(mix&&(!schedule||visitKey!==expanded)){
       schedule=revisitPool({archive:{...s,nextPaperPreferences:prefs},subject:source.subject,plan,papers,files,index,profiles,booklets,now,lib,expanded});
+      timing=repeatedTiming(schedule,plan.pace,plan.from,source.subject);
       visitKey=expanded;
     }
     const papersOnly=strategy==='weak'&&!focusKey?practiceAlternatives(rows):rows;
     const order=recommendedOrder(mix?schedule:null,papersOnly,rotated);
+    // A temporary preview must not count as skipping the recommended paper.
+    const at=order.findIndex(r=>r.type==='review');
+    if(short&&at>0)order.unshift(...order.splice(at,1));
     const ranked=order.filter(r=>!r.type);
     const pin=includeReserved&&reserve.reserved.find(r=>r.id===reservedId);
     if(pin)ranked.unshift(...ranked.splice(ranked.indexOf(pin),1));
@@ -290,6 +296,17 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       if(signal.aborted||!box.isConnected)return;
     }
     const visit=order[0]?.type?order[0]:null;
+    const quick=mix&&!more&&order.slice(1).some(row=>row.type==='review'&&row.refs?.length);
+    const recall=mix&&!more&&['행정학','행정법'].includes(source.subject);
+    const speed=mix&&!more&&timing;
+    const steps=[
+      quick?'<button type="button" data-day-review>짧은 복습</button>':
+        short&&at>0?'<button type="button" data-day-main>추천으로 돌아가기</button>':'',
+      recall?'<button type="button" data-day-recall>오늘의 암기</button>':''
+    ].join('');
+    const today=(steps?'<div class="day-options" role="group" aria-label="오늘의 학습">'+steps+'</div>':'')+
+      (speed?'<div class="day-timing"><b>시간 점검</b> '+esc(speed.title)+' · 정답 중 오래 걸린 '+speed.count+
+        '문항의 중앙값 '+secondsText(speed.seconds)+'</div>':'');
     const visible=visit?[visit]:ranked.slice(0,more?3:1);
     const selections=cycle?visible.map(({d})=>d&&!d.bankOnly?originalSelection(current,d):null):[];
     const actions=cycle?await Promise.all(visible.map(item=>originalAction(current,item.d))):[];
@@ -340,7 +357,7 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
       (unavailable?'<p class="sub">문항 원문을 분석할 수 없는 시험지 '+unavailable+'개</p>':'')+
       (order.length>1?'<div class="row"><button data-swap>'+(visit?'다른 추천 보기':'다른 시험 추천')+'</button>'+
         (!visit&&ranked.length>1?'<button data-more aria-expanded="'+more+'">'+(more?'비교 접기':'추천 '+Math.min(3,ranked.length)+'개 비교')+'</button>':'')+'</div>':'')+
-      '<div class="next-tools">'+reservePanel(reserve.reserved,index,includeReserved,reserve.days)+
+      today+'<div class="next-tools">'+reservePanel(reserve.reserved,index,includeReserved,reserve.days)+
       feedbackPanel(feedback,records.length)+manager+questionList+'</div>';
     if(comparing)restoreCards(box,cardKeys,previous);
     const managerPanel=box.querySelector('[data-manager]');
@@ -392,6 +409,22 @@ export async function mountNext(box,s,source,open,archive=null,restore={},rememb
     box.onclick=guard(async e=>{
       const b=e.target.closest('button');if(!b||busy||signal.aborted)return;
       if(b.id==='next-bring')return cycle.bring();
+      if(b.hasAttribute('data-day-recall')){
+        const {openRecall}=await import('./recall-ui.js');
+        if(!signal.aborted&&activeVisit()&&b.isConnected)await openRecall(b,{subject:source.subject});
+        return;
+      }
+      if(b.hasAttribute('data-day-review')||b.hasAttribute('data-day-main')){
+        const show=b.hasAttribute('data-day-review');
+        await draw(false,show);
+        if(activeVisit()){
+          const first=box.querySelector('article');
+          if(show&&!box.querySelector('[data-revisit="review"]'))notice('지금 꺼낼 수 있는 복습 문항이 없어요.');
+          first?.scrollIntoView({block:'nearest'});
+          first?.querySelector('button:not([disabled])')?.focus({preventScroll:true});
+        }
+        return;
+      }
       if(b.hasAttribute('data-include-question')){
         const row=hidden[Number(b.dataset.includeQuestion)];
         if(!row)return;

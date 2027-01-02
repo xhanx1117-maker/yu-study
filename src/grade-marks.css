@@ -206,6 +206,10 @@
   .judgment-list>div>select.noted{color:var(--accent);font-weight:600}
   .confidence-review .review-other{border:0;background:transparent;color:var(--muted);min-height:44px;font-size:.8rem}
   .confidence-review .launch-focus[hidden]{display:none}
+  .day-options{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:.55rem}
+  .day-options button{min-height:44px;padding-inline:1rem;font-weight:550;font-size:.88rem}
+  .day-timing{color:var(--muted);font-size:.86rem;line-height:1.6;margin-block:.65rem}
+  .day-timing b{font-weight:600;margin-right:.42rem;color:var(--ink)}
   .judgment-list button{font-size:inherit;padding:.4rem .3rem;background:transparent;min-height:44px;border:0}
   .judgment-list button:first-child{text-align:left;flex:1}
   .judgment-list button small{display:block;color:var(--muted);margin-top:.15rem;line-height:1.4}
